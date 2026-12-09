@@ -19,7 +19,7 @@ tier: community
 category: automation
 requires_hermes: ">=0.23.0"
 docs_url: https://github.com/aoricloud/lydite/tree/<sha>/hermes
-version: "0.5.1"
+version: "0.5.2"
 image: https://raw.githubusercontent.com/aoricloud/lydite/<sha>/hermes/docs/banner.png
 screenshots:
   - https://raw.githubusercontent.com/aoricloud/lydite/<sha>/hermes/docs/screenshot-approval.png
