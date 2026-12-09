@@ -18,8 +18,8 @@ the proof.
 
 ```bash
 # with gh logged in, instead: gh release download --repo aoricloud/lydite --pattern 'lydite-*-linux-x86_64.tar.gz*'
-curl -fsSLO https://github.com/aoricloud/lydite/releases/download/v0.5.1/lydite-v0.5.1-linux-x86_64.tar.gz
-curl -fsSLO https://github.com/aoricloud/lydite/releases/download/v0.5.1/lydite-v0.5.1-linux-x86_64.tar.gz.sha256
+curl -fsSLO https://github.com/aoricloud/lydite/releases/download/v0.5.2/lydite-v0.5.2-linux-x86_64.tar.gz
+curl -fsSLO https://github.com/aoricloud/lydite/releases/download/v0.5.2/lydite-v0.5.2-linux-x86_64.tar.gz.sha256
 sha256sum -c lydite-*.tar.gz.sha256    # integrity only: the file is intact
 # provenance, with gh 2.67 or later, logged in: gh attestation verify lydite-*-linux-x86_64.tar.gz --repo aoricloud/lydite
 tar -xzf lydite-*-linux-x86_64.tar.gz
@@ -544,8 +544,8 @@ never Hermes agents. Install and settings:
 
 ## Reference
 
-This README describes `main`. The latest release is [0.5.1](https://github.com/aoricloud/lydite/releases/tag/v0.5.1);
-what `main` gains after 0.5.1 will be marked *(not in 0.5.1)*; nothing is marked yet.
+This README describes `main`. The latest release is [0.5.2](https://github.com/aoricloud/lydite/releases/tag/v0.5.2);
+what `main` gains after 0.5.2 will be marked *(not in 0.5.2)*; nothing is marked yet.
 
 Every refusal code, with its rule, is in
 [docs/refusals.md](https://github.com/aoricloud/lydite/blob/main/docs/refusals.md). Until the other reference pages
