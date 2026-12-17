@@ -1328,8 +1328,14 @@ fn le_second_relecteur_lit_le_diff_et_la_preuve_de_t2() {
     assert_eq!(preuve, texte_de_la_preuve(Some("exit 0"), &fil, c, &t2).replace("\r\n", "\n"));
     let entete = format!("Proof command: exit 0\nReplayed green by Lydite on commit: {t2}\n");
     assert!(preuve.starts_with(&entete), "{preuve}");
-    // La même consigne que le premier relecteur.
-    assert_eq!(essai.garde("seconde-consigne-relecteur-1.txt"), essai.garde("consigne-relecteur-1.txt"));
+    // La même consigne que le premier relecteur, à l'heure de l'arrêt près : chacun prend la sienne à son départ, à la
+    // minute, et deux départs de part et d'autre d'un changement de minute ne l'écrivent pas pareil.
+    let sans_heure = |nom: &str| {
+        let consigne = essai.garde(nom).expect(nom);
+        let (avant, apres) = consigne.split_once("You are stopped at ").expect("la ligne de l'arrêt");
+        format!("{avant}You are stopped at HH:MM{}", &apres[5..])
+    };
+    assert_eq!(sans_heure("seconde-consigne-relecteur-1.txt"), sans_heure("consigne-relecteur-1.txt"));
     let _ = fs::remove_dir_all(&essai.racine);
 }
 
