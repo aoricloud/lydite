@@ -1044,6 +1044,11 @@ class Outils:
             raise Refus(f"`report` must be an absolute path, not {rapport!r}")
         trop_gros = Refus(f"`report` {str(chemin)!r} is over {OCTETS_MAXIMUM} bytes")
         try:
+            # Lydite refuse de même un rapport qui est un lien (6038).
+            # raccourci : un lien posé entre ce regard et l'ouverture est suivi ; on montera avec `O_NOFOLLOW` quand
+            # Lydite le fera aussi (il garde la même limite : src/commande.rs, au-dessus de `ouvrir_le_rapport`).
+            if chemin.is_symlink():
+                raise Refus(f"`report` {str(chemin)!r} is a symbolic link, which is not followed")
             # Sans attente à l'ouverture : un tube nommé ne doit pas suspendre l'outil, il est refusé plus bas.
             descripteur = os.open(chemin, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
             try:

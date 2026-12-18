@@ -1484,6 +1484,18 @@ class Findings(AvecFindings):
         self.assertEqual(self.appels(), [])
         self.rien_d_ecrit()
 
+    def test_un_rapport_qui_est_un_lien_est_refuse_sans_etre_suivi(self):
+        lien = self.dossier / "lien.json"
+        try:
+            os.symlink(self.rapport, lien)
+        except (OSError, NotImplementedError):
+            self.skipTest("this system has no symbolic links")
+        rendu = self.appeler(report=str(lien))
+        self.assertIn("is a symbolic link, which is not followed", rendu["error"])
+        self.assertNotIn("findings", rendu)
+        self.assertEqual(self.appels(), [])
+        self.rien_d_ecrit()
+
     def test_un_rapport_trop_gros_est_refuse_sans_appeler_lydite(self):
         maximum = sous_module("outils").OCTETS_MAXIMUM
         self.rapport.write_bytes(b"x" * (maximum + 1))
