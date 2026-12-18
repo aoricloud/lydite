@@ -148,7 +148,8 @@ fn chaque_manque_donne_sa_ligne_missing_avec_son_fix() {
     let dir = racine("doctor-manques");
     let tout = || tout_present(&dir);
     let installer_srt = "install it as the \"Try it\" section of the README says, or name its path in LYDITE_SRT.";
-    let connexion = "run `claude auth login`. A profile that names another provider (`api`) needs no Claude account.";
+    let connexion = "run `claude auth login`. A profile whose hands all talk to another provider (`api`, without \
+                     `api_relecteur`) needs no Claude account.";
     let cas: Vec<(Programmes, usize, String)> = vec![
         // Le détail d'un programme absent nomme la commande et l'erreur : ici le début, la fin se juge plus bas.
         (Programmes { git: absent(&dir), ..tout() }, 0, "missing git: `".to_string()),
@@ -291,6 +292,30 @@ fn un_profil_qui_nomme_un_fournisseur_n_a_pas_besoin_d_un_compte_claude() {
     let profil = Ok(ProfilVu { fournisseur: false, mur: true });
     let (lignes, code) = verifier(&programmes, &dossier_court(), Some(nomme("claude", false, &profil)), false);
     assert!(lignes[3].starts_with("missing claude login: not signed in."), "{}", lignes[3]);
+    assert_eq!(code, 1);
+    effacer(&dir);
+}
+
+#[test]
+fn un_profil_dont_le_relecteur_parle_chez_anthropic_demande_la_connexion_claude() {
+    let dir = racine("doctor-relecteur-anthropic");
+    let chemin = dir.join("p.profil");
+    let api = "sorte = claude\napi = https://a.exemple.test\ncle = CLE_ESSAI\n";
+    let vu = |texte: &str| {
+        let mut profil = crate::coeur::profil::lire("p", texte, Some(&chemin), None).unwrap();
+        profil.fournir(|_| Some("x".into())).unwrap();
+        ProfilVu::de(&profil)
+    };
+    assert!(vu(api).fournisseur);
+    assert!(!vu("sorte = claude\n").fournisseur);
+    let relecteur = vu(&format!("{api}api_relecteur = anthropic\n"));
+    assert!(!relecteur.fournisseur);
+    assert!(relecteur.mur);
+    let programmes = Programmes { claude: faux_claude(&dir, 1), ..tout_present(&dir) };
+    let profil = Ok(relecteur);
+    let (lignes, code) = verifier(&programmes, &dossier_court(), Some(nomme("p", false, &profil)), false);
+    assert!(lignes[3].starts_with("missing claude login: not signed in."), "{}", lignes[3]);
+    assert_eq!(lignes.last().map(String::as_str), Some("not ready: 1 missing"));
     assert_eq!(code, 1);
     effacer(&dir);
 }

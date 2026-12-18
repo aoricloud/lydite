@@ -979,6 +979,26 @@ fn le_gel_epargne_les_butees_du_mur() {
 }
 
 #[test]
+fn le_gel_ne_nomme_pas_une_butee_que_git_ignore() {
+    let (racine, depot, kraken, base) = vise("gel-butee-ignoree");
+    // Claude Code écrit ce motif dans l'exclusion globale de git ; git refuse qu'une exclusion nomme un fichier ignoré.
+    fs::create_dir_all(depot.join(".git/info")).unwrap();
+    fs::write(depot.join(".git/info/exclude"), "**/.claude/settings.local.json\n").unwrap();
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE).unwrap();
+    let bac = prise(&depot, &kraken, "t", &base, &[("travail.txt", "fait")]);
+    for nom in ["settings.json", "settings.local.json"] {
+        butee(&bac, &format!(".claude/{nom}"));
+    }
+    assert_eq!(sans_claude(&bac, &base), Ok(()));
+    let (_, issue) = assemblage.fusionner(&bac, &base, "t", None, 1, |_, _| Ok(()));
+    issue.unwrap();
+    assert_eq!(git(&bac, &["diff", "--name-only", &base, "HEAD"]), "travail.txt");
+    assert!(bac.join(".claude/settings.local.json").is_file());
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
 fn le_gel_ne_commite_pas_une_butee_de_la_racine_et_ne_la_prend_pas_pour_un_7021() {
     let (racine, depot, kraken, base) = vise("gel-butees-racine");
     let profil = profil();

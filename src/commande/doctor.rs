@@ -26,7 +26,7 @@ use crate::branchements::github::programme_gh;
 use crate::branchements::natif;
 use crate::branchements::processus::{attendre, echeance, tuer_et_attendre};
 use crate::coeur::erreur::Refus;
-use crate::coeur::profil::{MurDuRejeu, PROFILS, integre};
+use crate::coeur::profil::{MurDuRejeu, PROFILS, Profil, integre};
 use crate::coeur::texte::en_ligne;
 use crate::conduite::mener::preparer;
 
@@ -61,10 +61,24 @@ pub(crate) struct Programmes {
 
 /// Ce que `doctor` retient d'un profil que `preparer` a accepté.
 pub(crate) struct ProfilVu {
-    /// Le profil nomme un fournisseur : sa main n'a pas besoin d'un compte Claude.
+    /// Vrai quand toutes les mains du profil parlent à son fournisseur, si bien qu'aucune n'a besoin d'un compte
+    /// Claude ; faux sous `api_relecteur = anthropic`, dont le relecteur parle chez Anthropic sous la connexion Claude
+    /// Code de l'humain.
     pub(crate) fournisseur: bool,
     /// Le profil exige le mur, que `preparer` a éprouvé.
     pub(crate) mur: bool,
+}
+
+impl ProfilVu {
+    /// Ce que `doctor` retient du profil que `preparer` a accepté : `fournisseur` vaut vrai si la main et le relecteur
+    /// parlent tous deux à un fournisseur (le profil du relecteur ne le garde pas sous `api_relecteur = anthropic`),
+    /// `mur` vaut ce que le profil exige.
+    pub(crate) fn de(profil: &Profil) -> ProfilVu {
+        ProfilVu {
+            fournisseur: profil.fournisseur().is_some() && profil.pour_le_relecteur().fournisseur().is_some(),
+            mur: profil.exige(),
+        }
+    }
 }
 
 /// Le profil nommé, tel que `doctor` le regarde.
@@ -319,7 +333,8 @@ pub(crate) fn verifier(
         rouge: (None, installer_claude),
     }
     .jouer(programmes.delai_claude, &mut rapport);
-    let connexion = "run `claude auth login`. A profile that names another provider (`api`) needs no Claude account.";
+    let connexion = "run `claude auth login`. A profile whose hands all talk to another provider (`api`, without \
+                     `api_relecteur`) needs no Claude account.";
     if profil.as_ref().is_some_and(|p| p.vu.as_ref().is_ok_and(|vu| vu.fournisseur)) {
         rapport.saute("claude login", "the profile names another provider, whose hands need no Claude account.");
     } else {
@@ -394,8 +409,7 @@ pub(crate) fn doctor_cmd(nom: Option<&str>) -> Result<ExitCode, Refus> {
     };
     let dossier = dossier::dossier();
     let profil = nom.map(|nom| {
-        let vu = preparer(nom, None)
-            .map(|(profil, ..)| ProfilVu { fournisseur: profil.fournisseur().is_some(), mur: profil.exige() });
+        let vu = preparer(nom, None).map(|(profil, ..)| ProfilVu::de(&profil));
         (nom, lire_natif(nom, &dossier), lire_domaines(nom, &dossier), vu)
     });
     let nomme =
