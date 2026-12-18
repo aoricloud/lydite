@@ -48,7 +48,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::branchements::bac::{CLAUDE, butees_du_bac, exclusions_de_l_etat, poser, sans_claude, temporaire_de};
-use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, empreinte_gardee, faire, geste};
+use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, decrire, empreinte_gardee, faire, geste};
 use crate::branchements::srt::rejouer;
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::lot;
@@ -483,13 +483,35 @@ impl Assemblage<'_> {
 fn geler(bac: &Path, depart: &str, proteges: &[String], titre: &str) -> Result<String, String> {
     let mut ajout = geste(bac, &["add", "-A", "--", "."]);
     ajout.args(exclusions_de_l_etat());
-    // Les fichiers qui ont la forme d'une butée du mur : ils ne portent rien, et ne sont pas à commiter.
-    ajout.args(butees_du_bac(bac, depart, proteges).into_iter().map(|chemin| format!(":(exclude,literal){chemin}")));
+    // Les fichiers qui ont la forme d'une butée du mur : ils ne portent rien, et ne sont pas à commiter. Ceux que git
+    // ignore, `add -A` ne les prend pas, et git refuse qu'une exclusion les nomme.
+    for chemin in butees_du_bac(bac, depart, proteges) {
+        if !ignoree(bac, &chemin)? {
+            ajout.arg(format!(":(exclude,literal){chemin}"));
+        }
+    }
     faire(ajout)?;
     if !faire(geste(bac, &["diff", "--cached", "--name-only"]))?.trim().is_empty() {
         faire(geste(bac, &["commit", "-q", "-m", titre]))?;
     }
     Ok(faire(geste(bac, &["rev-parse", "HEAD"]))?.trim().to_string())
+}
+
+/// Vrai si git ignore `chemin` dans le bac (`git check-ignore -q`, sortie 0), faux s'il ne l'ignore pas (sortie 1).
+/// Toute autre issue est une erreur, qui dit la commande et la sortie d'erreur de git, jamais sa sortie standard.
+fn ignoree(bac: &Path, chemin: &str) -> Result<bool, String> {
+    let mut geste = geste(bac, &["check-ignore", "-q", "--", chemin]);
+    let sortie = geste.output().map_err(|e| format!("cannot start {}: {e}", decrire(&geste)))?;
+    match sortie.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(format!(
+            "{} failed ({}): {}",
+            decrire(&geste),
+            sortie.status,
+            String::from_utf8_lossy(&sortie.stderr).trim()
+        )),
+    }
 }
 
 /// Les chemins sous un dossier `.claude` ([`CLAUDE`]) que le gel ferait entrer dans la branche de la vague : ce que
