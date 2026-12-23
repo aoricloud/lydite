@@ -100,8 +100,8 @@ fn executer() -> Result<ExitCode, Refus> {
         Commande::Accepter(nom) => return accepter_cmd(&nom),
         Commande::Profil(nom) => return profil_cmd(&nom),
         Commande::Doctor(nom) => return doctor::doctor_cmd(nom.as_deref()),
-        Commande::Etat => return etat_cmd(),
-        Commande::Attendre => return attendre_cmd(),
+        Commande::Etat(forme) => return etat_cmd(forme),
+        Commande::Attendre(forme) => return attendre_cmd(forme),
         Commande::Memoire => return memoire::memoire_cmd(),
         Commande::Rappel(texte) => return memoire::rappel_cmd(&texte),
         Commande::LirePlan { fichier, decoupe } => return plan_cmd(&fichier, decoupe),
@@ -504,13 +504,13 @@ fn profil_cmd(nom: &str) -> Result<ExitCode, Refus> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn etat_cmd() -> Result<ExitCode, Refus> {
-    etat::etat_dans(&dossier::dossier()?)
+fn etat_cmd(forme: etat::Forme) -> Result<ExitCode, Refus> {
+    etat::etat_en(forme, &dossier::dossier()?)
 }
 
 /// `lydite attendre` : attend la fin du lancement qui tient le dossier, puis dit la dernière vague comme `etat`.
-fn attendre_cmd() -> Result<ExitCode, Refus> {
-    etat::attendre_dans(&dossier::dossier()?, etat::DELAI_D_OUVERTURE, etat::PAUSE_DE_L_ATTENTE)
+fn attendre_cmd(forme: etat::Forme) -> Result<ExitCode, Refus> {
+    etat::attendre_dans(forme, &dossier::dossier()?, etat::DELAI_D_OUVERTURE, etat::PAUSE_DE_L_ATTENTE)
 }
 
 /// `lydite --version` : dit la version du binaire, lue de `CARGO_PKG_VERSION` du `Cargo.toml`, sur stdout.

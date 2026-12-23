@@ -4,6 +4,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
+use super::etat::Forme;
 use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::fil::NOMBRE_MAX;
 use crate::conduite::mener::Options;
@@ -24,8 +25,8 @@ const USAGE: &str = concat!(
     " or lydite accept <profile>",
     " or lydite profile <profile>",
     " or lydite doctor [<profile>]",
-    " or lydite status",
-    " or lydite wait",
+    " or lydite status [--json]",
+    " or lydite wait [--json]",
     " or lydite --version",
     " or lydite memory",
     " or lydite memory recall <address>",
@@ -91,12 +92,12 @@ pub(crate) enum Commande {
     Profil(String),
     /// `lydite doctor` : ce qui manque pour lancer une vague ; avec un profil, ce profil et son mur aussi.
     Doctor(Option<String>),
-    /// La dernière vague du fil.
-    Etat,
+    /// La dernière vague du fil, ou, sous `--json`, tout le fil en un objet.
+    Etat(Forme),
     /// `lydite --version` : la version du binaire, du `CARGO_PKG_VERSION` du `Cargo.toml`.
     Version,
     /// Attend la fin du lancement qui tient le dossier, puis dit la dernière vague comme `Etat`.
-    Attendre,
+    Attendre(Forme),
     /// Le plan du fichier, lu comme `--plan` le lit, ou en plan découpé, sans rien lancer. Le chemin garde son
     /// `OsString`.
     LirePlan { fichier: PathBuf, decoupe: bool },
@@ -271,17 +272,9 @@ pub(crate) fn options(args: &[OsString]) -> Result<Commande, Refus> {
         return Err(refus_de_ligne(Code::CommandeMalFormee, preuve));
     }
     match (commande.to_str().map(|mot| anglais(mot, &ALIAS_COMMANDES)), reste) {
-        (Some("status"), []) => Ok(Commande::Etat),
+        (Some("status"), reste) => forme(reste, "status").map(Commande::Etat),
         (Some("--version"), []) | (Some("-V"), []) => Ok(Commande::Version),
-        (Some("status"), [autre, ..]) => {
-            let preuve = format!("`status` takes no argument, and {} follows it", mot(autre));
-            Err(refus_de_ligne(Code::CommandeMalFormee, preuve))
-        }
-        (Some("wait"), []) => Ok(Commande::Attendre),
-        (Some("wait"), [autre, ..]) => {
-            let preuve = format!("`wait` takes no argument, and {} follows it", mot(autre));
-            Err(refus_de_ligne(Code::CommandeMalFormee, preuve))
-        }
+        (Some("wait"), reste) => forme(reste, "wait").map(Commande::Attendre),
         (Some("skill"), []) => Ok(Commande::Skill),
         (Some("skill"), [autre, ..]) => {
             let preuve = format!("`skill` takes no argument, and {} follows it", mot(autre));
@@ -323,6 +316,19 @@ pub(crate) fn options(args: &[OsString]) -> Result<Commande, Refus> {
         (Some("launch"), reste) => options_lancer(reste),
         _ => Err(refus_de_ligne(Code::CommandeInconnue, format!("{} is not a command", mot(commande)))),
     }
+}
+
+/// Lit ce qui suit `status` ou `wait` : rien, ou `--json`, qui n'a pas de double français. Tout autre mot, ou un de
+/// plus, est le refus 1006, qui le nomme.
+fn forme(args: &[OsString], commande: &str) -> Result<Forme, Refus> {
+    let autre = match args {
+        [] => return Ok(Forme::Texte),
+        [json] if json == "--json" => return Ok(Forme::Json),
+        [json, autre, ..] if json == "--json" => autre,
+        [autre, ..] => autre,
+    };
+    let preuve = format!("`{commande}` takes no argument but `--json`, and {} follows it", mot(autre));
+    Err(refus_de_ligne(Code::CommandeMalFormee, preuve))
 }
 
 /// Lit ce qui suit `launch` quand `--plan` y paraît : le profil, premier mot et pas un drapeau, puis

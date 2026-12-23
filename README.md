@@ -548,10 +548,12 @@ This README describes `main`. The latest release is [0.5.2](https://github.com/a
 what this README describes and 0.5.2 does not have is marked *(not in 0.5.2)*.
 
 Every refusal code, with its rule, is in
-[docs/refusals.md](https://github.com/aoricloud/lydite/blob/main/docs/refusals.md). For a program that reads the thread,
-its lines, and what may change in them, are in
-[docs/thread.md](https://github.com/aoricloud/lydite/blob/main/docs/thread.md). Until the other reference pages exist, the
-full format of profiles and plans is at the top of `src/coeur/profil.rs` and `src/coeur/plan.rs` (in French).
+[docs/refusals.md](https://github.com/aoricloud/lydite/blob/main/docs/refusals.md). For a program that reads Lydite,
+the object of `lydite status --json` *(not in 0.5.2)* is in
+[docs/status-json.md](https://github.com/aoricloud/lydite/blob/main/docs/status-json.md), and the lines of the thread are
+in [docs/thread.md](https://github.com/aoricloud/lydite/blob/main/docs/thread.md); both say what may change. Until the
+other reference pages exist, the full format of profiles and plans is at the top of `src/coeur/profil.rs` and
+`src/coeur/plan.rs` (in French).
 
 ### Commands
 
@@ -560,8 +562,8 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 | Command | What it does | Exits |
 |---|---|---|
 | `lydite launch` | runs a wave from an objective, a plan file (`--plan <file>`) or an issue (`--issue <n>`, with `--split`); `lydite --help` prints every form (see [Try it](#try-it)) | 0 if every task was taken, its proof replayed green and, with `--pr`, the CI green; 1 otherwise. With `--split --dry-run`: 0 once the plan is printed |
-| `lydite status` | says the last wave, read from the thread | 0 if it was carried through and green, or there is none; 1 if it is running or red; 2 if the thread cannot be read or a seal is broken; 3 if the launch was interrupted (see [Waiting for a wave](#waiting-for-a-wave)): what it counted is partial. For a thread written by an earlier Lydite, it does not check that the wave was sealed (a killed launch can read green): `lydite wait` does |
-| `lydite wait` | waits for a running launch, then says the last wave | see [Waiting for a wave](#waiting-for-a-wave) |
+| `lydite status [--json]` | says the last wave, read from the thread; with `--json` *(not in 0.5.2)*, prints every wave as one JSON object, for a program | 0 if it was carried through and green, or there is none; 1 if it is running or red; 2 if the thread cannot be read or a seal is broken; 3 if the launch was interrupted (see [Waiting for a wave](#waiting-for-a-wave)): what it counted is partial. For a thread written by an earlier Lydite, it does not check that the wave was sealed (a killed launch can read green): `lydite wait` does |
+| `lydite wait [--json]` | waits for a running launch, then says the last wave, or prints the object of `status --json` *(not in 0.5.2)* | see [Waiting for a wave](#waiting-for-a-wave) |
 | `lydite doctor [<profile>]` | checks this machine, and the wall when a profile is named | 0 if ready, 1 if something is missing |
 | `lydite memory` | prints an index of the thread, one line per line the reader took from it; read-only (see [Memory](#memory-read-only)) | 0; 2 if a seal is broken or the thread is refused |
 | `lydite memory recall <address>` | prints that exact line of the thread; read-only | 0; 2 if a seal is broken, or if the address is refused (6034, 6035) |
@@ -600,7 +602,7 @@ reading `interrupted, attempt <n>`, and a last line `Interrupted: the launch end
 a launch holds the folder, nothing is called interrupted: the wave is running. A broken seal or an unreadable thread
 (2) is judged first.
 
-`lydite wait` (no argument) waits while a launch holds the state folder (it probes the lock for an instant, every 2
+`lydite wait` waits while a launch holds the state folder (it probes the lock for an instant, every 2
 seconds, and never keeps it), then, if the thread gained at least one note since it started, says the last wave like
 `lydite status` and exits 0 if it is carried through and green, 1 if it is red, 2 if the journal cannot be read or a
 seal is broken, and 3 if the launch it waited for was interrupted, as above, with or without a new note, and without

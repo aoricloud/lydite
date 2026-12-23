@@ -77,7 +77,7 @@ pub(crate) fn rappel_ecrivant(
 /// Écrit `octets` sur `sortie` d'un seul bloc, comme `skill_cmd` écrit la skill, jamais par `println!`. Un tube fermé
 /// par son lecteur (`lydite memory | head`) n'est ni une panique ni un refus : la commande finit en silence, en 0.
 /// Toute autre écriture ratée est le refus 6006.
-fn ecrire_d_un_bloc(sortie: &mut dyn Write, octets: &[u8]) -> Result<ExitCode, Refus> {
+pub(super) fn ecrire_d_un_bloc(sortie: &mut dyn Write, octets: &[u8]) -> Result<ExitCode, Refus> {
     match sortie.write_all(octets).and_then(|()| sortie.flush()) {
         Ok(()) => Ok(ExitCode::SUCCESS),
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(ExitCode::SUCCESS),

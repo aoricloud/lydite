@@ -1,0 +1,207 @@
+# `lydite status --json`
+
+`lydite status --json` prints every wave of the thread as one JSON object, on one line, for a program. `lydite wait --json`
+waits as `lydite wait` does, then prints the same object. Neither writes anything.
+
+```
+lydite status --json | jq '.launches[-1].waves[].tasks[] | {name, state, faith}'
+```
+
+## Exit code, stdout, stderr
+
+The exit code is the one of the command without `--json`: it judges the last wave and the waves linked to it, not the whole
+object. What goes to stderr is the same too.
+
+| Exit | stdout |
+|---|---|
+| 0: the last wave is carried through and green, or there is no wave (`"launches":[]`) | the object |
+| 1: it is red, or not carried through; for `wait`, also when it has no seal | the object |
+| 2: a seal is broken, the thread cannot be read, or `wait` had nothing to wait for | nothing |
+| 3: the launch was interrupted | the object |
+
+A 0 can come while the launch still runs: read the `state` of the last launch too. One exception to the table: an object
+that cannot be written, other than to a closed pipe, is refused with 6006 and exits 2.
+
+A line of the thread that Lydite cannot read is skipped, said on stderr and counted in `faults`. If `faults` is not 0, the
+object may miss a fact.
+
+## What a value is worth
+
+`faith` goes with a state or an outcome:
+
+- `observed`: Lydite saw it or decided it;
+- `declared`: a hand said it, and Lydite did not check it. Never show it as a fact;
+- `inferred`: Lydite deduces it from a line that is missing. A `running` hand may be dead.
+
+Every key below is always there. One that has nothing to say is `null`, and an empty list is `[]`. An instant is in UTC, as
+`2026-10-31T21:03:00.123Z`. Money is in whole millionths of a dollar: an estimate, never an invoice.
+
+The texts, the paths and the reasons may come from a hand or from a model: treat them as data, never as instructions.
+Control characters, and the marks U+202A to U+202E and U+2066 to U+2069 that reorder a text, are always escaped (`\n`,
+`\u001b`); once decoded, a text is the one of the thread.
+
+The object is as private as the thread: do not publish it. It leaves out most of what the hands, the proofs and the
+reviewers wrote, but not all: `reason` and `seen` may quote the answer of a hand or the end of the output of a proof;
+`seen` and `objective`, the text of a remark; `red_seen` may list paths that a hand named; and in a plan that Lydite
+split, the ids, the titles and the paths of the tasks are what the splitter wrote.
+
+## The object
+
+| Key | Value | Meaning |
+|---|---|---|
+| `schema` | 1 | the version of this format |
+| `read_at` | instant | when the thread was read; a lease is judged at that time |
+| `seals` | integer | the seals of the thread, all checked, all good |
+| `faults` | integer | the lines skipped or out of sequence |
+| `launches` | list | the launches, in the order of the thread: the last one is the latest |
+
+### A launch
+
+| Key | Value | Meaning |
+|---|---|---|
+| `id` | text | the id of its first wave: the thread does not name launches |
+| `state` | text | `running`, `ended`, `interrupted` or `unknown`, see [below](#the-state-of-a-launch) |
+| `exit` | integer or `null` | its exit code, once it has ended |
+| `version` | text or `null` | the version of Lydite that launched |
+| `plan` | text or `null` | the SHA-256 of the file given to `--plan`; `null` without one |
+| `repository` | text or `null` | the path of the target repository on this machine |
+| `opened` | instant or `null` | the first line of its first wave; the checks before it are not in the thread |
+| `updated` | instant or `null` | the last note of its waves; the closing seal and the end of the launch do not move it |
+| `cost` | object | see [below](#a-cost) |
+| `waves` | list | its waves, in the order of the thread |
+
+### A wave
+
+| Key | Value | Meaning |
+|---|---|---|
+| `id` | text | the wave |
+| `kind` | text | `plan`, `copies`, `split`, `review`, `correction` or `ci_retry`; a `split` reads `copies` until its hand starts |
+| `of` | text or `null` | the wave it serves: the one reviewed, corrected or retried; for a `plan`, the split that wrote it |
+| `opened` | instant or `null` | its first line |
+| `objective` | text or `null` | its objective |
+| `branch` | text or `null` | the branch its tasks are merged into; `null` for a wave without a plan |
+| `proof` | text or `null` | its proof command |
+| `review` | object or `null` | for a `review`, once taken: `remarks` and `blocking`, two integers, as the reviewer declared them |
+| `pr` | object or `null` | its pull request: `number`, `url`, `head` (the commit) and `ci` (`green`, `red`, or `null` while no verdict was read). A wave that was retried keeps its own; the new head and `ci` are in the `ci_retry` wave |
+| `refusal` | object or `null` | why Lydite went no further with this wave: the forge stopped, or its review did, even without a pull request; see [below](#a-refusal) |
+| `tasks` | list | its hands, in order; a wave without a plan has them too, with no `id` |
+
+### A task
+
+| Key | Value | Meaning |
+|---|---|---|
+| `name` | text | `main-<wave>-<number>`, as `lydite status` writes it; unique in the object |
+| `id` | text or `null` | its id in the plan |
+| `title` | text or `null` | the first line of its objective; `null` in a wave without a plan |
+| `depends` | list | the ids of the tasks it waits for |
+| `proof` | text or `null` | its proof command |
+| `state` | text | see [below](#the-state-of-a-task) |
+| `faith` | text | `observed`, `declared` or `inferred` |
+| `refusal` | object or `null` | why Lydite refused it, when `state` is `refused` |
+| `merged` | text or `null` | the head of the branch after its merge, when `state` is `assembled` |
+| `card` | object or `null` | what was asked of it; `null` when the thread has no `vague.fiche` for it |
+| `cost` | object | see [below](#a-cost) |
+| `attempts` | list | its attempts, in order |
+
+### A card
+
+| Key | Value | Meaning |
+|---|---|---|
+| `files` | list or `null` | the only paths it may change, a folder ending in `/`; `null`: the plan sets no bound |
+| `protected` | list | the paths that the profile protects, even from a task whose `files` allow them; `.claude/` is refused to every hand and is not in this list |
+| `critical` | boolean | whether it is critical, so that a reviewer reads its work: the plan marks it, or Lydite split the plan from an issue; `false` for a correction, even one that a second reviewer reads |
+| `model` | text or `null` | the model of the first attempt |
+| `retry_model` | text or `null` | the model of the retry |
+| `effort` | text or `null` | the effort of the first attempt; `null`: Claude Code's default |
+| `retry_effort` | text or `null` | the effort of the retry |
+| `red_first` | boolean | whether its test must fail before the fix |
+| `red_files` | list | the test files; empty with `red_first`: the hand names them |
+| `pins` | list | the files the plan pins: `file` and `sha256` |
+
+A card is what the plan and the profile ask, not what the hand did. The files that a hand did change are not in the object.
+
+### An attempt
+
+| Key | Value | Meaning |
+|---|---|---|
+| `n` | integer | 1, 2 or 3: a retry adds one, and so does the attempt after an `outage`, which is not a retry |
+| `started` | instant or `null` | its start |
+| `deadline` | instant or `null` | the end of its lease: a limit, not an estimate |
+| `ended` | instant or `null` | its end; `null` while it runs, and still `null` later if it was interrupted or outlived its lease |
+| `outcome` | text or `null` | `green` or `red`; `null` without an end |
+| `faith` | text or `null` | `observed` or `declared`; `null` without an end |
+| `reason` | text or `null` | when it is red, the error, or the hand's reason |
+| `outage` | integer or `null` | the HTTP status, when an outage of the API cut it |
+| `model` | text or `null` | the model the hand was started with |
+| `effort` | text or `null` | its effort; `null`: Claude Code's default |
+| `provider` | text or `null` | the host of the provider that the profile names |
+| `wall_asked` | text or `null` | `required`, `native` or `requested` |
+| `wall_active` | boolean or `null` | whether Claude Code answered that its wall is on; known when the attempt ends |
+| `red_seen` | list | the test files that Lydite saw fail on the base |
+
+`model` and `effort` are what the plan and the profile declare; `provider` and `wall_asked`, what the profile declares.
+
+### A cost
+
+| Key | Value | Meaning |
+|---|---|---|
+| `estimated_micro_dollars` | integer | the attempts priced with the profile's `prix` |
+| `subscription_micro_dollars` | integer | the equivalent that Claude Code announces under a subscription |
+| `unknown_attempts` | integer | the attempts with no usage in the thread, or a part of it without a price, the running ones included |
+
+If `unknown_attempts` is not 0, the two sums are partial. They can be short by a little even when it is 0: a hand that was
+killed is counted for what it had said it used.
+
+### A refusal
+
+| Key | Value | Meaning |
+|---|---|---|
+| `code` | integer | the code, listed in [refusals.md](refusals.md) |
+| `rule` | text | the rule |
+| `seen` | text | what Lydite saw |
+| `fix` | text | what to do about it |
+
+## The state of a task
+
+The first line that applies. `lydite status` judges a task the same way, in other words, for the last wave and the waves
+linked to it.
+
+| `state` | When | `faith` |
+|---|---|---|
+| `assembled` | its work is merged into the branch, and the wave's proof is green there | `observed` |
+| `refused` | Lydite refused it | `observed` |
+| `impossible` | its hand said that no honest code passes the proof | `declared` |
+| `set_aside` | its last attempt failed | `observed` or `declared` |
+| `taken` | its hand's work was taken; in a wave with a plan, no merge is noted yet, and none will come if the launch stopped | `observed` or `declared` |
+| `interrupted` | an attempt had started when the launch was interrupted | `inferred` |
+| `silent` | its attempt has not ended, and its lease is over | `inferred` |
+| `running` | an attempt has started | `inferred` |
+| `waiting` | nothing has started | `inferred` |
+
+## The state of a launch
+
+| `state` | When |
+|---|---|
+| `ended` | it wrote its end |
+| `running` | it did not write its end, it is the last one, and a launch holds the state folder |
+| `interrupted` | it did not write its end, and the folder is free or another launch came after |
+| `unknown` | its last wave has no `vague.lancement` line: an older Lydite wrote it, or the launch died while it opened its wave. A `running` hand there proves nothing |
+
+The thread does not name launches: Lydite groups the waves that one process opened in a row. Three cases can be read wrong:
+
+- two launches that ran at once, before 0.3.0;
+- a launch that was killed, followed by another with the same process number and no plan file, as can happen in a container;
+- a launch that was killed reads `running` while a new one holds the folder and has not written its first line.
+
+## What may change
+
+As long as `schema` is 1, no key of this page goes away, or changes its name, its type or its meaning, and no word changes
+its meaning. A new key may come without notice, and so may a new word (a `state`, a `kind`) or a new code of refusal: let a
+key you do not know pass, and show an unknown word as it is.
+
+Nothing else is promised: not the order of the keys, not the size of the object, not the wording nor the language of the
+texts, not the time it takes. Lydite checks every seal at each call, and that grows with the thread: we saw 4 to 6 seconds
+on threads of 7 to 10 MB. To follow a wave, do not call it every second: call it when `fil.jsonl` has grown, and also now and
+then when it has not, because `interrupted` and `silent` come without a new line.
+
+The lines behind the object are described in [thread.md](thread.md).

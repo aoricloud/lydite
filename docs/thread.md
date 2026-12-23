@@ -7,6 +7,9 @@ a wave there, and `lydite status` is read from it. This page is for a program th
 The thread is private: it holds objectives, outputs of hands and of proofs, a reviewer's remarks, and paths of the
 machine. Do not publish it.
 
+If you only need to know where the waves stand, do not read the thread: `lydite status --json` already does it, and
+checks the seals. See [status-json.md](status-json.md).
+
 ## Reading it
 
 One line, one JSON object, in UTF-8, ended by `\n`. Lines are only added; Lydite never changes nor removes one. The
@@ -112,8 +115,7 @@ pushes writes a `forge.pr` with the branch of the wave it retries; one that stop
 - **A launch was interrupted**: its last wave has a `vague.lancement` and no `vague.fin`, and nothing holds the folder, or a
   later launch has opened a wave.
 
-The thread does not say whether a launch holds the folder. `lydite status` does, for the last wave: it exits 3 when the
-launch was interrupted.
+The thread does not say whether a launch holds the folder. `lydite status --json` does: read the `state` of a launch.
 
 The merge of the pull request is not in the thread: ask GitHub.
 

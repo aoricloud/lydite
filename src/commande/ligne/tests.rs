@@ -1,7 +1,7 @@
 use super::*;
 use crate::branchements::dossier::Fil;
 use crate::coeur::fil::{Evenement, Lecture, etat, lot};
-use crate::commande::etat::rendu;
+use crate::commande::etat::{Forme, rendu};
 use crate::essais::{MAINTENANT, V1, ouverture};
 use std::env;
 use std::fs;
@@ -274,7 +274,7 @@ fn options_lecons_seul() {
 
 #[test]
 fn options_attendre_seul() {
-    assert_eq!(options(&args(&["attendre"])), Ok(Commande::Attendre));
+    assert_eq!(options(&args(&["attendre"])), Ok(Commande::Attendre(Forme::Texte)));
     // Un mot de plus est le refus 1006, qui nomme ce mot, comme pour `etat`.
     for mots in [&["attendre", "x"][..], &["attendre", "--n", "1"], &["attendre", "x", "y"]] {
         let refus = options(&args(mots)).unwrap_err();
@@ -334,7 +334,7 @@ fn options_memory_seul_ou_avec_recall_et_une_adresse() {
 
 #[test]
 fn options_etat_seul() {
-    assert_eq!(options(&args(&["etat"])), Ok(Commande::Etat));
+    assert_eq!(options(&args(&["etat"])), Ok(Commande::Etat(Forme::Texte)));
     // Ce qui valait None est le refus 1006 ; l'absence de commande aussi.
     for mots in [&["etat", "x"][..], &["etat", "--n", "1"], &["etat", "x", "y"], &["lancer"]] {
         assert_eq!(code(mots), Code::CommandeMalFormee, "{mots:?}");

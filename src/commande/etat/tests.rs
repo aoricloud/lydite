@@ -8,6 +8,8 @@ use crate::essais::{MAINTENANT, V1, lacher, ouverture};
 use std::env;
 use std::fs;
 
+mod json;
+
 const V2: &str = "1761901200000_42_0";
 
 fn debut(vague: &str, main: usize, tentative: usize) -> Evenement {
