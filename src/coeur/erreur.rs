@@ -22,7 +22,7 @@
 //! donc pas.
 //!
 //! L'énumération ne tient que les codes que le programme construit : 1001, 1002, 1005, 1006, 1009 et 1010 du bloc
-//! 1000, 6001 à 6038 du bloc 6000, 7001 à 7022 du bloc 7000, 8001 à 8013 du bloc 8000. Les autres lignes du
+//! 1000, 6001 à 6040 du bloc 6000, 7001 à 7022 du bloc 7000, 8001 à 8013 du bloc 8000. Les autres lignes du
 //! bloc 1000 de passerelle (1003, 1004, 1007, 1008 et 1011) n'y sont pas ; `tests::copie_du_bloc_1000` en garde la
 //! copie entière, sous `#[cfg(test)]` comme `Code::TOUS` : chaque code de 1000 à 5999 et de 9000 à 9999 en est une
 //! ligne, et ceux de ce dépôt vivent dans 6000 à 8999.
@@ -222,6 +222,11 @@ codes! {
         "A plan written from a report is launched only under a profile that requires the wall.";
     RapportRefuse = 6038, "lancer.rapport_refuse",
         "A hermes-security report is read strictly, and a plan is written only for a finding it keeps.";
+    ReferenceRefusee = 6039, "lancer.reference_refusee",
+        "A rehearsal's reference is a commit that descends from the base, and each file it changes is one a task may \
+         write.";
+    CompilationPartagee = 6040, "lancer.compilation_partagee",
+        "A rehearsal does not play while a cargo variable sends every sandbox's build to one folder.";
     // --- 7000 : vague ---
     VagueBacImpossible = 7001, "vague.bac_impossible",
         "Each task has its own worktree, which git creates just before its hand; a task without a worktree is \

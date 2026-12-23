@@ -138,6 +138,7 @@ From Claude Code or a shell, the steps are the same, with the commands:
 ```bash
 lydite launch <profile> --issue 15 --split --verify "<proof>" --pr main
 lydite launch <profile> --plan <file> --pr main
+lydite rehearse <profile> --plan <file> --reference <commit>
 lydite status
 lydite lessons <repository folder>
 lydite findings <report>
@@ -146,7 +147,9 @@ lydite findings <report> --plan <id> --verify "<proof>"
 
 `lydite findings <report>` prints the list of findings Lydite can take and the ones it sets aside; with `--plan <id>
 --verify "<proof>"` it prints one plan on its standard output and starts nothing. `lydite plan <file>` checks a plan
-without running anything. `lydite lessons <repository folder>` checks the lessons of
+without running anything. `lydite rehearse` plays a plan without any hand: the files of a commit the user gives stand for
+their work. It starts no Claude Code, but it runs the plan's proofs, for minutes or more. Run it only when the user names
+that commit, and relay its last line and its exit code. `lydite lessons <repository folder>` checks the lessons of
 a repository and prints nothing when all are right. Accepting a profile, and merging, stay with the human.
 
 `lydite lessons` checks the lessons and does not show them. To read them, open the `.agents/skills/<name>/SKILL.md`
@@ -167,6 +170,7 @@ The exit codes, command by command:
 
 - `lydite launch`: 0 if every task was taken, its proof replayed green and, with `--pr`, the CI green; 1 otherwise; 2
   if Lydite refused and nothing started.
+- `lydite rehearse`: 0 if every task passes and the branch ends on the reference; 1 otherwise; 2 if Lydite refused.
 - `lydite status`: 0 if the last wave was carried through and green, or there is none; 1 if it is running or red; 2 if
   the thread cannot be read or a seal is broken; 3 if the launch was interrupted (it was killed after it opened its
   wave: its last wave has no closing line and no launch holds the folder), and what it counted is partial. For a

@@ -1238,7 +1238,7 @@ fn partage<'t>(une: &'t Tache, autre: &'t Tache) -> Option<&'t str> {
 
 /// Un ordre topologique du plan : les dépendances d'abord, puis l'ordre du fichier. Parmi les tâches dont toutes les
 /// dépendances sont placées, la première du fichier vient d'abord. Le plan est sans cycle (`cycle`) : toutes y sont.
-fn topologique(dependances: &[Vec<usize>]) -> Vec<usize> {
+pub(crate) fn topologique(dependances: &[Vec<usize>]) -> Vec<usize> {
     let mut restantes: Vec<usize> = dependances.iter().map(Vec::len).collect();
     let mut suivantes = vec![Vec::new(); dependances.len()];
     for (tache, siennes) in dependances.iter().enumerate() {

@@ -27,6 +27,8 @@
 //! Kraken pose dans le bac de sa main avant qu'elle parte (le `DIFF.lydite` du relecteur), le découpage dont elle joue
 //! le plan, la vague qu'elle corrige, et celle que relit son relecteur.
 
+pub(crate) mod epreuve;
+
 use std::collections::HashMap;
 use std::iter;
 use std::mem;

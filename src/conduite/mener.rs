@@ -83,6 +83,17 @@ pub(crate) struct Lieu<'a> {
 /// preuves prêtées qui l'appellent par son nom échoueraient. S'il ne se résout pas, rien n'est prêté de plus, et ce
 /// n'est pas un refus.
 pub(crate) fn preparer(profil: &str, depot: Option<&Path>) -> Result<(Profil, PathBuf, PathBuf), Refus> {
+    preparer_pour(true, profil, depot)
+}
+
+/// [`preparer`] pour l'épreuve d'un plan, qui ne lance aucune main : l'étape 8 en moins, la clé du fournisseur ne se
+/// lit pas, et son absence n'est pas un refus.
+pub(crate) fn preparer_sans_main(profil: &str, depot: Option<&Path>) -> Result<(Profil, PathBuf, PathBuf), Refus> {
+    preparer_pour(false, profil, depot)
+}
+
+/// Les étapes de [`preparer`], la huitième pour des `mains` seulement.
+fn preparer_pour(mains: bool, profil: &str, depot: Option<&Path>) -> Result<(Profil, PathBuf, PathBuf), Refus> {
     let config = env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
     let gh = dossier_de_gh(|nom| env::var_os(nom));
     let lydite = env::current_exe().and_then(fs::canonicalize).ok();
@@ -95,7 +106,9 @@ pub(crate) fn preparer(profil: &str, depot: Option<&Path>) -> Result<(Profil, Pa
         env::home_dir().as_deref(),
         lydite,
     )?;
-    profil.fournir(|variable| env::var_os(variable))?;
+    if mains {
+        profil.fournir(|variable| env::var_os(variable))?;
+    }
     if let Some(srt) = env::var_os("LYDITE_SRT") {
         profil.avec_srt(srt);
     }
