@@ -25,6 +25,7 @@
 
 use std::env;
 use std::ffi::OsString;
+use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -39,8 +40,9 @@ use crate::coeur::lecons;
 use crate::coeur::plan;
 use crate::coeur::plan::Plan;
 use crate::coeur::remarques;
+use crate::conduite::lancer::epreuve::{Epreuve, compilation_a_soi};
 use crate::conduite::lancer::{Liens, Posee, base_du_depot};
-use crate::conduite::mener::{Lieu, decouper_cmd, exiger_le_mur_du_rapport, mener_sur, preparer};
+use crate::conduite::mener::{Lieu, decouper_cmd, exiger_le_mur_du_rapport, mener_sur, preparer, preparer_sans_main};
 use crate::conduite::publication;
 use crate::conduite::relecture;
 use crate::conduite::relecture::Origine;
@@ -97,6 +99,9 @@ fn executer() -> Result<ExitCode, Refus> {
             exiger_le_mur_du_rapport(&plan, &profil, &nom)?;
             (profil, depot, dossier, plan, pr, None, Some(empreinte), posees)
         }
+        Commande::Epreuve { profil, plan, depot, reference } => {
+            return epreuve_cmd(&profil, &plan, depot.as_deref(), &reference);
+        }
         Commande::Accepter(nom) => return accepter_cmd(&nom),
         Commande::Profil(nom) => return profil_cmd(&nom),
         Commande::Doctor(nom) => return doctor::doctor_cmd(nom.as_deref()),
@@ -141,6 +146,25 @@ fn executer() -> Result<ExitCode, Refus> {
         eprintln!("{ecart}");
     }
     mener_sur(&lieu, &plan, &proposition.base, liens, Some(&proposition), Origine::Plan)
+}
+
+/// `lydite rehearse` : le refus d'une compilation partagée (6040), avant toute lecture ; ceux de `launch --plan`, sauf
+/// celui de la clé du fournisseur, qu'aucune main ne demande ; puis l'épreuve, dite sur stdout. Le code est 0 si chaque
+/// tâche passe et que la branche finit sur la référence, 1 sinon.
+fn epreuve_cmd(nom: &str, fichier: &Path, depot: Option<&Path>, reference: &str) -> Result<ExitCode, Refus> {
+    compilation_a_soi()?;
+    let (profil, depot, dossier) = preparer_sans_main(nom, depot)?;
+    let (plan, _, empreinte, poses) = lire_plan(fichier, plan::Mode::Main)?;
+    exiger_le_mur_du_rapport(&plan, &profil, nom)?;
+    let base = base_du_depot(&depot)?;
+    // Une sortie fermée (`| head`) n'arrête pas l'épreuve, qui doit encore retirer ce qu'elle a posé.
+    let mut dire = |ligne: &str| {
+        let _ = writeln!(std::io::stdout(), "{ligne}");
+    };
+    dire(&format!("plan {} (sha256 {empreinte}) · profile {nom}", fichier.display()));
+    let (depot, dossier, profil, plan, poses, base) = (&depot, &dossier, &profil, &plan, &poses, &base);
+    let passe = Epreuve { depot, dossier, profil, plan, poses, base, reference }.jouer(&mut dire)?;
+    Ok(if passe { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 /// Les fichiers qu'un plan pose, au plus.

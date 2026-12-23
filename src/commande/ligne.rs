@@ -18,6 +18,7 @@ const USAGE: &str = concat!(
     " [--pr <branch>]",
     " or lydite launch <profile> --issue <n> --split --verify \"<proof>\" [--dry-run] [--repo <path>]",
     " [--pr <branch>]",
+    " or lydite rehearse <profile> --plan <file> --reference <commit> [--repo <path>]",
     " or lydite plan [--split] <file>",
     " or lydite remarks <file>",
     " or lydite findings <report> [--plan <id> --verify \"<proof>\"]",
@@ -59,6 +60,9 @@ const DRAPEAUX_SANS_VALEUR: [&str; 2] = ["--split", "--dry-run"];
 /// Les drapeaux de `launch --plan`, chacun une fois avec sa valeur : les seuls qui vont avec lui.
 const DRAPEAUX_PLAN: [&str; 3] = ["--plan", "--repo", "--pr"];
 
+/// Les drapeaux de `rehearse`, chacun une fois avec sa valeur.
+const DRAPEAUX_EPREUVE: [&str; 3] = ["--plan", "--reference", "--repo"];
+
 /// Le mot anglais d'un mot que l'humain a écrit : lui-même s'il est déjà anglais, ou n'a pas de double.
 fn anglais<'a>(mot: &'a str, alias: &[(&str, &'static str)]) -> &'a str {
     alias.iter().find(|(francais, _)| *francais == mot).map_or(mot, |(_, anglais)| *anglais)
@@ -86,6 +90,8 @@ pub(crate) enum Commande {
     /// La vague d'un plan. Les deux chemins gardent leur `OsString` ; `pr` est la branche du distant que `--pr` nomme,
     /// base de la PR de la vague.
     Plan { profil: String, plan: PathBuf, depot: Option<PathBuf>, pr: Option<String> },
+    /// `rehearse` : l'épreuve d'un plan, sans main. `reference` nomme le commit qui tient lieu du travail des mains.
+    Epreuve { profil: String, plan: PathBuf, depot: Option<PathBuf>, reference: String },
     /// Le nom du profil dont le fichier s'accepte.
     Accepter(String),
     /// Le nom du profil que `lydite profil` dit, en lecture seule.
@@ -314,6 +320,7 @@ pub(crate) fn options(args: &[OsString]) -> Result<Commande, Refus> {
         (Some("launch"), reste) if contient(reste, "--plan") => options_plan(reste),
         (Some("launch"), reste) if contient(reste, "--pr") && !contient(reste, "--split") => Err(pr_hors_de_sa_place()),
         (Some("launch"), reste) => options_lancer(reste),
+        (Some("rehearse"), reste) => options_epreuve(reste),
         _ => Err(refus_de_ligne(Code::CommandeInconnue, format!("{} is not a command", mot(commande)))),
     }
 }
@@ -379,6 +386,41 @@ fn options_plan(args: &[OsString]) -> Result<Commande, Refus> {
         return Err(mal_formee("`launch --plan`: `--plan <file>` is missing".into()));
     };
     Ok(Commande::Plan { profil, plan, depot, pr })
+}
+
+/// Lit ce qui suit `rehearse` : le profil, premier mot et pas un drapeau, puis `--plan <fichier>`,
+/// `--reference <commit>` et `--repo <chemin>`, chacun une fois avec sa valeur, dans l'ordre qu'on veut. Un chemin
+/// garde son `OsString`, et une valeur n'est jamais l'un des trois drapeaux. Tout autre mot est le refus 1006, qui le
+/// nomme.
+fn options_epreuve(args: &[OsString]) -> Result<Commande, Refus> {
+    let mal_formee = |vu: &str| refus_de_ligne(Code::CommandeMalFormee, format!("`rehearse`: {vu}"));
+    let drapeau = |arg: &OsStr| DRAPEAUX_EPREUVE.into_iter().find(|nom| drapeau_anglais(arg) == Some(*nom));
+    let (profil, reste) = match args {
+        [profil, reste @ ..] if !profil.to_string_lossy().starts_with('-') => (texte(profil, "the profile")?, reste),
+        _ => return Err(mal_formee("the profile is missing")),
+    };
+    let mut vus: Vec<(&str, &OsString)> = Vec::new();
+    for paire in reste.chunks(2) {
+        let Some(nom) = drapeau(&paire[0]) else {
+            let vu = mot(&paire[0]);
+            return Err(mal_formee(&format!(
+                "only --plan, --reference and --repo go after the profile, and {vu} is not one of them"
+            )));
+        };
+        if vus.iter().any(|(deja, _)| *deja == nom) {
+            return Err(mal_formee(&format!("flag repeated: {nom}")));
+        }
+        let Some(valeur) = paire.get(1).filter(|valeur| drapeau(valeur).is_none()) else {
+            return Err(mal_formee(&format!("flag without a value: {nom}")));
+        };
+        vus.push((nom, valeur));
+    }
+    let valeur = |nom: &str| vus.iter().find(|(vu, _)| *vu == nom).map(|(_, valeur)| *valeur);
+    let (Some(plan), Some(reference)) = (valeur("--plan"), valeur("--reference")) else {
+        return Err(mal_formee("it wants --plan <file> and --reference <commit>"));
+    };
+    let reference = texte(reference, "the reference")?;
+    Ok(Commande::Epreuve { profil, plan: plan.into(), depot: valeur("--repo").map(PathBuf::from), reference })
 }
 
 /// La branche que `--pr` nomme : un texte UTF-8 qui ne commence pas par `-`, car git la lirait comme une option.

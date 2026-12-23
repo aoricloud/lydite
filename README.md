@@ -568,6 +568,7 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 | `lydite memory` | prints an index of the thread, one line per line the reader took from it; read-only (see [Memory](#memory-read-only)) | 0; 2 if a seal is broken or the thread is refused |
 | `lydite memory recall <address>` | prints that exact line of the thread; read-only | 0; 2 if a seal is broken, or if the address is refused (6034, 6035) |
 | `lydite plan [--split] <file>` | reads a plan as `launch` would, and runs nothing | 0 |
+| `lydite rehearse <profile> --plan <file> --reference <commit>` *(not in 0.5.2)* | plays the wave of a plan without any hand, with the files of a commit in place of their work (see [Rehearsing a plan](#rehearsing-a-plan)) | 0 if every task passes and each file the reference changes ends on the branch as it is in the reference; 1 otherwise |
 | `lydite remarks <file>` | reads a reviewer's remarks file | 0 |
 | `lydite lessons <folder>` | reads a repository's lessons | 0 |
 | `lydite findings <report> [--plan <id> --verify "<proof>"]` | reads a hermes-security findings export, and prints the list of the findings it keeps and the ones it sets aside, or, with `--plan` and `--verify`, the plan of one kept finding; it runs nothing | 0 |
@@ -675,6 +676,44 @@ The task key `red : <file>` (repeatable) or `red : declared` asks for the test f
 The repeatable task key `place : <file> : <sha256>` makes Lydite place the file itself, before the task's hand: it takes the bytes from the same path under the folder `<plan file>.files/` next to the plan (a regular file, never a symbolic link, 4 MiB at most, 64 files at most in a plan, whose SHA-256 is the one written), writes them as they are into the task's sandbox before each attempt, the retry included, with no line-ending conversion and no repository filter, and keeps the file as a `sha256` pin. When the task has `fichiers`, the file must be covered by them; it must lie outside `.github/`, `.git`, `.claude` and `.agents/skills/`. Refused (6036): a missing file, a link, a file that is too big or whose hash differs, too many files in the plan, and a path where the base commit keeps a symbolic link, a folder, a submodule or a file over 64 MiB, before any sandbox or thread; an ordinary file already at that path is replaced, and the diff shows it. Lydite writes git's object as it is (`--no-filters`), but the target repository's `text`, `eol` and `filter` attributes still apply to the working copy and to the freeze, so a file placed under such an attribute may not keep its bytes and may turn its task red; place files that these attributes do not touch. A plan split by a hand never carries `place`; a plan without this key does not change.
 
 The header key `report : <scan id> <finding id>` says that a plan was born of a hermes-security report (`lydite findings --plan` writes it). Its form is `scan_` and 24 lowercase hexadecimal digits, one space, then `hsf_` or `cand_` and 24 lowercase hexadecimal digits, and nothing else. A plan with a `report` line is refused (6018) when the value has another form, when it is a plan split by a hand, when it carries a `place` line (a plan born of a report never makes Lydite write a file), or when a task has no `red` line (the test first is required) or no `critique : oui` line (the review reads the whole diff or none of it, and a wave born of a report is never left unreviewed); a blank value is refused too (6021). At launch it is refused (6037) under any profile that does not require the wall. When a hand ends on `IMPOSSIBLE: not proved: <reason>` (`IMPOSSIBLE` in capitals, on its last non-empty line; only `not proved:` ignores letter case), the Receipt of the pull request says `Not proved (declared): <n> of <m> tasks` (only when `<n>` is not zero) and `lydite status` says `Not proved (declared): <n>`, the hand's own word, which Lydite does not check. A plan without this key does not change.
+
+### Rehearsing a plan
+
+*(not in 0.5.2)* `lydite rehearse <profile> --plan <file> --reference <commit> [--repo <path>]` plays the wave of a
+plan without any hand, to check the plan before you spend on it. You give a commit that holds the finished work, the
+reference. In place of each hand, Lydite lays the files that this commit changes and that the task may write (a task
+without `fichiers` takes only those that no other task covers). The rest is what a wave plays: the placed files, the
+formatting command, the proof under the profile's wall and delay, the checks of the plan, the merge, and the plan's
+proof after each merge. A task's own proof is also played before its work is laid (under `red : <file>`, with that file
+only): it should be red there. One that is already green is reported, and does not fail the rehearsal, except under
+`red : <file>`. `red : declared` is not played, because only a hand names its test file. No Claude Code starts, no
+provider key is read and nothing is written to the thread. The sandboxes and the branch are removed at the end; a
+rehearsal that is killed leaves them.
+
+The reference is a commit on top of the base that holds the work of every task. The base is the `HEAD` of `--repo` (by
+default, of the current folder). A wave with `--pr <branch>` starts from that branch on `origin` instead: check out that
+same commit before you rehearse. To make the reference:
+
+1. Work in a separate clone, and give it to the command with `--repo <clone>`: a hand of the real wave can read the git
+   objects of its own repository, and would find the answer there.
+2. Copy the finished work over the base, commit it, then go back to the base (`git checkout --detach <base>`).
+3. When several tasks may write one file, commit their work one after the other instead, in the order the tasks are
+   played (the plan's, each after the tasks it depends on), each commit titled by the task's id alone, and give the last
+   commit. The last of these tasks takes the final state of the file. These tasks need their `fichiers`: when several tasks without them could write a file of the
+   reference, the rehearsal is refused (6039), because one could pass thanks to the work of another.
+
+When a plan asks for tests of code that does not exist yet, its own rehearsal does not show those tests red. Rehearse a
+second plan of one task: its base is the reference of the first plan, and its reference adds the code. The task has its
+own `preuve` line, which runs the tests with their feature on; the `preuve` of the plan is one that is green on the base.
+The proof of the task should be red before it and green after it. It is the red of the whole proof, not of each test: read
+the lines shown under it, and the last line, which names a proof that was already green.
+
+A green rehearsal says that the plan can pass, not that a hand will do the work. The tasks are played one at a time, in
+the order of the plan, each after the tasks it depends on: a missing `depend` can go unseen.
+
+A rehearsal does not start (6040) while `CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR` or `CARGO_BUILD_BUILD_DIR` is set,
+because sandboxes that build in one folder can take each other's binaries. It does not see such a folder in a cargo
+configuration file or in the proof.
 
 ### Lessons
 
