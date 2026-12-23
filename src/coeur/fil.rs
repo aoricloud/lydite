@@ -157,8 +157,8 @@
 //!   la liste des fichiers du test. `empreintes` est une liste d'épingles, un élément `<fichier> <empreinte>` par ligne
 //!   comme dans `main.rouge`, celles de `place` comprises (la chaîne vide sans épingle) ; `proteges`, une liste, les
 //!   chemins protégés du profil, `.agents/skills/` compris. `foi` vaut toujours `declare` : c'est ce que le plan et le
-//!   profil demandent, pas ce que la main fait. Type neuf, il ne change pas `v`. Le rejeu n'en retient rien : elle
-//!   n'ouvre ni vague ni main.
+//!   profil demandent, pas ce que la main fait. Type neuf, il ne change pas `v`. Au rejeu, elle garnit une main que son
+//!   `vague.tache` a nommée, et n'ouvre ni vague ni main.
 //! - `main.bail {vague, main, tentative, echeance}` : le bail de la tentative, juste avant son `main.debut`, copies
 //!   comprises. `echeance` est l'instant où il expire, écrit et lu comme `instant`.
 //! - `main.perimee {vague, main, tentative, couleur, foi, texte, verif}` : le résultat d'une tentative expirée, que
@@ -1688,6 +1688,19 @@ pub(crate) struct Vague {
     pub(crate) issue: Option<u64>,
     /// `vague.rapport` : le scan et le constat du rapport dont son plan est né, le dernier noté, `None` sans note.
     pub(crate) rapport: Option<(String, String)>,
+    /// `main.consigne` : le rôle de ses mains, le dernier noté, `None` sans note (un fil d'avant ce type).
+    pub(crate) role: Option<Role>,
+    /// `forge.refus` : le premier, tel que la note le porte ; `Forge::refus` en est le texte en clair.
+    pub(crate) refus_de_forge: Option<Issue>,
+    /// Les instants de sa première et de sa dernière note, vides tant que [`dater`] ne les a pas posés.
+    pub(crate) instants: (String, String),
+}
+
+impl Vague {
+    /// Cette tentative, si une ligne l'a ouverte : une consigne, un usage ou un rouge n'en ajoute pas au rejeu.
+    fn tentative(&mut self, main: usize, tentative: usize) -> Option<&mut Tentative> {
+        self.mains.get_mut(&main)?.tentatives.get_mut(&tentative)
+    }
 }
 
 /// Ce qu'une relecture a rendu, tel que le rejeu le garde : la vague relue, le nombre de remarques et celui des
@@ -1727,6 +1740,8 @@ pub(crate) struct Pr {
     pub(crate) numero: u64,
     pub(crate) url: String,
     pub(crate) branche: String,
+    /// Le commit que porte la branche.
+    pub(crate) sha: String,
 }
 
 /// Une main rejouée : ses tentatives par numéro, et son verdict avec sa foi, `None` tant qu'elle n'en a pas. Une tâche
@@ -1747,6 +1762,12 @@ pub(crate) struct Main {
     pub(crate) gel: Option<String>,
     /// `main.coupure` : le statut de l'API de chaque tentative qui a fini sur une coupure, par numéro de tentative.
     pub(crate) coupures: BTreeMap<usize, u16>,
+    /// `vague.tache` : la preuve et l'objectif de sa tâche, `None` pour une copie.
+    pub(crate) demande: Option<(String, String)>,
+    /// `vague.fiche` : l'événement même, `None` pour une copie et dans un fil d'avant ce type.
+    pub(crate) fiche: Option<Evenement>,
+    /// `vague.fusion` : la tête de la branche après sa dernière fusion.
+    pub(crate) fusion: Option<String>,
 }
 
 /// Ce que Kraken a décidé d'une tâche de plan : l'assembler dans la branche de la vague (`vague.fusion`), ou la refuser
@@ -1781,6 +1802,16 @@ pub(crate) struct Tentative {
     pub(crate) mur: Option<Mur>,
     pub(crate) mur_actif: Option<bool>,
     pub(crate) fournisseur: Option<String>,
+    /// Le modèle et l'effort de son `main.lancement`.
+    pub(crate) modele: Option<String>,
+    pub(crate) effort: Option<String>,
+    /// Les fichiers de test de son `main.rouge`, chacun avec son empreinte.
+    pub(crate) rouges: Vec<String>,
+    /// La base et les micro-dollars de chacun de ses `main.usage`.
+    pub(crate) usages: Vec<(Base, u64)>,
+    /// Les instants de son `main.debut` et de la fin que le rejeu a prise ; [`dater`] les pose.
+    pub(crate) debut: Option<String>,
+    pub(crate) fin: Option<String>,
 }
 
 /// L'état que racontent les événements, sans rien lire ni écrire : les vagues dans l'ordre où le fil les nomme pour
@@ -1791,15 +1822,19 @@ pub(crate) struct Tentative {
 /// le premier `forge.refus` de chaque vague, puis le lien d'une relance à la vague qu'elle relance. Des notes de
 /// découpage, de relecture et de correction, le dernier fait de chaque sorte compte : le plan pris par un découpage,
 /// le découpage qu'une vague joue, ce qu'une relecture a rendu, la vague qu'une correction corrige, celle qu'un
-/// relecteur relit, le fournisseur d'une tentative. Le rejeu ne garde que ce que `lydite etat` lit, le reste (le sha
-/// d'une fusion, la sortie de sa preuve, les résultats périmés, ce que la forge pousse et range, le texte d'un plan
-/// et celui des remarques) vit au fil.
+/// relecteur relit, le fournisseur d'une tentative. Le rejeu ne garde pas tout : la sortie de la preuve d'une
+/// fusion, les résultats périmés, ce que la forge pousse et range, le texte d'un plan et les remarques d'une relecture
+/// ne vivent qu'au fil.
 pub(crate) fn etat(evenements: &[Evenement]) -> Vec<Vague> {
     let mut vagues: Vec<Vague> = Vec::new();
     for evenement in evenements {
         let id = evenement.vague();
-        // Rien de ce que l'état du fil retient ne vient d'une fiche : elle n'ouvre ni vague ni main.
-        if matches!(evenement, Evenement::Fiche { .. }) {
+        // La fiche garnit une main que le fil a déjà nommée : elle n'ouvre ni vague ni main.
+        if let Evenement::Fiche { main, .. } = evenement {
+            let vague = vagues.iter_mut().find(|vague| vague.id == id);
+            if let Some(main) = vague.and_then(|vague| vague.mains.get_mut(main)) {
+                main.fiche = Some(evenement.clone());
+            }
             continue;
         }
         let i = vagues.iter().position(|vague| vague.id == id).unwrap_or_else(|| {
@@ -1831,8 +1866,10 @@ pub(crate) fn etat(evenements: &[Evenement]) -> Vec<Vague> {
             Evenement::Assemblage { branche, preuve, .. } => {
                 vague.assemblage = Some((branche.clone(), preuve.clone()));
             }
-            Evenement::Tache { main, id: tache, depend, .. } => {
-                vague.mains.entry(*main).or_default().tache = Some((tache.clone(), depend.clone()));
+            Evenement::Tache { main, id: tache, depend, preuve, objectif, .. } => {
+                let main = vague.mains.entry(*main).or_default();
+                main.tache = Some((tache.clone(), depend.clone()));
+                main.demande = Some((preuve.clone(), objectif.clone()));
             }
             Evenement::Bail { main, tentative, echeance, .. } => {
                 vague.mains.entry(*main).or_default().echeances.insert(*tentative, a_la_milliseconde(echeance));
@@ -1840,9 +1877,9 @@ pub(crate) fn etat(evenements: &[Evenement]) -> Vec<Vague> {
             Evenement::Debut { main, tentative, .. } => {
                 vague.mains.entry(*main).or_default().tentatives.insert(*tentative, Tentative::default());
             }
-            Evenement::Lancement { main, tentative, mur, .. } => {
+            Evenement::Lancement { main, tentative, mur, modele, effort, .. } => {
                 let lancee = vague.mains.entry(*main).or_default().tentatives.entry(*tentative).or_default();
-                lancee.mur = Some(*mur);
+                (lancee.mur, lancee.modele, lancee.effort) = (Some(*mur), Some(modele.clone()), effort.clone());
             }
             Evenement::Constat { main, tentative, mur_actif, .. } => {
                 let lue = vague.mains.entry(*main).or_default().tentatives.entry(*tentative).or_default();
@@ -1862,21 +1899,26 @@ pub(crate) fn etat(evenements: &[Evenement]) -> Vec<Vague> {
                     main.verdict = Some((*verdict, *foi));
                 }
             }
-            Evenement::Fusion { main, .. } => {
-                vague.mains.entry(*main).or_default().issue = Some(Issue::Assemblee);
+            Evenement::Fusion { main, sha, .. } => {
+                let main = vague.mains.entry(*main).or_default();
+                (main.issue, main.fusion) = (Some(Issue::Assemblee), Some(sha.clone()));
             }
             Evenement::Gel { main, sha, .. } => {
                 vague.mains.entry(*main).or_default().gel = Some(sha.clone());
             }
             Evenement::Empreintes { .. } => {} // une note de Kraken, que le reçu lit dans les notes
-            Evenement::Rouge { .. } => {}      // une note de Kraken, que l'état du fil ne retient pas
+            Evenement::Rouge { main, tentative, fichiers, .. } => {
+                if let Some(rougie) = vague.tentative(*main, *tentative) {
+                    rougie.rouges.clone_from(fichiers);
+                }
+            }
             Evenement::Refus { main, code, regle, preuve, correction, .. } => {
                 let (regle, preuve, correction) = (regle.clone(), preuve.clone(), correction.clone());
                 vague.mains.entry(*main).or_default().issue =
                     Some(Issue::Refusee { code: *code, regle, preuve, correction });
             }
-            Evenement::Pr { branche, numero, url, foi: Foi::Constate, .. } => {
-                let pr = Pr { numero: *numero, url: url.clone(), branche: branche.clone() };
+            Evenement::Pr { branche, sha, numero, url, foi: Foi::Constate, .. } => {
+                let pr = Pr { numero: *numero, url: url.clone(), branche: branche.clone(), sha: sha.clone() };
                 vague.forge.get_or_insert_default().pr = Some(pr);
             }
             Evenement::Ci { couleur, foi: Foi::Constate, .. } => {
@@ -1886,6 +1928,8 @@ pub(crate) fn etat(evenements: &[Evenement]) -> Vec<Vague> {
             Evenement::RefusForge { code, regle, preuve, correction, .. } => {
                 let forge = vague.forge.get_or_insert_default();
                 forge.refus.get_or_insert_with(|| refus_en_clair(*code, regle, preuve, correction));
+                let (regle, preuve, correction) = (regle.clone(), preuve.clone(), correction.clone());
+                vague.refus_de_forge.get_or_insert(Issue::Refusee { code: *code, regle, preuve, correction });
             }
             Evenement::Poussee { .. } | Evenement::Rangement { .. } => {
                 vague.forge.get_or_insert_default();
@@ -1905,8 +1949,12 @@ pub(crate) fn etat(evenements: &[Evenement]) -> Vec<Vague> {
             Evenement::Coupure { main, tentative, statut, .. } => {
                 vague.mains.entry(*main).or_default().coupures.insert(*tentative, *statut);
             }
-            Evenement::Consigne { .. } => {} // la consigne vit au fil, `lydite etat` n'en dit rien
-            Evenement::Usage { .. } => {}    // l'usage se lit au fil (le quota du jour), `lydite etat` n'en dit rien
+            Evenement::Consigne { role, .. } => vague.role = Some(*role),
+            Evenement::Usage { main, tentative, base, micro_dollars, .. } => {
+                if let Some(menee) = vague.tentative(*main, *tentative) {
+                    menee.usages.push((*base, *micro_dollars));
+                }
+            }
         }
     }
     // Une relance nomme, dans son `forge.pr`, la branche d'assemblage d'une autre vague : la vague qu'elle relance.
@@ -1927,6 +1975,36 @@ pub(crate) fn porter_issues(vagues: &mut [Vague], issues: &[IssueVague]) {
     for IssueVague { vague: id, issue } in issues {
         if let Some(vague) = vagues.iter_mut().find(|vague| vague.id == *id) {
             vague.issue = Some(*issue);
+        }
+    }
+}
+
+/// Porte les instants des notes, rangés à la milliseconde, sur les vagues que [`etat`] en a rejouées : ceux de la
+/// première et de la dernière note de chacune, du début de chaque tentative, et de la fin que le rejeu a prise.
+pub(crate) fn dater(vagues: &mut [Vague], notes: &[Note]) {
+    for Note { instant, evenement, .. } in notes {
+        let Some(vague) = vagues.iter_mut().find(|vague| vague.id == evenement.vague()) else { continue };
+        let instant = a_la_milliseconde(instant);
+        if vague.instants.0.is_empty() {
+            vague.instants.0.clone_from(&instant);
+        }
+        vague.instants.1.clone_from(&instant);
+        match evenement {
+            Evenement::Debut { main, tentative, .. } => {
+                if let Some(jouee) = vague.tentative(*main, *tentative) {
+                    jouee.debut = Some(instant);
+                }
+            }
+            // La fin prise est celle dont le rejeu garde le résultat : une autre, après un refus 7004, ne date rien.
+            Evenement::Fin { main, tentative, couleur, foi, texte, verif, .. } => {
+                let prise = vague.tentative(*main, *tentative).filter(|jouee| {
+                    jouee.couleur == Some((*couleur, *foi)) && jouee.texte == *texte && jouee.verif == *verif
+                });
+                if let Some(jouee) = prise {
+                    jouee.fin = Some(instant);
+                }
+            }
+            _ => {}
         }
     }
 }

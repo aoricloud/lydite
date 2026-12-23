@@ -1776,7 +1776,7 @@ fn un_fil_d_avant_m2_se_rejoue_a_l_identique() {
         tentatives.map(|tentative| (tentative.mur, tentative.mur_actif)).collect()
     };
     assert!(!murs(&vagues).is_empty() && murs(&vagues).iter().all(|mur| *mur == (None, None)));
-    // Le même fil avec, après chaque début, son lancement et son constat : les mêmes vagues, au mur près.
+    // Le même fil avec, après chaque début, son lancement et son constat : les mêmes vagues, au mur et au modèle près.
     let mut avec = Vec::new();
     for evenement in &avant {
         avec.push(evenement.clone());
@@ -1811,7 +1811,7 @@ fn un_fil_d_avant_m2_se_rejoue_a_l_identique() {
     let tentatives =
         apres.iter_mut().flat_map(|vague| vague.mains.values_mut()).flat_map(|main| main.tentatives.values_mut());
     for tentative in tentatives {
-        (tentative.mur, tentative.mur_actif) = (None, None);
+        (tentative.mur, tentative.mur_actif, tentative.modele) = (None, None, None);
     }
     assert_eq!(apres, vagues);
     // Un Kraken d'avant M2 ne connaît pas ces deux types : il les ignore, et leur `seq` compte dans leur séance.
@@ -2980,7 +2980,12 @@ fn au_rejeu_la_forge_ne_garde_que_le_constate() {
     assert_eq!(de("b").forge, None, "déclarées, la PR et la CI ne comptent pas");
     assert_eq!(de("c").forge, Some(Forge::default()), "une poussée dit seulement que la forge a agi");
     assert_eq!(de("d").forge, Some(Forge::default()), "un rangement aussi");
-    let pr_de_e = Pr { numero: 13, url: "https://github.com/exemple/depot/pull/13".into(), branche: branche_de("e") };
+    let pr_de_e = Pr {
+        numero: 13,
+        url: "https://github.com/exemple/depot/pull/13".into(),
+        branche: branche_de("e"),
+        sha: sha.into(),
+    };
     let premier_refus = refus_en_clair(8004, "règle 8004", "preuve 8004", "correction 8004");
     let e = Forge { pr: Some(pr_de_e), ci: Some(vert), refus: Some(premier_refus) };
     assert_eq!(de("e").forge, Some(e), "la dernière PR et la dernière CI constatées, le premier refus");

@@ -15,6 +15,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::coeur::texte::a_ecrire;
+
 /// Ce qu'une ligne du fil v2 porte. `Entier` : un entier positif (0 compris), sans signe, sans zéro de tête, sans
 /// décimale ni exposant, qui tient en `u64`.
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +85,26 @@ pub(crate) fn chaine(texte: &str) -> String {
     }
     json.push('"');
     json
+}
+
+/// Une chaîne JSON comme [`chaine`], qu'un terminal montre sans danger : DEL, les contrôles C1 et les marques
+/// bidirectionnelles (`texte::a_ecrire`) s'y écrivent de plus en `\uXXXX`. Décodée, elle rend le même texte.
+pub(crate) fn chaine_visible(texte: &str) -> String {
+    let mut json = String::with_capacity(texte.len() + 2);
+    for c in chaine(texte).chars() {
+        if a_ecrire(c) {
+            json.push_str(&format!(r"\u{:04x}", u32::from(c)));
+        } else {
+            json.push(c);
+        }
+    }
+    json
+}
+
+/// Un objet JSON sur une ligne, ses clés dans l'ordre donné, dont chaque valeur est déjà écrite en JSON.
+pub(crate) fn objet(champs: &[(&str, String)]) -> String {
+    let membres: Vec<String> = champs.iter().map(|(cle, valeur)| format!("{}:{valeur}", chaine(cle))).collect();
+    format!("{{{}}}", membres.join(","))
 }
 
 /// Lit une ligne : un objet JSON, ses valeurs par clé. Une valeur plate se rend `Some` ; toute autre valeur bien

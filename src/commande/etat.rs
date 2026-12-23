@@ -1,10 +1,12 @@
 //! Le rendu de `lydite etat` : la chaîne des vagues montrées, et le code de sortie qu'elle vaut.
 
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use super::memoire::ecrire_d_un_bloc;
 use crate::branchements::dossier::{lire, lire_avec_lancements, sonder};
 use crate::coeur::erreur::Refus;
 use crate::coeur::fil::{
@@ -15,18 +17,35 @@ use crate::coeur::texte;
 use crate::conduite::publication::recu_de;
 use crate::conduite::tentative::IMPOSSIBLE;
 
+mod objet;
+
+/// Ce que `status` et `wait` écrivent : le texte de la dernière vague, ou, sous `--json`, l'objet de tout le fil.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Forme {
+    Texte,
+    Json,
+}
+
 /// `lydite etat` dans ce dossier de Kraken : les écarts du fil sur stderr, un refus chacun, puis la chaîne de la
 /// dernière vague sur stdout (voir `montrees`), vue à l'heure de la lecture. Un fil absent est un fil vide. Le premier
 /// sceau (`vague.sceau`) qui ne tient plus se nomme sur stderr (sa vague, ses octets), et la sortie est 2, comme pour
 /// un fil qu'on ne lit pas, sans l'état. Le sceau montre une ligne changée ou retirée avant lui ; il ne montre ni une
 /// ligne ajoutée après lui, ni un fil réécrit avec des sceaux refaits.
+#[cfg(test)]
 pub(crate) fn etat_dans(dossier: &Path) -> Result<ExitCode, Refus> {
-    etat_ecrivant(dossier, &mut std::io::stdout(), &mut std::io::stderr())
+    etat_en(Forme::Texte, dossier)
+}
+
+/// [`etat_dans`] sous cette forme : sous `Json`, même code, mêmes mots sur stderr, et rien sur stdout quand le code est
+/// 2.
+pub(crate) fn etat_en(forme: Forme, dossier: &Path) -> Result<ExitCode, Refus> {
+    rendre_avec(forme, dossier, false, None, &mut std::io::stdout(), &mut std::io::stderr())
 }
 
 /// [`etat_dans`] avec la sortie et la sortie d'erreur en paramètres, pour que les tests lisent ce qu'elle dit.
+#[cfg(test)]
 pub(crate) fn etat_ecrivant(dossier: &Path, sortie: &mut dyn Write, erreur: &mut dyn Write) -> Result<ExitCode, Refus> {
-    rendre_avec(dossier, false, None, sortie, erreur)
+    rendre_avec(Forme::Texte, dossier, false, None, sortie, erreur)
 }
 
 /// Ce que `lydite attendre` dit sur stderr quand le dossier tenu s'est libéré sans qu'aucune note soit venue.
@@ -48,18 +67,21 @@ pub(crate) const DELAI_D_OUVERTURE: Duration = Duration::from_secs(60);
 /// sortie 2. Si le dossier n'est pas tenu quand elle part, elle laisse `delai` (en pauses de `pause`) à une note pour
 /// venir, au fil ou par le dossier tenu ; sans l'un ni l'autre, elle le dit sur stderr et sort en 2. Tant que le
 /// dossier est tenu, elle ne compte rien : elle attend la fin.
-pub(crate) fn attendre_dans(dossier: &Path, delai: Duration, pause: Duration) -> Result<ExitCode, Refus> {
-    let pauses = delai.as_millis() / pause.as_millis().max(1);
-    attendre_avec(dossier, u32::try_from(pauses).unwrap_or(u32::MAX), &mut || std::thread::sleep(pause))
+pub(crate) fn attendre_dans(forme: Forme, dossier: &Path, delai: Duration, pause: Duration) -> Result<ExitCode, Refus> {
+    let pauses = u32::try_from(delai.as_millis() / pause.as_millis().max(1)).unwrap_or(u32::MAX);
+    let (sortie, erreur) = (&mut std::io::stdout(), &mut std::io::stderr());
+    attendre_en(forme, dossier, pauses, &mut || std::thread::sleep(pause), sortie, erreur)
 }
 
 /// [`attendre_dans`] avec `pauses` sondes de grâce et la `pause` entre deux sondes en paramètre, pour que les tests
 /// n'attendent pas en temps réel.
+#[cfg(test)]
 pub(crate) fn attendre_avec(dossier: &Path, pauses: u32, pause: &mut dyn FnMut()) -> Result<ExitCode, Refus> {
     attendre_ecrivant(dossier, pauses, pause, &mut std::io::stderr())
 }
 
 /// [`attendre_avec`] avec la sortie d'erreur en paramètre, pour que les tests lisent ce qu'elle dit.
+#[cfg(test)]
 pub(crate) fn attendre_ecrivant(
     dossier: &Path,
     pauses: u32,
@@ -70,7 +92,20 @@ pub(crate) fn attendre_ecrivant(
 }
 
 /// [`attendre_ecrivant`] avec de plus la sortie en paramètre, pour que les tests lisent la vague qu'elle dit.
+#[cfg(test)]
 pub(crate) fn attendre_sur(
+    dossier: &Path,
+    pauses: u32,
+    pause: &mut dyn FnMut(),
+    sortie: &mut dyn Write,
+    erreur: &mut dyn Write,
+) -> Result<ExitCode, Refus> {
+    attendre_en(Forme::Texte, dossier, pauses, pause, sortie, erreur)
+}
+
+/// [`attendre_dans`] avec tout en paramètre.
+pub(crate) fn attendre_en(
+    forme: Forme,
     dossier: &Path,
     pauses: u32,
     pause: &mut dyn FnMut(),
@@ -86,10 +121,10 @@ pub(crate) fn attendre_sur(
             continue;
         }
         if lire(dossier)?.notes.len() > avant {
-            return rendre_avec(dossier, true, None, sortie, erreur);
+            return rendre_avec(forme, dossier, true, None, sortie, erreur);
         }
         if vu_tenu {
-            return rendre_avec(dossier, true, Some(avant), sortie, erreur);
+            return rendre_avec(forme, dossier, true, Some(avant), sortie, erreur);
         }
         if restantes == 0 {
             let _ = writeln!(
@@ -120,6 +155,7 @@ impl Relu {
         let evenements: Vec<Evenement> = lecture.notes.iter().map(|note| note.evenement.clone()).collect();
         let mut vagues = etat(&evenements);
         fil::porter_issues(&mut vagues, &issues);
+        fil::dater(&mut vagues, &lecture.notes);
         Ok(Relu { lecture, sceaux, rompu, vagues, lancements })
     }
 
@@ -146,6 +182,7 @@ const LIGNE_INTERROMPUE: &str =
 /// `vague.fin`, et aucun lancement ne tient le dossier. Elle se dit même sans note de plus, l'emporte sur la règle du
 /// sceau de fin, et sort en 3.
 fn rendre_avec(
+    forme: Forme,
     dossier: &Path,
     sceau_exige: bool,
     avant: Option<usize>,
@@ -160,7 +197,9 @@ fn rendre_avec(
         relu = Relu::de(dossier)?;
         interrompue = relu.sans_fin();
     }
-    let Relu { lecture: Lecture { notes, ecarts }, sceaux, rompu, vagues, lancements: _ } = relu;
+    // Sans sa fin, et pas interrompu : un lancement tient le dossier.
+    let court = relu.sans_fin() && !interrompue;
+    let Relu { lecture: Lecture { notes, ecarts }, sceaux, rompu, vagues, lancements } = relu;
     for (_, refus) in &ecarts {
         let _ = writeln!(erreur, "{refus}");
     }
@@ -169,10 +208,20 @@ fn rendre_avec(
         dire_le_sceau_rompu(erreur, &sceau);
         return Ok(ExitCode::from(2));
     }
+    let maintenant = fil::instant(fil::maintenant());
+    let ecrire = |sortie: &mut dyn Write| -> Result<(), Refus> {
+        if forme == Forme::Json {
+            let compte = (sceaux.len(), ecarts.len());
+            let objet = objet::dire(&vagues, &lancements, compte, &maintenant, court);
+            return ecrire_d_un_bloc(sortie, (objet + "\n").as_bytes()).map(drop);
+        }
+        let vide = vagues.is_empty();
+        let dit = if vide { aucune_vague(dossier) } else { rendu_selon(&vagues, &notes, &maintenant, interrompue) };
+        let _ = writeln!(sortie, "{dit}");
+        Ok(())
+    };
     if interrompue {
-        let maintenant = fil::instant(fil::maintenant());
-        let _ = writeln!(sortie, "{}", rendu_selon(&vagues, &notes, &maintenant, true));
-        return Ok(ExitCode::from(3));
+        return ecrire(sortie).map(|()| ExitCode::from(3));
     }
     let montrees = montrees(&vagues);
     let tuee = sceau_exige && sans_sceau_de_fin(&montrees, &sceaux);
@@ -180,9 +229,7 @@ fn rendre_avec(
         let _ = writeln!(erreur, "{SANS_VAGUE}");
         return Ok(ExitCode::from(2));
     }
-    let maintenant = fil::instant(fil::maintenant());
-    let dit = if vagues.is_empty() { aucune_vague(dossier) } else { rendu_selon(&vagues, &notes, &maintenant, false) };
-    let _ = writeln!(sortie, "{dit}");
+    ecrire(sortie)?;
     if tuee {
         let _ = writeln!(
             erreur,
@@ -389,11 +436,7 @@ fn ligne_du_decoupage(decoupage: &Vague, taches: usize, maintenant: &str, interr
 /// sa tâche si la vague a un plan, son état (`etat_de`), puis le mot de son mur et celui de son fournisseur.
 fn lignes_des_mains(vague: &Vague, maintenant: &str, interrompue: bool) -> Vec<String> {
     let plus_grande = vague.mains.last_key_value().map_or(0, |(n, _)| *n);
-    // Une vague à plan : les ids de ses tâches assemblées, de quoi dire ce qu'une tâche attend encore.
-    let assemblees: Option<std::collections::HashSet<&str>> = vague.assemblage.is_some().then(|| {
-        let taches = vague.mains.values().filter(|main| matches!(main.issue, Some(fil::Issue::Assemblee)));
-        taches.filter_map(|main| main.tache.as_ref()).map(|(id, _)| id.as_str()).collect()
-    });
+    let assemblees = assemblees_de(vague);
     let ligne = |n: usize| {
         let main = vague.mains.get(&n);
         let id = main.and_then(|main| main.tache.as_ref()).map_or_else(String::new, |(id, _)| format!(" {id}"));
@@ -401,6 +444,15 @@ fn lignes_des_mains(vague: &Vague, maintenant: &str, interrompue: bool) -> Vec<S
         format!("main-{}-{n}{id} : {etat}{}{}", vague.id, mot_du_mur(main), mot_du_fournisseur(main))
     };
     (1..=vague.n.max(plus_grande)).map(ligne).collect()
+}
+
+/// Une vague à plan : les ids de ses tâches assemblées, de quoi dire ce qu'une tâche attend encore. `None` pour des
+/// copies.
+fn assemblees_de(vague: &Vague) -> Option<HashSet<&str>> {
+    vague.assemblage.is_some().then(|| {
+        let taches = vague.mains.values().filter(|main| matches!(main.issue, Some(fil::Issue::Assemblee)));
+        taches.filter_map(|main| main.tache.as_ref()).map(|(id, _)| id.as_str()).collect()
+    })
 }
 
 /// Le mot du mur de la dernière tentative d'une main, précédé de « · » pour finir sa ligne ; rien sans lancement ni
@@ -437,49 +489,86 @@ fn mot_du_fournisseur(main: Option<&Main>) -> String {
 /// « running » avec sa tentative ; « waiting », de ses dépendances non encore assemblées dans une vague à plan. Une
 /// classée affiche la dernière ligne de son erreur, et un verdict déclaré porte son mot.
 #[cfg(test)]
-fn etat_de(main: Option<&Main>, assemblees: Option<&std::collections::HashSet<&str>>, maintenant: &str) -> String {
+fn etat_de(main: Option<&Main>, assemblees: Option<&HashSet<&str>>, maintenant: &str) -> String {
     etat_selon(main, assemblees, maintenant, false)
 }
 
 /// [`etat_de`], et avec `interrompue` (le lancement est mort sans sa fin) une main qui courrait, ou dont l'échéance est
 /// passée sans nouvelles, s'affiche « interrupted, attempt <n> » : plus aucune main ne court. Les autres états ne
 /// changent pas.
-fn etat_selon(
-    main: Option<&Main>,
-    assemblees: Option<&std::collections::HashSet<&str>>,
-    maintenant: &str,
-    interrompue: bool,
-) -> String {
-    let Some(main) = main else {
-        return "waiting".into();
-    };
+fn etat_selon(main: Option<&Main>, assemblees: Option<&HashSet<&str>>, maintenant: &str, interrompue: bool) -> String {
     let declaree = |foi| if foi == Foi::Declare { ", declared, not proven" } else { "" };
-    match (&main.issue, main.verdict) {
-        (Some(fil::Issue::Assemblee), _) if assemblees.is_some() => "assembled".into(),
-        (Some(fil::Issue::Refusee { code, regle, preuve, correction }), _) => {
-            let clair = fil::refus_en_clair(*code, regle, preuve, correction);
+    let raison = || derniere_ligne(main.map_or("", Main::texte));
+    match etat_de_main(main, assemblees, maintenant, interrompue) {
+        EtatDeMain::Assemblee => "assembled".into(),
+        EtatDeMain::Refusee { code, regle, preuve, correction } => {
+            let clair = fil::refus_en_clair(code, regle, preuve, correction);
             texte::en_ligne(clair.lines().next().unwrap_or_default())
         }
-        (_, Some((Verdict::Impossible, _))) => format!("{IMPOSSIBLE}{}", derniere_ligne(main.texte())),
-        (_, Some((Verdict::Classee, foi))) => format!("set aside{}: {}", declaree(foi), derniere_ligne(main.texte())),
-        (_, Some((Verdict::Prise, foi))) => {
+        EtatDeMain::Impossible => format!("{IMPOSSIBLE}{}", raison()),
+        EtatDeMain::Classee(foi) => format!("set aside{}: {}", declaree(foi), raison()),
+        EtatDeMain::Prise(foi) => {
             let attente = if assemblees.is_some() { ", waiting to be assembled" } else { "" };
             format!("taken{}{attente}", declaree(foi))
         }
+        EtatDeMain::Interrompue(tentative) => format!("interrupted, attempt {tentative}"),
+        EtatDeMain::SansNouvelles(echeance) => format!("no news since {echeance} (inferred)"),
+        EtatDeMain::EnCours(tentative) => format!("running, attempt {tentative}"),
+        EtatDeMain::Attente(manque) if manque.is_empty() => "waiting".into(),
+        EtatDeMain::Attente(manque) => format!("waiting for {}", manque.join(", ")),
+    }
+}
+
+/// Où en est une main : ce que le texte et l'objet de `lydite status` disent tous deux, dans l'ordre de préséance de
+/// [`etat_selon`].
+enum EtatDeMain<'a> {
+    Assemblee,
+    Refusee {
+        code: u16,
+        regle: &'a str,
+        preuve: &'a str,
+        correction: &'a str,
+    },
+    Impossible,
+    Classee(Foi),
+    Prise(Foi),
+    /// Le lancement est mort pendant cette tentative.
+    Interrompue(usize),
+    /// Sa dernière tentative n'a pas fini, et cette échéance est passée.
+    SansNouvelles(&'a str),
+    EnCours(usize),
+    /// Rien n'a commencé ; les dépendances non encore assemblées, dans une vague à plan.
+    Attente(Vec<&'a str>),
+}
+
+fn etat_de_main<'a>(
+    main: Option<&'a Main>,
+    assemblees: Option<&HashSet<&str>>,
+    maintenant: &str,
+    interrompue: bool,
+) -> EtatDeMain<'a> {
+    let Some(main) = main else { return EtatDeMain::Attente(Vec::new()) };
+    match (&main.issue, main.verdict) {
+        (Some(fil::Issue::Assemblee), _) if assemblees.is_some() => EtatDeMain::Assemblee,
+        (Some(fil::Issue::Refusee { code, regle, preuve, correction }), _) => {
+            EtatDeMain::Refusee { code: *code, regle, preuve, correction }
+        }
+        (_, Some((Verdict::Impossible, _))) => EtatDeMain::Impossible,
+        (_, Some((Verdict::Classee, foi))) => EtatDeMain::Classee(foi),
+        (_, Some((Verdict::Prise, foi))) => EtatDeMain::Prise(foi),
         (_, None) => match main.tentatives.last_key_value() {
             // Sans fin à son échéance, une main n'est pas dite expirée : Kraken a pu s'arrêter, et n'en sait rien.
-            Some((tentative, _)) if interrompue => format!("interrupted, attempt {tentative}"),
+            Some((tentative, _)) if interrompue => EtatDeMain::Interrompue(*tentative),
             Some((tentative, lue)) => match main.echeances.get(tentative) {
                 Some(echeance) if lue.couleur.is_none() && echeance.as_str() <= maintenant => {
-                    format!("no news since {echeance} (inferred)")
+                    EtatDeMain::SansNouvelles(echeance)
                 }
-                _ => format!("running, attempt {tentative}"),
+                _ => EtatDeMain::EnCours(*tentative),
             },
             None => {
                 let depend = main.tache.iter().flat_map(|(_, depend)| depend);
-                let manque: Vec<&str> =
-                    depend.map(String::as_str).filter(|id| assemblees.is_some_and(|a| !a.contains(id))).collect();
-                if manque.is_empty() { "waiting".into() } else { format!("waiting for {}", manque.join(", ")) }
+                let manque = depend.map(String::as_str).filter(|id| assemblees.is_some_and(|a| !a.contains(id)));
+                EtatDeMain::Attente(manque.collect())
             }
         },
     }

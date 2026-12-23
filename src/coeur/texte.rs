@@ -38,7 +38,7 @@ enum Garde {
     LignesEtRetourChariot,
 }
 
-fn a_ecrire(c: char) -> bool {
+pub(crate) fn a_ecrire(c: char) -> bool {
     c.is_control() || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
