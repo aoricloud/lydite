@@ -73,6 +73,8 @@ const TABLE: &[(u16, &str)] = &[
     (6036, "lancer.fichier_pose_refuse"),
     (6037, "lancer.rapport_sans_mur"),
     (6038, "lancer.rapport_refuse"),
+    (6039, "lancer.reference_refusee"),
+    (6040, "lancer.compilation_partagee"),
     // --- 7000 : vague ---
     (7001, "vague.bac_impossible"),
     (7002, "vague.main_active"),
