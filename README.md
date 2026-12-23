@@ -445,7 +445,7 @@ with its `.sha256` file), unzip it, and put `lydite.exe` on your `PATH`.
 - Providers: we run Claude and DeepSeek. The format allows others; we have not run them.
 - Anyone but us: Lydite has only run on our own four repositories.
 
-**Not there yet:** a start guide replayed on a fresh machine; reference pages for profiles, plans and the thread;
+**Not there yet:** a start guide replayed on a fresh machine; reference pages for profiles and plans;
 binaries for macOS and ARM; a judge for tests that prove nothing.
 
 Lydite is designed so that a human decides in five cases: merging into `main`, putting something on a real system,
@@ -548,9 +548,10 @@ This README describes `main`. The latest release is [0.5.2](https://github.com/a
 what this README describes and 0.5.2 does not have is marked *(not in 0.5.2)*.
 
 Every refusal code, with its rule, is in
-[docs/refusals.md](https://github.com/aoricloud/lydite/blob/main/docs/refusals.md). Until the other reference pages
-exist, the full format of profiles, plans and the thread is at the top of `src/coeur/profil.rs`, `src/coeur/plan.rs`
-and `src/coeur/fil.rs` (in French).
+[docs/refusals.md](https://github.com/aoricloud/lydite/blob/main/docs/refusals.md). For a program that reads the thread,
+its lines, and what may change in them, are in
+[docs/thread.md](https://github.com/aoricloud/lydite/blob/main/docs/thread.md). Until the other reference pages exist, the
+full format of profiles and plans is at the top of `src/coeur/profil.rs` and `src/coeur/plan.rs` (in French).
 
 ### Commands
 
@@ -740,6 +741,9 @@ reviewer get the list of all lessons, one line each, the same way.
   pins files, a `main.empreintes` line says which ones Lydite checked on the frozen commit, just before the merge;
   `lydite status` counts them as `Files verified by SHA-256: <n>`. For a task that asks for its test first,
   a `main.rouge` line says what Lydite saw itself: the base, the test files with their SHA-256, and the end of the failing output.
+- **What a task may do, from the start** *(not in 0.5.2)*. When a wave opens, a `vague.fiche` line says, for each task of
+  its plan, what the plan and the profile ask of it and allow it: its files, whether it is critical, its models and
+  efforts, its test that must fail first, its pinned files and the protected paths.
 - **A sealed thread.** Before it builds the body of its PR, and again when it ends (on every exit once the wave has
   opened, published or not), a wave writes a `vague.sceau` line: the journal's length in bytes and the SHA-256 of those
   bytes; a split alone (`--split --dry-run`) writes none. The PR receipt repeats the first one (`Thread sealed at

@@ -1074,8 +1074,8 @@ pub(crate) fn appels_du_faux_reseau(dir: &Path, quoi: &str) -> Vec<Vec<String>> 
 /// Avant la vague, rien n'est noté, et la première faute est un refus, dans cet ordre : 6002 (le dépôt n'est pas un
 /// dossier), 6003 (git n'y lit pas de commit, d'où partiraient les bacs), 6006 (le dossier de Kraken ne se crée pas),
 /// puis, pour un plan, l'ouverture de l'assemblage, qui éprouve la base (6022, ou 6006). La vague s'ouvre par ses
-/// notes, `vague.ouverte`, puis, pour un plan, `vague.assemblage` et un `vague.tache` par tâche ; si l'une rate,
-/// l'assemblage se retire, et c'est le refus 6006 : rien n'en reste sans trace.
+/// notes, `vague.ouverte`, puis, pour un plan, `vague.assemblage` et, par tâche, un `vague.tache` et sa `vague.fiche` ;
+/// si l'une rate, l'assemblage se retire, et c'est le refus 6006 : rien n'en reste sans trace.
 ///
 /// Dans la vague, tout geste se note au fil avant d'agir, dans une séance à elle, à l'origine `humain` :
 ///

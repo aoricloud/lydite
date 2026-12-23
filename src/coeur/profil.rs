@@ -710,6 +710,22 @@ impl Profil {
         }
     }
 
+    /// Le modèle de la première tentative, la clé `modele` (`sonnet` par défaut) ; `None` pour une main brute.
+    pub(crate) fn modele(&self) -> Option<&str> {
+        match &self.sorte {
+            Sorte::Claude(claude) => Some(&claude.modele),
+            Sorte::Brute(_) => None,
+        }
+    }
+
+    /// L'effort de la première tentative (`effort`) ; `None` sans clé, et pour une main brute.
+    pub(crate) fn effort(&self) -> Option<&str> {
+        match &self.sorte {
+            Sorte::Claude(claude) => claude.effort.as_deref(),
+            Sorte::Brute(_) => None,
+        }
+    }
+
     /// Ce que la main reçoit de son fournisseur : l'URL de l'API (`ANTHROPIC_BASE_URL`), la clé
     /// (`ANTHROPIC_API_KEY`) et le nom de la variable qui la tient. `None` sans fournisseur, une main brute comprise,
     /// et tant que [`Profil::fournir`] n'a pas lu la clé : la main d'un tel profil ne part pas alors (voir

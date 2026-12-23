@@ -246,7 +246,7 @@ const SANS_FORME: &str = concat!(
 );
 
 /// La valeur de `red` qui dit que le plan ne connaît pas le fichier du test.
-const DECLARE: &str = "declared";
+pub(crate) const DECLARE: &str = "declared";
 
 /// La correction d'un modèle hors de son domaine.
 const MODELE: &str = concat!(

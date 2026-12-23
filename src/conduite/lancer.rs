@@ -280,7 +280,7 @@ pub(crate) fn lancer_avec(
         None => None,
     };
     let fil = Fil::seance(dossier, "humain");
-    let notes = ouverture(&id, depot, plan, base, assemblage.as_ref(), liens);
+    let notes = ouverture(&id, depot, profil, plan, base, assemblage.as_ref(), liens);
     let notees = notes
         .iter()
         .try_for_each(|note| fil.noter(note))
@@ -355,13 +355,15 @@ fn efforts_permis(profil: &Profil, plan: &Plan) -> Result<(), Refus> {
 }
 
 /// Les notes qui ouvrent la vague : `vague.ouverte`, puis, pour un plan, `vague.assemblage`, son `vague.joue` s'il joue
-/// le plan d'un découpage, son `vague.correction` s'il corrige une vague, et un `vague.tache` par tâche, avant tout
-/// départ. Son `vague.relecteur`, si son relecteur relit une vague, suit l'assemblage d'un plan, ou l'ouverture de
-/// copies. Son `vague.rapport`, si son plan a `report`, vient en dernier. Des copies portent dans `verifier` leur
-/// preuve commune, sauf celles d'un juge, dont la commande prêtée n'est pas rejouée ; un plan, `null`.
+/// le plan d'un découpage, son `vague.correction` s'il corrige une vague, et, par tâche, un `vague.tache` suivi de son
+/// `vague.fiche`, avant tout départ. Son `vague.relecteur`, si son relecteur relit une vague, suit l'assemblage d'un
+/// plan, ou l'ouverture de copies. Son `vague.rapport`, si son plan a `report`, vient en dernier. Des copies portent
+/// dans `verifier` leur preuve commune, sauf celles d'un juge, dont la commande prêtée n'est pas rejouée ; un plan,
+/// `null`.
 fn ouverture(
     vague: &str,
     depot: &Path,
+    profil: &Profil,
     plan: &Plan,
     base: &str,
     assemblage: Option<&Assemblage<'_>>,
@@ -387,14 +389,17 @@ fn ouverture(
         let corrige = |corrigee: &str| Evenement::Correction { vague: vague.into(), corrige: corrigee.into() };
         notes.extend(liens.corrige.map(corrige));
         notes.extend(liens.relit.map(relit));
-        notes.extend((1..).zip(&plan.taches).map(|(main, tache)| Evenement::Tache {
-            vague: vague.into(),
-            main,
-            id: tache.id.clone(),
-            depend: tache.depend.clone(),
-            preuve: tache.preuve.clone().unwrap_or_else(|| preuve.clone()),
-            objectif: tache.objectif.clone(),
-        }));
+        for (main, tache) in (1..).zip(&plan.taches) {
+            notes.push(Evenement::Tache {
+                vague: vague.into(),
+                main,
+                id: tache.id.clone(),
+                depend: tache.depend.clone(),
+                preuve: tache.preuve.clone().unwrap_or_else(|| preuve.clone()),
+                objectif: tache.objectif.clone(),
+            });
+            notes.push(fiche(vague, main, tache, &profil_de(profil, tache)));
+        }
     } else {
         notes.extend(liens.relit.map(relit));
     }
@@ -403,6 +408,35 @@ fn ouverture(
         notes.push(Evenement::Rapport { vague: vague.into(), scan: scan.clone(), constat: constat.clone() });
     }
     notes
+}
+
+/// La `vague.fiche` de la tâche `tache`, que joue la main `main` sous `profil`, le profil de la tâche ([`profil_de`]).
+fn fiche(vague: &str, main: usize, tache: &Tache, profil: &Profil) -> Evenement {
+    let texte = |valeur: Option<&str>| valeur.map(str::to_string);
+    Evenement::Fiche {
+        vague: vague.into(),
+        main,
+        modele: texte(profil.modele()),
+        relance: texte(profil.relance()),
+        effort: texte(profil.effort()),
+        effort_relance: texte(profil.effort_relance()),
+        fichiers: tache.fichiers.clone(),
+        critique: tache.critique,
+        rouge: tache.rouge.clone(),
+        empreintes: tache.empreintes.iter().map(|(fichier, empreinte)| format!("{fichier} {empreinte}")).collect(),
+        proteges: profil.proteges().to_vec(),
+    }
+}
+
+/// Le profil d'une tâche : celui de la vague aux modèles de la tâche (`Profil::avec_modeles`), puis, si elle donne
+/// un `effort`, à cet effort pour ses deux tentatives (`Profil::avec_efforts`), à la place des clés `effort` et
+/// `effort_relance` du profil. Sans `effort`, ceux du profil restent, ceux de son rôle compris.
+fn profil_de(profil: &Profil, tache: &Tache) -> Profil {
+    let profil = profil.avec_modeles(tache.modele.as_deref(), tache.relance.as_deref());
+    match tache.effort.as_deref() {
+        Some(effort) => profil.avec_efforts(Some(effort), Some(effort)),
+        None => profil,
+    }
 }
 
 /// Joue la main et rend ce qu'elle rend ; une main qui panique rend une fin rouge qui le dit. La panique ne fait pas
@@ -784,17 +818,6 @@ impl<'a> Vague<'a> {
         self.rangs.get(id).is_none_or(|&rang| matches!(self.taches[rang], Etat::Finie(Err(_))))
     }
 
-    /// Le profil d'une tâche : celui de la vague aux modèles de la tâche (`Profil::avec_modeles`), puis, si elle donne
-    /// un `effort`, à cet effort pour ses deux tentatives (`Profil::avec_efforts`), à la place des clés `effort` et
-    /// `effort_relance` du profil. Sans `effort`, ceux du profil restent, ceux de son rôle compris.
-    fn profil_de(&self, tache: &Tache) -> Profil {
-        let profil = self.profil.avec_modeles(tache.modele.as_deref(), tache.relance.as_deref());
-        match tache.effort.as_deref() {
-            Some(effort) => profil.avec_efforts(Some(effort), Some(effort)),
-            None => profil,
-        }
-    }
-
     /// Fait partir une tentative de la tâche `k`. À la première, son bac se pose : celui d'une indépendante sur la
     /// base, celui d'une dépendante sur la tête de la vague, où les siennes sont assemblées ; puis la préparation de
     /// la vague, s'il y en a une, y pose ce qu'elle doit, et son refus refuse la tâche, sans bail. Puis son bail
@@ -849,7 +872,7 @@ impl<'a> Vague<'a> {
             return;
         }
         let verifier = tache.preuve.as_deref().or(plan.preuve.as_deref());
-        let profil = self.profil_de(tache);
+        let profil = profil_de(self.profil, tache);
         // Les leçons de la main, écrites avant tout bail : une écriture ratée arrête la vague.
         // Puis le texte de sa consigne, calculé une fois et gardé de même.
         let gardees = self.fichier_des_lecons(&profil, tache).and_then(|gardees| {
@@ -1404,7 +1427,7 @@ impl<'a> Vague<'a> {
     fn usages(&self, k: usize, tentative: usize, bac: &Path, constat: &Constat) -> Vec<Evenement> {
         let tache = &self.plan.taches[k - 1];
         let verifier = tache.preuve.as_deref().or(self.plan.preuve.as_deref());
-        let profil = self.profil_de(tache);
+        let profil = profil_de(self.profil, tache);
         // Une relance porte l'erreur d'avant ; une tentative qui repart sur une coupure n'en est pas une.
         let relance = self.precedentes[k - 1].is_some();
         match profil.demande(bac, verifier, relance).declaration {

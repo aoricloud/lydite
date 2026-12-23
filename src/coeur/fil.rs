@@ -144,6 +144,21 @@
 //!   une liste : les ids dont elle dépend, un par ligne et aucun vide (la chaîne vide : aucune dépendance). `preuve`
 //!   est la commande qu'elle joue, la sienne ou, à défaut, celle de la vague. Une par tâche, avant tout départ ; des
 //!   copies n'en écrivent pas.
+//! - `vague.fiche {vague, main, modele, relance, effort, effort_relance, fichiers, critique, rouge, empreintes,
+//!   proteges, foi}` : ce que le plan et le profil demandent et permettent à la tâche de la main `main`, au départ. Une
+//!   par `vague.tache`, juste après elle, donc avant tout départ ; des copies n'en écrivent pas. `modele` et `effort`
+//!   sont ceux de sa première tentative, `relance` et `effort_relance` ceux de sa relance : ceux de la tâche, à défaut
+//!   ceux du profil. Un modèle est un jeton, `null` pour une main nue ; un effort, une des valeurs de `main.lancement`,
+//!   `null` quand ni la tâche ni le profil n'en donnent (Claude Code prend alors son défaut). `fichiers` est une liste,
+//!   les chemins que la tâche peut changer, un dossier fini par `/` ; `null` quand le plan ne la borne pas. `critique`
+//!   dit si elle l'est, par le plan, ou parce que Lydite a découpé le plan d'une issue ; la tâche d'une correction ne
+//!   l'est pas, même quand un second relecteur la relit. `rouge` vaut `null` si le plan ne demande pas le rouge
+//!   d'abord, `declared` si la main nomme elle-même son test (un plan ne peut pas nommer un fichier `declared`), sinon
+//!   la liste des fichiers du test. `empreintes` est une liste d'épingles, un élément `<fichier> <empreinte>` par ligne
+//!   comme dans `main.rouge`, celles de `place` comprises (la chaîne vide sans épingle) ; `proteges`, une liste, les
+//!   chemins protégés du profil, `.agents/skills/` compris. `foi` vaut toujours `declare` : c'est ce que le plan et le
+//!   profil demandent, pas ce que la main fait. Type neuf, il ne change pas `v`. Le rejeu n'en retient rien : elle
+//!   n'ouvre ni vague ni main.
 //! - `main.bail {vague, main, tentative, echeance}` : le bail de la tentative, juste avant son `main.debut`, copies
 //!   comprises. `echeance` est l'instant où il expire, écrit et lu comme `instant`.
 //! - `main.perimee {vague, main, tentative, couleur, foi, texte, verif}` : le résultat d'une tentative expirée, que
@@ -379,6 +394,7 @@ use crate::coeur::constats;
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::json::{self, Valeur};
+use crate::coeur::plan::{DECLARE, Rouge};
 use crate::coeur::profil::EFFORTS;
 use crate::coeur::protocole::statut_de_coupure;
 
@@ -450,6 +466,24 @@ pub(crate) enum Evenement {
     /// `vague.tache` : la main `main` est la tâche `id` du plan. `depend` liste les ids dont elle dépend (aucun vide),
     /// `preuve` est la commande qu'elle joue.
     Tache { vague: String, main: usize, id: String, depend: Vec<String>, preuve: String, objectif: String },
+    /// `vague.fiche` : ce que le plan et le profil demandent et permettent à la tâche de la main `main`, au départ. Les
+    /// modèles et les efforts de sa première tentative et de sa relance (`None` : main nue, ou défaut de Claude Code),
+    /// ses `fichiers` (`None` : le plan ne la borne pas), si le plan la dit `critique`, le `rouge` d'abord, ses
+    /// épingles (`<fichier> <empreinte>` par élément) et les chemins `proteges`. Toujours déclaré : la ligne porte
+    /// `foi: declare`, qui n'est pas un champ.
+    Fiche {
+        vague: String,
+        main: usize,
+        modele: Option<String>,
+        relance: Option<String>,
+        effort: Option<String>,
+        effort_relance: Option<String>,
+        fichiers: Option<Vec<String>>,
+        critique: bool,
+        rouge: Option<Rouge>,
+        empreintes: Vec<String>,
+        proteges: Vec<String>,
+    },
     /// `main.bail` : la tentative a jusqu'à l'instant `echeance`, écrit comme celui d'une note, pour rendre un
     /// résultat.
     Bail { vague: String, main: usize, tentative: usize, echeance: String },
@@ -1163,6 +1197,28 @@ fn note(objet: &BTreeMap<String, Option<Valeur>>) -> Result<Option<Lue>, String>
     let jeton_ou_nul = |cle: &str| {
         if matches!(valeur(cle), Some(Valeur::Nul)) { Ok(None) } else { jeton_ascii(cle).map(Some) }
     };
+    // Un effort de Claude Code.
+    let effort = |cle: &str| match texte(cle)? {
+        lu if EFFORTS.contains(&lu) => Ok(lu.to_string()),
+        lu => Err(format!("« {cle} » vaut {lu:?}, hors de son domaine : {}", EFFORTS.join(" ou "))),
+    };
+    // Des épingles : une liste d'éléments `<fichier> <empreinte>`. L'empreinte n'a pas de blanc, le fichier peut en
+    // avoir.
+    let epingles = |cle: &str| {
+        let elements = liste(cle)?;
+        for element in &elements {
+            let valide = element.rsplit_once(' ').is_some_and(|(fichier, empreinte)| {
+                !fichier.is_empty() && empreinte.len() == 64 && empreinte.bytes().all(est_hexadecimal_minuscule)
+            });
+            if !valide {
+                return Err(format!(
+                    "`{cle}` has an element that is not `<file> <sha256>` (a non-empty file, then 64 lowercase \
+                     hexadecimal digits): {element:?}"
+                ));
+            }
+        }
+        Ok(elements)
+    };
     // `foi` ne varie pas dans ces deux types : `declare` pour un lancement, `constate` pour un constat.
     let foi_fixe = |attendue: Foi| jeton(&[attendue], Foi::mot, "foi", texte("foi")?).map(drop);
     let seance = texte("seance")?;
@@ -1206,16 +1262,7 @@ fn note(objet: &BTreeMap<String, Option<Valeur>>) -> Result<Option<Lue>, String>
                 empreinte: jeton_ascii("empreinte")?,
                 modele: jeton_ascii("modele")?,
                 // Facultatif : la clé manque quand rien n'est déclaré, et un fil d'avant ce champ se relit sans lui.
-                effort: match valeur("effort") {
-                    None => None,
-                    Some(_) => match texte("effort")? {
-                        lu if EFFORTS.contains(&lu) => Some(lu.to_string()),
-                        lu => {
-                            let domaine = EFFORTS.join(" ou ");
-                            return Err(format!("« effort » vaut {lu:?}, hors de son domaine : {domaine}"));
-                        }
-                    },
-                },
+                effort: valeur("effort").map(|_| effort("effort")).transpose()?,
                 mur: jeton(&Mur::TOUS, Mur::mot, "mur", texte("mur")?)?,
                 reglages: texte("reglages")?.into(),
                 reglages_depot: texte("reglages_depot")?.into(),
@@ -1273,6 +1320,32 @@ fn note(objet: &BTreeMap<String, Option<Valeur>>) -> Result<Option<Lue>, String>
             preuve: texte("preuve")?.into(),
             objectif: texte("objectif")?.into(),
         },
+        "vague.fiche" => {
+            foi_fixe(Foi::Declare)?;
+            let absent = |cle: &str| matches!(valeur(cle), Some(Valeur::Nul));
+            let effort_ou_nul = |cle: &str| if absent(cle) { Ok(None) } else { effort(cle).map(Some) };
+            Evenement::Fiche {
+                vague: texte("vague")?.into(),
+                main: nombre("main")?,
+                modele: jeton_ou_nul("modele")?,
+                relance: jeton_ou_nul("relance")?,
+                effort: effort_ou_nul("effort")?,
+                effort_relance: effort_ou_nul("effort_relance")?,
+                fichiers: if absent("fichiers") { None } else { Some(liste("fichiers")?) },
+                critique: booleen_ou_nul("critique")?
+                    .ok_or("« critique » vaut null, hors de son domaine : un booléen")?,
+                rouge: match (absent("rouge"), texte("rouge")) {
+                    (true, _) => None,
+                    (_, Ok(DECLARE)) => Some(Rouge::Declare),
+                    (_, Ok("")) => {
+                        return Err("« rouge » est vide, hors de son domaine : null, declared ou des fichiers".into());
+                    }
+                    _ => Some(Rouge::Nommes(liste("rouge")?)),
+                },
+                empreintes: epingles("empreintes")?,
+                proteges: liste("proteges")?,
+            }
+        }
         "main.bail" => Evenement::Bail {
             vague: texte("vague")?.into(),
             main: nombre("main")?,
@@ -1307,19 +1380,7 @@ fn note(objet: &BTreeMap<String, Option<Valeur>>) -> Result<Option<Lue>, String>
             fichiers: liste("fichiers")?,
         },
         "main.rouge" => {
-            let fichiers = liste("fichiers")?;
-            // Un élément est `<fichier> <empreinte>` : l'empreinte n'a pas de blanc, le fichier peut en avoir.
-            for element in &fichiers {
-                let valide = element.rsplit_once(' ').is_some_and(|(fichier, empreinte)| {
-                    !fichier.is_empty() && empreinte.len() == 64 && empreinte.bytes().all(est_hexadecimal_minuscule)
-                });
-                if !valide {
-                    return Err(format!(
-                        "`fichiers` has an element that is not `<file> <sha256>` (a non-empty file, then 64 \
-                         lowercase hexadecimal digits): {element:?}"
-                    ));
-                }
-            }
+            let fichiers = epingles("fichiers")?;
             Evenement::Rouge {
                 vague: texte("vague")?.into(),
                 main: nombre("main")?,
@@ -1737,6 +1798,10 @@ pub(crate) fn etat(evenements: &[Evenement]) -> Vec<Vague> {
     let mut vagues: Vec<Vague> = Vec::new();
     for evenement in evenements {
         let id = evenement.vague();
+        // Rien de ce que l'état du fil retient ne vient d'une fiche : elle n'ouvre ni vague ni main.
+        if matches!(evenement, Evenement::Fiche { .. }) {
+            continue;
+        }
         let i = vagues.iter().position(|vague| vague.id == id).unwrap_or_else(|| {
             vagues.push(Vague { id: id.into(), ..Vague::default() });
             vagues.len() - 1
@@ -1758,7 +1823,7 @@ pub(crate) fn etat(evenements: &[Evenement]) -> Vec<Vague> {
         }
         let vague = &mut vagues[i];
         match evenement {
-            Evenement::VerdictRelecture { .. } => {} // gardé plus haut, sur la vague relue
+            Evenement::VerdictRelecture { .. } | Evenement::Fiche { .. } => {} // gardés plus haut
             Evenement::Vague { n, depot, verifier, objectif, .. } => {
                 (vague.n, vague.depot, vague.verifier, vague.objectif) =
                     (*n, depot.clone(), verifier.clone(), objectif.clone());
@@ -1909,6 +1974,7 @@ impl Evenement {
             Evenement::Verdict { .. } => "main.verdict",
             Evenement::Assemblage { .. } => "vague.assemblage",
             Evenement::Tache { .. } => "vague.tache",
+            Evenement::Fiche { .. } => "vague.fiche",
             Evenement::Bail { .. } => "main.bail",
             Evenement::Perimee { .. } => "main.perimee",
             Evenement::Fusion { .. } => "vague.fusion",
@@ -1940,6 +2006,7 @@ impl Evenement {
         let (Evenement::Vague { vague, .. }
         | Evenement::Assemblage { vague, .. }
         | Evenement::Tache { vague, .. }
+        | Evenement::Fiche { vague, .. }
         | Evenement::Bail { vague, .. }
         | Evenement::Debut { vague, .. }
         | Evenement::Lancement { vague, .. }
@@ -2054,6 +2121,39 @@ impl Evenement {
                 ("depend", texte(&depend.join("\n"))),
                 ("preuve", texte(preuve)),
                 ("objectif", texte(objectif)),
+            ],
+            Evenement::Fiche {
+                vague,
+                main,
+                modele,
+                relance,
+                effort,
+                effort_relance,
+                fichiers,
+                critique,
+                rouge,
+                empreintes,
+                proteges,
+            } => vec![
+                ("vague", texte(vague)),
+                ("main", entier(*main)),
+                ("modele", ou_nul(modele)),
+                ("relance", ou_nul(relance)),
+                ("effort", ou_nul(effort)),
+                ("effort_relance", ou_nul(effort_relance)),
+                ("fichiers", ou_nul(&fichiers.as_ref().map(|fichiers| fichiers.join("\n")))),
+                ("critique", Valeur::Booleen(*critique)),
+                (
+                    "rouge",
+                    match rouge {
+                        None => Valeur::Nul,
+                        Some(Rouge::Declare) => texte(DECLARE),
+                        Some(Rouge::Nommes(fichiers)) => texte(&fichiers.join("\n")),
+                    },
+                ),
+                ("empreintes", texte(&empreintes.join("\n"))),
+                ("proteges", texte(&proteges.join("\n"))),
+                ("foi", texte(Foi::Declare.mot())),
             ],
             Evenement::Bail { vague, main, tentative, echeance } => vec![
                 ("vague", texte(vague)),

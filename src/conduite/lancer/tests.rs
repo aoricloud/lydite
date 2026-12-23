@@ -54,6 +54,7 @@ fn histoire(evenements: &[Evenement]) -> Vec<String> {
         Evenement::Vague { n, .. } => format!("vague {n}"),
         Evenement::Assemblage { .. } => "assemblage".into(),
         Evenement::Tache { id, .. } => format!("tâche {id}"),
+        Evenement::Fiche { main, .. } => format!("fiche {main}"),
         Evenement::Bail { tentative, .. } => format!("bail {tentative}"),
         Evenement::Debut { tentative, .. } => format!("début {tentative}"),
         Evenement::Lancement { tentative, .. } => format!("lancement {tentative}"),
@@ -83,8 +84,10 @@ fn histoire(evenements: &[Evenement]) -> Vec<String> {
         Evenement::Consigne { tentative, .. } => format!("consigne {tentative}"),
         Evenement::Usage { tentative, modele, base, .. } => format!("usage {tentative} {modele} {base:?}"),
     };
-    // La consigne de chaque tentative a ses propres tests : l'histoire des autres notes ne la compte pas.
-    evenements.iter().filter(|evenement| !matches!(evenement, Evenement::Consigne { .. })).map(mots).collect()
+    // La fiche de chaque tâche et la consigne de chaque tentative ont leurs propres tests : l'histoire des autres notes
+    // ne les compte pas.
+    let a_part = |evenement: &&Evenement| matches!(evenement, Evenement::Fiche { .. } | Evenement::Consigne { .. });
+    evenements.iter().filter(|evenement| !a_part(evenement)).map(mots).collect()
 }
 
 /// Les noms de ce que contient un dossier, triés.
@@ -255,6 +258,7 @@ fn main_de(evenement: &Evenement) -> Option<usize> {
         | Evenement::Relecteur { .. }
         | Evenement::Rapport { .. } => None,
         Evenement::Tache { main, .. }
+        | Evenement::Fiche { main, .. }
         | Evenement::Bail { main, .. }
         | Evenement::Debut { main, .. }
         | Evenement::Lancement { main, .. }
@@ -3854,20 +3858,26 @@ fn toute_vague_note_un_seul_lancement_apres_son_ouverture_et_avant_son_premier_d
             vec!["vague.ouverte", "vague.relecteur"],
         ),
         ("une relance de la CI", copies.clone(), Liens { relance_ci: true, ..Liens::default() }, None, tete.to_vec()),
-        ("un plan", un_plan.clone(), Liens::default(), None, vec!["vague.ouverte", "vague.assemblage", "vague.tache"]),
+        (
+            "un plan",
+            un_plan.clone(),
+            Liens::default(),
+            None,
+            vec!["vague.ouverte", "vague.assemblage", "vague.tache", "vague.fiche"],
+        ),
         (
             "un plan découpé, né d'une issue",
             un_plan.clone(),
             Liens { decoupage: Some("d"), issue: Some(7), ..Liens::default() },
             None,
-            vec!["vague.ouverte", "vague.assemblage", "vague.joue", "vague.tache", "vague.issue"],
+            vec!["vague.ouverte", "vague.assemblage", "vague.joue", "vague.tache", "vague.fiche", "vague.issue"],
         ),
         (
             "une correction",
             un_plan.clone(),
             Liens { corrige: Some("v"), ..Liens::default() },
             None,
-            vec!["vague.ouverte", "vague.assemblage", "vague.correction", "vague.tache"],
+            vec!["vague.ouverte", "vague.assemblage", "vague.correction", "vague.tache", "vague.fiche"],
         ),
     ];
     for (nom, plan, liens, attendue, avant) in cas {

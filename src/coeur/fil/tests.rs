@@ -6,6 +6,8 @@ use std::collections::HashSet;
 use std::fs;
 use std::thread;
 
+mod fiche;
+
 /// Pose ces lignes, chacune finie par `\n`, en fil du dossier.
 fn poser(dir: &Path, lignes: &[&str]) {
     fs::write(dir.join(FICHIER), lignes.iter().map(|ligne| format!("{ligne}\n")).collect::<String>()).unwrap();
@@ -1256,6 +1258,27 @@ fn chaque_type_fait_l_aller_retour() {
         (
             Evenement::Coupure { vague: "v".into(), main: 2, tentative: 1, statut: 529 },
             r#""type":"main.coupure","vague":"v","main":2,"tentative":1,"statut":529"#,
+        ),
+        (
+            Evenement::Fiche {
+                vague: "v".into(),
+                main: 2,
+                modele: Some("haiku".into()),
+                relance: Some("sonnet".into()),
+                effort: Some("low".into()),
+                effort_relance: None,
+                fichiers: Some(vec!["src/a.rs".into(), "docs/".into()]),
+                critique: true,
+                rouge: Some(Rouge::Declare),
+                empreintes: vec![format!("docs/a.md {EMPREINTE}")],
+                proteges: vec![".agents/skills/".into()],
+            },
+            concat!(
+                r#""type":"vague.fiche","vague":"v","main":2,"modele":"haiku","relance":"sonnet","effort":"low","#,
+                r#""effort_relance":null,"fichiers":"src/a.rs\ndocs/","critique":true,"rouge":"declared","#,
+                r#""empreintes":"docs/a.md e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","#,
+                r#""proteges":".agents/skills/","foi":"declare""#,
+            ),
         ),
         (
             Evenement::Coupure { vague: "v".into(), main: 2, tentative: 2, statut: 429 },
@@ -3717,6 +3740,31 @@ fn une_issue_aux_champs_faux_est_mal_formee() {
     assert_eq!(lues.len(), cas.len());
     let juste = IssueVague { vague: "v".into(), issue: 7 };
     assert!(lues.iter().all(|issue| *issue == juste), "les lignes justes se lisent");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn l_en_tete_dit_les_types_que_l_aller_retour_ne_porte_pas() {
+    // Le rapport, et les lignes qui ne sont pas des notes : `chaque_type_fait_l_aller_retour` ne les écrit pas.
+    let dir = dossier("en-tete-a-part");
+    let fil = Fil::seance(&dir, "humain");
+    fil.noter(&Evenement::Rapport { vague: "v".into(), scan: "s".into(), constat: "c".into() }).unwrap();
+    fil.noter_issue(&IssueVague { vague: "v".into(), issue: 1 }).unwrap();
+    fil.noter_lancement(&LancementVague { vague: "v".into(), version: "0.4.0".into(), plan: None }).unwrap();
+    fil.sceller("v").unwrap();
+    fil.noter_fin(&FinVague { vague: "v".into(), code: 0 }).unwrap();
+    let en_tete: String = include_str!("../fil.rs").lines().map_while(|ligne| ligne.strip_prefix("//!")).collect();
+    let ecrit = fs::read_to_string(dir.join(FICHIER)).unwrap();
+    assert_eq!(ecrit.lines().count(), 5, "{ecrit}");
+    for ligne in ecrit.lines() {
+        // Aucune de ces valeurs ne porte de virgule : le corps se coupe champ par champ.
+        let (_, corps) = ligne.split_once(r#""type":""#).unwrap();
+        let (genre, champs) = corps.split_once(r#"","#).unwrap();
+        let cles: Vec<&str> =
+            champs.split(',').map(|champ| champ.split_once(':').unwrap().0.trim_matches('"')).collect();
+        let dit = format!("- `{genre} {{{}}}`", cles.join(", "));
+        assert!(en_tete.contains(&dit), "l'en-tête dit {dit}");
+    }
     let _ = fs::remove_dir_all(&dir);
 }
 
