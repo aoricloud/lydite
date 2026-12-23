@@ -478,6 +478,7 @@ fn l_argv_d_une_main_qui_a_des_lecons_porte_le_fichier_de_consigne() {
     // Une main nue ne reçoit pas de leçon.
     let nue = Profil::faux(vec!["x".into()], Duration::from_secs(1));
     assert!(nue.nue() && !profil.nue());
+    assert_eq!((nue.modele(), nue.effort()), (None, None));
     assert_eq!(nue.demande_avec(&bac, None, false, Some(&fichier)).argv, ["x"]);
 }
 

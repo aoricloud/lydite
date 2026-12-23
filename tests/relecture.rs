@@ -639,6 +639,20 @@ fn le_relecteur_et_la_correction_partent_chacun_sur_leur_effort() {
     let erreur = String::from_utf8_lossy(&sortie.stderr);
     assert!(erreur.contains("relecture prise : "), "{erreur}");
     assert!(erreur.contains("correction assemblée : "), "{erreur}");
+    // Les fiches : deux pour le plan, une pour la correction, aux modèle et effort de la relance, bornée aux fichiers
+    // des tâches critiques. Aucune pour les relecteurs, dont les vagues sont des copies.
+    let fiches = lignes_de(&fil, "vague.fiche");
+    let ouvertes = vagues(&fil);
+    let siennes: Vec<usize> = ouvertes
+        .iter()
+        .map(|vague| fiches.iter().filter(|fiche| fiche.contains(&format!(r#""vague":"{vague}""#))).count())
+        .collect();
+    assert_eq!(siennes[..3], [2, 0, 1], "le plan, le relecteur, la correction : {fiches:#?}");
+    let de_la_correction = concat!(
+        r#""main":1,"modele":"sonnet","relance":"sonnet","effort":"low","effort_relance":"low","#,
+        r#""fichiers":"sortie/","critique":false,"rouge":null,"#
+    );
+    assert!(fiches[2].contains(de_la_correction), "{}", fiches[2]);
     let _ = fs::remove_dir_all(&essai.racine);
 
     // Les deux rôles croisés : le relecteur déclare `max` et Claude Code lui applique `low` : l'écart le tue, et sa
