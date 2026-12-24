@@ -267,7 +267,7 @@ Claude Code sessions on your own account or provider key: even looking at a plan
 | `git`, and `gh` logged in | the pull request | `gh auth status`. To verify the download you need `gh` 2.67 or later; Debian 13's packaged 2.46 has no `gh attestation` (use the `.sha256` file instead) |
 | [Claude Code](https://claude.com/claude-code), signed in | the hands | Lydite reads Claude Code's output in a precise form, checked on 2.1.312, 2.1.316 and 2.1.317, not on 2.1.325 (two waves ran on it on 15 November 2026); another version may break it |
 | Node and npm; `srt` | the wall | First Node and npm: `sudo apt install nodejs npm` (the command we checked, on Debian 13 only).<br>Then `sudo apt install bubblewrap socat ripgrep`.<br>Then `srt`: `sudo npm install -g @anthropic-ai/sandbox-runtime`. Its versions since 0.0.79 need Node 22.12 or later; with Debian 13's Node 20, install `@anthropic-ai/sandbox-runtime@0.0.78`, the version we run. Install it outside your home folder: the wall closes your home, and an `srt` under it fails with 6028 unless a `lecture` line of the profile opens its folder. `LYDITE_SRT` names an `srt` that is not on your `PATH`. On Ubuntu 24.04 and later, see the sandbox runtime's note on AppArmor and user namespaces. With `mur = natif`, Lydite neither looks for nor runs `srt`, but the hands' commands still run in Claude Code's sandbox, which needs bubblewrap and socat according to its [sandboxing page](https://code.claude.com/docs/en/sandboxing): keep the `apt install` above, with which we ran it (Debian 13, Claude Code 2.1.317; see [Native wall](#native-wall-optional)) |
-| a target repository | the work | on GitHub, with a branch you may push to, a CI that runs on pull requests, and a proof command that is green today |
+| a target repository | the work | on GitHub, with a branch you may push to, a CI that runs on pull requests, and a proof command that is green today. None yet? See "No project yet?" below |
 
 **Install.** Download the archive, verify it was built by this repository's GitHub Actions, and put the binary on your
 `PATH`:
@@ -298,6 +298,13 @@ The two binaries land in two folders, `target/release/lydite` and `reseau/target
 profile plays it. With a profile, its line ends with `wall checked` only under `mur = exige` or `natif`; under
 `mur = demande` (on Windows, say), `ready` says nothing of the wall. `LYDITE_GH`, `LYDITE_CLAUDE` and `LYDITE_SRT`
 name a `gh`, `claude` or `srt` that is not on your `PATH`.
+
+**No project yet?** *(not in 0.5.2)* `lydite new my-project --verify "cargo test"` writes the first files of one, and
+replaces no file: instructions for the coding agent you work with (`AGENTS.md`, and a `CLAUDE.md` that sends to it;
+Lydite does not give them to its hands), a page for where things stand, a page for what you decided, and a GitHub check
+that runs your proof on every pull request. `--lang fr` writes them in French.
+[docs/new-project.md](https://github.com/aoricloud/lydite/blob/main/docs/new-project.md) goes from there to the first
+wave, with a proof to start from in Rust and in Python.
 
 **A profile** says what the hands are lent. First create the folder: `mkdir -p ~/.local/state/lydite/profils` (under `LYDITE_DOSSIER` if it is set, else under
 `$XDG_STATE_HOME/lydite`, else `~/.local/state/lydite`). This is for a profile written by hand only: `lydite accept claude`, the built-in profile, creates it itself. Write `~/.local/state/lydite/profils/first.profil` (the default state
@@ -561,6 +568,7 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 
 | Command | What it does | Exits |
 |---|---|---|
+| `lydite new <folder> [--lang en\|fr] [--verify "<proof>"] [--keep]` *(not in 0.5.2)* | writes the first files of a project, and says what is left to you (see [docs/new-project.md](https://github.com/aoricloud/lydite/blob/main/docs/new-project.md)). If one of them is already there, it writes nothing (6041); with `--keep`, it leaves that one as it is and writes the others | 0 |
 | `lydite launch` | runs a wave from an objective, a plan file (`--plan <file>`) or an issue (`--issue <n>`, with `--split`); `lydite --help` prints every form (see [Try it](#try-it)) | 0 if every task was taken, its proof replayed green and, with `--pr`, the CI green; 1 otherwise. With `--split --dry-run`: 0 once the plan is printed |
 | `lydite status [--json]` | says the last wave, read from the thread; with `--json` *(not in 0.5.2)*, prints every wave as one JSON object, for a program | 0 if it was carried through and green, or there is none; 1 if it is running or red; 2 if the thread cannot be read or a seal is broken; 3 if the launch was interrupted (see [Waiting for a wave](#waiting-for-a-wave)): what it counted is partial. For a thread written by an earlier Lydite, it does not check that the wave was sealed (a killed launch can read green): `lydite wait` does |
 | `lydite wait [--json]` | waits for a running launch, then says the last wave, or prints the object of `status --json` *(not in 0.5.2)* | see [Waiting for a wave](#waiting-for-a-wave) |

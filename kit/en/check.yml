@@ -1,0 +1,23 @@
+# Goes in .github/workflows/, at the root of the repository: anywhere else, GitHub doesn't read it.
+# GitHub runs it on every pull request: the check from AGENTS.md, in a fresh copy of the repository.
+name: check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # A general file: this machine already has Rust, Python, Node and others. For a language it lacks, add here the
+      # step that installs it, and nothing else: the command has to install the rest itself.
+      # The command is the one in AGENTS.md: if one changes, so does the other. It stays alone: one more line after it,
+      # or a pipe, can hide a failure.
+      - name: The check
+        shell: sh # not bash, GitHub's default: what only bash understands can fail in Lydite
+        run: |
+          [fill in: the command of the check, for example cargo test]
