@@ -69,11 +69,14 @@
 //!     preuve se rejoue dans le mur que Lydite tient lui-même, bubblewrap et `lydite-reseau`, au lieu de srt : Linux
 //!     seul, il demande bubblewrap et `lydite-reseau`. Les commandes d'une main Claude Code restent sous le bac à
 //!     sable de Claude Code, et ses réglages sont les mêmes à l'octet sous `exige` et sous `natif` ;
-//!   - `reseau` : les domaines que la main joint, en `[A-Za-z0-9.-]`, sans joker ni port ;
+//!   - `reseau` : les domaines que la main joint, en `[A-Za-z0-9.-]`, sans joker ni port : chacun se joint sur tous ses
+//!     ports. La machine elle-même (`localhost`, un nom en `.localhost`, une adresse en `127.` ou en `0.`) ne s'y
+//!     nomme pas ;
 //!   - `lecture` : ce que les commandes de la main lisent hors du bac, des chemins absolus ou en `~/…`, sans `..` ni
 //!     joker (`* ? [ ] { }`), qui ne recouvrent ni le dossier de Kraken ni un dossier de connexion de Claude
 //!     (`CLAUDE_CONFIG_DIR`, le `.claude` du dossier personnel) : ni l'un d'eux, ni un de ses ancêtres, ni un chemin
-//!     sous lui ;
+//!     sous lui. Il en va de même des dossiers de gh : celui de `GH_CONFIG_DIR`, sinon `$XDG_CONFIG_HOME/gh`, et
+//!     `~/.config/gh` ;
 //!   - `proteges` : les chemins du dépôt visé qu'aucune main ne change, une liste à virgules : chacun un fichier, ou
 //!     un dossier fini par `/`, relatif à la racine du dépôt et de la forme des `fichiers` d'une tâche (voir
 //!     `plan::hors_forme` : ni absolu, ni `..`, ni sous `.git/` ou `.claude/`), sans `( ) * ? [ ] { }` ni guillemet
@@ -107,11 +110,12 @@
 //! relance = sonnet
 //! mur = exige
 //! reseau = docs.exemple.test, paquets.exemple.test
-//! lecture = ~/.cargo, ~/.rustup
+//! lecture = ~/.cargo/bin, ~/.cargo/registry, ~/.cargo/git, ~/.rustup
 //! delai_main = 1800
 //! ```
 
 use std::ffi::OsString;
+use std::net::Ipv4Addr;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -887,6 +891,8 @@ impl Profil {
     /// où l'humain garde son jeton : il se traite comme un dossier de connexion. Il se ferme aux commandes de la main
     /// (`denyRead`) et du rejeu, son fichier de jeton, `hosts.yml`, à ses outils, ou c'est le refus 6023 ; sous le
     /// dossier personnel, déjà fermé, il se ferme une seconde fois, sans rien changer.
+    /// Aux chemins qu'aucune `lecture` ne recouvre s'ajoute le dossier de gh par défaut, `.config/gh` de `personnel`,
+    /// que `gh` soit donné ou non, sans rien ajouter à ce que le mur ferme : `~/` le ferme déjà.
     /// Une `lecture` qui recouvre l'un de ces dossiers, fermé ou non, ou mène par `~/` à un dossier personnel
     /// inconnu, est le refus 6009. Une main brute n'a rien à borner. `presente` dit si un dossier de connexion garde
     /// son fichier de connexion, que `preparer_dans` regarde sur le disque ; elle n'est appelée que pour un chemin
@@ -929,10 +935,12 @@ impl Profil {
             Some(gh) => Some((gh.to_string_lossy().into_owned(), en_regle(gh, de_gh, GH_A_DEPLACER)?)),
             None => None,
         };
+        let gh_par_defaut = personnel.filter(|personnel| personnel.is_absolute()).map(|p| p.join(".config").join("gh"));
         let mut gardes = vec![(dossier, kraken)];
         let connexions = de_la_config.iter().chain(&du_personnel);
         gardes.extend(connexions.map(|(chemin, quoi, _)| (chemin.as_path(), *quoi)));
         gardes.extend(gh.map(|gh| (gh, de_gh)));
+        gardes.extend(gh_par_defaut.as_deref().map(|defaut| (defaut, de_gh)));
         let personnel = personnel.filter(|personnel| personnel.is_absolute());
         for entree in &claude.lecture {
             let chemin = match entree.strip_prefix("~/") {
@@ -1540,8 +1548,16 @@ pub(crate) fn lire(
             "mur" if valeur == "demande" => claude.mur = Mur::Demande,
             "mur" if valeur == "natif" => claude.mur = Mur::Natif,
             "mur" => return refus("le mur est exige, demande ou natif"),
-            "reseau" if elements.iter().all(domaine) => claude.reseau = liste(),
-            "reseau" => return refus("un domaine s'écrit en [A-Za-z0-9.-], sans joker ni port"),
+            "reseau" if !elements.iter().all(domaine) => {
+                return refus("un domaine s'écrit en [A-Za-z0-9.-], sans joker ni port");
+            }
+            "reseau" if elements.iter().any(|hote| mene_a_la_machine(hote)) => {
+                return refus(
+                    "reseau ne nomme pas la machine elle-même (localhost, 127.x, 0.x) : une commande de la main y \
+                     joindrait tout ce qui écoute",
+                );
+            }
+            "reseau" => claude.reseau = liste(),
             "lecture" if elements.iter().all(|chemin| lecture_permise(chemin)) => {
                 (claude.lecture, claude.ligne_lecture) = (liste(), (n, ligne.to_string()));
             }
@@ -1729,6 +1745,24 @@ fn hote_de(api: &str) -> Option<&str> {
     let port_permis = port.is_none_or(|port| (1..=5).contains(&port.len()) && port.bytes().all(|c| c.is_ascii_digit()));
     let chemin_permis = chemin.bytes().all(|c| c.is_ascii_alphanumeric() || b"._~/-".contains(&c));
     (nom_permis && port_permis && chemin_permis).then_some(hote)
+}
+
+/// L'adresse IPv4 que `hote` écrit en entier, lue par la bibliothèque standard, un point final toléré :
+/// `0.pool.exemple.test` est un nom, pas une adresse.
+fn adresse_ecrite(hote: &str) -> Option<Ipv4Addr> {
+    hote.strip_suffix('.').unwrap_or(hote).parse().ok()
+}
+
+/// Vrai si `hote` mène à la machine elle-même : `localhost`, un nom en `.localhost`, ou une adresse écrite dont le
+/// premier nombre est 127 ou 0. Ni la casse ni un point final ne comptent.
+// raccourci : une autre adresse de la machine, ou un nom qui y mène, passe, car Lydite ne lit pas ses interfaces ni ne
+// résout les noms ; monter (les lire) si un profil doit s'en garder
+fn mene_a_la_machine(hote: &str) -> bool {
+    let hote = hote.to_ascii_lowercase();
+    let nom = hote.strip_suffix('.').unwrap_or(&hote);
+    nom == "localhost"
+        || nom.ends_with(".localhost")
+        || adresse_ecrite(nom).is_some_and(|adresse| matches!(adresse.octets()[0], 127 | 0))
 }
 
 /// Le prix d'un modèle chez un fournisseur, en micro-dollars par million de jetons. La réflexion n'a pas de prix à
