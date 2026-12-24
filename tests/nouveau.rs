@@ -1,0 +1,315 @@
+//! `lydite new`, joué sur le binaire lui-même : ce qu'il pose dans le dossier d'une personne, ce qu'il refuse, et ce
+//! qu'il ne touche pas. Aucun essai ne sort du dossier temporaire du système.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+/// Les fichiers posés avec une preuve, dans l'ordre des noms ; sans preuve, tous sauf le premier.
+const EN: [&str; 5] = [".github/workflows/check.yml", "AGENTS.md", "CLAUDE.md", "DECISIONS.md", "STATE.md"];
+const FR: [&str; 5] = [".github/workflows/preuve.yml", "AGENTS.md", "CLAUDE.md", "DECISIONS.md", "ETAT.md"];
+
+const DEJA_LA: &str = "lydite : 6041 lancer.fichier_deja_la";
+
+/// Un dossier neuf et vide, à ce test, dans le dossier temporaire du système.
+fn neuf(nom: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("lydite-nouveau-{nom}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Joue `lydite new <mots>` depuis `ici`. Le dossier d'état et le dossier personnel vont à un chemin sous `ici` qui
+/// n'existe pas : la commande qui le créerait s'y verrait.
+fn poser(ici: &Path, mots: &[&str]) -> Output {
+    let absent = ici.join("absent");
+    let mut commande = Command::new(env!("CARGO_BIN_EXE_lydite"));
+    commande.current_dir(ici).arg("new").args(mots);
+    for nom in ["LYDITE_DOSSIER", "USERPROFILE", "HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR"] {
+        commande.env(nom, &absent);
+    }
+    let sortie = commande.output().unwrap();
+    assert!(!absent.exists(), "{mots:?} : la commande a créé {}", absent.display());
+    sortie
+}
+
+fn texte(octets: &[u8]) -> String {
+    String::from_utf8(octets.to_vec()).unwrap()
+}
+
+/// Chaque fichier sous `dossier`, son chemin écrit avec `/`, et ses octets.
+fn arbre(dossier: &Path) -> BTreeMap<String, Vec<u8>> {
+    fn lire(racine: &Path, dossier: &Path, trouves: &mut BTreeMap<String, Vec<u8>>) {
+        for entree in fs::read_dir(dossier).unwrap() {
+            let chemin = entree.unwrap().path();
+            if chemin.is_dir() {
+                lire(racine, &chemin, trouves);
+            } else {
+                let nom = chemin.strip_prefix(racine).unwrap().display().to_string().replace('\\', "/");
+                trouves.insert(nom, fs::read(&chemin).unwrap());
+            }
+        }
+    }
+    let mut trouves = BTreeMap::new();
+    lire(dossier, dossier, &mut trouves);
+    trouves
+}
+
+/// Les noms d'un relevé, dans l'ordre.
+fn noms(vus: &BTreeMap<String, Vec<u8>>) -> Vec<&str> {
+    vus.keys().map(String::as_str).collect()
+}
+
+/// Écrit un fichier de la personne sous `dossier`, à un chemin écrit avec `/`.
+fn ecrire(dossier: &Path, nom: &str, contenu: &str) {
+    let chemin = dossier.join(nom);
+    fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+    fs::write(chemin, contenu).unwrap();
+}
+
+/// Un refus : le code 2, rien sur stdout, quatre lignes dont la première est donnée. Rend le texte de stderr.
+fn refus(sortie: &Output, premiere: &str) -> String {
+    let erreur = texte(&sortie.stderr);
+    assert_eq!(sortie.status.code(), Some(2), "{erreur}");
+    assert!(sortie.stdout.is_empty(), "un refus n'écrit rien sur stdout : {}", texte(&sortie.stdout));
+    assert_eq!((erreur.lines().next(), erreur.lines().count()), (Some(premiere), 4), "{erreur}");
+    erreur
+}
+
+/// Une pose réussie : le code 0, rien sur stderr. Rend le texte de stdout.
+fn pose(sortie: &Output) -> String {
+    assert_eq!(sortie.status.code(), Some(0), "{}", texte(&sortie.stderr));
+    assert!(sortie.stderr.is_empty(), "{}", texte(&sortie.stderr));
+    texte(&sortie.stdout)
+}
+
+/// Les chiffres des points que la commande laisse à la personne, dans l'ordre : `12`, ou `1234567` pour du code.
+fn points(dit: &str) -> String {
+    dit.lines().filter(|ligne| ligne.get(1..3) == Some(". ")).map(|ligne| &ligne[..1]).collect()
+}
+
+/// Ce que la personne doit apprendre de la commande : ses clés, avec le trou de ce qui les garde, dit à tous ; puis,
+/// pour du code seulement, la branche principale, où GitHub lit la vérification, et ses limites, qui se perdent en
+/// route.
+fn gestes(langue: &str) -> [&'static str; 4] {
+    match langue {
+        "en" => [
+            "a script it runs, or a search, can still read them",
+            "protect the main branch",
+            "for GitHub, at the root of a repository: ",
+            "With --split, nothing checks that your limits reach them",
+        ],
+        _ => [
+            "un script qu'il lance, ou une recherche, peut les lire quand même",
+            "protège la branche main",
+            "pour GitHub, à la racine d'un dépôt : ",
+            "Avec --split, rien ne vérifie que tes limites leur arrivent",
+        ],
+    }
+}
+
+#[test]
+fn un_dossier_neuf_recoit_les_quatre_fichiers_du_kit_et_rien_d_autre() {
+    let kit = Path::new(env!("CARGO_MANIFEST_DIR")).join("kit");
+    let cas = [(&["herbier"][..], "en", EN), (&["herbier", "--lang", "fr"], "fr", FR)];
+    for (rang, (mots, langue, attendus)) in cas.into_iter().enumerate() {
+        let ici = neuf(&format!("quatre-{rang}"));
+        let dit = pose(&poser(&ici, mots));
+        // Rien hors du dossier : `herbier` est seul dans le dossier d'où la commande part.
+        assert_eq!(fs::read_dir(&ici).unwrap().count(), 1, "{mots:?}");
+        let vus = arbre(&ici.join("herbier"));
+        assert_eq!(noms(&vus), attendus[1..], "{mots:?}");
+        for (nom, octets) in &vus {
+            // Le texte même du kit, aux fins de ligne `\n` partout, sur une copie du dépôt faite sous Windows aussi.
+            let du_kit = if nom == "CLAUDE.md" { b"@AGENTS.md\n".to_vec() } else { lu(&kit.join(langue).join(nom)) };
+            assert_eq!(octets, &du_kit, "{langue}/{nom}");
+            assert!(!octets.contains(&b'\r'), "{langue}/{nom} porte un retour chariot");
+            assert!(dit.contains(nom.as_str()), "la commande nomme {nom} : {dit}");
+        }
+        let [cles, pour_du_code @ ..] = gestes(langue);
+        assert!(dit.contains(cles) && !pour_du_code.iter().any(|geste| dit.contains(geste)), "{dit}");
+        assert_eq!(points(&dit), "12", "{dit}");
+        // Le guide que la commande nomme est une page de ce dépôt.
+        let (_, guide) = dit.split_once("https://github.com/aoricloud/lydite/blob/main/").expect("l'adresse du guide");
+        assert!(Path::new(env!("CARGO_MANIFEST_DIR")).join(guide.trim_end()).is_file(), "{guide}");
+        // Une seconde fois : tout est là, tout est nommé, et rien ne change.
+        let erreur = refus(&poser(&ici, mots), DEJA_LA);
+        assert!(attendus[1..].iter().all(|nom| erreur.contains(nom)), "{erreur}");
+        assert_eq!(arbre(&ici.join("herbier")), vus);
+        let _ = fs::remove_dir_all(&ici);
+    }
+}
+
+fn lu(chemin: &Path) -> Vec<u8> {
+    fs::read(chemin).unwrap_or_else(|e| panic!("{} : {e}", chemin.display()))
+}
+
+#[test]
+fn une_preuve_s_ecrit_pareil_dans_les_consignes_et_dans_la_verification_de_github() {
+    let preuve = r#"test "$(printf 'a#b')" != "" && [ 1 -lt 2 ]"#;
+    for (langue, attendus, dite) in [("en", EN, "The check: "), ("fr", FR, "La preuve : ")] {
+        let ici = neuf(&format!("preuve-{langue}"));
+        let dit = pose(&poser(&ici, &["herbier", "--verify", preuve, "--lang", langue]));
+        let vus = arbre(&ici.join("herbier"));
+        assert_eq!(noms(&vus), attendus);
+        let consignes = texte(&vus["AGENTS.md"]);
+        assert!(consignes.contains(&format!(": `{preuve}`\n")), "{consignes}");
+        let verification = texte(&vus[attendus[0]]);
+        assert!(verification.ends_with(&format!("\n        run: |\n          {preuve}\n")), "{verification}");
+        // Elle est redite telle que reçue : une coquille peut en ôter les guillemets en route.
+        assert!(dit.contains(&format!("{dite}{preuve}\n")), "{dit}");
+        assert!(gestes(langue).iter().all(|geste| dit.contains(geste)), "{dit}");
+        assert_eq!(points(&dit), "1234567", "{dit}");
+        let _ = fs::remove_dir_all(&ici);
+    }
+}
+
+#[test]
+fn un_seul_fichier_deja_la_arrete_tout_et_reste_intact() {
+    for (langue, attendus, autre) in [("en", EN, FR), ("fr", FR, EN)] {
+        // Chacun des cinq, puis la vérification et la page d'état de l'autre langue : à côté, elles feraient doublon.
+        for (rang, nom) in attendus.iter().chain([&autre[0], &autre[4]]).enumerate() {
+            let ici = neuf(&format!("la-{langue}-{rang}"));
+            ecrire(&ici.join("herbier"), nom, "à moi\r\n");
+            let avant = arbre(&ici);
+            let erreur = refus(&poser(&ici, &["herbier", "--lang", langue, "--verify", "cargo test"]), DEJA_LA);
+            assert!(erreur.contains(&format!("already in herbier: {nom}\n")), "{erreur}");
+            // Le premier conseil garde le fichier : il peut porter les mots de la personne.
+            assert!(erreur.contains("fix: Nothing was written. To keep these files"), "{erreur}");
+            assert_eq!(arbre(&ici), avant, "{langue} {nom}");
+            let _ = fs::remove_dir_all(&ici);
+        }
+    }
+}
+
+#[test]
+fn keep_laisse_ce_qui_est_la_et_ne_pose_que_ce_qui_manque() {
+    let ici = neuf("keep");
+    ecrire(&ici, "AGENTS.md", "Mes consignes.\r\n");
+    ecrire(&ici, "ETAT.md", "Mon état.\n");
+    ecrire(&ici, "src/main.rs", "fn main() {}\n");
+    let dit = pose(&poser(&ici, &[".", "--keep", "--verify", "cargo test"]));
+    let vus = arbre(&ici);
+    // Pas de `STATE.md` à côté d'`ETAT.md` : un projet a une page d'état.
+    assert_eq!(noms(&vus), [EN[0], "AGENTS.md", "CLAUDE.md", "DECISIONS.md", "ETAT.md", "src/main.rs"]);
+    assert_eq!(vus["AGENTS.md"], b"Mes consignes.\r\n");
+    assert_eq!(vus["ETAT.md"], "Mon état.\n".as_bytes());
+    let mots: Vec<&str> = dit.lines().take(5).filter_map(|ligne| ligne.split_whitespace().next()).collect();
+    assert_eq!(mots, ["kept", "written", "kept", "written", "written"], "{dit}");
+    // La ligne à mettre dans l'AGENTS.md gardé nomme la page d'état telle qu'elle est.
+    assert!(dit.contains("read `ETAT.md` and `DECISIONS.md`") && !dit.contains("STATE.md"), "{dit}");
+    let _ = fs::remove_dir_all(&ici);
+}
+
+#[test]
+fn un_agents_md_neuf_nomme_la_page_d_etat_gardee_meme_dans_l_autre_langue() {
+    for (langue, gardee, absente) in [("en", "ETAT.md", "STATE.md"), ("fr", "STATE.md", "ETAT.md")] {
+        let ici = neuf(&format!("autre-page-{langue}"));
+        ecrire(&ici, gardee, "à moi\n");
+        let dit = pose(&poser(&ici, &[".", "--keep", "--lang", langue, "--verify", "cargo test"]));
+        let consignes = texte(&arbre(&ici)["AGENTS.md"]);
+        assert!(consignes.contains(&format!("`{gardee}`")) && !consignes.contains(absente), "{consignes}");
+        assert!(!dit.contains(absente), "{dit}");
+        let _ = fs::remove_dir_all(&ici);
+    }
+}
+
+#[test]
+fn keep_dit_ce_qui_manque_a_chaque_fichier_garde_et_rien_de_plus() {
+    let titres = [
+        "What was kept has not changed. Add this, or replace the older line, unless it says the same in other words:",
+        "Ce qui est gardé n'a pas changé. Ajoute ceci, ou remplace l'ancienne ligne, sauf si c'est dit autrement :",
+    ];
+    let cas = [
+        ("en", EN, titres[0], "- in AGENTS.md, the check: ", "- in .github/workflows/check.yml, the check: "),
+        ("fr", FR, titres[1], "- dans AGENTS.md, la preuve : ", "- dans .github/workflows/preuve.yml, la preuve : "),
+    ];
+    for (langue, attendus, titre, consignes, verification) in cas {
+        // Ce que la commande dit d'ajouter : les lignes entre ce titre et la suivante, vide.
+        let manque = |dit: &str| -> Vec<String> {
+            let apres = dit.lines().skip_while(|ligne| *ligne != titre).skip(1);
+            apres.take_while(|ligne| !ligne.is_empty()).map(str::to_string).collect()
+        };
+        let ici = neuf(&format!("manque-{langue}"));
+        assert!(manque(&pose(&poser(&ici, &[".", "--lang", langue]))).is_empty());
+        // Le kit d'abord, la preuve plus tard : elle seule manque à AGENTS.md, dont le crochet est resté.
+        let garder = |preuve| manque(&pose(&poser(&ici, &[".", "--lang", langue, "--keep", "--verify", preuve])));
+        let (longue, courte) = ("npm ci && npm test", "npm test");
+        assert_eq!(garder(longue), [format!("{consignes}{longue}")]);
+        // Tout est gardé, et c'est une autre preuve, même contenue dans la première : aucun des deux ne la porte.
+        assert_eq!(garder(courte), [format!("{consignes}{courte}"), format!("{verification}{courte}")]);
+        // Des consignes de la personne, qui portent la preuve et ne mènent à rien.
+        let miennes = format!("Mes consignes, puis `{longue}`.\n");
+        ecrire(&ici, "AGENTS.md", &miennes);
+        ecrire(&ici, "CLAUDE.md", "Mes règles.\n");
+        let dit = garder(longue);
+        assert_eq!(dit.len(), 2, "{dit:?}");
+        assert!(dit[0].contains("CLAUDE.md") && dit[0].ends_with(": @AGENTS.md"), "{dit:?}");
+        assert!(dit[1].contains("AGENTS.md") && dit[1].contains(&format!("`{}` ", attendus[4])), "{dit:?}");
+        // Un renvoi écrit autrement suffit, et un CLAUDE.md lié à AGENTS.md, ou son double, aussi.
+        for renvoi in ["Mes règles, et @./AGENTS.md\n", miennes.as_str()] {
+            ecrire(&ici, "CLAUDE.md", renvoi);
+            assert_eq!(garder(longue), dit[1..], "{renvoi}");
+        }
+        // La preuve au bout d'une ligne, après deux-points, se reconnaît dans les deux fichiers. Un renvoi à la page
+        // d'état seule ne mène pas aux décisions.
+        ecrire(&ici, "CLAUDE.md", "@AGENTS.md\n");
+        ecrire(&ici, attendus[0], &format!("      - run: {longue}\n"));
+        let etat = attendus[4];
+        for (pages, reste) in [(etat.to_string(), &dit[1..]), (format!("{etat} et DECISIONS.md"), &[][..])] {
+            ecrire(&ici, "AGENTS.md", &format!("Lis {pages}.\r\nLa preuve : {longue}\r\n"));
+            assert_eq!(garder(longue), reste, "{pages}");
+            // La plus courte finit la même ligne, mais pas juste après les deux-points : c'est une autre preuve.
+            assert_eq!(garder(courte).len(), reste.len() + 2, "{pages}");
+        }
+        let _ = fs::remove_dir_all(&ici);
+    }
+}
+
+#[test]
+fn la_commande_conseillee_sans_preuve_ajoute_la_verification_plus_tard() {
+    for (langue, attendus) in [("en", EN), ("fr", FR)] {
+        let ici = neuf(&format!("plus-tard-{langue}"));
+        let dit = pose(&poser(&ici, &[".", "--lang", langue]));
+        let avant = arbre(&ici);
+        // La ligne à recopier, telle que la commande la dit, une vraie preuve à la place de l'exemple.
+        let conseil = dit.lines().find_map(|ligne| ligne.strip_prefix("lydite new ")).unwrap();
+        let (debut, _) = conseil.split_once(" \"<").unwrap();
+        let mots: Vec<&str> = debut.split(' ').chain(["cargo test"]).collect();
+        pose(&poser(&ici, &mots));
+        let mut apres = arbre(&ici);
+        assert!(apres.remove(attendus[0]).is_some(), "{mots:?} n'a pas posé {}", attendus[0]);
+        assert_eq!(apres, avant, "{mots:?}");
+        let _ = fs::remove_dir_all(&ici);
+    }
+}
+
+#[test]
+fn un_dossier_qui_ne_s_ecrit_pas_est_le_refus_6006_et_rien_n_est_pose() {
+    let ici = neuf("impossible");
+    ecrire(&ici, "fichier", "à moi\n");
+    ecrire(&ici, "projet/.github", "à moi\n");
+    let avant = arbre(&ici);
+    for (dossier, nomme) in [("fichier", "fichier"), ("projet", ".github")] {
+        let erreur = refus(&poser(&ici, &[dossier, "--verify", "cargo test"]), "lydite : 6006 lancer.entree_sortie");
+        assert!(erreur.lines().nth(2).unwrap().contains(nomme), "la preuve nomme le chemin : {erreur}");
+        assert!(erreur.contains("run it again with --keep"), "{erreur}");
+    }
+    assert_eq!(arbre(&ici), avant);
+    let _ = fs::remove_dir_all(&ici);
+}
+
+#[cfg(unix)]
+#[test]
+fn un_lien_casse_est_deja_la_et_rien_ne_s_ecrit_a_travers_lui() {
+    let ici = neuf("lien");
+    fs::create_dir(ici.join("herbier")).unwrap();
+    std::os::unix::fs::symlink(ici.join("ailleurs.md"), ici.join("herbier").join("AGENTS.md")).unwrap();
+    let erreur = refus(&poser(&ici, &["herbier"]), DEJA_LA);
+    assert!(erreur.contains("already in herbier: AGENTS.md\n"), "{erreur}");
+    pose(&poser(&ici, &["herbier", "--keep"]));
+    assert!(!ici.join("ailleurs.md").exists(), "la commande a écrit à travers le lien");
+    assert!(ici.join("herbier").join("STATE.md").exists());
+    let _ = fs::remove_dir_all(&ici);
+}

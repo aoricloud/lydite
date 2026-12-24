@@ -1,0 +1,23 @@
+# Se range dans .github/workflows/, à la racine du dépôt : ailleurs, GitHub ne le lit pas.
+# GitHub le joue à chaque demande de fusion : la preuve d'AGENTS.md, dans une copie neuve du dépôt.
+name: preuve
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  preuve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Un fichier général : cette machine a déjà Rust, Python, Node et d'autres. Pour un langage qu'elle n'a pas,
+      # ajoute ici l'étape qui l'installe, et rien d'autre : c'est à la commande d'installer le reste.
+      # La commande est celle d'AGENTS.md : si l'une change, l'autre aussi. Elle reste seule : une ligne de plus après
+      # elle, ou un tube (|), peut cacher un rouge.
+      - name: La preuve
+        shell: sh # et non bash, que GitHub prend d'office : ce que seul bash comprend peut rater chez Lydite
+        run: |
+          [à remplir : la commande de la preuve, par exemple cargo test]

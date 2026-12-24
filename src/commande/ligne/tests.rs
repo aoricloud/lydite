@@ -345,6 +345,59 @@ fn options_etat_seul() {
 }
 
 #[test]
+fn options_nouveau_lues() {
+    let lu = |dossier: &str, langue, preuve: Option<&str>, garder| {
+        let preuve = preuve.map(String::from);
+        Ok(Commande::Nouveau(Demande { dossier: dossier.into(), langue, preuve, garder }))
+    };
+    let (anglais, francais) = (Langue::Anglais, Langue::Francais);
+    assert_eq!(options(&args(&["new", "."])), lu(".", anglais, None, false));
+    let tout = ["new", "mon projet", "--keep", "--verify", " cargo test ", "--lang", "fr"];
+    assert_eq!(options(&args(&tout)), lu("mon projet", francais, Some("cargo test"), true));
+    // `--verifier` est le double français de `--verify`, comme pour `launch` ; `--lang en` dit ce qui vaut d'office.
+    let mots = ["new", "p", "--lang", "en", "--verifier", "make -C x"];
+    assert_eq!(options(&args(&mots)), lu("p", anglais, Some("make -C x"), false));
+    // Le dossier garde son `OsString`.
+    let complete = [args(&["new"]), vec![non_utf8()]].concat();
+    let Ok(Commande::Nouveau(demande)) = options(&complete) else { panic!("{complete:?}") };
+    assert_eq!(demande.dossier, PathBuf::from(non_utf8()));
+    // Chaque faute : 1006, dont la preuve dit ce qui a été vu, et la correction donne l'usage.
+    for (mots, vu) in [
+        (&["new"][..], "`new`: the folder is missing"),
+        (&["new", ""], "`new`: the folder is missing"),
+        // Le dossier est là, mais pas à sa place : le dire absent enverrait chercher ailleurs.
+        (&["new", "--lang", "fr", "p"], "`new`: the folder comes first, right after `new`, and « --lang » is a flag"),
+        (&["new", "--keep"], "right after `new`, and « --keep » is a flag"),
+        (&["new", "p", "q"], "and « q » is not one of them"),
+        (&["new", "p", "--pr", "main"], "and « --pr » is not one of them"),
+        (&["new", "p", "--lang"], "flag without a value: --lang"),
+        (&["new", "p", "--verify", "--keep"], "flag without a value: --verify"),
+        (&["new", "p", "--keep", "--keep"], "flag repeated: --keep"),
+        (&["new", "p", "--verify", "a", "--verifier", "b"], "flag repeated: --verify"),
+        (&["new", "p", "--lang", "de"], "--lang wants en or fr, not « de »"),
+        (&["new", "p", "--verify", "a\nb"], r#"wants one line, with no control character"#),
+        (&["new", "p", "--verify", "a\u{1b}[31m"], r#"not "a\u{1b}[31m""#),
+        // YAML coupe la ligne à U+2028 et U+2029 ; U+202E retourne ce qu'une personne lit.
+        (&["new", "p", "--verify", "a\u{2028}b"], r#"not "a\u{2028}b""#),
+        (&["new", "p", "--verify", "a\u{2029}b"], r#"not "a\u{2029}b""#),
+        (&["new", "p", "--verify", "a\u{202e}b"], r#"not "a\u{202e}b""#),
+        (&["new", "p", "--verify", "echo ${{ x }}"], "no `${{`, which GitHub replaces"),
+    ] {
+        let refus = options(&args(mots)).unwrap_err();
+        assert_eq!(refus.code, Code::CommandeMalFormee, "{mots:?}");
+        assert!(refus.preuve.contains(vu), "la preuve dit ce qui a été vu ({vu}) : {refus}");
+        assert!(refus.correction.contains(USAGE), "{refus}");
+        assert_eq!(refus.to_string().lines().count(), 4, "{refus}");
+    }
+    // Une preuve blanche est le refus 6014, comme pour `launch` : GitHub la jouerait, toujours verte.
+    for blanc in ["", " \t", "\n"] {
+        assert_eq!(code(&["new", "p", "--verify", blanc]), Code::PreuveVide, "{blanc:?}");
+    }
+    // La première forme de l'usage : ce que tape une personne qui commence.
+    assert!(USAGE.starts_with("lydite new <folder> "), "{USAGE}");
+}
+
+#[test]
 fn options_version_seul() {
     assert_eq!(options(&args(&["--version"])), Ok(Commande::Version));
     assert_eq!(options(&args(&["-V"])), Ok(Commande::Version));
