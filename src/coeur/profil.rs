@@ -1201,7 +1201,8 @@ impl Profil {
     /// - `<json>` reste une chaîne (cassée, elle arrête la main ; un fichier cassé serait ignoré en silence), compacte,
     ///   ses clés dans cet ordre et ses chaînes écrites par `json::chaine` :
     ///   ```text
-    ///   {"sandbox":{"enabled":true,"failIfUnavailable":<mur exigé>,"allowUnsandboxedCommands":false,<exclues>
+    ///   {"sandbox":{"enabled":true,"failIfUnavailable":<mur exigé>,"autoAllowBashIfSandboxed":true,
+    ///   "allowUnsandboxedCommands":false,<exclues>
     ///   "filesystem":{"denyRead":["~/","<dossier>",<config>,<gh>],"allowRead":["<bac>","<git commun>",<lecture>…]},
     ///   "network":{"allowedDomains":[<reseau>…],"strictAllowlist":true},
     ///   "credentials":{"envVars":[{"name":"ANTHROPIC_API_KEY","mode":"deny"},
@@ -1217,6 +1218,8 @@ impl Profil {
     ///   "Edit(<bac en règle>/<dossier>/**)">…]},
     ///   "disableAllHooks":true,"autoMemoryEnabled":false}
     ///   ```
+    ///   `autoAllowBashIfSandboxed` est vrai sous tous les murs : sans lui, Claude Code demande un accord pour une
+    ///   commande du bac à sable depuis la 2.1.324, et personne ne répond à une main, qui se la voit refuser.
     ///   `credentials` ferme aux commandes du bac à sable la clé du fournisseur et un jeton hérité, que la main tient
     ///   de son environnement (constaté avec Claude Code 2.1.317 : sans la règle, une commande les lit).
     ///   `<exclues>` n'est rien, sauf sous un mur demandé quand un morceau de la preuve est prêté :
@@ -1304,7 +1307,8 @@ impl Profil {
         };
         let reglages = format!(
             concat!(
-                r#"{{"sandbox":{{"enabled":true,"failIfUnavailable":{mur},"allowUnsandboxedCommands":false,"#,
+                r#"{{"sandbox":{{"enabled":true,"failIfUnavailable":{mur},"autoAllowBashIfSandboxed":true,"#,
+                r#""allowUnsandboxedCommands":false,"#,
                 r#"{exclues}"filesystem":{{"denyRead":{fermes},"allowRead":{lus}}},"#,
                 r#""network":{{"allowedDomains":{domaines},"strictAllowlist":true}},"#,
                 r#""credentials":{{"envVars":[{{"name":"ANTHROPIC_API_KEY","mode":"deny"}},"#,
