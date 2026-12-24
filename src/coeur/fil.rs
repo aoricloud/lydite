@@ -118,7 +118,8 @@
 //!   chacun à son prix, la réflexion étant déjà dans la sortie ; arrondi au micro-dollar supérieur) ; `inconnu`
 //!   sinon, `micro_dollars` à 0 : jamais le coût de Claude Code quand sa base n'est pas `list`.
 //!   Seules les lignes `estime` comptent pour le quota du jour (`quota`, voir `lancer.rs`). `foi` vaut toujours
-//!   `declare` : c'est ce que la main a compté, et ce que le profil prix. Elle porte l'origine de la séance.
+//!   `declare` : c'est ce que la main a compté, au prix du profil ou à celui que Claude Code annonce. Elle porte
+//!   l'origine de la séance.
 //! - `main.fin {vague, main, tentative, couleur, foi, texte, verif}` : la tentative finit `vert` ou `rouge`. Vert et
 //!   `constate`, la vérification que Kraken a jouée a réussi ; vert et `declare`, sans vérification, la main a fini sur
 //!   `PREUVE: vert` ; rouge, Kraken l'a vu, et écrit `constate` ; rouge et `declare`, la main a fini sur

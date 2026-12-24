@@ -4000,15 +4000,15 @@ mod quota {
     fn sous_une_cle_d_anthropic_le_cout_que_claude_code_annonce_est_une_depense_que_le_quota_compte() {
         let racine = racine("quota-cle");
         let (depot, kraken) = (depot(&racine), racine.join("lydite"));
-        poser_le_quota(&kraken, "1\n");
+        poser_le_quota(&kraken, "1.50\n");
         let ligne = modele_de("claude-sonnet-5-5", jetons(1, 1, 0, 0, 0), 500_000, Some("list"));
-        for source in ["ANTHROPIC_API_KEY", "/login managed key"] {
+        for source in ["ANTHROPIC_API_KEY", "/login managed key", "apiKeyHelper"] {
             let constat = constat_de(Some(source), jetons(1, 1, 0, 0, 0), 500_000, vec![ligne.clone()]);
             let usages = usages_de("amorce", 1, 1, "sonnet", &profil_lu("sorte = claude\n"), &constat);
             assert_eq!(dit(&usages), [("claude-sonnet-5-5".to_string(), 500_000, Base::Estime)], "{source}");
             Fil::seance(&kraken, "humain").noter(&usages[0]).unwrap();
         }
-        // Les deux mains ont dépensé 1 $, le quota du jour : la suivante ne part pas.
+        // Les trois mains ont dépensé 1,50 $, le quota du jour : la suivante ne part pas.
         let profil = Profil::faux(main_de_vague(&racine), DELAI);
         let (id, issue) =
             lancer(&depot, &kraken, &profil, &Plan::copies("objectif", None, 1), BAIL).unwrap().1.remove(0);
@@ -4038,9 +4038,13 @@ mod quota {
         // au coût que Claude Code annonce. Les mains du fournisseur, sous le même constat, ne le sont pas.
         let profil = profil_lu(&format!("{AVEC_PRIX}api_relecteur = anthropic\n"));
         let ligne = modele_de("claude-opus-5-5", jetons(1_000_000, 0, 0, 0, 0), 900, Some("list"));
-        let constat = constat_de(Some("none"), jetons(1_000_000, 0, 0, 0, 0), 900, vec![ligne]);
+        let constat = constat_de(Some("none"), jetons(1_000_000, 0, 0, 0, 0), 900, vec![ligne.clone()]);
         let relecteur = usages_de("v", 1, 1, "opus", &profil.pour_le_relecteur(), &constat);
         assert_eq!(dit(&relecteur), [("claude-opus-5-5".to_string(), 900, Base::Forfait)]);
+        // Sous une clé d'Anthropic, la même ligne est une dépense, que le quota compte.
+        let payee = constat_de(Some("ANTHROPIC_API_KEY"), jetons(1_000_000, 0, 0, 0, 0), 900, vec![ligne]);
+        let relecteur = usages_de("v", 1, 1, "opus", &profil.pour_le_relecteur(), &payee);
+        assert_eq!(dit(&relecteur), [("claude-opus-5-5".to_string(), 900, Base::Estime)]);
         let mains = [
             ("main", profil.clone()),
             ("correction", profil.pour_la_correction()),
