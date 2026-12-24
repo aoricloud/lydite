@@ -451,6 +451,88 @@ fn sous_un_mur_natif_une_preuve_qui_ne_se_rejoue_pas_est_une_erreur_et_jamais_un
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// Une table de montages ordinaire (`/proc/self/mountinfo`), et la ligne que WSL2 y ajoute dans toute distribution : le
+/// dossier que les distributions se partagent.
+const MONTAGES: &str = "22 1 254:1 / / rw,relatime shared:1 - ext4 /dev/vda1 rw\n\
+                        23 22 0:21 / /proc rw,nosuid,nodev,noexec shared:12 - proc proc rw\n\
+                        24 22 0:22 / /tmp rw,nosuid,nodev shared:13 - tmpfs tmpfs rw\n";
+const PARTAGE_DE_WSL: &str = "82 75 0:52 / /mnt/wsl rw,relatime shared:1 - tmpfs none rw\n";
+
+/// Un `/proc` jetable, avec ce nom de noyau et cette table de montages.
+fn faux_proc(dir: &Path, noyau: &str, montages: &str) -> PathBuf {
+    let proc = dir.join(format!("proc-{}", lot()));
+    crate::essais::ecrire(&proc, "sys/kernel/osrelease", noyau);
+    crate::essais::ecrire(&proc, "self/mountinfo", montages);
+    proc
+}
+
+/// Le `/proc` d'une machine ordinaire, pour les épreuves dont il n'est pas le sujet : absent, il ne montre rien.
+fn proc_ordinaire() -> &'static Path {
+    Path::new("proc-absent")
+}
+
+#[test]
+fn sous_wsl_un_mur_exige_est_refuse_en_6028_avant_que_rien_soit_joue_ni_cree() {
+    let dir = dossier("wsl");
+    let kraken = dir.join("lydite");
+    // Ni `bwrap` ni srt ne se trouvent : un refus qui les nommerait viendrait du jeu, et non de WSL.
+    let natif = MurNatif { programme: "bwrap-introuvable".into(), maison: Err("pas de HOME".into()) };
+    let partage = format!("{MONTAGES}{PARTAGE_DE_WSL}");
+    let ailleurs = partage.replace("/mnt/wsl", "/windows/wsl");
+    let cas = [
+        ("6.6.87.2-microsoft-standard-WSL2\n", MONTAGES, "its kernel is 6.6.87.2-microsoft-standard-WSL2"),
+        ("4.4.0-19041-Microsoft\n", MONTAGES, "its kernel is 4.4.0-19041-Microsoft"),
+        // Un noyau fait maison ne porte pas ce nom : la table des montages le dit encore, sous le préfixe réglé.
+        ("6.9.0-maison\n", partage.as_str(), "its mount table shows /mnt/wsl"),
+        ("6.9.0-maison\n", ailleurs.as_str(), "its mount table shows /windows/wsl"),
+    ];
+    for (noyau, montages, vu) in cas {
+        let proc = faux_proc(&dir, noyau, montages);
+        for mur in ["exige", "natif"] {
+            let mut profil = profil_borne(&format!("sorte = claude\nmur = {mur}\n"), &dir);
+            profil.avec_srt("srt-introuvable".into());
+            let refus = eprouver_le_mur_avec(&profil, &kraken, &natif, &proc).unwrap_err();
+            assert_eq!(refus.code, Code::MurRefuse, "{mur} : {refus}");
+            let preuve = format!("the wall is required, and it does not hold under WSL yet: {vu}");
+            assert_eq!(refus.preuve, preuve, "{mur}");
+            // Un vrai Linux d'abord ; le mur demandé, qui ne protège pas, en dernier.
+            let ou = |texte: &str| refus.correction.find(texte).unwrap_or_else(|| panic!("{texte} : {refus}"));
+            assert!(ou("a Linux that is not WSL") < ou("`mur = demande`"), "{refus}");
+            assert!(ou("knowingly") < ou("`mur = demande`"), "{refus}");
+        }
+        // Sous un mur demandé, l'humain a choisi : rien n'est refusé.
+        let demande = profil_borne("sorte = claude\n", &dir);
+        assert_eq!(eprouver_le_mur_avec(&demande, &kraken, &natif, &proc), Ok(()), "{noyau}");
+    }
+    assert!(!kraken.exists(), "rien n'est créé");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn une_machine_ordinaire_n_est_pas_prise_pour_wsl() {
+    let dir = dossier("pas-wsl");
+    for noyau in ["6.12.115+deb13.1-cloud-amd64\n", "6.11.0-1018-azure\n", ""] {
+        assert_eq!(sous_wsl(&faux_proc(&dir, noyau, MONTAGES)), None, "{noyau}");
+    }
+    // Un point de montage qui ne finit pas par ce nom, une racine montée qui le porte, le disque d'une distribution WSL
+    // monté là pour y reprendre des fichiers, et un `/proc` absent.
+    let voisin = PARTAGE_DE_WSL.replace("/mnt/wsl", "/mnt/wsl-2");
+    let racine = PARTAGE_DE_WSL.replace(" / /mnt/wsl", " /mnt/wsl /srv/vue");
+    let disque = PARTAGE_DE_WSL.replace("- tmpfs none", "- ext4 /dev/sdb1");
+    for ligne in [voisin, racine, disque] {
+        assert_eq!(sous_wsl(&faux_proc(&dir, "6.9.0-maison\n", &format!("{MONTAGES}{ligne}"))), None, "{ligne}");
+    }
+    assert_eq!(sous_wsl(&dir.join("absent")), None);
+    // L'épreuve s'y joue comme avant.
+    let mut profil = profil_borne("sorte = claude\nmur = exige\n", &dir);
+    profil.avec_srt(faux_srt(&dir, true));
+    let natif = MurNatif { programme: "bwrap-introuvable".into(), maison: Err("pas de HOME".into()) };
+    let proc = faux_proc(&dir, "6.12.115+deb13.1-cloud-amd64\n", MONTAGES);
+    assert_eq!(eprouver_le_mur_avec(&profil, &dir.join("lydite"), &natif, &proc), Ok(()));
+    assert_eq!(note_de_srt(&dir, "forme.txt"), "--settings sh -c");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 #[test]
 fn sous_un_mur_natif_l_epreuve_joue_true_dans_le_mur_natif_et_ne_laisse_rien() {
@@ -459,7 +541,7 @@ fn sous_un_mur_natif_l_epreuve_joue_true_dans_le_mur_natif_et_ne_laisse_rien() {
     let natif = MurNatif { programme: crate::essais::faux_bwrap(&dir), maison: Ok(dir.join("personnel")) };
     let mut profil = profil_borne("sorte = claude\nmur = natif\n", &dir);
     profil.avec_srt(faux_srt(&dir, true));
-    assert_eq!(eprouver_le_mur_avec(&profil, &kraken, &natif), Ok(()));
+    assert_eq!(eprouver_le_mur_avec(&profil, &kraken, &natif, proc_ordinaire()), Ok(()));
     // La sonde de `bwrap`, puis le mur extérieur et le second, qui joue `true`.
     let appels = crate::essais::appels_du_faux_bwrap(&dir);
     assert_eq!(appels.len(), 3, "{appels:?}");
@@ -481,7 +563,7 @@ fn un_mur_natif_dont_bwrap_ne_part_pas_est_refuse_en_6028_avant_que_rien_soit_cr
     let natif = MurNatif { programme: absent.clone().into(), maison: Ok(dir.join("personnel")) };
     let mut profil = profil_borne("sorte = claude\nmur = natif\n", &dir);
     profil.avec_srt(faux_srt(&dir, true));
-    let refus = eprouver_le_mur_avec(&profil, &kraken, &natif).unwrap_err();
+    let refus = eprouver_le_mur_avec(&profil, &kraken, &natif, proc_ordinaire()).unwrap_err();
     assert_eq!(refus.code, Code::MurRefuse, "{refus}");
     let debut =
         format!("{PREUVE_DU_MUR_NATIF} needs bubblewrap (LYDITE_BWRAP), and `{}` cannot start: ", absent.display());
@@ -503,7 +585,7 @@ fn un_mur_natif_que_le_systeme_ferme_ou_qui_ne_joue_pas_true_est_refuse_en_6028_
     let profil = profil_borne("sorte = claude\nmur = natif\n", &dir);
     let eprouver = |programme: OsString| {
         let natif = MurNatif { programme, maison: Ok(dir.join("personnel")) };
-        let refus = eprouver_le_mur_avec(&profil, &kraken, &natif).unwrap_err();
+        let refus = eprouver_le_mur_avec(&profil, &kraken, &natif, proc_ordinaire()).unwrap_err();
         assert_eq!(refus.code, Code::MurRefuse, "{refus}");
         assert!(refus.preuve.starts_with(PREUVE_DU_MUR_NATIF), "{refus}");
         assert!(refus.correction.contains("`mur = exige`"), "{refus}");
