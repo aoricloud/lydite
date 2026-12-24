@@ -23,7 +23,8 @@
 //! puis au moins 30 de ces caractères), `GitHub token` (`ghp_`, `gho_`, `ghu_`, `ghs_` ou `ghr_` puis au moins 30
 //! lettres ou chiffres, ou `github_pat_` puis au moins 30 lettres, chiffres ou `_`), `AWS access key ID` (`AKIA` ou
 //! `ASIA` puis exactement 16 majuscules ou chiffres, que ne suit ni lettre ni chiffre), `Backblaze key` (`K00` puis au
-//! moins 20 lettres, chiffres, `/` ou `+`) et `PEM private key` (le début d'un en-tête PEM, puis, plus loin sur la
+//! moins 20 lettres, chiffres, `/` ou `+`), `crates.io token` (`cio` puis au moins 32 lettres ou chiffres) et
+//! `PEM private key` (le début d'un en-tête PEM, puis, plus loin sur la
 //! ligne, la fin d'un en-tête de clé privée ; sans frontière). Puis les noms de fichiers : quand l'en-tête `+++ ` nomme
 //! un chemin de la tête, son dernier nom, sans casse, rend `<chemin>: a file that usually holds secrets is added or
 //! changed (`<nom>`)`, sans numéro de ligne et une fois par chemin, pour `.env` (ou un nom qui commence par `.env.` et
