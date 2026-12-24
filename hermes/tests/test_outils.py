@@ -823,6 +823,16 @@ class Lancement(AvecOutils):
         self.assertIn("refused", rendu["meaning"])
         self.assertIn("6022", rendu["log_tail"])
 
+    def test_la_fin_du_journal_d_un_lancement_deja_fini_porte_la_meme_note_que_dans_l_etat(self):
+        self.faux_lydite("echo 'mots d une main'; exit 1")
+        outils = self.outils(attente=5)
+        lance = json.loads(outils.lancer(self.demande()))
+        self.assertIn("mots d une main", lance["log_tail"])
+        self.assertIn("the words of the workers", lance["log_note"])
+        # `state` n'est pas dans cette réponse : la note dit quel outil le rend.
+        self.assertIn(sous_module("nom").ETAT, lance["log_note"])
+        self.assertEqual(json.loads(outils.etat({"id": lance["id"]}))["log_note"], lance["log_note"])
+
     def test_deux_lancements_dans_le_meme_dossier_de_lydite_sont_refuses(self):
         self.faux_lydite("sleep 30")
         outils = self.outils()
