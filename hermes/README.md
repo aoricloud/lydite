@@ -25,8 +25,9 @@ another commit. Its owner, a human, merged it: 14 commits into `main`.
 
 ## Before you start (about an hour)
 
-- **Linux.** We have run Lydite's wall on Linux only: the tools appear under Linux only, whatever the architecture (the
-  plugin checks the system, not the processor). The release has an attested Lydite binary for Linux x86-64, and one for
+- **Linux, not WSL2 for now.** We have run Lydite's wall on Linux only: the tools appear under Linux only, whatever the
+  architecture (the plugin checks the system, not the processor). They appear under WSL2 too, where Lydite is not
+  supported yet: do not run it there. The release has an attested Lydite binary for Linux x86-64, and one for
   Windows x86-64, under which these tools do not appear.
 - **The `lydite` binary**, from an attested release: this plugin lives in Lydite's repository and goes with the binary
   of the same release. **This plugin ships and downloads no binary.**
@@ -192,7 +193,7 @@ hermes config set tools.tool_search.enabled off
 
 ## Limits, said plainly
 
-- Linux only. On Windows the wall is not held by Lydite; the tools do not appear.
+- Linux only, and not WSL2 for now. On Windows the wall is not held by Lydite; the tools do not appear.
 - A plan that places files (`place` lines) cannot be launched through the plugin: it launches a copy of the plan
   without its `.files` folder, so it refuses such a plan before asking. Launch it with `lydite launch <profile> --plan
   <file> --repo <repo> --pr <branch>` from a shell.
