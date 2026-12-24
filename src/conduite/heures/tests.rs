@@ -1,5 +1,6 @@
 use super::*;
 use crate::coeur::fil::instant;
+use crate::essais::LENTE;
 use crate::essais::mains::bac_jetable;
 use std::time::Duration;
 
@@ -9,11 +10,10 @@ fn une_preuve_partie_a_sa_sortie_et_ses_heures_quelle_que_soit_son_issue_et_les_
     let journal = dir.join("journal.tmp");
     let patient = Profil::faux(Vec::new(), Duration::from_secs(30));
     let presse = Profil::faux(Vec::new(), Duration::from_millis(200));
-    let lente = if cfg!(windows) { "ping -n 3 127.0.0.1 >nul" } else { "sleep 2" };
     for (profil, commande, attendue) in [
         (&patient, "echo fait", FinDuRejeu::Verte),
         (&patient, "echo fait && exit 3", FinDuRejeu::Rouge),
-        (&presse, lente, FinDuRejeu::Delai),
+        (&presse, LENTE, FinDuRejeu::Delai),
     ] {
         let avant = instant(maintenant());
         let (datee, issue, fin) = rejouer_a_l_heure(profil, commande, &bac, &journal);

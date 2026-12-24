@@ -746,7 +746,7 @@ reviewer get the list of all lessons, one line each, the same way.
 - **What a task may do, from the start** *(not in 0.5.2)*. When a wave opens, a `vague.fiche` line says, for each task of
   its plan, what the plan and the profile ask of it and allow it: its files, whether it is critical, its models and
   efforts, its test that must fail first, its pinned files and the protected paths.
-- **When each proof ran** *(not in 0.5.2)*. A `vague.preuve` line gives the start and the end of each proof that Lydite
+- **When a proof ran** *(not in 0.5.2)*. A `vague.preuve` line gives the start and the end of a proof that Lydite
   played in a wave: on the base, before any hand; in the sandbox of a task, and its replay for the test that must fail
   first; and after a merge. `lydite status --json` lists them, wave by wave. Once the wave is open, such a line that cannot
   be written does not stop it: Lydite says so on stderr.

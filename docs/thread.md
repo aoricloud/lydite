@@ -13,9 +13,8 @@ checks the seals. See [status-json.md](status-json.md).
 ## Reading it
 
 One line, one JSON object, in UTF-8, ended by `\n`. Lines are only added; Lydite never changes nor removes one. The
-order of the lines is the order of the facts: do not sort them by their instants. One type stands apart: a
-[`vague.preuve`](#vaguepreuve) line comes after the proof it times, sometimes well after. Its place does not say when the
-proof ran; its `debut` and its `fin` do.
+order of the lines is the order of the facts: do not sort them by their instants. A [`vague.preuve`](#vaguepreuve) line comes
+after the proof it times, sometimes well after: its place does not say when the proof ran, its `debut` and its `fin` do.
 
 - Read bytes, and cut them on `\n` only (in Python, not `splitlines()`).
 - What follows the last `\n` is still being written: leave it for the next read.
@@ -84,9 +83,7 @@ As long as `v` is 2:
 - a line keeps the shape above: one flat object, with this envelope;
 - a type of this page keeps its name, its fields and what they mean;
 - from the first release after 0.5.2, every `vague.tache` of a wave that has its `vague.lancement` is followed by its
-  `vague.fiche`;
-- from that same release, every wave that has a `vague.assemblage` and its `vague.lancement` has a `vague.preuve` of the
-  `sorte` `base`. A wave that has the first two and not the third comes from an earlier Lydite, which timed no proof.
+  `vague.fiche`.
 
 Without notice, and without changing `v`:
 
@@ -307,7 +304,9 @@ Lydite says so on stderr and the wave goes on.
 
 - `base`: the wave's proof on the commit the wave starts from, before any hand. It ran before `vague.ouverte`, but its line
   comes just before `vague.lancement`. A splitter's wave has one too: the proof of the plan to come, which Lydite plays
-  again when it opens the wave of that plan. A base whose proof is red opens no wave (6022), so it leaves no line.
+  again when it opens the wave of that plan. A base whose proof is red opens no wave (6022), so it leaves no line. Today
+  every wave that has a `vague.assemblage` and its `vague.lancement` has this line, unless an earlier Lydite, which timed no
+  proof, wrote it.
 - `tache`: the proof of the task, or the `verifier` of copies, in the sandbox of the hand. The line comes after the end of
   the attempt: its `main.fin` and its `main.rouge`, or its `main.perimee`.
 - `rouge_dabord`: red first, the same proof on the commit that the sandbox of the hand started from, with only the test
