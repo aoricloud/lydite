@@ -267,7 +267,7 @@ Claude Code sessions on your own account or provider key: even looking at a plan
 |---|---|---|
 | `git`, and `gh` logged in | the pull request | `gh auth status`. To verify the download you need `gh` 2.67 or later; Debian 13's packaged 2.46 has no `gh attestation` (use the `.sha256` file instead) |
 | [Claude Code](https://claude.com/claude-code), signed in | the hands | Lydite reads Claude Code's output in a precise form, checked on 2.1.312, 2.1.316 and 2.1.317, not on later versions: two waves ran on 2.1.325 on 15 November 2026, and two small ones on 2.1.357 on 24 December 2026. Another version may break it. Since 2.1.324, according to its documentation, Claude Code may ask before it runs a sandboxed command, and nobody answers a hand: Lydite tells it not to ask *(not in 0.5.2)*. With 0.5.2, add `"sandbox": {"autoAllowBashIfSandboxed": true}` to `~/.claude/settings.json`; your own sandboxed sessions then follow it too |
-| Node and npm; `srt` | the wall | First Node and npm: `sudo apt install nodejs npm` (the command we checked, on Debian 13 only).<br>Then `sudo apt install bubblewrap socat ripgrep`.<br>Then `srt`: `sudo npm install -g @anthropic-ai/sandbox-runtime`. Its versions since 0.0.79 need Node 22.12 or later; with Debian 13's Node 20, install `@anthropic-ai/sandbox-runtime@0.0.78`, the version we run. Only 0.0.80 and later also refuse `AF_VSOCK` sockets, by which a virtual machine talks to its host; `mur = natif` refuses them too *(not in 0.5.2)*. Install it outside your home folder: the wall closes your home, and an `srt` under it fails with 6028 unless a `lecture` line of the profile opens its folder. `LYDITE_SRT` names an `srt` that is not on your `PATH`. On Ubuntu 24.04 and later, see the sandbox runtime's note on AppArmor and user namespaces. With `mur = natif`, Lydite neither looks for nor runs `srt`, but the hands' commands still run in Claude Code's sandbox, which needs bubblewrap and socat according to its [sandboxing page](https://code.claude.com/docs/en/sandboxing): keep the `apt install` above, with which we ran it (Debian 13, Claude Code 2.1.317; see [Native wall](#native-wall-optional)) |
+| Node and npm; `srt` | the wall | First Node and npm: `sudo apt install nodejs npm` (the command we checked, on Debian 13 only).<br>Then `sudo apt install bubblewrap socat ripgrep`.<br>Then `srt`: `sudo npm install -g @anthropic-ai/sandbox-runtime`. Its versions since 0.0.79 need Node 22.12 or later; with Debian 13's Node 20, install `@anthropic-ai/sandbox-runtime@0.0.78`, the version we run. Only 0.0.80 and later also refuse `AF_VSOCK` sockets, by which a virtual machine talks to its host; `mur = natif` refuses them too, in the replayed proof only *(not in 0.5.2)*. Install it outside your home folder: the wall closes your home, and an `srt` under it fails with 6028 unless a `lecture` line of the profile opens its folder. `LYDITE_SRT` names an `srt` that is not on your `PATH`. On Ubuntu 24.04 and later, see the sandbox runtime's note on AppArmor and user namespaces. With `mur = natif`, Lydite neither looks for nor runs `srt`, but the hands' commands still run in Claude Code's sandbox, which needs bubblewrap and socat according to its [sandboxing page](https://code.claude.com/docs/en/sandboxing): keep the `apt install` above, with which we ran it (Debian 13, Claude Code 2.1.317; see [Native wall](#native-wall-optional)) |
 | a target repository | the work | on GitHub, with a branch you may push to, a CI that runs on pull requests, and a proof command that is green today. None yet? See "No project yet?" below |
 
 **Install.** Download the archive, verify it was built by this repository's GitHub Actions, and put the binary on your
@@ -360,7 +360,9 @@ permission rules.
 A proof that downloads something (dependencies, say) also needs a `reseau` line naming the domains it may reach. Each
 domain is open on every port, to the hands' commands and your proof, and a hand's web tool (WebFetch) may fetch from it
 too. Naming `localhost`, or an address of your own machine, can give access to what listens there. Lydite refuses
-`localhost` and the addresses in `127.` and `0.` (6009) *(not in 0.5.2)*, not the machine's other addresses.
+`localhost`, a name ending in `.localhost`, and an address in `127.` or `0.` written as four plain numbers, like
+`127.0.0.1` (6009) *(not in 0.5.2)*. It still accepts other spellings, such as `127.1`, and the machine's other
+addresses.
 
 ```bash
 lydite accept first       # accepts the profile at once, then prints it: read its file before; accept a changed one again
@@ -530,9 +532,10 @@ their own Claude account, their own API key or their provider's key, as they wou
   commands too, and wins over what Lydite removes or sets. The `gh` configuration folder, where `gh` keeps your token,
   is closed to the agents too, even outside your home folder (`GH_CONFIG_DIR`, `XDG_CONFIG_HOME`), and so is the folder
   `CLAUDE_CONFIG_DIR` names, where Claude Code keeps your sign-in: under a required wall only, both are closed to the
-  hands' commands and to the replayed proof (a `lecture` line that would reopen the `gh` folder in its default location,
-  `~/.config/gh`, is refused *(not in 0.5.2)*). Sign in with `claude` itself, or use an API key. The agent keeps the key
-  to reach its model, but the commands it runs in the sandbox do not see `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`.
+  hands' commands and to the replayed proof (a `lecture` line that names the `gh` folder in its default location,
+  `~/.config/gh`, a folder above it or a path under it, is refused *(not in 0.5.2)*; Lydite compares the path as written
+  and does not follow links). Sign in with `claude` itself, or use an API key. The agent keeps the key to reach its
+  model, but the commands it runs in the sandbox do not see `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`.
 - **Your own Claude Code settings.** A hand loads your Claude Code settings (`~/.claude/settings.json`). Two kinds of
   entry there would let a hand reach outside its sandbox. One is an `allow` rule that Lydite did not declare, on any
   tool but `Bash` and `PowerShell` (the file tools, WebFetch, WebSearch, an MCP tool…), or an `additionalDirectories`
