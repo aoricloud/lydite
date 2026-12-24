@@ -135,11 +135,12 @@ Lydite proves each task on its own, with the whole proof, and a task that change
 tests to one task and the code they check to another, and write no task that only checks: Lydite does that.
 
 Read the code before you write its paths. The wave starts from a commit (with `--pr`, that branch on `origin`; without
-it, the `HEAD` of the checkout): work that is not committed or, with `--pr`, not pushed is not there. Then check your
-draft with `lydite_plan` (`lydite plan <file>`): it reads the plan, not the code, and accepts a path that does not
-exist. Fix your draft until it is accepted, but never by touching the proof: if the proof is what is refused, tell the
-user. Then show the user the whole text, and launch it only on a clear yes (`lydite launch <profile> --plan <file>` from
-a shell). From then on it is the user's plan: change it only if they ask.
+it, the `HEAD` of the checkout): work that is not committed or, with `--pr`, not pushed is not there. Write your draft
+to a file and give the user its path, since they read it before any launch. Then check it with `lydite_plan`
+(`lydite plan <file>`): it reads the plan, not the code, and accepts a path that does not exist. Fix your draft until
+it is accepted, but never by touching the proof: if the proof is what is refused, tell the user. Then show the user the
+whole text, and launch it only on a clear yes (`lydite launch <profile> --plan <file>` from a shell). From then on it is
+the user's plan: change it only if they ask.
 
 Never:
 
