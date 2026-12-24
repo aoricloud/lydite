@@ -288,10 +288,11 @@ Lydite refuses a task. The last of `vague.fusion` and `vague.refus` wins: a refu
 
 ### `vague.preuve`
 
-Lydite played a proof of the wave, from `debut` to `fin`. One line per proof, green or red, written once it is over. A proof
-has no line when it could not start, when its launch was killed first, when the wave had already stopped (7012), or when
-the line itself could not be written. If that is the line of the `base`, the wave does not open (6006); if it is another,
-Lydite says so on stderr and the wave goes on.
+Lydite played a proof of the wave, from `debut` to `fin`. One line per proof, green or red, written once it is over: a proof
+that is still playing has none yet. A proof never gets one when it could not start, when its launch was killed first, when
+its wave did not open or had already stopped (7012), when its attempt ended on `the hand panicked`, or when the line itself
+could not be written. If that is the line of the `base`, the wave does not open (6006); if it is another, Lydite says so on
+stderr and the wave goes on.
 
 | Field | Value | Meaning |
 |---|---|---|
@@ -300,7 +301,7 @@ Lydite says so on stderr and the wave goes on.
 | `main` | integer, 1 to 10,000, or `null` | the hand whose work it judges; `null` for `base` |
 | `tentative` | integer, 1 to 10,000, or `null` | the attempt; `null` for `base` and `fusion` |
 | `debut` | instant | the machine's clock just before Lydite played it |
-| `fin` | instant | `debut` plus the time that the proof took, which a change of that clock does not alter; never before `debut` |
+| `fin` | instant | `debut` plus the time that the proof took, which a change of that clock does not alter; never before `debut`. On Linux, the time that the machine spent asleep is not counted |
 
 - `base`: the wave's proof on the commit the wave starts from, before any hand. It ran before `vague.ouverte`, but its line
   comes just before `vague.lancement`. A splitter's wave has one too: the proof of the plan to come, which Lydite plays

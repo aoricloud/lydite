@@ -404,7 +404,7 @@ fn lancement_fini(nom: &str) -> Fil {
         r#""critique":false,"rouge":null,"empreintes":"","proteges":".agents/skills/","foi":"declare""#
     );
     fil.noter("vague.fiche", V, fiche);
-    fil.preuve(V, "base", ("null", "null"), ["2026-10-31T20:50:00Z", "2026-10-31T20:56:27.5Z"]);
+    fil.preuve(V, "base", ("null", "null"), ["2026-10-31T20:50:00Z", "2026-10-31T20:52:30.5Z"]);
     fil.lancement(V, Some(HACHE));
     fil.depart(V, 1, 1, "haiku", LOIN);
     fil.noter("main.fournisseur", V, r#""main":1,"tentative":1,"fournisseur":"api.exemple.test","foi":"declare""#);
@@ -418,7 +418,8 @@ fn lancement_fini(nom: &str) -> Fil {
     fil.preuve(V, "fusion", ("1", "null"), ["2026-10-31T21:00:15.005Z", "2026-10-31T21:00:15.006Z"]);
     fil.depart(V, 2, 1, "sonnet", LOIN).usage(V, 2, 1, 40, "forfait");
     fil.finie(V, 2, 1, "rouge", "constate", "7013 vague.hors_fichiers : règle\\nchemin en trop");
-    fil.preuve(V, "tache", ("2", "1"), ["2026-10-31T21:00:20.007Z", "2026-10-31T21:00:20.008Z"]);
+    // La preuve de `b` a joué avant la fusion de `a`, et ne se note qu'après elle.
+    fil.preuve(V, "tache", ("2", "1"), ["2026-10-31T21:00:14.007Z", "2026-10-31T21:00:14.008Z"]);
     fil.depart(V, 2, 2, "opus", LOIN).usage(V, 2, 2, 9, "inconnu").usage(V, 2, 2, 5, "estime");
     fil.finie(V, 2, 2, "vert", "constate", "fait");
     fil.preuve(V, "tache", ("2", "2"), ["2026-10-31T21:00:25.009Z", "2026-10-31T21:00:25.010Z"]);
@@ -532,14 +533,14 @@ fn chaque_preuve_rejouee_se_dit_avec_ses_heures() {
         .iter()
         .map(|jouee| ["kind", "task", "attempt", "started", "ended"].map(|cle| &jouee[cle]))
         .collect();
-    // Dans l'ordre du fil, chaque instant à la milliseconde.
+    // Dans l'ordre du fil, non des débuts, chaque instant à la milliseconde.
     let (un, deux) = (Json::Entier(1), Json::Entier(2));
     let attendues = [
-        ["base", "2026-10-31T20:50:00.000Z", "2026-10-31T20:56:27.500Z"],
+        ["base", "2026-10-31T20:50:00.000Z", "2026-10-31T20:52:30.500Z"],
         ["task", "2026-10-31T21:00:12.001Z", "2026-10-31T21:00:12.002Z"],
         ["red_first", "2026-10-31T21:00:12.003Z", "2026-10-31T21:00:12.004Z"],
         ["merge", "2026-10-31T21:00:15.005Z", "2026-10-31T21:00:15.006Z"],
-        ["task", "2026-10-31T21:00:20.007Z", "2026-10-31T21:00:20.008Z"],
+        ["task", "2026-10-31T21:00:14.007Z", "2026-10-31T21:00:14.008Z"],
         ["task", "2026-10-31T21:00:25.009Z", "2026-10-31T21:00:25.010Z"],
         ["merge", "2026-10-31T21:00:30.011Z", "2026-10-31T21:00:30.012Z"],
     ]

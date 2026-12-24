@@ -4089,18 +4089,24 @@ mod quota {
         let encore = || [(Jouee::Fusion { main: 1 }, Heures::de(3_000, Duration::ZERO))];
         let note = Evenement::Verdict { vague: "v".into(), main: 1, verdict: Verdict::Classee, foi: Foi::Constate };
         fermer();
-        vague.noter_les_preuves(encore());
+        let mut erreur = Vec::new();
+        vague.noter_les_preuves(encore(), &mut erreur);
+        // Même quand la sortie d'erreur ne s'écrit plus, ici un tampon sans place : ni panique, ni arrêt.
+        let mut pleine: &mut [u8] = &mut [];
+        vague.noter_les_preuves(encore(), &mut pleine);
         rouvrir();
+        let dit = String::from_utf8(erreur).unwrap();
+        assert!(dit.starts_with("lydite: the times of a proof are not noted: ") && dit.contains("fil.jsonl"), "{dit}");
         assert!(vague.arret.is_none(), "{:?}", vague.arret);
         assert!(vague.noter(&note));
-        vague.noter_les_preuves(encore());
+        vague.noter_les_preuves(encore(), &mut Vec::new());
         assert_eq!(genres_de(&kraken, "v")[3..], ["main.verdict", "vague.preuve"]);
         assert_eq!(fil(&kraken).len(), 3, "les notes se lisent, sans écart");
         // Une note ratée, elle, arrête la vague, qui n'écrit plus d'heures, même si le fil revient.
         fermer();
         assert!(!vague.noter(&note));
         rouvrir();
-        vague.noter_les_preuves(encore());
+        vague.noter_les_preuves(encore(), &mut Vec::new());
         assert_eq!(genres_de(&kraken, "v").len(), 5);
         let _ = fs::remove_dir_all(&racine);
     }

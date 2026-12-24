@@ -150,7 +150,7 @@ A card is what the plan and the profile ask, not what the hand did. The files th
 | `task` | text or `null` | the `name` of the task; `null` for a `base` |
 | `attempt` | integer or `null` | the `n` of the attempt; `null` for a `base` and a `merge` |
 | `started` | instant | when Lydite set out to play it |
-| `ended` | instant | `started` plus the time that the proof took, which a change of the machine's clock does not alter; never before `started` |
+| `ended` | instant | `started` plus the time that the proof took, which a change of the machine's clock does not alter; never before `started`. On Linux, the time that the machine spent asleep is not counted |
 
 A run says when, not how it ended. A `base` was green, and a `merge` was if its task is `assembled`. The `task` run of a
 green attempt was green; an attempt can be red although its proof was green, when another check turned its work down.
@@ -158,10 +158,14 @@ green attempt was green; an attempt can be red although its proof was green, whe
 Hands work side by side, so runs can overlap, and a run can come in the list after one that started later. A `base` run
 starts before the wave is `opened`; in a `split`, it is the proof of the plan to come.
 
+A proof that is still playing has no run yet, and the run of a `task` or a `red_first` comes only when its attempt ends.
+Until then, nothing here tells a hand at work from its proof being played.
+
 No run does not always mean no proof. An earlier Lydite noted no times: today, a wave with a `branch`, or a `split`, that has
-no `base` run comes from one, unless its launch died while it opened the wave; nothing tells for `copies`. A proof has no
-run either when its launch was killed, or its wave had already stopped (7012), before Lydite noted it, or when the note
-failed, which Lydite says on stderr. Such a time is unknown, not zero.
+no `base` run comes from one, unless its launch died, or could not write a line (6006), while it opened the wave; nothing
+tells for `copies`. A proof has no run either when its launch was killed, or its wave had already stopped (7012), before
+Lydite noted it; when the `reason` of its attempt says `the hand panicked`; or when the note failed, which Lydite says on
+stderr. Such a time is unknown, not zero.
 
 To time a hand without its proof, go from the `started` of its attempt to the `started` of its `task` run. That includes the
 plan's formatting command and, in the attempt that follows an `outage`, the minute that Lydite waits first.

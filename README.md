@@ -736,7 +736,8 @@ reviewer get the list of all lessons, one line each, the same way.
 ### The thread and its seal
 
 - **One thread of facts.** Each step of a wave is noted in a journal outside the repository before Lydite acts (a
-  failed note stops it, 7012), and `lydite status` is read from it; what a hand does in its own session is not in it.
+  failed note stops it, 7012; the times of a proof, below, are the exception), and `lydite status` is read from it; what
+  a hand does in its own session is not in it.
   A fact only declared by a hand is never shown as a fact Lydite observed. Before a hand leaves, a `main.consigne` line
   says what it received: its role, the SHA-256 of the exact text sent, the SHA-256 of its system prompt file, and the
   lessons given and set aside. Both texts are kept in `consignes/<SHA-256>.txt`. For a task that

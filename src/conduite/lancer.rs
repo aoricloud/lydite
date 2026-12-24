@@ -30,6 +30,7 @@
 pub(crate) mod epreuve;
 
 use std::collections::HashMap;
+use std::io::{Write, stderr};
 use std::iter;
 use std::mem;
 use std::panic::{self, AssertUnwindSafe};
@@ -1073,7 +1074,7 @@ impl<'a> Vague<'a> {
                     issue.push_str(&hors);
                 }
             }
-            self.noter_les_preuves(preuves);
+            self.noter_les_preuves(preuves, &mut stderr());
             return;
         }
         // Un bail ouvert est celui d'une tâche partie.
@@ -1106,7 +1107,7 @@ impl<'a> Vague<'a> {
             self.taches[k - 1] = Etat::Finie(Err(issue));
             return;
         }
-        self.noter_les_preuves(preuves);
+        self.noter_les_preuves(preuves, &mut stderr());
         let bac = (bac.as_path(), depart.as_str());
         match verdict {
             // Impossible, déclarée : classée sans relance (l'erreur en contexte la pousserait à plier), rien ne
@@ -1257,7 +1258,7 @@ impl<'a> Vague<'a> {
             }
             Err(refus) => self.refuser(k, refus, verif),
         }
-        self.noter_les_preuves(heures.map(|heures| (Jouee::Fusion { main: k }, heures)));
+        self.noter_les_preuves(heures.map(|heures| (Jouee::Fusion { main: k }, heures)), &mut stderr());
     }
 
     /// La tentative `tentative` de la tâche `k` n'a rien rendu à l'échéance de son bail : elle expire (7004), et sa
@@ -1477,15 +1478,15 @@ impl<'a> Vague<'a> {
     }
 
     /// Note les heures de ces preuves (`vague.preuve`), dans l'ordre, après ce qui dit leur issue. Une heure ne prouve
-    /// rien : sa note, ratée, se dit sur la sortie d'erreur et n'arrête pas la vague, dont l'issue d'aucune tâche ne
-    /// change. Arrêtée, la vague n'en note plus.
-    fn noter_les_preuves(&self, preuves: impl IntoIterator<Item = (Jouee, Heures)>) {
+    /// rien : sa note, ratée, se dit sur `erreur` et n'arrête pas la vague, dont l'issue d'aucune tâche ne change ; une
+    /// `erreur` qui ne s'écrit pas non plus n'y change rien. Arrêtée, la vague n'en note plus.
+    fn noter_les_preuves(&self, preuves: impl IntoIterator<Item = (Jouee, Heures)>, erreur: &mut dyn Write) {
         if self.arret.is_some() {
             return;
         }
         for (jouee, heures) in preuves {
-            if let Err(erreur) = self.fil.noter_preuve(&PreuveVague { vague: self.id.clone(), jouee, heures }) {
-                eprintln!("lydite: the times of a proof are not noted: {erreur}");
+            if let Err(vu) = self.fil.noter_preuve(&PreuveVague { vague: self.id.clone(), jouee, heures }) {
+                let _ = writeln!(erreur, "lydite: the times of a proof are not noted: {vu}");
             }
         }
     }
