@@ -60,6 +60,7 @@ fn l_aide_ecrit_l_usage_une_forme_par_ligne_et_sort_en_0() {
     assert_eq!(lignes[0], "Usage:", "{texte}");
     // Chaque forme de l'usage se lit sur sa ligne, précédée de deux espaces.
     for forme in [
+        "lydite new <folder> [--lang en|fr] [--verify \"<proof>\"] [--keep]",
         "lydite launch <profile> \"<objective>\" [--n N] [--verify \"<command>\"] [--repo <path>]",
         "lydite launch <profile> --plan <file> [--repo <path>] [--pr <branch>]",
         concat!(
@@ -88,7 +89,7 @@ fn l_aide_ecrit_l_usage_une_forme_par_ligne_et_sort_en_0() {
         let ligne = format!("  {forme}");
         assert!(lignes.contains(&ligne.as_str()), "pas de ligne « {ligne} » :\n{texte}");
     }
-    assert_eq!(lignes.len(), 19, "une ligne par forme, après `Usage:` :\n{texte}");
+    assert_eq!(lignes.len(), 20, "une ligne par forme, après `Usage:` :\n{texte}");
 }
 
 #[test]

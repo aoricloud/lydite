@@ -54,6 +54,7 @@ pub(crate) mod doctor;
 pub(crate) mod etat;
 pub(crate) mod ligne;
 pub(crate) mod memoire;
+pub(crate) mod nouveau;
 
 pub fn principal() -> ExitCode {
     let sortie = executer().unwrap_or_else(|refus| {
@@ -105,6 +106,7 @@ fn executer() -> Result<ExitCode, Refus> {
         Commande::Epreuve { profil, plan, depot, reference } => {
             return epreuve_cmd(&profil, &plan, depot.as_deref(), &reference);
         }
+        Commande::Nouveau(demande) => return nouveau::nouveau_cmd(&demande),
         Commande::Accepter(nom) => return accepter_cmd(&nom),
         Commande::Profil(nom) => return profil_cmd(&nom),
         Commande::Doctor(nom) => return doctor::doctor_cmd(nom.as_deref()),

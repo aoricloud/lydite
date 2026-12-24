@@ -5,14 +5,17 @@ use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
 use super::etat::Forme;
+use super::nouveau::{Demande, Langue};
 use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::fil::NOMBRE_MAX;
+use crate::coeur::texte::a_ecrire;
 use crate::conduite::mener::Options;
 
 /// L'usage, que la correction d'un refus de la ligne de commande donne. Il ne montre que les mots anglais : chacun a
 /// un double français, encore lu, que `ALIAS_COMMANDES` et `ALIAS_DRAPEAUX` disent.
 const USAGE: &str = concat!(
-    "lydite launch <profile> \"<objective>\" [--n N] [--verify \"<command>\"] [--repo <path>]",
+    "lydite new <folder> [--lang en|fr] [--verify \"<proof>\"] [--keep]",
+    " or lydite launch <profile> \"<objective>\" [--n N] [--verify \"<command>\"] [--repo <path>]",
     " or lydite launch <profile> --plan <file> [--repo <path>] [--pr <branch>]",
     " or lydite launch <profile> \"<objective>\" --split --verify \"<proof>\" [--dry-run] [--repo <path>]",
     " [--pr <branch>]",
@@ -63,6 +66,9 @@ const DRAPEAUX_PLAN: [&str; 3] = ["--plan", "--repo", "--pr"];
 /// Les drapeaux de `rehearse`, chacun une fois avec sa valeur.
 const DRAPEAUX_EPREUVE: [&str; 3] = ["--plan", "--reference", "--repo"];
 
+/// Les drapeaux de `new`, chacun une fois : `--keep` ne prend pas de valeur, les deux autres en prennent une.
+const DRAPEAUX_NOUVEAU: [&str; 3] = ["--lang", "--verify", "--keep"];
+
 /// Le mot anglais d'un mot que l'humain a écrit : lui-même s'il est déjà anglais, ou n'a pas de double.
 fn anglais<'a>(mot: &'a str, alias: &[(&str, &'static str)]) -> &'a str {
     alias.iter().find(|(francais, _)| *francais == mot).map_or(mot, |(_, anglais)| *anglais)
@@ -85,6 +91,8 @@ fn drapeau_anglais(arg: &OsStr) -> Option<&str> {
 /// Ce que la ligne de commande demande.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Commande {
+    /// `new` : le kit d'un projet, posé dans un dossier.
+    Nouveau(Demande),
     /// `launch` : la vague d'un objectif, ou de ses copies.
     Lancer(Options),
     /// La vague d'un plan. Les deux chemins gardent leur `OsString` ; `pr` est la branche du distant que `--pr` nomme,
@@ -321,6 +329,7 @@ pub(crate) fn options(args: &[OsString]) -> Result<Commande, Refus> {
         (Some("launch"), reste) if contient(reste, "--pr") && !contient(reste, "--split") => Err(pr_hors_de_sa_place()),
         (Some("launch"), reste) => options_lancer(reste),
         (Some("rehearse"), reste) => options_epreuve(reste),
+        (Some("new"), reste) => options_nouveau(reste),
         _ => Err(refus_de_ligne(Code::CommandeInconnue, format!("{} is not a command", mot(commande)))),
     }
 }
@@ -421,6 +430,76 @@ fn options_epreuve(args: &[OsString]) -> Result<Commande, Refus> {
     };
     let reference = texte(reference, "the reference")?;
     Ok(Commande::Epreuve { profil, plan: plan.into(), depot: valeur("--repo").map(PathBuf::from), reference })
+}
+
+/// Lit ce qui suit `new` : le dossier, premier mot et pas un drapeau, puis `--lang <en|fr>`, `--verify "<preuve>"` et
+/// `--keep`, chacun une fois, dans l'ordre qu'on veut. Le dossier garde son `OsString` ; vide, comme une variable sans
+/// valeur dans un script, il manque, au lieu d'être le dossier courant. Une valeur n'est jamais l'un des trois
+/// drapeaux. Tout autre mot est le refus 1006, qui le nomme.
+fn options_nouveau(args: &[OsString]) -> Result<Commande, Refus> {
+    let mal_formee = |vu: &str| refus_de_ligne(Code::CommandeMalFormee, format!("`new`: {vu}"));
+    let drapeau = |arg: &OsStr| DRAPEAUX_NOUVEAU.into_iter().find(|nom| drapeau_anglais(arg) == Some(*nom));
+    let (dossier, reste) = match args {
+        [premier, ..] if premier.to_string_lossy().starts_with('-') => {
+            let vu = format!("the folder comes first, right after `new`, and {} is a flag", mot(premier));
+            return Err(mal_formee(&vu));
+        }
+        [dossier, reste @ ..] if !dossier.is_empty() => (dossier, reste),
+        _ => return Err(mal_formee("the folder is missing")),
+    };
+    let mut demande = Demande { dossier: dossier.into(), langue: Langue::Anglais, preuve: None, garder: false };
+    let mut vus = Vec::new();
+    let mut reste = reste.iter();
+    while let Some(vu) = reste.next() {
+        let Some(nom) = drapeau(vu) else {
+            let vu = mot(vu);
+            return Err(mal_formee(&format!(
+                "only --lang, --verify and --keep go after the folder, and {vu} is not one of them"
+            )));
+        };
+        if vus.contains(&nom) {
+            return Err(mal_formee(&format!("flag repeated: {nom}")));
+        }
+        vus.push(nom);
+        if nom == "--keep" {
+            demande.garder = true;
+            continue;
+        }
+        let Some(valeur) = reste.next().filter(|valeur| drapeau(valeur).is_none()) else {
+            return Err(mal_formee(&format!("flag without a value: {nom}")));
+        };
+        if nom == "--verify" {
+            demande.preuve = Some(preuve_d_une_ligne(valeur)?);
+            continue;
+        }
+        demande.langue = match valeur.to_str() {
+            Some("en") => Langue::Anglais,
+            Some("fr") => Langue::Francais,
+            _ => return Err(mal_formee(&format!("--lang wants en or fr, not {}", mot(valeur)))),
+        };
+    }
+    Ok(Commande::Nouveau(demande))
+}
+
+/// La preuve de `new`, sans les blancs du bord : elle s'écrit telle quelle dans une ligne de deux fichiers. Blanche,
+/// c'est le refus 6014, comme pour `launch`. Sur plusieurs lignes (YAML en coupe une aussi à U+2028 et U+2029), ou avec
+/// un caractère de contrôle, elle casserait la vérification de GitHub, et `${{` y deviendrait autre chose que la
+/// commande : le refus 1006.
+fn preuve_d_une_ligne(valeur: &OsStr) -> Result<String, Refus> {
+    let preuve = texte(valeur, "the command of --verify")?.trim().to_string();
+    if preuve.is_empty() {
+        let correction = "Give --verify the command that proves the work, for example \"cargo test\", or drop it: \
+                          AGENTS.md then keeps its bracket, and the GitHub check is not written.";
+        return Err(Refus::new(Code::PreuveVide, "--verify is a blank command", correction));
+    }
+    if preuve.contains(a_ecrire) || preuve.contains(['\u{2028}', '\u{2029}']) || preuve.contains("${{") {
+        let vu = format!(
+            "`new`: --verify wants one line, with no control character and no `${{{{`, which GitHub replaces before it \
+             runs the command, not {preuve:?}"
+        );
+        return Err(refus_de_ligne(Code::CommandeMalFormee, vu));
+    }
+    Ok(preuve)
 }
 
 /// La branche que `--pr` nomme : un texte UTF-8 qui ne commence pas par `-`, car git la lirait comme une option.
