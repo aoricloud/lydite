@@ -198,8 +198,9 @@
 //!   et seul un `forge.pr` constaté compte au rejeu. Une relance note le sien sous son id, avec la `branche` et le
 //!   `numero` de la PR qu'elle relance.
 //! - `forge.ci {vague, numero, sha, couleur, texte, foi}` : la CI de la PR `numero` sur `sha` est `vert` ou `rouge`.
-//!   `texte` est une ligne par check, `<nom> : <issue>`, puis, si elle est rouge, la fin du journal. `foi`, comme celle
-//!   de `forge.pr` : seul un `forge.ci` constaté compte au rejeu.
+//!   `texte` est une ligne par check, `<nom> : <issue>`, où le nom d'un run est suivi de son événement entre
+//!   parenthèses (`<nom> (<événement>) : <issue>`) quand `gh` le donne, puis, si elle est rouge, la fin du journal.
+//!   `foi`, comme celle de `forge.pr` : seul un `forge.ci` constaté compte au rejeu.
 //! - `forge.refus {vague, code, regle, preuve, correction}` : la forge ne va pas plus loin pour la vague. Une
 //!   décision de Kraken, sans `main` ni `foi`, comme `vague.refus` : `code` est le numéro d'un code, un entier de
 //!   1000 à 9999, et `regle`, `preuve` et `correction` sont les trois textes de son refus.
