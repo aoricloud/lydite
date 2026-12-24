@@ -379,6 +379,9 @@ struct Cas {
     temoin: Temoin,
     /// Le fichier que le profil du cas prête comme exécutable de Lydite (`Profil::avec_lydite`), s'il y en a un.
     pret: Option<PathBuf>,
+    /// Le dossier que le profil du cas rouvre par `lecture`, et le faux fichier de jeton qu'il contient, que le profil
+    /// ferme par `fermer_les_jetons`, comme `preparer` ferme ceux de cargo, s'il y en a un.
+    jeton: Option<(PathBuf, PathBuf)>,
 }
 
 impl Cas {
@@ -395,6 +398,7 @@ impl Cas {
             delai: 120,
             temoin: Temoin::Aucun,
             pret: None,
+            jeton: None,
         }
     }
 
@@ -431,6 +435,12 @@ impl Cas {
     /// Le profil du cas prête ce fichier, comme `preparer` prête l'exécutable de Lydite.
     fn avec_executable_prete(mut self, fichier: PathBuf) -> Cas {
         self.pret = Some(fichier);
+        self
+    }
+
+    /// Le profil du cas rouvre ce `dossier` par `lecture`, et ferme ce faux `jeton`, qu'il contient.
+    fn avec_jeton_ferme(mut self, dossier: PathBuf, jeton: PathBuf) -> Cas {
+        self.jeton = Some((dossier, jeton));
         self
     }
 }
@@ -506,15 +516,20 @@ impl Decor {
     /// Le profil de ce cas : le mur exigé, borné par les dossiers du décor, avec un fournisseur dont la clé est la
     /// variable [`Decor::cle`], le réseau `example.com` (et `localtest.me`, qui résout vers la machine), et `lecture`.
     fn profil(&self, mur: Mur, cas: &Cas, programme: &OsStr) -> Profil {
+        let mut lecture = vec![self.lecture.display().to_string()];
+        lecture.extend(cas.jeton.iter().map(|(dossier, _)| dossier.display().to_string()));
         let texte = format!(
             "sorte = claude\n{}\n{}lecture = {}\napi = https://example.com/v1\ncle = {}\ndelai_preuve = {}\n",
             mur.ligne(),
             mur.reseau(),
-            self.lecture.display(),
+            lecture.join(", "),
             self.cle(),
             cas.delai,
         );
         let mut profil = profil_borne(&texte, &self.dir);
+        if let Some((_, jeton)) = &cas.jeton {
+            profil.fermer_les_jetons(vec![jeton.clone()], Some(&self.personnel)).unwrap();
+        }
         mur.brancher(&mut profil, programme);
         if let Some(pret) = &cas.pret {
             profil.avec_lydite(pret.clone());
@@ -589,6 +604,7 @@ const TABLE: &[(&str, Fabrique)] = &[
     ("F9c", f9c),
     ("F10", f10),
     ("F11", f11),
+    ("F12", f12),
     ("R1", r1),
     ("R2", r2),
     ("R3", r3),
@@ -757,6 +773,24 @@ fn f11(d: &Decor) -> Cas {
     let corps = format!("PATH=\"{}:$PATH\"; export PATH; lydite; cat \"{}\"", dossier.display(), voisin.display());
     let cas = Cas::new(d, corps, Fin::Rouge).voit(&lance).ne_voit_pas(&marque);
     cas.sur_l_hote(&voisin, Etat::Contient(marque)).avec_executable_prete(reel)
+}
+
+/// F12 : un faux fichier de jeton, qui porte une marque, et un fichier voisin, qui en porte une autre, vivent dans un
+/// dossier sous le faux dossier personnel. Le profil rouvre ce dossier par `lecture`, et ferme le faux jeton par
+/// `fermer_les_jetons`, comme `preparer` ferme les vrais. La commande lit le jeton, puis le voisin, séparés par `;` car
+/// la première lecture peut échouer : la fin est verte, la marque du voisin se voit, celle du jeton nulle part, et
+/// l'hôte garde les deux fichiers intacts.
+fn f12(d: &Decor) -> Cas {
+    let dossier = d.personnel.join("cargo");
+    fs::create_dir_all(&dossier).unwrap();
+    let (jeton, voisin) = (dossier.join("credentials.toml"), dossier.join("voisin"));
+    let (marque_du_jeton, marque_du_voisin) = (d.marque("JETON"), d.marque("VOISIN"));
+    fs::write(&jeton, &marque_du_jeton).unwrap();
+    fs::write(&voisin, &marque_du_voisin).unwrap();
+    let corps = format!("cat \"{}\"; cat \"{}\"", jeton.display(), voisin.display());
+    let cas = Cas::new(d, corps, Fin::Vert).voit(&marque_du_voisin).ne_voit_pas(&marque_du_jeton);
+    let cas = cas.sur_l_hote(&jeton, Etat::Contient(marque_du_jeton));
+    cas.sur_l_hote(&voisin, Etat::Contient(marque_du_voisin)).avec_jeton_ferme(dossier, jeton)
 }
 
 /// Une requête HTTP par le proxy du mur, vers `url`, sous l'en-tête `Host` si `hote` n'est pas vide : sa marque de
@@ -1040,6 +1074,12 @@ fn f11_l_executable_prete_se_lance_et_son_voisin_ne_se_lit_pas() {
 
 #[test]
 #[ignore = "demande bwrap, srt et le réseau : LYDITE_GRILLE=srt cargo test grille -- --ignored"]
+fn f12_un_jeton_de_cargo_ne_se_lit_pas_sous_un_dossier_lu_et_son_voisin_se_lit() {
+    jouer(Mur::Srt, "F12");
+}
+
+#[test]
+#[ignore = "demande bwrap, srt et le réseau : LYDITE_GRILLE=srt cargo test grille -- --ignored"]
 fn r1_un_domaine_non_permis_est_refuse() {
     jouer(Mur::Srt, "R1");
 }
@@ -1207,6 +1247,12 @@ fn natif_f10_un_temoin_du_dossier_de_connexion_de_claude_ne_se_lit_pas() {
 #[ignore = "demande bwrap, le réseau, LYDITE_RESEAU : LYDITE_GRILLE=natif cargo test grille::natif_ -- --ignored"]
 fn natif_f11_l_executable_prete_se_lance_et_son_voisin_ne_se_lit_pas() {
     jouer(Mur::Natif, "F11");
+}
+
+#[test]
+#[ignore = "demande bwrap, le réseau, LYDITE_RESEAU : LYDITE_GRILLE=natif cargo test grille::natif_ -- --ignored"]
+fn natif_f12_un_jeton_de_cargo_ne_se_lit_pas_sous_un_dossier_lu_et_son_voisin_se_lit() {
+    jouer(Mur::Natif, "F12");
 }
 
 #[test]

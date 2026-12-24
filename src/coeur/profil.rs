@@ -264,6 +264,15 @@ const GH_A_DEPLACER: &str = "Déplace le dossier de configuration de gh à un ch
     guillemet ni barre inverse) et pose GH_CONFIG_DIR à ce chemin, ou retire-le de GH_CONFIG_DIR (sans GH_CONFIG_DIR \
     ni XDG_CONFIG_HOME, gh le garde sous le dossier personnel) ; puis relance.";
 
+/// La correction du refus 6023 d'un fichier où cargo garde ses jetons (`credentials.toml`, ou l'ancien `credentials`).
+const JETON_DE_CARGO_A_DEPLACER: &str = "Range le dossier de cargo à un chemin absolu qu'un mur sait fermer (sous \
+    Windows avec sa lettre de lecteur, et partout des noms sans joker : * ? [ ] { }) et pose CARGO_HOME à ce chemin, \
+    ou efface ce fichier si ses jetons ne servent plus, car `cargo logout` le laisse en place ; puis relance.";
+
+/// Les jokers qu'un chemin de `lecture` ne porte pas, et qu'un fichier de jeton ne porte pas non plus : le mur les
+/// lirait comme un motif, et ne fermerait pas ce fichier.
+const JOKERS: [char; 6] = ['*', '?', '[', ']', '{', '}'];
+
 /// Le fichier du dossier de configuration de gh où l'humain garde son jeton, faute de trousseau.
 const JETON_DE_GH: &str = "hosts.yml";
 
@@ -430,7 +439,7 @@ struct FournisseurDuProfil {
 
 /// Ce que `borner` pose sur une main Claude : le dossier de Kraken, tel quel et en règle de permission, les dossiers de
 /// connexion de Claude en règle, le dossier que nomme `CLAUDE_CONFIG_DIR` tel quel, le dossier de configuration de gh
-/// tel quel et en règle, et le git commun du dépôt visé, tel quel et en règle.
+/// tel quel et en règle, le git commun du dépôt visé, tel quel et en règle, et les fichiers où cargo garde ses jetons.
 #[derive(Clone)]
 struct Bornes {
     dossier: String,
@@ -444,6 +453,9 @@ struct Bornes {
     gh: Option<(String, String)>,
     git_commun: String,
     commun: String,
+    /// Les fichiers où cargo garde ses jetons, tels quels : vide après `borner_selon`, rempli par
+    /// [`Profil::fermer_les_jetons`]. Ils se ferment aux commandes (`denyRead`) après le dossier de gh.
+    jetons: Vec<String>,
 }
 
 /// Ce que [`Profil::demande`] rend pour une tentative : la ligne de commande de la main, et ce qu'elle déclare.
@@ -894,7 +906,9 @@ impl Profil {
     /// Aux chemins qu'aucune `lecture` ne recouvre s'ajoute le dossier de gh par défaut, `.config/gh` de `personnel`,
     /// que `gh` soit donné ou non, sans rien ajouter à ce que le mur ferme : `~/` le ferme déjà.
     /// Une `lecture` qui recouvre l'un de ces dossiers, fermé ou non, ou mène par `~/` à un dossier personnel
-    /// inconnu, est le refus 6009. Une main brute n'a rien à borner. `presente` dit si un dossier de connexion garde
+    /// inconnu, est le refus 6009 ; le chemin qu'une entrée nomme se calcule par `chemin_de_lecture`, comme pour
+    /// [`Profil::fermer_les_jetons`], qui ajoute les fichiers de jetons de cargo après ce que `borner_selon` pose :
+    /// `jetons` reste vide ici. Une main brute n'a rien à borner. `presente` dit si un dossier de connexion garde
     /// son fichier de connexion, que `preparer_dans` regarde sur le disque ; elle n'est appelée que pour un chemin
     /// refusé, `CLAUDE_CONFIG_DIR` posé.
     // raccourci : les chemins de `lecture` se comparent tels qu'écrits, un lien vers le dossier de Kraken passe ;
@@ -943,11 +957,7 @@ impl Profil {
         gardes.extend(gh_par_defaut.as_deref().map(|defaut| (defaut, de_gh)));
         let personnel = personnel.filter(|personnel| personnel.is_absolute());
         for entree in &claude.lecture {
-            let chemin = match entree.strip_prefix("~/") {
-                Some(reste) => personnel.map(|personnel| personnel.join(reste)),
-                None => Some(PathBuf::from(entree)),
-            };
-            let faute = match chemin {
+            let faute = match chemin_de_lecture(entree, personnel) {
                 Some(chemin) => {
                     let recouvre = |garde: &Path| garde.starts_with(&chemin) || chemin.starts_with(garde);
                     let Some((garde, quoi)) = gardes.iter().find(|(garde, _)| recouvre(garde)) else { continue };
@@ -970,7 +980,51 @@ impl Profil {
             gh: du_gh,
             git_commun: git_commun.to_string_lossy().into_owned(),
             commun,
+            jetons: Vec::new(),
         });
+        Ok(())
+    }
+
+    /// Ferme aux commandes de la main et du rejeu les fichiers où cargo garde ses jetons, que `preparer` trouve sur le
+    /// disque (`jetons`, absolus) : ils s'ajoutent à la fin des chemins fermés, après le dossier de gh, et la main, srt
+    /// et le mur natif les reçoivent tous les trois. `personnel` est le dossier personnel, qui mène les `~/` de
+    /// `lecture`. Un fichier dont le chemin n'est pas de l'UTF-8, ou porte un joker, ne se fermerait pas, en silence :
+    /// c'est le refus 6023, qui le nomme. Une entrée de `lecture` qui nomme exactement l'un de ces fichiers, en absolu
+    /// ou par `~/`, l'emporterait sur la fermeture : c'est le refus 6009, qui nomme le fichier et l'entrée. Un dossier
+    /// lu qui contient un de ces fichiers passe, car le fichier reste fermé dessous. Un profil non borné, ou une main
+    /// brute, n'a rien à fermer. Ce qui était posé par un appel précédent est remplacé.
+    pub(crate) fn fermer_les_jetons(&mut self, jetons: Vec<PathBuf>, personnel: Option<&Path>) -> Result<(), Refus> {
+        let Sorte::Claude(claude) = &mut self.sorte else { return Ok(()) };
+        if claude.bornes.is_none() {
+            return Ok(());
+        }
+        let mut fermes = Vec::new();
+        for jeton in &jetons {
+            let texte = jeton.to_str().filter(|texte| !texte.contains(JOKERS));
+            let Some(texte) = texte else {
+                let preuve = format!(
+                    "le fichier de jetons de cargo {} ne se ferme pas : son chemin n'est pas de l'UTF-8 ou porte un \
+                     joker",
+                    jeton.display()
+                );
+                return Err(Refus::new(Code::DossierCheminRefuse, preuve, JETON_DE_CARGO_A_DEPLACER));
+            };
+            fermes.push(texte.to_string());
+        }
+        let personnel = personnel.filter(|personnel| personnel.is_absolute());
+        for entree in &claude.lecture {
+            let Some(chemin) = chemin_de_lecture(entree, personnel) else { continue };
+            let Some(jeton) = jetons.iter().find(|jeton| **jeton == chemin) else { continue };
+            let faute = format!(
+                "une lecture ne nomme pas {}, où cargo garde tes jetons, et {entree} le nomme",
+                jeton.display()
+            );
+            let (n, ligne) = &claude.ligne_lecture;
+            return Err(ligne_refusee(&claude.lieu(), &claude.nom, *n, ligne, &faute));
+        }
+        if let Some(bornes) = &mut claude.bornes {
+            bornes.jetons = fermes;
+        }
         Ok(())
     }
 
@@ -1180,7 +1234,8 @@ impl Profil {
     ///   de connexion, `.credentials.json`, et pour le dossier de configuration de gh, `<gh>`, que `borner` a posé
     ///   s'il est nommé, son fichier de jeton, `hosts.yml` ; `<gh>` n'est rien sinon. Ces règles ne valent pas pour
     ///   les commandes : `denyRead` ferme donc, après le dossier de Lydite, le dossier de connexion de Claude que
-    ///   nomme `CLAUDE_CONFIG_DIR`, `<config>`, tel quel, puis `<gh>` ; `<config>` n'est rien sans
+    ///   nomme `CLAUDE_CONFIG_DIR`, `<config>`, tel quel, puis `<gh>`, puis, à la fin, les fichiers où cargo garde ses
+    ///   jetons (voir [`Profil::fermer_les_jetons`]), un à un, s'il y en a ; `<config>` n'est rien sans
     ///   `CLAUDE_CONFIG_DIR`, car `~/` ferme déjà le `.claude` du dossier personnel.
     ///   Le dernier `Edit(...)` ferme le git commun du dépôt visé, que le bac à sable de Claude Code ouvre d'office en
     ///   écriture à une main posée dans un worktree : il le reprend en `denyWrite`, et les commandes ne l'écrivent pas.
@@ -1329,7 +1384,8 @@ impl Claude {
 
     /// Les règles de fichiers et de réseau d'une main posée dans `bac` : ce que ses commandes ne lisent pas (le dossier
     /// personnel, le dossier de Kraken, le dossier de connexion de Claude que nomme `CLAUDE_CONFIG_DIR` puis le
-    /// dossier de configuration de gh, si l'un ou l'autre est nommé), ce qu'elles lisent (le bac, le git commun, puis,
+    /// dossier de configuration de gh, si l'un ou l'autre est nommé, puis les fichiers de jetons de cargo que
+    /// [`Profil::fermer_les_jetons`] a posés, après le dossier de gh), ce qu'elles lisent (le bac, le git commun, puis,
     /// sous un mur exigé (`exige` ou `natif`) et si le profil a un exécutable de Lydite, ce fichier seul, jamais son
     /// dossier, puis `lecture`) et les domaines qu'elles joignent (`reseau`). Sous un mur demandé, l'exécutable n'y
     /// entre pas : la preuve prêtée sort du bac à sable par `excludedCommands`, et se lit déjà. Le `--settings` de la
@@ -1337,7 +1393,9 @@ impl Claude {
     fn regles(&self, bornes: &Bornes, bac: &Path) -> (Vec<String>, Vec<String>, Vec<String>) {
         let config = bornes.config.iter().cloned();
         let gh = bornes.gh.iter().map(|(gh, _)| gh.clone());
-        let fermes = ["~/".to_string(), bornes.dossier.clone()].into_iter().chain(config).chain(gh).collect();
+        let jetons = bornes.jetons.iter().cloned();
+        let fermes = ["~/".to_string(), bornes.dossier.clone()].into_iter().chain(config).chain(gh).chain(jetons);
+        let fermes = fermes.collect();
         let lydite = self.lydite.iter().filter(|_| !matches!(self.mur, Mur::Demande));
         let lydite = lydite.map(|lydite| lydite.to_string_lossy().into_owned());
         let lus = [bac.to_string_lossy().into_owned(), bornes.git_commun.clone()].into_iter();
@@ -1831,7 +1889,16 @@ fn fournisseur_refuse(lieu: &str, nom: &str, n: usize, cle: &str, regle: &str) -
 fn lecture_permise(chemin: &str) -> bool {
     (chemin.starts_with("~/") || Path::new(chemin).is_absolute())
         && !Path::new(chemin).components().any(|composant| composant == Component::ParentDir)
-        && !chemin.contains(['*', '?', '[', ']', '{', '}'])
+        && !chemin.contains(JOKERS)
+}
+
+/// Le chemin qu'une entrée de `lecture` nomme : `~/…` déplié sous `personnel`, ou l'entrée telle quelle. `None` si elle
+/// mène par `~/` à un dossier personnel qu'on ne connaît pas.
+fn chemin_de_lecture(entree: &str, personnel: Option<&Path>) -> Option<PathBuf> {
+    match entree.strip_prefix("~/") {
+        Some(reste) => personnel.map(|personnel| personnel.join(reste)),
+        None => Some(PathBuf::from(entree)),
+    }
 }
 
 /// Les morceaux de la preuve que Kraken prête à la main : la commande coupée sur ` && `. Chaque morceau donne

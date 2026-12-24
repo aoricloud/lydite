@@ -70,7 +70,11 @@ pub(crate) struct Lieu<'a> {
 /// 7. le dossier et les dossiers de connexion de Claude (`CLAUDE_CONFIG_DIR` s'il est posé, puis le `.claude` du
 ///    dossier personnel), et le dossier de configuration de gh s'il est hors du défaut (`GH_CONFIG_DIR`, sinon
 ///    `XDG_CONFIG_HOME`), s'écrivent dans une règle de permission (6023), et aucune `lecture` ne recouvre l'un d'eux
-///    (6009) ;
+///    (6009) ; juste après, les fichiers où cargo garde ses jetons (`credentials.toml` et l'ancien `credentials`,
+///    dans le `.cargo` du dossier personnel et dans le dossier que nomme `CARGO_HOME`, ceux qui existent :
+///    `jetons_de_cargo`) se ferment aux commandes de la main et de la preuve, même sous une `lecture` qui rouvre
+///    leur dossier. Un chemin qui ne se ferme pas est le refus 6023, et une `lecture` qui nomme l'un de ces fichiers,
+///    le refus 6009 (`Profil::fermer_les_jetons`) ;
 /// 8. si le profil nomme un fournisseur, la variable d'environnement que `cle` nomme est posée et non vide (6027) : sa
 ///    valeur est la clé de ses mains, et n'est lue qu'ici ;
 /// 9. sous un mur exigé, avant toute main et avant l'épreuve de la base (6028, voir `srt::eprouver_le_mur`) :
@@ -98,15 +102,17 @@ fn preparer_pour(mains: bool, profil: &str, depot: Option<&Path>) -> Result<(Pro
     let config = env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
     let gh = dossier_de_gh(|nom| env::var_os(nom));
     let lydite = env::current_exe().and_then(fs::canonicalize).ok();
+    let personnel = env::home_dir();
     let (mut profil, depot, dossier) = preparer_dans(
         profil,
         depot,
         dossier::dossier()?,
         config.as_deref(),
         gh.as_deref(),
-        env::home_dir().as_deref(),
+        personnel.as_deref(),
         lydite,
     )?;
+    profil.fermer_les_jetons(jetons_de_cargo(env::var_os("CARGO_HOME"), personnel.as_deref()), personnel.as_deref())?;
     if mains {
         profil.fournir(|variable| env::var_os(variable))?;
     }
@@ -123,6 +129,27 @@ fn preparer_pour(mains: bool, profil: &str, depot: Option<&Path>) -> Result<(Pro
 fn dossier_de_gh(lire: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let posee = |nom: &str| lire(nom).filter(|valeur| !valeur.is_empty()).map(PathBuf::from);
     posee("GH_CONFIG_DIR").or_else(|| posee("XDG_CONFIG_HOME").map(|xdg| xdg.join("gh")))
+}
+
+/// Les fichiers où cargo garde ses jetons de crates.io (`cargo login`), ceux qui existent et sont des fichiers, chacun
+/// une fois, dans cet ordre : `credentials.toml` puis l'ancien `credentials`, dans le `.cargo` du dossier personnel,
+/// puis les deux mêmes dans le dossier que nomme `CARGO_HOME` (`cargo_home`), s'il est posé et non vide, rendu absolu.
+/// Seule leur existence se regarde : ils ne s'ouvrent jamais.
+// raccourci : ne se voient pas un jeton écrit dans le `config.toml` de cargo, un jeton rangé après le départ de la
+// vague, ni ceux d'autres outils (npm, pip) ; monter (les chercher aussi) si une main doit s'en voir fermer d'autres
+fn jetons_de_cargo(cargo_home: Option<OsString>, personnel: Option<&Path>) -> Vec<PathBuf> {
+    let d_office = personnel.map(|personnel| personnel.join(".cargo"));
+    let nomme = cargo_home.filter(|dossier| !dossier.is_empty()).and_then(|dossier| path::absolute(dossier).ok());
+    let mut jetons: Vec<PathBuf> = Vec::new();
+    for dossier in d_office.into_iter().chain(nomme) {
+        for nom in ["credentials.toml", "credentials"] {
+            let fichier = dossier.join(nom);
+            if fichier.is_file() && !jetons.contains(&fichier) {
+                jetons.push(fichier);
+            }
+        }
+    }
+    jetons
 }
 
 /// `preparer` à partir du dossier de Kraken, de `CLAUDE_CONFIG_DIR` (`config`), du dossier de configuration de gh
