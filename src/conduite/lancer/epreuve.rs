@@ -238,7 +238,7 @@ impl<'a> Epreuve<'a> {
         epingles_tenues(bac, jeu.depart, id, &epingles, proteges)?;
         main_qui_change(bac, jeu.depart, proteges)?;
         if let Some(rouge @ Rouge::Nommes(noms)) = &tache.rouge {
-            let (_, verif) = constater_le_rouge(jeu, rouge, "")?;
+            let (_, verif) = constater_le_rouge(jeu, rouge, "", &mut None)?;
             dire(&format!("{id}: red first, with only {}:\n{}", noms.join(", "), fin_montree(&verif)));
         }
         let (fichiers, debut) = (tache.fichiers.as_deref(), Instant::now());

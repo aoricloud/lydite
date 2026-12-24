@@ -1420,6 +1420,54 @@ fn une_vague_a_forme_met_en_forme_le_travail_de_la_main_avant_la_preuve_sans_typ
     }
 }
 
+/// Une preuve que le fil note (`vague.preuve`) : ce que sa ligne dit d'elle avant ses heures, son début et sa fin, puis
+/// le type de la ligne qui la précède et celui de la ligne qui la suit.
+type PreuveNotee<'a> = (&'a str, [&'a str; 2], [&'a str; 2]);
+
+/// Les preuves que ce fil note, dans son ordre.
+fn preuves_notees(fil: &str) -> Vec<PreuveNotee<'_>> {
+    let lignes: Vec<&str> = fil.lines().collect();
+    let genre = |rang: usize| champ_texte(lignes[rang], "type").unwrap();
+    let preuve = |rang: usize| {
+        let (_, corps) = lignes[rang].split_once(r#""sorte":"#).unwrap();
+        let (dit, _) = corps.split_once(r#","debut":"#).unwrap();
+        let heures = ["debut", "fin"].map(|champ| champ_texte(lignes[rang], champ).unwrap());
+        (dit, heures, [genre(rang - 1), genre(rang + 1)])
+    };
+    (0..lignes.len()).filter(|&rang| genre(rang) == "vague.preuve").map(preuve).collect()
+}
+
+#[test]
+fn chaque_preuve_rejouee_laisse_ses_heures_au_fil_apres_la_ligne_qui_dit_son_issue() {
+    let jouee = vague_formee("heures", "bien", false);
+    let erreur = String::from_utf8_lossy(&jouee.sortie.stderr);
+    assert_eq!(jouee.sortie.status.code(), Some(0), "la tâche est assemblée : {erreur}");
+    let notees = preuves_notees(&jouee.fil);
+    let dites: Vec<_> = notees.iter().map(|(dit, _, voisines)| (*dit, *voisines)).collect();
+    let attendues = [
+        (r#""base","main":null,"tentative":null"#, ["vague.fiche", "vague.lancement"]),
+        (r#""tache","main":1,"tentative":1"#, ["main.fin", "main.verdict"]),
+        (r#""fusion","main":1,"tentative":null"#, ["vague.fusion", "vague.sceau"]),
+    ];
+    assert_eq!(dites, attendues, "{}", jouee.fil);
+    // Les heures tombent où la preuve a joué : la base avant la première ligne de la vague, la tâche entre la consigne
+    // et la fin de sa main, la vague entre le gel et la fusion.
+    let instant = |genre: &str| {
+        let ligne = jouee.fil.lines().find(|ligne| champ_texte(ligne, "type") == Some(genre));
+        champ_texte(ligne.unwrap_or_else(|| panic!("{genre} : {}", jouee.fil)), "instant").unwrap()
+    };
+    let bornes = [
+        ("", instant("vague.ouverte")),
+        (instant("main.consigne"), instant("main.fin")),
+        (instant("main.gel"), instant("vague.fusion")),
+    ];
+    for ((dit, [debut, fin], _), (avant, apres)) in notees.iter().zip(bornes) {
+        assert!(avant <= *debut && debut <= fin && *fin <= apres, "{dit} : {avant} {debut} {fin} {apres}");
+        assert!((debut.len(), fin.len()) == (24, 24) && debut.ends_with('Z') && fin.ends_with('Z'), "{debut} {fin}");
+    }
+    let _ = fs::remove_dir_all(jouee.depot.parent().unwrap());
+}
+
 #[cfg(unix)]
 #[test]
 fn la_meme_vague_sans_report_ne_compte_aucun_not_proved_ni_ne_note_vague_rapport() {

@@ -778,6 +778,16 @@ fn un_objectif_decoupe_par_une_main_se_construit_et_s_assemble() {
     // Au fil, le découpage et le lien de la vague à son découpage ; le bac du découpeur et sa branche sont retirés.
     assert!(fil.contains(&format!(r#""type":"vague.decoupage","vague":"{d}","taches":2,"#)), "{fil}");
     assert!(fil.contains(&format!(r#""type":"vague.joue","vague":"{v}","decoupage":"{d}""#)), "{fil}");
+    // La base s'éprouve deux fois, avant le découpeur puis avant la vague du plan : chaque vague a les heures de la
+    // sienne, juste avant son lancement ; le découpeur, que Lydite juge sans rejouer de preuve, n'en a pas d'autres.
+    let genres = |vague: &str| -> Vec<&str> {
+        let siennes = fil.lines().filter(|ligne| ligne.contains(&format!(r#""vague":"{vague}""#)));
+        siennes.map(|ligne| ligne.split(r#""type":""#).nth(1).unwrap().split('"').next().unwrap()).collect()
+    };
+    assert_eq!(&genres(d)[..3], ["vague.ouverte", "vague.preuve", "vague.lancement"], "{fil}");
+    assert_eq!(genres(d).iter().filter(|genre| **genre == "vague.preuve").count(), 1, "{fil}");
+    let base = format!(r#""type":"vague.preuve","vague":"{v}","sorte":"base","main":null,"tentative":null,"#);
+    assert_eq!((fil.matches(&base).count(), fil.matches(&base.replace(v, d)).count()), (1, 1), "{fil}");
     let bac = essai.dossier.join("bacs").join(format!("main-{d}-1"));
     assert!(!bac.exists(), "le bac du découpeur est retiré");
     assert_eq!(git(&essai.depot, &["branch", "--list", &format!("lydite/main-{d}-1")]), "");

@@ -302,6 +302,35 @@ impl Fil {
         self.noter("vague.fusion", vague, &format!(r#""main":{main},"sha":"{SHA}","verif":"ok","foi":"constate""#))
     }
 
+    /// Les heures d'une preuve rejouée ; `main` et `tentative` sont écrits tels quels, `null` compris.
+    fn preuve(
+        &mut self,
+        vague: &str,
+        sorte: &str,
+        (main, tentative): (&str, &str),
+        [debut, fin]: [&str; 2],
+    ) -> &mut Fil {
+        let corps = format!(
+            concat!(r#""sorte":"{}","main":{},"tentative":{},"#, r#""debut":"{}","fin":"{}""#),
+            sorte, main, tentative, debut, fin
+        );
+        self.noter("vague.preuve", vague, &corps)
+    }
+
+    /// Le même fil sans ses `vague.preuve`, tel qu'un Lydite d'avant elles l'aurait écrit : mêmes instants, des `seq`
+    /// qui se suivent.
+    fn sans_les_preuves(&self, nom: &str) -> Fil {
+        let mut sans = Fil::neuf(nom);
+        let gardees = self.lignes.iter().filter(|ligne| !ligne.contains(r#""type":"vague.preuve""#));
+        for (n, ligne) in (1..).zip(gardees) {
+            let (avant, apres) = ligne.split_once(r#""seq":"#).unwrap();
+            sans.lignes.push(format!(r#"{avant}"seq":{n},{}"#, apres.split_once(',').unwrap().1));
+        }
+        assert!(sans.lignes.len() < self.lignes.len(), "le fil a des `vague.preuve`");
+        sans.ecrire();
+        sans
+    }
+
     /// Le verrou du dossier, tenu comme par un lancement qui court : il se lâche quand le fichier se ferme.
     fn tenu(&self) -> fs::File {
         let fichier = fs::File::create(self.dossier.join("lancer.verrou")).unwrap();
@@ -357,7 +386,7 @@ const V: &str = "1000_7_0";
 const R: &str = "1100_7_4";
 
 /// Un lancement fini : la vague d'un plan de deux tâches, `a`, critique, assemblée, et `b`, que rien ne borne, refusée
-/// après sa relance ; sa relecture ; sa PR et sa CI ; sa fin.
+/// après sa relance ; sa relecture ; sa PR et sa CI ; sa fin. Chaque preuve que Lydite y rejoue a ses heures.
 fn lancement_fini(nom: &str) -> Fil {
     let mut fil = Fil::neuf(nom);
     fil.a_plan(V, &[("a", ""), ("b", "a")]);
@@ -375,6 +404,7 @@ fn lancement_fini(nom: &str) -> Fil {
         r#""critique":false,"rouge":null,"empreintes":"","proteges":".agents/skills/","foi":"declare""#
     );
     fil.noter("vague.fiche", V, fiche);
+    fil.preuve(V, "base", ("null", "null"), ["2026-10-31T20:50:00Z", "2026-10-31T20:52:30.5Z"]);
     fil.lancement(V, Some(HACHE));
     fil.depart(V, 1, 1, "haiku", LOIN);
     fil.noter("main.fournisseur", V, r#""main":1,"tentative":1,"fournisseur":"api.exemple.test","foi":"declare""#);
@@ -382,16 +412,24 @@ fn lancement_fini(nom: &str) -> Fil {
     fil.usage(V, 1, 1, 700, "estime").finie(V, 1, 1, "vert", "constate", "fait");
     let rouge = format!(r#""main":1,"tentative":1,"base":"{SHA}","fichiers":"tests/a.rs {HACHE}","verif":"FAILED""#);
     fil.noter("main.rouge", V, &rouge);
+    fil.preuve(V, "tache", ("1", "1"), ["2026-10-31T21:00:12.001Z", "2026-10-31T21:00:12.002Z"]);
+    fil.preuve(V, "rouge_dabord", ("1", "1"), ["2026-10-31T21:00:12.003Z", "2026-10-31T21:00:12.004Z"]);
     fil.verdict(V, 1, "prise", "constate").fusion(V, 1);
+    fil.preuve(V, "fusion", ("1", "null"), ["2026-10-31T21:00:15.005Z", "2026-10-31T21:00:15.006Z"]);
     fil.depart(V, 2, 1, "sonnet", LOIN).usage(V, 2, 1, 40, "forfait");
     fil.finie(V, 2, 1, "rouge", "constate", "7013 vague.hors_fichiers : règle\\nchemin en trop");
+    // Un début fabriqué, d'avant celui de la ligne d'avant : la liste doit suivre le fil, non les débuts.
+    fil.preuve(V, "tache", ("2", "1"), ["2026-10-31T21:00:14.007Z", "2026-10-31T21:00:14.008Z"]);
     fil.depart(V, 2, 2, "opus", LOIN).usage(V, 2, 2, 9, "inconnu").usage(V, 2, 2, 5, "estime");
-    fil.finie(V, 2, 2, "vert", "constate", "fait").verdict(V, 2, "prise", "constate");
+    fil.finie(V, 2, 2, "vert", "constate", "fait");
+    fil.preuve(V, "tache", ("2", "2"), ["2026-10-31T21:00:25.009Z", "2026-10-31T21:00:25.010Z"]);
+    fil.verdict(V, 2, "prise", "constate");
     fil.noter(
         "vague.refus",
         V,
         r#""main":2,"code":7008,"regle":"La règle","preuve":"vu\nici","correction":"Corrige","verif":"FAILED""#,
     );
+    fil.preuve(V, "fusion", ("2", "null"), ["2026-10-31T21:00:30.011Z", "2026-10-31T21:00:30.012Z"]);
     fil.copie(R).noter("vague.relecteur", R, &format!(r#""relue":"{V}""#)).lancement(R, None);
     fil.depart(R, 1, 1, "opus", LOIN).usage(R, 1, 1, 300, "forfait");
     fil.finie(R, 1, 1, "vert", "constate", "relu").verdict(R, 1, "prise", "constate");
@@ -484,6 +522,76 @@ fn une_vague_finie_se_dit_en_entier() {
 }
 
 #[test]
+fn chaque_preuve_rejouee_se_dit_avec_ses_heures() {
+    let (objet, _, erreur) = lancement_fini("preuves").objet();
+    assert_eq!(erreur, "");
+    let vagues = &objet["launches"][0]["waves"];
+    let (a, b) = (texte(&format!("main-{V}-1")), texte(&format!("main-{V}-2")));
+    assert_eq!((&vagues[0]["tasks"][0]["name"], &vagues[0]["tasks"][1]["name"]), (&a, &b));
+    let dites: Vec<[&Json; 5]> = vagues[0]["proof_runs"]
+        .liste()
+        .iter()
+        .map(|jouee| ["kind", "task", "attempt", "started", "ended"].map(|cle| &jouee[cle]))
+        .collect();
+    // Dans l'ordre du fil, non des débuts, chaque instant à la milliseconde.
+    let (un, deux) = (Json::Entier(1), Json::Entier(2));
+    let attendues = [
+        ["base", "2026-10-31T20:50:00.000Z", "2026-10-31T20:52:30.500Z"],
+        ["task", "2026-10-31T21:00:12.001Z", "2026-10-31T21:00:12.002Z"],
+        ["red_first", "2026-10-31T21:00:12.003Z", "2026-10-31T21:00:12.004Z"],
+        ["merge", "2026-10-31T21:00:15.005Z", "2026-10-31T21:00:15.006Z"],
+        ["task", "2026-10-31T21:00:14.007Z", "2026-10-31T21:00:14.008Z"],
+        ["task", "2026-10-31T21:00:25.009Z", "2026-10-31T21:00:25.010Z"],
+        ["merge", "2026-10-31T21:00:30.011Z", "2026-10-31T21:00:30.012Z"],
+    ]
+    .map(|mots| mots.map(texte));
+    let qui =
+        [[&Json::Nul, &Json::Nul], [&a, &un], [&a, &un], [&a, &Json::Nul], [&b, &un], [&b, &deux], [&b, &Json::Nul]];
+    let attendues: Vec<[&Json; 5]> = attendues
+        .iter()
+        .zip(qui)
+        .map(|([sorte, debut, fin], [tache, tentative])| [sorte, tache, tentative, debut, fin])
+        .collect();
+    assert_eq!(dites, attendues);
+    assert_eq!(vagues[1]["proof_runs"], Json::Liste(Vec::new()), "un relecteur n'a pas de preuve rejouée");
+}
+
+/// La même valeur, sans la clé `cle`, à toute profondeur.
+fn sans_la_cle(valeur: &Json, cle: &str) -> Json {
+    match valeur {
+        Json::Liste(liste) => Json::Liste(liste.iter().map(|valeur| sans_la_cle(valeur, cle)).collect()),
+        Json::Objet(objet) => {
+            let gardees = objet.iter().filter(|(nom, _)| *nom != cle);
+            Json::Objet(gardees.map(|(nom, valeur)| (nom.clone(), sans_la_cle(valeur, cle))).collect())
+        }
+        autre => autre.clone(),
+    }
+}
+
+#[test]
+fn les_heures_des_preuves_ne_changent_rien_d_autre_a_ce_que_status_dit() {
+    let mut fil = lancement_fini("heures");
+    // Après la dernière note : une ligne de plus de la vague, qui allongerait la durée du reçu si elle comptait, puis
+    // une d'une vague que rien d'autre ne nomme, qui en ouvrirait une.
+    let heures = ["2026-10-31T21:01:00.000Z", "2026-10-31T21:02:00.000Z"];
+    fil.preuve(V, "fusion", ("2", "null"), heures).preuve("9_9_9", "base", ("null", "null"), heures);
+    let sans = fil.sans_les_preuves("sans-heures");
+    let (avec, d_avant) = (fil.lydite(&["status"]), sans.lydite(&["status"]));
+    let dit = |sortie: &Output| {
+        let mots = [&sortie.stdout, &sortie.stderr].map(|octets| String::from_utf8_lossy(octets).into_owned());
+        (sortie.status.code(), mots)
+    };
+    assert_eq!(dit(&avec), dit(&d_avant));
+    assert!(dit(&avec).1[0].contains("refusée (7008)"), "le texte dit la vague : {:?}", dit(&avec));
+    // Sous `--json` non plus : tout le reste de l'objet est le même, et la ligne orpheline n'y est pas.
+    let ((avec, code, erreur), (d_avant, code_d_avant, erreur_d_avant)) = (fil.objet(), sans.objet());
+    assert_eq!((code, erreur), (code_d_avant, erreur_d_avant));
+    assert_eq!(avec["launches"][0]["waves"][0]["proof_runs"].liste().len(), 8);
+    let reste = |objet: &Json| sans_la_cle(&objet["launches"], "proof_runs");
+    assert_eq!(reste(&avec), reste(&d_avant));
+}
+
+#[test]
 fn l_objet_n_a_que_les_cles_de_la_page_et_les_a_toutes() {
     // Les clés que la page dit, table par table : celles des titres de l'objet.
     let page = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs").join("status-json.md")).unwrap();
@@ -509,6 +617,7 @@ fn l_objet_n_a_que_les_cles_de_la_page_et_les_a_toutes() {
             assert_eq!(lancement["cost"].cles(), dites("A cost"));
             for vague in lancement["waves"].liste() {
                 assert_eq!(vague.cles(), dites("A wave"));
+                assert!(vague["proof_runs"].liste().iter().all(|jouee| jouee.cles() == dites("A proof run")));
                 for tache in vague["tasks"].liste() {
                     assert_eq!(tache.cles(), dites("A task"));
                     assert_eq!(tache["cost"].cles(), dites("A cost"));

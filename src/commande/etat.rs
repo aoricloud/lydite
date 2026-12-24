@@ -4,10 +4,10 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::memoire::ecrire_d_un_bloc;
-use crate::branchements::dossier::{lire, lire_avec_lancements, sonder};
+use crate::branchements::dossier::{compter_les_notes, lire_avec_lancements, sonder, taille_du_fil};
 use crate::coeur::erreur::Refus;
 use crate::coeur::fil::{
     self, Evenement, Foi, LancementLu, Lecture, Main, Note, SceauLu, SceauVague, Vague, Verdict, correction_de, etat,
@@ -64,13 +64,26 @@ pub(crate) const DELAI_D_OUVERTURE: Duration = Duration::from_secs(60);
 /// interrompu (la dernière vague a son `vague.lancement` sans son `vague.fin`, et le dossier est libre), qui l'emporte
 /// sur ce 1, et 2 pour un fil illisible ou un sceau rompu, jugés avant. Si le dossier a été tenu puis libéré sans note
 /// de plus (un lancement refusé avant d'ouvrir sa vague), elle ne dit aucune vague : un message sur stderr et la
-/// sortie 2. Si le dossier n'est pas tenu quand elle part, elle laisse `delai` (en pauses de `pause`) à une note pour
-/// venir, au fil ou par le dossier tenu ; sans l'un ni l'autre, elle le dit sur stderr et sort en 2. Tant que le
-/// dossier est tenu, elle ne compte rien : elle attend la fin.
-pub(crate) fn attendre_dans(forme: Forme, dossier: &Path, delai: Duration, pause: Duration) -> Result<ExitCode, Refus> {
+/// sortie 2. Si le dossier n'est pas tenu quand elle part, elle laisse `delai` (en pauses de `pause`), compté depuis
+/// `depart`, à une note pour venir, au fil ou par le dossier tenu ; sans l'un ni l'autre, elle le dit sur stderr et
+/// sort en 2. Tant que le dossier est tenu, elle ne compte rien : elle attend la fin.
+pub(crate) fn attendre_dans(
+    forme: Forme,
+    dossier: &Path,
+    depart: Instant,
+    delai: Duration,
+    pause: Duration,
+) -> Result<ExitCode, Refus> {
     let pauses = u32::try_from(delai.as_millis() / pause.as_millis().max(1)).unwrap_or(u32::MAX);
     let (sortie, erreur) = (&mut std::io::stdout(), &mut std::io::stderr());
-    attendre_en(forme, dossier, pauses, &mut || std::thread::sleep(pause), sortie, erreur)
+    // Les pauses finissent à `pause`, puis deux fois `pause`, et ainsi de suite depuis le départ : ce que prennent la
+    // première lecture du fil et les sondes est pris sur elles. En retard, une pause ne dort pas.
+    let mut fin = depart;
+    let mut dormir = || {
+        fin += pause;
+        std::thread::sleep(fin.saturating_duration_since(Instant::now()));
+    };
+    attendre_en(forme, dossier, pauses, &mut dormir, sortie, erreur)
 }
 
 /// [`attendre_dans`] avec `pauses` sondes de grâce et la `pause` entre deux sondes en paramètre, pour que les tests
@@ -112,7 +125,7 @@ pub(crate) fn attendre_en(
     sortie: &mut dyn Write,
     erreur: &mut dyn Write,
 ) -> Result<ExitCode, Refus> {
-    let avant = lire(dossier)?.notes.len();
+    let (avant, mut lus) = compter_les_notes(dossier)?;
     let (mut vu_tenu, mut restantes) = (false, pauses);
     loop {
         if sonder(dossier)? {
@@ -120,8 +133,13 @@ pub(crate) fn attendre_en(
             pause();
             continue;
         }
-        if lire(dossier)?.notes.len() > avant {
-            return rendre_avec(forme, dossier, true, None, sortie, erreur);
+        // Le fil ne fait que s'allonger : de la taille déjà lue, il n'a pas de note de plus, et ne se relit pas.
+        if taille_du_fil(dossier) != Some(lus) {
+            let (notes, octets) = compter_les_notes(dossier)?;
+            if notes > avant {
+                return rendre_avec(forme, dossier, true, None, sortie, erreur);
+            }
+            lus = octets;
         }
         if vu_tenu {
             return rendre_avec(forme, dossier, true, Some(avant), sortie, erreur);
