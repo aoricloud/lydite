@@ -40,8 +40,8 @@
 //! ```
 //!
 //! Le relais écoute avant de lancer la commande, donc avant le verrou ; la commande, elle, reste sous le verrou, et ne
-//! sort que par `127.0.0.1:3128`, où les variables de proxy la mènent. Le verrou ne refuse que la création d'un socket
-//! Unix : la commande pourrait sinon changer ce que le chemin du socket désigne, et le relais, hors du verrou, se
+//! sort que par `127.0.0.1:3128`, où les variables de proxy la mènent. D'un socket Unix, le verrou ne refuse que la
+//! création : la commande pourrait sinon changer ce que le chemin du socket désigne, et le relais, hors du verrou, se
 //! connecterait à autre chose. Le dossier est donc monté en lecture seule (rien ne s'y crée, ne s'y retire ni ne s'y
 //! renomme), et le relais épingle sa cible avant de lancer la commande : il refuse de partir si le dossier est un lien
 //! ou si l'entrée n'est pas un socket, ouvre le dossier une fois, et ne se connecte plus que par ce descripteur, jamais
