@@ -7,7 +7,7 @@
 use super::{EtatDeMain, assemblees_de, etat_de_main};
 use crate::coeur::fil::Vague;
 use crate::coeur::fil::{
-    Base, Couleur, Evenement, Foi, Issue, LancementLu, LancementVague, Main, Mur, Role, Tentative,
+    Base, Couleur, Evenement, Foi, Issue, Jouee, LancementLu, LancementVague, Main, Mur, PreuveVague, Role, Tentative,
 };
 use crate::coeur::json::{chaine_visible as texte, objet};
 use crate::coeur::plan::Rouge;
@@ -16,8 +16,8 @@ use crate::coeur::plan::Rouge;
 /// neuf ne la change pas.
 const SCHEMA: u64 = 1;
 
-/// L'objet entier. `lancements` sont les `vague.lancement` et `vague.fin` du fil ; `court` dit si le dernier lancement,
-/// qui n'a pas écrit sa fin, tient encore le dossier.
+/// L'objet entier. `lancements` sont les `vague.lancement`, `vague.fin` et `vague.preuve` du fil ; `court` dit si le
+/// dernier lancement, qui n'a pas écrit sa fin, tient encore le dossier.
 pub(super) fn dire(
     vagues: &[Vague],
     lancements: &[LancementLu],
@@ -36,6 +36,13 @@ pub(super) fn dire(
             LancementLu::Sorti(sortie) if sortie.vague == id => Some(sortie.code),
             _ => None,
         })
+    };
+    let preuves = |id: &str| {
+        let preuve = |lu: &LancementLu| match lu {
+            LancementLu::Preuve(preuve) if preuve.vague == id => Some(dire_la_preuve(preuve)),
+            _ => None,
+        };
+        liste(lancements.iter().filter_map(preuve))
     };
     let mut groupes: Vec<Vec<&Vague>> = Vec::new();
     for vague in vagues {
@@ -61,7 +68,7 @@ pub(super) fn dire(
         let mains = groupe.iter().flat_map(|vague| vague.mains.values());
         let dites = groupe.iter().enumerate().map(|(place, vague)| {
             let (genre, de) = genre(vague, place, groupe);
-            dire_la_vague(vague, (genre, de), maintenant, etat == "interrupted")
+            dire_la_vague(vague, (genre, de), preuves(&vague.id), maintenant, etat == "interrupted")
         });
         objet(&[
             ("id", texte(&premiere.id)),
@@ -122,7 +129,13 @@ fn genre<'a>(vague: &'a Vague, place: usize, groupe: &[&'a Vague]) -> (&'static 
 
 // raccourci : une rangée par main, jusqu'à `NOMBRE_MAX` par vague : un fil écrit exprès, de cent vagues de 10 000 mains
 // en 23 Ko, donne 272 Mo ; monter (borner les mains que le fil ne nomme pas) si un fil ne vient plus du seul compte
-fn dire_la_vague(vague: &Vague, (genre, de): (&str, Option<&str>), maintenant: &str, interrompue: bool) -> String {
+fn dire_la_vague(
+    vague: &Vague,
+    (genre, de): (&str, Option<&str>),
+    preuves: String,
+    maintenant: &str,
+    interrompue: bool,
+) -> String {
     let assemblees = assemblees_de(vague);
     let plus_grande = vague.mains.last_key_value().map_or(0, |(n, _)| *n);
     let mains = (1..=vague.n.max(plus_grande)).map(|k| {
@@ -139,6 +152,7 @@ fn dire_la_vague(vague: &Vague, (genre, de): (&str, Option<&str>), maintenant: &
         ("objective", dite(vague, &vague.objectif)),
         ("branch", ou_nul(vague.assemblage.as_ref(), |(branche, _)| texte(branche))),
         ("proof", ou_nul(vague.assemblage.as_ref().map(|(_, p)| p).or(vague.verifier.as_ref()), |p| texte(p))),
+        ("proof_runs", preuves),
         (
             "review",
             ou_nul(vague.relecture.as_ref(), |rendue| {
@@ -158,6 +172,23 @@ fn dire_la_vague(vague: &Vague, (genre, de): (&str, Option<&str>), maintenant: &
         ),
         ("refusal", refus(vague.refus_de_forge.as_ref())),
         ("tasks", liste(mains)),
+    ])
+}
+
+/// Une preuve que Lydite a jouée (`vague.preuve`) : laquelle, la tâche et la tentative qu'elle juge, et ses heures.
+fn dire_la_preuve(PreuveVague { vague, jouee, heures }: &PreuveVague) -> String {
+    let (genre, main, tentative) = match jouee {
+        Jouee::Base => ("base", None, None),
+        Jouee::Tache { main, tentative } => ("task", Some(main), Some(tentative)),
+        Jouee::RougeDAbord { main, tentative } => ("red_first", Some(main), Some(tentative)),
+        Jouee::Fusion { main } => ("merge", Some(main), None),
+    };
+    objet(&[
+        ("kind", texte(genre)),
+        ("task", ou_nul(main, |k| texte(&format!("main-{vague}-{k}")))),
+        ("attempt", ou_nul(tentative, |n| n.to_string())),
+        ("started", texte(&heures.debut)),
+        ("ended", texte(&heures.fin)),
     ])
 }
 

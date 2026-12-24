@@ -36,6 +36,7 @@ mod conduite {
     pub(crate) mod alarmes;
     pub(crate) mod assemblage;
     pub(crate) mod decoupage;
+    pub(crate) mod heures;
     pub(crate) mod lancer;
     pub(crate) mod mener;
     pub(crate) mod publication;

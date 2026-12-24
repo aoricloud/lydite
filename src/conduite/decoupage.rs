@@ -163,7 +163,7 @@ fn decouper_de(
 ) -> Result<Decoupage, Refus> {
     // L'épreuve de la base crée le dossier : le lancement le tient avant, pour lui seul (6032).
     tenir(dossier)?;
-    eprouver_la_base(depot, dossier, profil, base, preuve)?;
+    let epreuve = eprouver_la_base(depot, dossier, profil, base, preuve)?;
     let chemins = chemins_de(depot, base)?;
     let objectif = source.objectif();
     let demande = Demande { objectif: &objectif, preuve, chemins: &chemins };
@@ -187,7 +187,7 @@ fn decouper_de(
         *lu.lock().unwrap_or_else(PoisonError::into_inner) = Some(pris);
         Ok(())
     };
-    let liens = Liens { juge: Some(&juge), ..Liens::default() };
+    let liens = Liens { juge: Some(&juge), epreuve: epreuve.as_ref(), ..Liens::default() };
     // Le découpeur part à l'effort `effort_decoupeur`, à ses deux tentatives : la vague joue ce profil-ci.
     let menee = lancer_avec(depot, dossier, &profil.pour_le_decoupeur(), &plan, bail, base, liens)?;
     let (main, issue) = menee

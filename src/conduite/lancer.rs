@@ -30,6 +30,7 @@
 pub(crate) mod epreuve;
 
 use std::collections::HashMap;
+use std::io::{Write, stderr};
 use std::iter;
 use std::mem;
 use std::panic::{self, AssertUnwindSafe};
@@ -42,10 +43,11 @@ use crate::branchements::bac::{bac, exclusions_de_l_etat, poser, reglages_du_bac
 use crate::branchements::dossier::{Fil, depense_du_jour, ecrire_consigne, lire_quota, retenir_la_vague, tenir};
 use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, empreinte_gardee, entree_de_l_index};
 use crate::branchements::git::{faire, geste, lecons_du_commit, racines};
-use crate::branchements::srt::{FinDuRejeu, rejouer_et_finir};
+use crate::branchements::srt::FinDuRejeu;
 use crate::coeur::bail::Baux;
 use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::fil::{Base, Couleur, Evenement, Foi, IssueVague, LancementVague, Verdict};
+use crate::coeur::fil::{Heures, Jouee, PreuveVague};
 use crate::coeur::fil::{Role, instant, lot, maintenant, refus_en_clair};
 use crate::coeur::lecons::{self, Lecon};
 use crate::coeur::plan::{Plan, Rouge, Tache, couvre, hors_forme};
@@ -53,6 +55,7 @@ use crate::coeur::profil::{Prix, Profil, empreinte};
 use crate::coeur::protocole::{Constat, Jetons, Usage, UsageModele};
 use crate::coeur::texte::en_ligne;
 use crate::conduite::assemblage::{self, Assemblage};
+use crate::conduite::heures::rejouer_a_l_heure;
 use crate::conduite::tentative::{Echec, IMPOSSIBLE, Juge, Pris, consigne_de, declare_rouge, tenter};
 
 /// Ce que devient chaque tâche d'une vague, dans l'ordre du plan : l'id de sa main, `main-<vague>-<k>`, qui nomme aussi
@@ -89,6 +92,9 @@ pub(crate) struct Liens<'a> {
     pub(crate) corrige: Option<&'a str>,
     /// La vague que relit son relecteur : son `vague.relecteur` se note à son ouverture, avant tout départ.
     pub(crate) relit: Option<&'a str>,
+    /// Les heures de la base éprouvée avant une vague qui ne l'éprouve pas elle-même, celle du découpeur : son
+    /// `vague.preuve` se note à son ouverture.
+    pub(crate) epreuve: Option<&'a Heures>,
     /// Ce qui se pose dans le bac de chacune de ses mains avant sa première tentative ([`Preparation`]).
     pub(crate) preparation: Option<Preparation<'a>>,
     /// Le numéro de l'issue dont elle joue le plan : son `vague.issue` se note à son ouverture, après ses autres notes
@@ -124,9 +130,9 @@ pub(crate) struct Menee {
 
 /// Ce qu'une tentative rend, tel que `tenter` le rend : le constat de la main (`None` pour une main brute, qui ne
 /// déclare rien), la fin de la sortie de sa preuve (`None` si elle n'a pas tourné), et son verdict ; puis le
-/// `main.rouge` que Lydite a constaté à la fin d'une tentative verte de tâche à `red` (`None` sans constat). Seule la
-/// vague note.
-type Rendu = (Option<Constat>, Option<String>, Result<Pris, Echec>, Option<Evenement>);
+/// `main.rouge` que Lydite a constaté à la fin d'une tentative verte de tâche à `red` (`None` sans constat), et les
+/// preuves jouées, avec leurs heures, dans l'ordre. Seule la vague note.
+type Rendu = (Option<Constat>, Option<String>, Result<Pris, Echec>, Option<Evenement>, Vec<(Jouee, Heures)>);
 
 /// Les mains qui tournent en même temps, au plus, copies de `--n` comprises ; les autres attendent leur tour, dans
 /// l'ordre du plan. Une relance garde la place de la tentative qu'elle suit : elle part quand le message de celle-ci
@@ -281,11 +287,17 @@ pub(crate) fn lancer_avec(
     };
     let fil = Fil::seance(dossier, "humain");
     let notes = ouverture(&id, depot, profil, plan, base, assemblage.as_ref(), liens);
+    let epreuve = assemblage.as_ref().and_then(Assemblage::epreuve).or(liens.epreuve);
     let notees = notes
         .iter()
         .try_for_each(|note| fil.noter(note))
         .and_then(|()| match liens.issue {
             Some(issue) => fil.noter_issue(&IssueVague { vague: id.clone(), issue }),
+            None => Ok(()),
+        })
+        // La base s'est éprouvée avant la première ligne de la vague : ses heures se notent une fois la vague au fil.
+        .and_then(|()| match epreuve.cloned() {
+            Some(heures) => fil.noter_preuve(&PreuveVague { vague: id.clone(), jouee: Jouee::Base, heures }),
             None => Ok(()),
         })
         .and_then(|()| {
@@ -448,7 +460,7 @@ fn en_message(main: impl FnOnce() -> Rendu) -> Rendu {
             .map(|quoi| (*quoi).to_string())
             .or_else(|| panique.downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "no message".into());
-        (None, None, Err(Echec::Erreur(format!("the hand panicked: {quoi}"))), None)
+        (None, None, Err(Echec::Erreur(format!("the hand panicked: {quoi}"))), None, Vec::new())
     })
 }
 
@@ -567,14 +579,20 @@ fn fichiers_du_test(jeu: &Constatation<'_>, rouge: &Rouge, reponse: &str) -> Res
 /// fichiers du test, finit rouge. Pour chaque fichier du test : `git add` dans le bac de la main, son entrée de
 /// l'index (un mode 100644 ou 100755), son empreinte. Puis un bac neuf, `<main>-rouge-<tentative>`, posé détaché sur
 /// `depart`, où chaque fichier entre par `git update-index --add --cacheinfo` et `git checkout-index -f` : seuls les
-/// octets que git garde du bac de la main. La preuve s'y rejoue ([`rejouer_et_finir`], le même mur et le même délai),
+/// octets que git garde du bac de la main. La preuve s'y rejoue ([`rejouer_a_l_heure`], le même mur et le même délai),
 /// puis le bac du rouge se retire de force, que le rejeu ait réussi ou non ; un retrait raté se dit sur la sortie
 /// d'erreur et ne change pas le verdict.
 ///
 /// Rend les `<fichier> <empreinte>` du test et la fin de la sortie du rejeu rouge. Toute autre issue est une erreur,
 /// dite en anglais, que la relance reçoit : un test qui passe sur la base (`FinDuRejeu::Verte`), ou un rejeu qui n'a
-/// pas fini rouge de lui-même (délai, preuve tuée, rejeu impossible), qui n'est pas le rouge d'un test.
-fn constater_le_rouge(jeu: &Constatation<'_>, rouge: &Rouge, reponse: &str) -> Result<(Vec<String>, String), String> {
+/// pas fini rouge de lui-même (délai, preuve tuée, rejeu impossible), qui n'est pas le rouge d'un test. `heures` reçoit
+/// celles du rejeu, quelle que soit l'issue ; il reste tel quel si rien ne s'est rejoué.
+fn constater_le_rouge(
+    jeu: &Constatation<'_>,
+    rouge: &Rouge,
+    reponse: &str,
+    heures: &mut Option<Heures>,
+) -> Result<(Vec<String>, String), String> {
     let fichiers = fichiers_du_test(jeu, rouge, reponse)?;
     let mut entrees = Vec::new();
     for fichier in &fichiers {
@@ -624,7 +642,7 @@ fn constater_le_rouge(jeu: &Constatation<'_>, rouge: &Rouge, reponse: &str) -> R
                 format!("red first: the test file {nom} is not written in the red sandbox: {}", en_ligne(&vu))
             })?;
         }
-        Ok(rejouer_et_finir(jeu.profil, jeu.commande, &bac_du_rouge, jeu.journal))
+        Ok(rejouer_a_l_heure(jeu.profil, jeu.commande, &bac_du_rouge, jeu.journal))
     });
     // Le bac du rouge se retire dans tous les cas, de force ; un bac qui n'a pas pu se poser n'a rien à retirer.
     if bac_du_rouge.exists()
@@ -632,7 +650,9 @@ fn constater_le_rouge(jeu: &Constatation<'_>, rouge: &Rouge, reponse: &str) -> R
     {
         eprintln!("lydite: cannot remove the red sandbox {}: {vu}", bac_du_rouge.display());
     }
-    let ((verif, rejeu), fin) = jeu_du_rouge?;
+    let (datee, rejeu, fin) = jeu_du_rouge?;
+    let (verif, les_siennes) = datee.unzip();
+    *heures = les_siennes;
     match fin {
         FinDuRejeu::Rouge => {
             let fichiers = entrees.into_iter().map(|(fichier, _, _, empreinte)| format!("{fichier} {empreinte}"));
@@ -956,7 +976,7 @@ impl<'a> Vague<'a> {
                 thread::sleep(pause);
             }
             let rendu = en_message(|| {
-                let (constat, verif, verdict) = tenter(
+                let (constat, verif, verdict, heures) = tenter(
                     &profil,
                     &bac,
                     &consigne,
@@ -967,6 +987,7 @@ impl<'a> Vague<'a> {
                     gardees.fichier.as_deref(),
                     forme,
                 );
+                let mut preuves = Vec::from_iter(heures.map(|heures| (Jouee::Tache { main: k, tentative }, heures)));
                 let verdict = verdict.and_then(|pris| {
                     dans_ses_fichiers(&bac, &depart, tache, profil.proteges(), pris).map_err(Echec::Erreur)
                 });
@@ -998,7 +1019,10 @@ impl<'a> Vague<'a> {
                             commande,
                             journal: &journal_du_rouge,
                         };
-                        match constater_le_rouge(&jeu, demande, &pris.sortie) {
+                        let mut heures = None;
+                        let constate = constater_le_rouge(&jeu, demande, &pris.sortie, &mut heures);
+                        preuves.extend(heures.map(|heures| (Jouee::RougeDAbord { main: k, tentative }, heures)));
+                        match constate {
                             Ok((fichiers, verif)) => {
                                 let base = depart.clone();
                                 (Ok(pris), Some(Evenement::Rouge { vague, main: k, tentative, base, fichiers, verif }))
@@ -1008,7 +1032,7 @@ impl<'a> Vague<'a> {
                     }
                     (_, verdict) => (verdict, None),
                 };
-                (constat, verif, verdict, rouge)
+                (constat, verif, verdict, rouge, preuves)
             });
             // La vague lit le canal jusqu'au dernier message qu'elle attend : celui-ci ne se perd pas.
             let _ = envoi.send(Message { main: k, tentative, rendu });
@@ -1016,13 +1040,14 @@ impl<'a> Vague<'a> {
     }
 
     /// Reçoit le message d'une main. Son bail se conclut, ou son résultat est périmé ; puis son constat, s'il y en a
-    /// un, et sa fin se notent, et la suite dépend d'elle : rouge à la première tentative, la relance, si rien ne
-    /// l'interdit ; rouge à la seconde, la tâche classée ; verte, la tâche prise, puis assemblée pour un plan.
+    /// un, sa fin et les heures de ses preuves se notent, et la suite dépend d'elle : rouge à la première tentative, la
+    /// relance, si rien ne l'interdit ; rouge à la seconde, la tâche classée ; verte, la tâche prise, puis assemblée
+    /// pour un plan.
     fn recevoir<'s>(&mut self, s: &'s Scope<'s, '_>, envoi: &Sender<Message>, message: Message)
     where
         'a: 's,
     {
-        let Message { main: k, tentative, rendu: (constat, verif, verdict, rouge) } = message;
+        let Message { main: k, tentative, rendu: (constat, verif, verdict, rouge, preuves) } = message;
         self.en_vol.retain(|&vol| vol != (k, tentative));
         let (couleur, foi, texte) = match &verdict {
             Ok(Pris { sortie, prouve: true }) => (Couleur::Vert, Foi::Constate, sortie.clone()),
@@ -1049,6 +1074,7 @@ impl<'a> Vague<'a> {
                     issue.push_str(&hors);
                 }
             }
+            self.noter_les_preuves(preuves, &mut stderr());
             return;
         }
         // Un bail ouvert est celui d'une tâche partie.
@@ -1081,6 +1107,7 @@ impl<'a> Vague<'a> {
             self.taches[k - 1] = Etat::Finie(Err(issue));
             return;
         }
+        self.noter_les_preuves(preuves, &mut stderr());
         let bac = (bac.as_path(), depart.as_str());
         match verdict {
             // Impossible, déclarée : classée sans relance (l'erreur en contexte la pousserait à plier), rien ne
@@ -1206,7 +1233,7 @@ impl<'a> Vague<'a> {
             self.taches[k - 1] = Etat::Finie(Ok(pris));
             return;
         };
-        let (verif, issue) = assemblage.fusionner_et_noter_le_gel(
+        let (datee, issue) = assemblage.fusionner_et_noter_le_gel(
             bac,
             depart,
             &tache.id,
@@ -1221,6 +1248,7 @@ impl<'a> Vague<'a> {
                 fil.noter(&Evenement::Fusion { vague: vague.into(), main: k, sha: sha.into(), verif: verif.into() })
             },
         );
+        let (verif, heures) = datee.unzip();
         match issue {
             Ok(_) => self.taches[k - 1] = Etat::Finie(Ok(pris)),
             Err(refus) if refus.code == Code::FilInjoignable => {
@@ -1230,6 +1258,7 @@ impl<'a> Vague<'a> {
             }
             Err(refus) => self.refuser(k, refus, verif),
         }
+        self.noter_les_preuves(heures.map(|heures| (Jouee::Fusion { main: k }, heures)), &mut stderr());
     }
 
     /// La tentative `tentative` de la tâche `k` n'a rien rendu à l'échéance de son bail : elle expire (7004), et sa
@@ -1446,6 +1475,20 @@ impl<'a> Vague<'a> {
         let Err(erreur) = self.fil.noter(evenement) else { return true };
         self.arret = Some(Refus::new(Code::FilInjoignable, erreur.to_string(), ARRET));
         false
+    }
+
+    /// Note les heures de ces preuves (`vague.preuve`), dans l'ordre, après ce qui dit leur issue. Une heure ne prouve
+    /// rien : sa note, ratée, se dit sur `erreur` et n'arrête pas la vague, dont l'issue d'aucune tâche ne change ; une
+    /// `erreur` qui ne s'écrit pas non plus n'y change rien. Arrêtée, la vague n'en note plus.
+    fn noter_les_preuves(&self, preuves: impl IntoIterator<Item = (Jouee, Heures)>, erreur: &mut dyn Write) {
+        if self.arret.is_some() {
+            return;
+        }
+        for (jouee, heures) in preuves {
+            if let Err(vu) = self.fil.noter_preuve(&PreuveVague { vague: self.id.clone(), jouee, heures }) {
+                let _ = writeln!(erreur, "lydite: the times of a proof are not noted: {vu}");
+            }
+        }
     }
 
     /// Note le `main.lancement` de la tentative `tentative` de la tâche `k`, dans `bac` : ce que `profil`, celui de la

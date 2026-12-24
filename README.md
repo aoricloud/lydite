@@ -748,7 +748,8 @@ reviewer get the list of all lessons, one line each, the same way.
 ### The thread and its seal
 
 - **One thread of facts.** Each step of a wave is noted in a journal outside the repository before Lydite acts (a
-  failed note stops it, 7012), and `lydite status` is read from it; what a hand does in its own session is not in it.
+  failed note stops it, 7012; the times of a proof, below, are the exception), and `lydite status` is read from it; what
+  a hand does in its own session is not in it.
   A fact only declared by a hand is never shown as a fact Lydite observed. Before a hand leaves, a `main.consigne` line
   says what it received: its role, the SHA-256 of the exact text sent, the SHA-256 of its system prompt file, and the
   lessons given and set aside. Both texts are kept in `consignes/<SHA-256>.txt`. For a task that
@@ -758,6 +759,10 @@ reviewer get the list of all lessons, one line each, the same way.
 - **What a task may do, from the start** *(not in 0.5.2)*. When a wave opens, a `vague.fiche` line says, for each task of
   its plan, what the plan and the profile ask of it and allow it: its files, whether it is critical, its models and
   efforts, its test that must fail first, its pinned files and the protected paths.
+- **When a proof ran** *(not in 0.5.2)*. A `vague.preuve` line gives the start and the end of a proof that Lydite
+  played in a wave: on the base, before any hand; in the sandbox of a task, and its replay for the test that must fail
+  first; and after a merge. `lydite status --json` lists them, wave by wave. Once the wave is open, such a line that cannot
+  be written does not stop it: Lydite says so on stderr.
 - **A sealed thread.** Before it builds the body of its PR, and again when it ends (on every exit once the wave has
   opened, published or not), a wave writes a `vague.sceau` line: the journal's length in bytes and the SHA-256 of those
   bytes; a split alone (`--split --dry-run`) writes none. The PR receipt repeats the first one (`Thread sealed at
