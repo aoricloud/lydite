@@ -1689,8 +1689,9 @@ fn sans_dossier_tenu_ni_vague_neuve_attendre_le_dit_et_sort_en_2() {
 fn une_vague_qui_s_ouvre_et_finit_pendant_le_delai_est_rendue_sans_avoir_vu_le_dossier_tenu() {
     let dossier = dossier_d_attente("ouvre");
     let mut pauses = 0;
-    // Le lancement part et finit entre deux sondes : la sonde ne le voit pas, le fil le montre.
-    let code = attendre_avec(&dossier, 5, &mut || {
+    // Le lancement part et finit entre deux sondes : la sonde ne le voit pas, le fil le montre. Il le fait à la dernière
+    // pause : une note se cherche encore après elle, avant l'abandon.
+    let code = attendre_avec(&dossier, 2, &mut || {
         pauses += 1;
         if pauses == 2 {
             ecrire_au_fil(&dossier, &vague_d_une_main(CLASSEE), true);
