@@ -3,6 +3,7 @@
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::io::{self, Write};
 use std::path::{self, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -324,8 +325,12 @@ pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Ref
     };
     eprintln!("découpage pris : {main} · {} tâches", decoupe.plan.taches.len());
     if o.observer {
-        println!("{}", texte::en_lignes_du_plan(decoupe.texte.trim_end()));
-        return Ok(ExitCode::SUCCESS);
+        // Le plan est tout le rendu : un tube que plus personne ne lit n'est pas une faute, un disque plein en est une.
+        let plan = texte::en_lignes_du_plan(decoupe.texte.trim_end());
+        return match writeln!(io::stdout(), "{plan}") {
+            Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(nommee(e, "writing the plan").into()),
+            _ => Ok(ExitCode::SUCCESS),
+        };
     }
     let numero = issue.as_ref().map(|issue| issue.numero);
     let liens = Liens { decoupage: Some(&decoupe.vague), issue: numero, ..Liens::default() };

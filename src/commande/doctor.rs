@@ -415,9 +415,7 @@ pub(crate) fn doctor_cmd(nom: Option<&str>) -> Result<ExitCode, Refus> {
     let nomme =
         profil.as_ref().map(|(nom, natif, domaines, vu)| ProfilNomme { nom, natif: *natif, domaines: *domaines, vu });
     let (lignes, code) = verifier(&programmes, &dossier, nomme, cfg!(windows));
-    for ligne in lignes {
-        println!("{ligne}");
-    }
+    super::ecrire(&(lignes.join("\n") + "\n"))?;
     Ok(ExitCode::from(code))
 }
 
