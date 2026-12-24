@@ -7,7 +7,11 @@
 //! porte son `vague.lancement` et aucun `vague.fin`, et aucun lancement ne tient plus le dossier (le verrou se sonde un
 //! instant) ; ce que le texte compte alors est partiel, et ses mains qui couraient se disent interrompues. Un fil
 //! illisible et un sceau rompu (2) se jugent avant ; une dernière vague sans `vague.lancement` (un fil d'avant) se
-//! lit comme avant. `lydite lancer` ne rend jamais 3.
+//! lit comme avant. `lydite lancer` ne rend jamais 3. Deux règles de plus : `lydite status` ne rend jamais 0 tant qu'un
+//! lancement tient le dossier (il le sonde avant de lire le fil, et finit son texte par « A launch is running: » ; le
+//! lancement n'a peut-être pas encore ouvert sa vague, et le texte est alors celui de la vague d'avant) ; et pour
+//! `status` comme pour `wait`, une dernière vague du fil qui a son `vague.fin` sur un code autre que 0 rend 1, même si
+//! elle semble menée à bout. Sans `vague.fin` (un fil d'avant), la règle d'avant reste.
 //!
 //! `lydite attendre` attend la fin du lancement qui tient le dossier, puis, si le fil a au moins une note de plus
 //! qu'à son départ, dit la dernière vague comme `lydite etat` et en rend le code : 0 si elle est menée à bout et
@@ -15,7 +19,8 @@
 //! ne se lit pas ou si un sceau est rompu, si le lancement attendu n'a ouvert aucune vague ni fait avancer aucune
 //! (aucune note de plus), et si, faute de dossier tenu comme de note neuve en 60 s, il n'y a rien à attendre ; 3 si le
 //! lancement attendu est mort sans son `vague.fin`, avec ou sans note de plus, ce qui l'emporte sur le 1 du sceau de
-//! fin.
+//! fin. Une dernière vague sans sceau mais avec son `vague.fin` n'est pas un lancement tué : `wait` le dit avec le code
+//! que le lancement a noté, et rend 1.
 //!
 //! Un déclaré ne s'affiche jamais comme un fait : il porte toujours son mot (« pris, déclaré : main-… » dans `lancer`,
 //! « prise déclarée, non prouvée » et « mur exigé (déclaré) » dans `lydite etat`), et ne donne jamais le code 0.

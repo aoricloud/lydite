@@ -2034,3 +2034,126 @@ fn rien_a_attendre_garde_la_reponse_d_aujourd_hui_meme_sur_une_vague_interrompue
     assert_eq!(status_de(&dossier).2, ExitCode::from(3));
     let _ = fs::remove_dir_all(&dossier);
 }
+
+// Un lancement qui tient le dossier, et un lancement sorti en échec : ce que `status` et `wait` en disent.
+
+/// La ligne qui finit le texte de `status` quand un lancement tient le dossier.
+const EN_COURS: &str =
+    "A launch is running: what is above is the wave it leads, or the one before it if it has not opened its own yet.";
+
+/// `lydite status` quand il a vu un lancement tenir le dossier : le dossier d'un essai n'est tenu par personne, alors
+/// l'essai dit ce que la sonde a vu.
+fn status_tenu_de(dossier: &Path) -> (String, String, ExitCode) {
+    let (mut sortie, mut erreur) = (Vec::new(), Vec::new());
+    let code = rendre_avec(Forme::Texte, dossier, false, None, true, &mut sortie, &mut erreur).unwrap();
+    (String::from_utf8(sortie).unwrap(), String::from_utf8(erreur).unwrap(), code)
+}
+
+/// `lydite wait` sur une vague menée à bout, dont le lancement sort sur `code` pendant l'attente, avec ou sans son
+/// sceau de fin : sa sortie, sa sortie d'erreur et son code.
+fn attendu_sorti_sur(nom: &str, scelle: bool, code: u8) -> (String, String, Result<ExitCode, Refus>) {
+    let dossier = dossier_d_attente(nom);
+    let mut lancement = Some(tenu_par_un_lancement(&dossier));
+    let (mut sortie, mut erreur) = (Vec::new(), Vec::new());
+    let rendu = attendre_sur(
+        &dossier,
+        0,
+        &mut || {
+            ecrire_au_fil(&dossier, &vague_d_une_main(PRISE), scelle);
+            noter_le_lancement(&dossier, V1);
+            noter_la_fin(&dossier, V1, code);
+            lacher(lancement.take().unwrap(), &dossier);
+        },
+        &mut sortie,
+        &mut erreur,
+    );
+    let _ = fs::remove_dir_all(&dossier);
+    (String::from_utf8(sortie).unwrap(), String::from_utf8(erreur).unwrap(), rendu)
+}
+
+#[test]
+fn un_dossier_tenu_finit_le_texte_par_la_ligne_et_rend_1_meme_sur_une_vague_verte() {
+    let dossier = dossier_d_attente("status-tenu");
+    ecrire_au_fil(&dossier, &vague_d_une_main(PRISE), true);
+    noter_le_lancement(&dossier, V1);
+    noter_la_fin(&dossier, V1, 0);
+    // Personne ne tient le dossier : la vague d'avant, verte, sans un mot de plus.
+    let (libre, erreur, code) = status_de(&dossier);
+    assert!(!libre.contains("A launch is running"), "{libre}");
+    assert_eq!((erreur.as_str(), code), ("", ExitCode::SUCCESS));
+    // Un lancement le tient : le même texte, la ligne, et 1.
+    let (tenu, erreur, code) = status_tenu_de(&dossier);
+    assert_eq!(tenu, format!("{libre}{EN_COURS}\n"));
+    assert_eq!((erreur.as_str(), code), ("", ExitCode::FAILURE));
+    let _ = fs::remove_dir_all(&dossier);
+}
+
+#[test]
+fn un_dossier_tenu_sans_aucune_vague_dit_no_wave_puis_la_ligne() {
+    let dossier = dossier_d_attente("status-tenu-vide");
+    assert_eq!(status_de(&dossier).0, "no wave\n");
+    let (tenu, _, code) = status_tenu_de(&dossier);
+    assert_eq!((tenu, code), (format!("no wave\n{EN_COURS}\n"), ExitCode::FAILURE));
+    let _ = fs::remove_dir_all(&dossier);
+}
+
+#[test]
+fn un_lancement_vu_tenu_puis_mort_sans_sa_fin_reste_interrompu_et_sans_la_ligne() {
+    let dossier = dossier_d_attente("status-tenu-puis-mort");
+    ecrire_au_fil(&dossier, &vague_qui_court(), false);
+    noter_le_lancement(&dossier, V1);
+    // La sonde l'avait vu tenir ; au moment de juger, le dossier est libre et la fin manque : la règle du 3 reste.
+    let (sortie, erreur, code) = status_tenu_de(&dossier);
+    assert_eq!(sortie.lines().last(), Some(INTERROMPU), "{sortie}");
+    assert_eq!((erreur.as_str(), code), ("", ExitCode::from(3)));
+    assert!(!sortie.contains("A launch is running"), "{sortie}");
+    let _ = fs::remove_dir_all(&dossier);
+}
+
+#[test]
+fn etat_en_sonde_le_dossier_et_l_aide_d_essai_ne_le_sonde_pas() {
+    let dossier = dossier_d_attente("etat-en-sonde");
+    ecrire_au_fil(&dossier, &vague_d_une_main(PRISE), true);
+    noter_le_lancement(&dossier, V1);
+    noter_la_fin(&dossier, V1, 0);
+    assert_eq!(etat_en(Forme::Texte, &dossier), Ok(ExitCode::SUCCESS));
+    let lancement = tenu_par_un_lancement(&dossier);
+    assert_eq!(etat_en(Forme::Texte, &dossier), Ok(ExitCode::FAILURE), "un lancement tient le dossier");
+    assert_eq!(etat_en(Forme::Json, &dossier), Ok(ExitCode::FAILURE));
+    // L'aide d'essai ne sonde pas : un essai qui mène une vague tient lui-même le dossier.
+    assert_eq!(etat_dans(&dossier), Ok(ExitCode::SUCCESS));
+    lacher(lancement, &dossier);
+    assert_eq!(etat_en(Forme::Texte, &dossier), Ok(ExitCode::SUCCESS));
+    let _ = fs::remove_dir_all(&dossier);
+}
+
+#[test]
+fn un_lancement_sorti_en_echec_ne_rend_jamais_0_pour_status_ni_pour_wait() {
+    for code in [0u8, 1, 2] {
+        let attendu = if code == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+        let dossier = dossier_d_attente(&format!("status-sorti-{code}"));
+        ecrire_au_fil(&dossier, &vague_d_une_main(PRISE), true);
+        noter_le_lancement(&dossier, V1);
+        noter_la_fin(&dossier, V1, code);
+        let (sortie, erreur, rendu) = status_de(&dossier);
+        assert_eq!((erreur.as_str(), rendu), ("", attendu), "status, sorti sur {code} : {sortie}");
+        let _ = fs::remove_dir_all(&dossier);
+        // `wait` : la vague est scellée, son lancement sort pendant l'attente.
+        let (sortie, erreur, rendu) = attendu_sorti_sur(&format!("wait-sorti-{code}"), true, code);
+        assert_eq!((erreur.as_str(), rendu), ("", Ok(attendu)), "wait, sorti sur {code} : {sortie}");
+    }
+}
+
+#[test]
+fn un_lancement_qui_a_note_sa_fin_sans_sceau_ne_passe_pas_pour_tue() {
+    for code in [0u8, 1, 2] {
+        let (sortie, erreur, rendu) = attendu_sorti_sur(&format!("wait-sans-sceau-{code}"), false, code);
+        assert_eq!(rendu, Ok(ExitCode::FAILURE), "{sortie}");
+        let attendu = format!(
+            "the last wave has no closing seal (vague.sceau): the launch ended with code {code} without sealing it; \
+             what stopped it is on its own output"
+        );
+        assert_eq!(erreur.trim_end(), attendu);
+        assert!(!erreur.contains("probably killed"), "{erreur}");
+    }
+}
