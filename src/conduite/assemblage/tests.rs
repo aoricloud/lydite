@@ -403,12 +403,13 @@ fn un_claude_ecrit_apres_sans_claude_est_le_refus_7006_au_gel() {
     assert_eq!(sans_claude(&avec_fichiers, &base), Ok(()), "sans_claude passe avant l'écriture");
     ecrire(&avec_fichiers, ".claude/settings.json", r#"{"hooks":{}}"#);
     let permis = chemins(&["src/"]);
-    let (verif, issue) = assemblage.assembler(
+    let (Jouees { verif, .. }, issue) = assemblage.assembler(
         &avec_fichiers,
         &base,
         "a",
         Some(&permis),
         1,
+        &[],
         &[],
         |_| Ok(()),
         |_, _| Ok(()),
@@ -426,12 +427,13 @@ fn un_claude_ecrit_apres_sans_claude_est_le_refus_7006_au_gel() {
     let sans_fichiers = prise(&depot, &kraken, "b", &base, &[("b.txt", "b")]);
     assert_eq!(sans_claude(&sans_fichiers, &base), Ok(()), "sans_claude passe avant l'écriture");
     ecrire(&sans_fichiers, ".claude/settings.json", r#"{"hooks":{}}"#);
-    let (verif, issue) = assemblage.assembler(
+    let (Jouees { verif, .. }, issue) = assemblage.assembler(
         &sans_fichiers,
         &base,
         "b",
         None,
         2,
+        &[],
         &[],
         |_| Ok(()),
         |_, _| Ok(()),
@@ -459,12 +461,13 @@ fn un_claude_commite_puis_ote_apres_sans_claude_est_le_refus_7006_au_gel() {
     commiter(&avec_fichiers);
     fs::remove_file(avec_fichiers.join(".claude/settings.json")).unwrap();
     let permis = chemins(&["src/"]);
-    let (verif, issue) = assemblage.assembler(
+    let (Jouees { verif, .. }, issue) = assemblage.assembler(
         &avec_fichiers,
         &base,
         "a",
         Some(&permis),
         1,
+        &[],
         &[],
         |_| Ok(()),
         |_, _| Ok(()),
@@ -488,12 +491,13 @@ fn un_claude_commite_puis_ote_apres_sans_claude_est_le_refus_7006_au_gel() {
     ecrire(&sans_fichiers, ".claude/settings.json", r#"{"hooks":{}}"#);
     commiter(&sans_fichiers);
     fs::remove_file(sans_fichiers.join(".claude/settings.json")).unwrap();
-    let (verif, issue) = assemblage.assembler(
+    let (Jouees { verif, .. }, issue) = assemblage.assembler(
         &sans_fichiers,
         &base,
         "b",
         None,
         2,
+        &[],
         &[],
         |_| Ok(()),
         |_, _| Ok(()),
@@ -1040,12 +1044,13 @@ fn le_gel_refuse_un_fichier_non_vide_ou_inscriptible_sous_claude() {
         fs::write(&fichier, contenu).unwrap();
         droits.set_readonly(lecture_seule);
         fs::set_permissions(&fichier, droits).unwrap();
-        let (verif, issue) = assemblage.assembler(
+        let (Jouees { verif, .. }, issue) = assemblage.assembler(
             &bac,
             &base,
             "t",
             None,
             1,
+            &[],
             &[],
             |_| Ok(()),
             |_, _| Ok(()),
@@ -1115,12 +1120,13 @@ fn un_fichier_non_vide_ou_inscriptible_a_un_chemin_protege_reste_le_refus_7018()
         assert!(refus.preuve.ends_with(r#": ".agents/skills""#), "{nom} : {refus}");
         // Au gel : la tâche est refusée, rien n'est noté.
         let assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE).unwrap();
-        let (verif, issue) = assemblage.assembler(
+        let (Jouees { verif, .. }, issue) = assemblage.assembler(
             &bac,
             &base,
             "t",
             Some(&permis),
             1,
+            &[],
             &[],
             |_| Ok(()),
             |_, _| Ok(()),
@@ -1214,12 +1220,13 @@ fn les_lecons_sont_protegees_meme_pour_un_profil_sans_proteges() {
     assert_eq!(proteges_tenus(&voisin, &base, "t", profil.proteges()), Ok(()));
     // Au gel : la tâche est refusée, rien n'est fusionné ; le voisin s'assemble.
     let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE).unwrap();
-    let (verif, issue) = assemblage.assembler(
+    let (Jouees { verif, .. }, issue) = assemblage.assembler(
         &lecon,
         &base,
         "lecon",
         None,
         1,
+        &[],
         &[],
         |_| Ok(()),
         |_, _| Ok(()),
@@ -1244,12 +1251,13 @@ fn un_chemin_protege_au_gel_refuse_la_tache_et_rien_n_est_fusionne() {
     // Des `fichiers` qui couvrent le chemin protégé ne le sauvent pas : le protégé l'emporte.
     let couvrant = prise(&depot, &kraken, "a", &base, &[("src/a.txt", "ok\n"), ("src/b.txt", "autre\n")]);
     let permis = chemins(&["src/"]);
-    let (verif, issue) = assemblage.assembler(
+    let (Jouees { verif, .. }, issue) = assemblage.assembler(
         &couvrant,
         &base,
         "a",
         Some(&permis),
         1,
+        &[],
         &[],
         |_| Ok(()),
         |_, _| Ok(()),
@@ -1263,12 +1271,13 @@ fn un_chemin_protege_au_gel_refuse_la_tache_et_rien_n_est_fusionne() {
     a_la_tete(&assemblage);
     // Une tâche sans `fichiers` reste bornée par `proteges`, et un dossier protégé couvre ce qui est sous lui.
     let libre = prise(&depot, &kraken, "b", &base, &[("neuf.txt", "1"), ("doc/profond/d.txt", "2")]);
-    let (verif, issue) = assemblage.assembler(
+    let (Jouees { verif, .. }, issue) = assemblage.assembler(
         &libre,
         &base,
         "b",
         None,
         2,
+        &[],
         &[],
         |_| Ok(()),
         |_, _| Ok(()),
@@ -1324,6 +1333,7 @@ fn geler_sous_epingles(
         fichiers,
         k,
         epingles,
+        &[],
         |_| Ok(()),
         |_, lues| {
             notees = lues;
@@ -1426,13 +1436,14 @@ fn une_note_des_empreintes_qui_ne_s_ecrit_pas_est_le_refus_7012_et_rien_n_est_fu
     let attendue = sha("x\n");
     let pins = [Epingle { tache: "t", fichier: "x.txt", empreinte: &attendue }];
     let bac = prise(&depot, &kraken, "t", &base, &[("x.txt", "x\n")]);
-    let (verif, issue) = assemblage.fusionner_et_noter_le_gel(
+    let (Jouees { verif, .. }, issue) = assemblage.fusionner_et_noter_le_gel(
         &bac,
         &base,
         "t",
         None,
         1,
         &pins,
+        &[],
         |_| Ok(()),
         |_, _| Err(io::Error::other("fil en lecture seule")),
         |_, _| panic!("rien ne se note après une note ratée"),
@@ -1466,12 +1477,13 @@ fn un_fichier_qui_s_execute_a_l_ouverture_au_gel_est_le_refus_7021_et_la_branche
             commiter(&bac);
             fs::remove_file(bac.join(chemin)).unwrap();
         }
-        let (verif, issue) = assemblage.assembler(
+        let (Jouees { verif, .. }, issue) = assemblage.assembler(
             &bac,
             &base,
             id,
             fichiers,
             k + 1,
+            &[],
             &[],
             |_| Ok(()),
             |_, _| Ok(()),
@@ -1484,5 +1496,245 @@ fn un_fichier_qui_s_execute_a_l_ouverture_au_gel_est_le_refus_7021_et_la_branche
         assert_eq!((assemblage.tete(), git(&depot, &["rev-parse", "lydite/vague-v"])), (base.as_str(), base.clone()));
         a_sa_tete(&kraken, &base);
     }
+    let _ = fs::remove_dir_all(&racine);
+}
+
+/// La preuve de la vague de ces essais : elle ne dit que `vague`, pour qu'on la distingue des preuves propres.
+const PREUVE_DE_LA_VAGUE: &str = "echo vague";
+
+/// Une preuve propre, comme [`Plan::propres`] la rend : la tâche qui la porte, et sa commande.
+fn propre(qui: &str, commande: &str) -> (String, String) {
+    (qui.to_string(), commande.to_string())
+}
+
+/// Une commande qui exige `texte` dans `fichier`, suivi par git : verte, elle dit `vert-<nom>` ; rouge, `rouge-<nom>`.
+/// Les mêmes mots pour `sh` et pour `cmd`.
+fn exige(nom: &str, texte: &str, fichier: &str) -> String {
+    format!("git grep -q -e {texte} -- {fichier} && echo vert-{nom}|| (echo rouge-{nom}&& exit 1)")
+}
+
+/// Une commande qui exige que `fichier` soit là, suivi ou non : verte, elle dit `vert-<nom>` ; rouge, `rouge-<nom>`.
+fn exige_le_fichier(nom: &str, fichier: &str) -> String {
+    if cfg!(windows) {
+        let fichier = fichier.replace('/', "\\");
+        format!("if exist {fichier} (echo vert-{nom}) else (echo rouge-{nom}& exit 1)")
+    } else {
+        format!("if [ -f {fichier} ]; then echo vert-{nom}; else echo rouge-{nom}; exit 1; fi")
+    }
+}
+
+/// Une commande qui écrit `fichier`, que git ne suit pas encore, et finit verte.
+fn ecrit(fichier: &str, texte: &str) -> String {
+    if cfg!(windows) {
+        format!("echo {texte}> {}", fichier.replace('/', "\\"))
+    } else {
+        format!("echo {texte} > {fichier}")
+    }
+}
+
+/// `fusionner_et_noter_le_gel` d'une prise sans `fichiers` ni épingle, qui apporte ces preuves propres : la note d'une
+/// fusion que la vague tient garde `(sha, verif)` dans `notees`.
+fn fusionner_avec(
+    assemblage: &mut Assemblage<'_>,
+    (bac, depart, id, k): (&Path, &str, &str, usize),
+    propres: &[(String, String)],
+    notees: &mut Vec<(String, String)>,
+) -> (Jouees, Result<String, Refus>) {
+    let noter = |sha: &str, verif: &str| {
+        notees.push((sha.to_string(), verif.trim().to_string()));
+        Ok(())
+    };
+    assemblage.fusionner_et_noter_le_gel(bac, depart, id, None, k, &[], propres, |_| Ok(()), |_, _| Ok(()), noter)
+}
+
+/// Le `verif` d'une fusion, sans blanc de bord.
+fn dit(jouees: &Jouees) -> Option<&str> {
+    jouees.verif.as_deref().map(str::trim)
+}
+
+#[test]
+fn une_preuve_propre_verte_se_rejoue_a_chaque_fusion_et_la_note_garde_la_sortie_de_la_vague() {
+    let (racine, depot, kraken, base) = vise("propre-verte");
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE_DE_LA_VAGUE).unwrap();
+    let (mut notees, de_a) = (Vec::new(), exige("a", "de-a", "a.txt"));
+    let bac_a = prise(&depot, &kraken, "a", &base, &[("a.txt", "de-a\n")]);
+    let (jouees, issue) = fusionner_avec(&mut assemblage, (&bac_a, &base, "a", 1), &[propre("a", &de_a)], &mut notees);
+    let tete = issue.unwrap();
+    // La preuve de la vague, puis celle de a : deux jeux, dont la dernière sortie est celle de a, et la note porte
+    // celle de la vague.
+    assert_eq!((dit(&jouees), jouees.heures.len()), (Some("vert-a"), 2));
+    assert_eq!(notees, [(tete.clone(), "vague".to_string())]);
+    assert_eq!(assemblage.tenues, [propre("a", &de_a)]);
+    a_sa_tete(&kraken, &tete);
+    // La fusion suivante, qui n'apporte rien, rejoue celle de a : elle est tenue.
+    let bac_b = prise(&depot, &kraken, "b", &tete, &[("b.txt", "de-b\n")]);
+    let (jouees, issue) = fusionner_avec(&mut assemblage, (&bac_b, &tete, "b", 2), &[], &mut notees);
+    let tete = issue.unwrap();
+    assert_eq!((dit(&jouees), jouees.heures.len()), (Some("vert-a"), 2));
+    assert_eq!(notees.last(), Some(&(tete.clone(), "vague".to_string())));
+    assert_eq!(assemblage.tenues, [propre("a", &de_a)]);
+    a_sa_tete(&kraken, &tete);
+    assert_eq!(journaux(&kraken), Vec::<PathBuf>::new(), "aucun journal ne reste");
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn une_preuve_propre_cassee_par_la_prise_suivante_la_refuse_en_7008_et_la_vague_continue() {
+    let (racine, depot, kraken, base) = vise("propre-cassee");
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE_DE_LA_VAGUE).unwrap();
+    let (mut notees, de_a) = (Vec::new(), exige("a", "de-a", "neuf.txt"));
+    let bac_a = prise(&depot, &kraken, "a", &base, &[("neuf.txt", "de-a\n")]);
+    let tete = fusionner_avec(&mut assemblage, (&bac_a, &base, "a", 1), &[propre("a", &de_a)], &mut notees).1.unwrap();
+    // b part de cette tête et réécrit neuf.txt : la preuve de a y rougit. La preuve de b rougirait aussi, partout.
+    let bac_b = prise(&depot, &kraken, "b", &tete, &[("neuf.txt", "de-b\n")]);
+    let de_b = exige("b", "jamais", "neuf.txt");
+    let (jouees, issue) = fusionner_avec(&mut assemblage, (&bac_b, &tete, "b", 2), &[propre("b", &de_b)], &mut notees);
+    let refus = issue.unwrap_err();
+    assert_eq!(refus.code, Code::PreuveRouge);
+    assert!(refus.preuve.starts_with("the proof of task a, replayed after the merge of b: "), "{refus}");
+    assert_eq!(refus.correction, CORRECTION_D_UNE_AUTRE);
+    // La sortie rendue est celle de la preuve rouge, celle de a ; la preuve de b, rouge aussi, ne se joue pas : deux
+    // jeux seulement, celui de la vague et celui de a.
+    assert_eq!((dit(&jouees), jouees.heures.len()), (Some("rouge-a"), 2));
+    // La fusion refusée ne se note pas, la branche n'a pas bougé, et le worktree est à sa tête.
+    assert_eq!(notees.len(), 1, "seule la fusion de a est notée : {notees:?}");
+    assert_eq!((assemblage.tete(), git(&depot, &["rev-parse", "lydite/vague-v"])), (tete.as_str(), tete.clone()));
+    assert_eq!(assemblage.tenues, [propre("a", &de_a)], "la preuve de b n'est pas retenue");
+    a_sa_tete(&kraken, &tete);
+    // Une troisième tâche entre encore, et la preuve de a, verte sur la tête, se rejoue avec elle.
+    let (bac_c, de_c) = (prise(&depot, &kraken, "c", &tete, &[("c.txt", "de-c\n")]), exige("c", "de-c", "c.txt"));
+    let (jouees, issue) = fusionner_avec(&mut assemblage, (&bac_c, &tete, "c", 3), &[propre("c", &de_c)], &mut notees);
+    let nouvelle = issue.unwrap();
+    assert_eq!((dit(&jouees), jouees.heures.len()), (Some("vert-c"), 3));
+    assert_eq!(assemblage.tenues, [propre("a", &de_a), propre("c", &de_c)]);
+    assert_eq!((assemblage.tete(), notees.len()), (nouvelle.as_str(), 2));
+    a_sa_tete(&kraken, &nouvelle);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+/// La correction d'une preuve propre rouge, que porte une autre tâche que celle qui entre (7008), mot pour mot.
+const CORRECTION_D_UNE_AUTRE: &str = "The task is refused without a retry, and the wave branch did not move: its work \
+    turns red a proof that was green, or that proof does not pass again in the wave's folder. If it must undo what \
+    that proof checks, remove that proof from the plan, or move it into this task. `lydite rehearse` plays these \
+    proofs without any hand.";
+
+#[test]
+fn la_preuve_propre_de_la_tache_qui_entre_rouge_sur_la_tete_et_verte_dans_son_bac_est_refusee() {
+    let (racine, depot, kraken, base) = vise_avec_fichiers("propre-de-la-prise");
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE_DE_LA_VAGUE).unwrap();
+    // Le bac de a porte `target/fait`, que git ignore : la preuve y est verte, et la tête de la vague ne l'a pas.
+    let de_a = exige_le_fichier("a", "target/fait");
+    let bac = prise(&depot, &kraken, "a", &base, &[("src/a.txt", "a\n"), ("target/fait", "x")]);
+    let journal = kraken.join("verif-dans-son-bac.tmp");
+    let (verif, dans_son_bac, _) = rejouer_a_l_heure(&profil, &de_a, &bac, &journal);
+    assert_eq!(dans_son_bac, Ok(()), "verte dans son bac : {verif:?}");
+    let mut notees = Vec::new();
+    let (jouees, issue) = fusionner_avec(&mut assemblage, (&bac, &base, "a", 1), &[propre("a", &de_a)], &mut notees);
+    let refus = issue.unwrap_err();
+    assert_eq!(refus.code, Code::PreuveRouge);
+    assert!(refus.preuve.starts_with("the proof of task a, replayed after the merge of a: "), "{refus}");
+    // La preuve est celle de la tâche qui entre : la correction est celle de la preuve de la vague.
+    let debut = "The task is refused without a retry, and the wave branch did not move: read";
+    assert!(refus.correction.starts_with(debut), "{refus}");
+    assert!(refus.correction.ends_with("then run the task again on the head of the wave."), "{refus}");
+    assert_eq!((dit(&jouees), jouees.heures.len()), (Some("rouge-a"), 2));
+    assert_eq!((notees.len(), assemblage.tenues.len()), (0, 0));
+    assert_eq!((assemblage.tete(), git(&depot, &["rev-parse", "lydite/vague-v"])), (base.as_str(), base.clone()));
+    a_sa_tete(&kraken, &base);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn ce_qu_une_preuve_propre_a_ecrit_n_en_verdit_pas_une_autre() {
+    let (racine, depot, kraken, base) = vise("propre-ecrite");
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE_DE_LA_VAGUE).unwrap();
+    let mut notees = Vec::new();
+    // La preuve de a écrit `genere.txt`, que git ne suit pas, et finit verte.
+    let de_a = ecrit("genere.txt", "x");
+    let bac_a = prise(&depot, &kraken, "a", &base, &[("a.txt", "a\n")]);
+    let tete = fusionner_avec(&mut assemblage, (&bac_a, &base, "a", 1), &[propre("a", &de_a)], &mut notees).1.unwrap();
+    // La preuve de b exige ce fichier : elle le trouverait derrière celle de a, qui joue juste avant, si le worktree
+    // n'y revenait pas à la fusion entre les deux.
+    let de_b = exige_le_fichier("b", "genere.txt");
+    let bac_b = prise(&depot, &kraken, "b", &tete, &[("b.txt", "b\n")]);
+    let (jouees, issue) = fusionner_avec(&mut assemblage, (&bac_b, &tete, "b", 2), &[propre("b", &de_b)], &mut notees);
+    let refus = issue.unwrap_err();
+    assert_eq!(refus.code, Code::PreuveRouge);
+    assert!(refus.preuve.starts_with("the proof of task b, replayed after the merge of b: "), "{refus}");
+    // Les trois jeux ont eu lieu : la vague, celle de a (tenue), puis celle de b, rouge.
+    assert_eq!((dit(&jouees), jouees.heures.len()), (Some("rouge-b"), 3));
+    assert_eq!((assemblage.tete(), notees.len()), (tete.as_str(), 1));
+    a_sa_tete(&kraken, &tete);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn une_preuve_propre_qui_ne_passe_pas_deux_fois_dans_le_meme_dossier_rougit_a_la_fusion_suivante() {
+    let (racine, depot, kraken, base) = vise_avec_fichiers("propre-deux-fois");
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE_DE_LA_VAGUE).unwrap();
+    let mut notees = Vec::new();
+    // `mkdir target` crée un dossier que git ignore (`.gitignore` de la base) : le retour du worktree à la fusion le
+    // laisse, et la même commande ne passe plus. Verte une première fois, à la fusion de a.
+    let de_a = "mkdir target";
+    let bac_a = prise(&depot, &kraken, "a", &base, &[("a.txt", "a\n")]);
+    let tete = fusionner_avec(&mut assemblage, (&bac_a, &base, "a", 1), &[propre("a", de_a)], &mut notees).1.unwrap();
+    assert!(kraken.join("bacs").join("vague-v").join("target").is_dir(), "ce que git ignore reste");
+    let bac_b = prise(&depot, &kraken, "b", &tete, &[("b.txt", "b\n")]);
+    let (jouees, issue) = fusionner_avec(&mut assemblage, (&bac_b, &tete, "b", 2), &[], &mut notees);
+    let refus = issue.unwrap_err();
+    assert_eq!(refus.code, Code::PreuveRouge);
+    assert!(refus.preuve.starts_with("the proof of task a, replayed after the merge of b: "), "{refus}");
+    assert_eq!(refus.correction, CORRECTION_D_UNE_AUTRE);
+    assert_eq!(jouees.heures.len(), 2);
+    assert_eq!((assemblage.tete(), notees.len()), (tete.as_str(), 1));
+    a_sa_tete(&kraken, &tete);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn une_commande_redite_par_deux_taches_se_joue_une_fois_par_fusion() {
+    let (racine, depot, kraken, base) = vise("propre-redite");
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE_DE_LA_VAGUE).unwrap();
+    // La commande ajoute une ligne à un fichier hors du worktree à chaque jeu.
+    let compteur = racine.join("compteur.txt");
+    let commande = format!("echo x>> \"{}\"", compteur.display());
+    let lignes = || fs::read_to_string(&compteur).unwrap_or_default().lines().count();
+    let mut notees = Vec::new();
+    let bac_a = prise(&depot, &kraken, "a", &base, &[("a.txt", "a\n")]);
+    let tete = fusionner_avec(&mut assemblage, (&bac_a, &base, "a", 1), &[propre("a", &commande)], &mut notees);
+    let (jouees, tete) = (tete.0, tete.1.unwrap());
+    assert_eq!((lignes(), jouees.heures.len()), (1, 2));
+    // b porte la même commande : une fois par fusion, non deux, et rien de plus à retenir.
+    let bac_b = prise(&depot, &kraken, "b", &tete, &[("b.txt", "b\n")]);
+    let propres = [propre("b", &commande)];
+    let (jouees, issue) = fusionner_avec(&mut assemblage, (&bac_b, &tete, "b", 2), &propres, &mut notees);
+    let tete = issue.unwrap();
+    assert_eq!((lignes(), jouees.heures.len()), (2, 2));
+    assert_eq!(assemblage.tenues, [propre("a", &commande)]);
+    a_sa_tete(&kraken, &tete);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn la_derniere_preuve_propre_qui_recrit_un_fichier_suivi_et_en_laisse_un_neuf_laisse_la_vague_propre() {
+    let (racine, depot, kraken, base) = vise_avec_fichiers("propre-sale");
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE_DE_LA_VAGUE).unwrap();
+    let mut notees = Vec::new();
+    // La preuve récrit `src/a.txt`, suivi, et laisse `neuf.txt`, que git ne suit pas : elle finit verte.
+    let sale = format!("{} && {}", ecrit("src/a.txt", "change"), ecrit("neuf.txt", "x"));
+    let bac = prise(&depot, &kraken, "a", &base, &[("b.txt", "b\n")]);
+    let (jouees, issue) = fusionner_avec(&mut assemblage, (&bac, &base, "a", 1), &[propre("a", &sale)], &mut notees);
+    let tete = issue.unwrap();
+    assert_eq!(jouees.heures.len(), 2);
+    // Le worktree de la vague est revenu à la fusion : rien de changé, rien de neuf. `ranger` peut le retirer.
+    a_sa_tete(&kraken, &tete);
+    assert_eq!(git(&kraken.join("bacs").join("vague-v"), &["show", "HEAD:src/a.txt"]), "a");
     let _ = fs::remove_dir_all(&racine);
 }

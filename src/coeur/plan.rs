@@ -321,6 +321,10 @@ pub(crate) struct Tache {
     /// Les fichiers que le plan épingle par leur SHA-256 : un couple (fichier, empreinte) par ligne `sha256`, dans
     /// l'ordre du plan. La lecture ne calcule rien : l'empreinte est celle que le plan écrit.
     pub(crate) empreintes: Vec<(String, String)>,
+    /// Les preuves propres que son départ tient déjà : un couple (tâche, commande) par preuve que Lydite rejouera après
+    /// sa fusion, parce qu'une tâche déjà entrée la porte. Aucune lecture de plan ne la remplit : seuls les plans que
+    /// Lydite bâtit lui-même (la relance de la CI, la correction) la posent.
+    pub(crate) tenues: Vec<(String, String)>,
     /// Les fichiers que Lydite pose lui-même : un couple (fichier, empreinte) par ligne `place`, dans l'ordre du plan.
     /// Chacun est aussi une épingle de `empreintes`. La lecture n'ouvre aucun fichier ; une copie de `Plan::copies`
     /// n'en a aucun.
@@ -410,6 +414,24 @@ impl Plan {
             lecteur.lire(ligne)?;
         }
         lecteur.finir()
+    }
+
+    /// Les preuves propres de ces tâches, un couple (tâche qui la porte, commande) chacune : pour chaque tâche, dans
+    /// l'ordre, ses `tenues`, puis (son id, sa `preuve`) si elle en a une. Jamais la commande de la vague
+    /// (`self.preuve`), et chaque commande une seule fois, sous la première tâche qui la porte : Lydite ne rejoue
+    /// pas deux fois la même commande.
+    pub(crate) fn propres(&self, taches: &[&Tache]) -> Vec<(String, String)> {
+        let mut propres: Vec<(String, String)> = Vec::new();
+        for tache in taches {
+            let sienne = tache.preuve.iter().map(|commande| (tache.id.clone(), commande.clone()));
+            for (qui, commande) in tache.tenues.iter().cloned().chain(sienne) {
+                let de_la_vague = self.preuve.as_deref() == Some(commande.as_str());
+                if !de_la_vague && !propres.iter().any(|(_, deja)| *deja == commande) {
+                    propres.push((qui, commande));
+                }
+            }
+        }
+        propres
     }
 
     /// Les copies de `--n` : `n` tâches `1` à `n`, sans dépendance, qui jouent chacune `verifier` sur le même objectif.
@@ -1032,6 +1054,7 @@ impl<'a, 'd> Lecteur<'a, 'd> {
                     .iter()
                     .map(|&(_, fichier, empreinte)| (fichier.to_string(), empreinte.to_string()))
                     .collect(),
+                tenues: Vec::new(),
                 poses: brouillon
                     .poses
                     .iter()
@@ -1215,6 +1238,20 @@ impl<'d> Base<'d> {
         }
         (juste != chemin).then_some(juste)
     }
+}
+
+/// La ligne qui précède, dans l'objectif d'une tâche bâtie par Lydite, les preuves qu'il rejouera après son travail.
+pub(crate) const REJOUERA: &str = "Lydite rejouera aussi ces preuves après ton travail, garde-les vertes :";
+
+/// `objectif`, suivi, si `tenues` n'est pas vide, de la ligne [`REJOUERA`] puis d'une commande par ligne : une rouge à
+/// la fusion perdrait toute la vague, la main doit donc savoir ce que Lydite rejouera. Sans `tenues`, `objectif` tel
+/// quel.
+pub(crate) fn objectif_avec_les_preuves(objectif: String, tenues: &[(String, String)]) -> String {
+    if tenues.is_empty() {
+        return objectif;
+    }
+    let commandes: Vec<&str> = tenues.iter().map(|(_, commande)| commande.as_str()).collect();
+    format!("{objectif}\n{REJOUERA}\n{}", commandes.join("\n"))
 }
 
 /// Le chemin `entree` de `fichiers` couvre `chemin` : il l'est, ou c'est un dossier (fini par `/`) qui le contient. La

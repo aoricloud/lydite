@@ -254,8 +254,8 @@ codes! {
         "A hand's work merges onto the wave's head without conflict; in conflict, it is refused without a \
          retry.";
     PreuveRouge = 7008, "vague.preuve_rouge",
-        "After each merge, the wave's proof passes on the head; red, the merge is undone and the task refused \
-         without a retry.";
+        "After each merge, the wave's proof passes on the head, and so does the own proof of each task merged \
+         there; red, the merge is undone and the task refused without a retry.";
     GitImpossible = 7009, "vague.git_impossible",
         "The wave's git steps succeed; any other git failure refuses the task without advancing the wave's \
          branch.";

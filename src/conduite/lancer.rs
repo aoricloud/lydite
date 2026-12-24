@@ -54,7 +54,7 @@ use crate::coeur::plan::{Plan, Rouge, Tache, couvre, hors_forme};
 use crate::coeur::profil::{Prix, Profil, empreinte};
 use crate::coeur::protocole::{Constat, Jetons, Usage, UsageModele};
 use crate::coeur::texte::en_ligne;
-use crate::conduite::assemblage::{self, Assemblage};
+use crate::conduite::assemblage::{self, Assemblage, Jouees};
 use crate::conduite::heures::rejouer_a_l_heure;
 use crate::conduite::tentative::{Echec, IMPOSSIBLE, Juge, Pris, consigne_de, declare_rouge, tenter};
 
@@ -1229,17 +1229,19 @@ impl<'a> Vague<'a> {
         let tache = &plan.taches[k - 1];
         let (vague, fil) = (self.id.as_str(), &self.fil);
         let epingles = assemblage::epingles_du_plan(plan);
+        let propres = plan.propres(&[tache]);
         let Some(assemblage) = &mut self.assemblage else {
             self.taches[k - 1] = Etat::Finie(Ok(pris));
             return;
         };
-        let (datee, issue) = assemblage.fusionner_et_noter_le_gel(
+        let (jouees, issue) = assemblage.fusionner_et_noter_le_gel(
             bac,
             depart,
             &tache.id,
             tache.fichiers.as_deref(),
             k,
             &epingles,
+            &propres,
             |sha| fil.noter(&Evenement::Gel { vague: vague.into(), main: k, sha: sha.into() }),
             |sha, fichiers| {
                 fil.noter(&Evenement::Empreintes { vague: vague.into(), main: k, sha: sha.into(), fichiers })
@@ -1248,7 +1250,7 @@ impl<'a> Vague<'a> {
                 fil.noter(&Evenement::Fusion { vague: vague.into(), main: k, sha: sha.into(), verif: verif.into() })
             },
         );
-        let (verif, heures) = datee.unzip();
+        let Jouees { verif, heures } = jouees;
         match issue {
             Ok(_) => self.taches[k - 1] = Etat::Finie(Ok(pris)),
             Err(refus) if refus.code == Code::FilInjoignable => {
@@ -1258,7 +1260,9 @@ impl<'a> Vague<'a> {
             }
             Err(refus) => self.refuser(k, refus, verif),
         }
-        self.noter_les_preuves(heures.map(|heures| (Jouee::Fusion { main: k }, heures)), &mut stderr());
+        // Une ligne par preuve rejouée à cette fusion, la preuve de la vague d'abord : de sorte `fusion`, qu'un lecteur
+        // d'avant connaît.
+        self.noter_les_preuves(heures.into_iter().map(|heures| (Jouee::Fusion { main: k }, heures)), &mut stderr());
     }
 
     /// La tentative `tentative` de la tâche `k` n'a rien rendu à l'échéance de son bail : elle expire (7004), et sa
@@ -1295,8 +1299,9 @@ impl<'a> Vague<'a> {
         self.refuser(k, Refus::new(Code::Sautee, preuve, correction), None);
     }
 
-    /// Refuse la tâche `k` : le refus se note au fil (`vague.refus`), avec `verif`, la fin de la sortie de la preuve de
-    /// la vague si elle a tourné, et l'issue est ce refus en clair. Si la note ne s'écrit pas, l'issue garde ce refus
+    /// Refuse la tâche `k` : le refus se note au fil (`vague.refus`), avec `verif`, la fin de la sortie de la dernière
+    /// preuve que Kraken a jouée pour elle, si elle a tourné (la preuve de la vague, ou la preuve propre rouge d'une
+    /// fusion refusée en 7008), et l'issue est ce refus en clair. Si la note ne s'écrit pas, l'issue garde ce refus
     /// après celui qui a arrêté la vague.
     fn refuser(&mut self, k: usize, refus: Refus, verif: Option<String>) {
         let clair = en_clair(&refus);

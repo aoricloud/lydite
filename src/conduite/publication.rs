@@ -31,12 +31,12 @@ use crate::branchements::bac::{butees_du_bac, retirer, temporaire_de};
 use crate::branchements::dossier::{self, Fil};
 use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, empreinte_gardee, faire_borne, racines};
 use crate::branchements::github::{Ci, Forge, GIT_FORGE, PrOuverte, a_pousser, distant, en_echec};
-use crate::coeur::erreur::{Code, Refus, queue};
+use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::fil::{
     self, Base, Couleur, Evenement, Foi, Note, Role, SceauVague, Vague, correction_de, etat, relecture_de,
     relectures_de,
 };
-use crate::coeur::plan::{Plan, TAILLE_MAX, Tache};
+use crate::coeur::plan::{Plan, TAILLE_MAX, Tache, objectif_avec_les_preuves};
 use crate::coeur::profil::{EFFORT_PAR_DEFAUT, SANS_A1, SANS_LECTURE};
 use crate::coeur::remarques::lire_fichier;
 use crate::coeur::texte::en_ligne;
@@ -58,7 +58,9 @@ const CORRIGER: &str = "Corrige au plus petit ce que le contexte nomme, et rien 
 /// `Ok`, lues comme la relecture lit les siennes), dans leur ordre et sans doublon, qu'elles aient ou non des
 /// `fichiers` : tout fichier d'une tâche assemblée est à sa portée. Une tâche mise de côté, impossible ou refusée n'a
 /// posé ni son texte ni son fichier : ni ses `exacts` ni ses épingles ne sont portés, et les exiger rendrait la
-/// relance rouge pour rien.
+/// relance rouge pour rien. Ses `tenues` sont les preuves propres de toutes les tâches assemblées (`Plan::propres`),
+/// que leurs fichiers soient ou non à portée : Lydite les rejoue après son travail, et son objectif les dit à sa main
+/// ([`objectif_avec_les_preuves`]), car une rouge à la fusion perdrait toute la vague.
 fn plan_de_relance(plan: &Plan, issues: &Issues, numero: u64, contexte: &str) -> Plan {
     let contexte = contexte.trim_end();
     let objectif = if contexte.is_empty() { CORRIGER.to_string() } else { format!("{CORRIGER}\n{contexte}") };
@@ -74,6 +76,10 @@ fn plan_de_relance(plan: &Plan, issues: &Issues, numero: u64, contexte: &str) ->
         plan.taches.iter().zip(issues).filter(|(_, (_, issue))| issue.is_ok()).map(|(tache, _)| tache).collect();
     let exacts = exacts_de(assemblees.iter().copied());
     let empreintes = empreintes_de(assemblees.iter().copied());
+    // Les preuves propres de toutes les tâches assemblées, que leurs fichiers soient ou non à portée de la tâche `ci` :
+    // la relance les rejoue après son travail, et sa main les sait.
+    let tenues = plan.propres(&assemblees);
+    let objectif = objectif_avec_les_preuves(objectif, &tenues);
     let tache = Tache {
         id: "ci".into(),
         depend: Vec::new(),
@@ -82,6 +88,7 @@ fn plan_de_relance(plan: &Plan, issues: &Issues, numero: u64, contexte: &str) ->
         fichiers,
         exacts,
         empreintes,
+        tenues,
         ..Tache::default()
     };
     Plan {
@@ -836,7 +843,8 @@ impl Proposition<'_> {
         })?;
         let (id, nouvelle) = (ouverte.id.clone(), ouverte.tete.clone().filter(|nouvelle| nouvelle != tete));
         let assemblee = !ouverte.arretee && ouverte.issues.iter().all(|(_, issue)| issue.is_ok());
-        let dehors = ouverte.issues.iter().find_map(|(_, issue)| issue.as_ref().err()).map(|erreur| queue(erreur));
+        // L'erreur en entier : sa coupe en ôterait le début, qui nomme la tâche et la commande d'une preuve rouge.
+        let dehors = ouverte.issues.iter().find_map(|(_, issue)| issue.as_ref().err()).cloned();
         suite.relance = Some(ouverte);
         if !assemblee {
             let dehors = dehors.unwrap_or_default();

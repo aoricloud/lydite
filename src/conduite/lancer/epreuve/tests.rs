@@ -193,7 +193,7 @@ fn l_epreuve_dit_chaque_pas_et_les_taches_qui_suivent_un_rouge_se_jouent() {
          six: its proof is red before the task:\n\
          {fin_de_six}\
          six: its proof is green (N s)\n\
-         six: merged, the plan's proof is green (N s)\n\
+         six: merged, the plan's proof is green and so is 1 other proof (N s)\n\
          vitrine: its proof is the plan's, already green before the task\n\
          vitrine: its proof is green (N s)\n\
          vitrine: red: the text that the plan requires is missing from vitrine.txt: six_pas\n\
@@ -201,11 +201,11 @@ fn l_epreuve_dit_chaque_pas_et_les_taches_qui_suivent_un_rouge_se_jouent() {
          gel: its proof is green (N s)\n\
          gel: red first, with only essai.txt:\n\
          {fin_de_gel}\
-         gel: merged, the plan's proof is green (N s)\n\
+         gel: merged, the plan's proof is green and so are 2 other proofs (N s)\n\
          page: its proof is the plan's, already green before the task\n\
          page: the reference adds nothing beyond its placed files\n\
          page: its proof is green (N s)\n\
-         page: merged, the plan's proof is green (N s)\n\
+         page: merged, the plan's proof is green and so are 2 other proofs (N s)\n\
          3 of 5 tasks pass; already green before the task: page; the reference adds nothing beyond \
          the placed files: page\n"
     );
@@ -228,7 +228,7 @@ fn une_preuve_deja_verte_avant_la_tache_se_dit_et_se_redit_sans_faire_echouer() 
          a: `red : declared` is not played: only a hand names its test file\n\
          a: its proof is already green before the task\n\
          a: its proof is green (N s)\n\
-         a: merged, the plan's proof is green (N s)\n\
+         a: merged, the plan's proof is green and so is 1 other proof (N s)\n\
          1 of 1 tasks pass; already green before the task: a\n"
     );
     assert_eq!(lignes, attendu);
@@ -244,7 +244,17 @@ fn une_dependante_part_de_la_tete_et_une_independante_de_la_base() {
     // `b`, écrite avant `a`, dont elle dépend, a besoin de son travail ; `c`, qui n'en dépend pas, ne le voit pas, même
     // si git lirait un de ses fichiers, `a[.]txt`, comme un motif qui prend `a.txt`.
     let preuve_de_b = format!("{} && {}", contient("neuf", "a.txt"), contient("neuf", "b.txt"));
-    let preuve_de_c = format!("{} && {}", contient("vieux", "a.txt"), contient("neuf", "c.txt"));
+    // La preuve de `c` est rejouée sur la tête, où `a.txt` est neuf : elle tient donc sur la tête (`a.txt`, `b.txt` et
+    // `c.txt` neufs) comme dans son bac (`a.txt` vieux, `c.txt` neuf). Un bac qui verrait le travail de `a` par le
+    // motif `a[.]txt` n'aurait ni l'un ni l'autre, `b.txt` y étant vieux : elle y rougirait.
+    let preuve_de_c = format!(
+        "({} && {}) || ({} && {} && {})",
+        contient("vieux", "a.txt"),
+        contient("neuf", "c.txt"),
+        contient("neuf", "a.txt"),
+        contient("neuf", "b.txt"),
+        contient("neuf", "c.txt")
+    );
     let plan = plan(
         &contient(".", "a.txt"),
         &[

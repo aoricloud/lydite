@@ -1,7 +1,7 @@
 use super::*;
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::fil::Verdict;
-use crate::coeur::plan::Rouge as RougeDuPlan;
+use crate::coeur::plan::{REJOUERA, Rouge as RougeDuPlan};
 use crate::coeur::profil::Profil;
 use crate::conduite::lancer::Issues;
 use crate::conduite::tentative::Pris;
@@ -951,9 +951,13 @@ fn les_commandes_de_la_preuve_nomment_des_reglages() {
 const PREUVE: Duration = Duration::from_secs(30);
 const BAIL: Duration = Duration::from_secs(600);
 
-/// Une preuve de tâche qui écrit `.github/ci.yml` dans son bac, où la vague le gèle avec le travail de la main.
-const ECRIT_LA_CI: &str =
-    if cfg!(windows) { r"mkdir .github && echo x> .github\ci.yml" } else { "mkdir .github && echo x > .github/ci.yml" };
+/// Une preuve de tâche qui écrit `.github/ci.yml` dans son bac, où la vague le gèle avec le travail de la main. Elle
+/// passe aussi sur la tête de la vague, où le dossier est déjà là : la vague la rejoue après la fusion.
+const ECRIT_LA_CI: &str = if cfg!(windows) {
+    r"(if not exist .github mkdir .github) && echo x> .github\ci.yml"
+} else {
+    "mkdir -p .github && echo x > .github/ci.yml"
+};
 
 /// Une preuve de tâche qui commite dans son bac sous une autre identité que celle de Kraken, posée sur la seule
 /// commande de git : l'environnement du test n'y change rien.
@@ -1710,10 +1714,15 @@ fn la_relance_est_un_plan_d_une_tache_ci_dont_l_objectif_porte_le_contexte() {
     assert_eq!(relance.preuve.as_deref(), Some("cargo test"));
     let [tache] = &relance.taches[..] else { panic!("{relance:?}") };
     assert_eq!((tache.id.as_str(), tache.depend.is_empty(), tache.preuve.as_deref()), ("ci", true, None));
-    assert_eq!(tache.objectif, format!("{CORRIGER}\ntest (windows) : FAILURE\ntest b ... FAILED"));
+    // La preuve propre de `b` est rejouée après le travail de la relance : l'objectif la dit, après le contexte.
+    let dit = format!("{REJOUERA}\nexit 3");
+    assert_eq!(tache.objectif, format!("{CORRIGER}\ntest (windows) : FAILURE\ntest b ... FAILED\n{dit}"));
     assert!(tache.objectif.starts_with("Corrige au plus petit") && tache.objectif.contains("sans toucher à .github/"));
-    // Sans contexte, l'objectif est sa première ligne seule.
-    assert_eq!(plan_de_relance(&plan, &assemblees(&plan), 3, "").taches[0].objectif, CORRIGER);
+    // Sans contexte, l'objectif est sa première ligne, puis les preuves qu'il dit.
+    assert_eq!(plan_de_relance(&plan, &assemblees(&plan), 3, "").taches[0].objectif, format!("{CORRIGER}\n{dit}"));
+    // Sans preuve propre dans le plan, rien de tout cela : l'objectif est sa première ligne seule.
+    let sans = self::plan(&["plan 1", "objectif : Ecrire a", "preuve : cargo test", "tache a", "    Ecrire a"]);
+    assert_eq!(plan_de_relance(&sans, &assemblees(&sans), 3, "").taches[0].objectif, CORRIGER);
 }
 
 /// Les issues d'une vague dont chaque tâche de `plan` est assemblée.
@@ -1768,6 +1777,55 @@ fn la_tache_ci_prend_l_union_des_exacts_des_taches_assemblees() {
     issues[0].1 = Err("set aside".into());
     issues[1].1 = Err("impossible".into());
     assert!(plan_de_relance(&plan, &issues, 12, "").taches[0].exacts.is_empty());
+}
+
+#[test]
+fn la_tache_ci_tient_les_preuves_propres_des_taches_assemblees_et_son_objectif_les_dit() {
+    // a a ses `fichiers` et une preuve propre ; b n'a pas de `fichiers` et redit la commande de la vague ; c a ses
+    // `fichiers`, hors de ceux de a, et une preuve propre ; d est la même commande que c.
+    let plan = plan(&[
+        "plan 1",
+        "objectif : Ecrire a, b, c et d",
+        "preuve : exit 0",
+        "tache a",
+        "fichiers : a.txt",
+        "preuve : test -f a.txt",
+        "    Ecrire a",
+        "tache b",
+        "preuve : exit 0",
+        "    Ecrire b",
+        "tache c",
+        "fichiers : c.txt",
+        "preuve : test -f c.txt",
+        "    Ecrire c",
+        "tache d",
+        "preuve : test -f c.txt",
+        "    Ecrire d",
+    ]);
+    let paire = |qui: &str, commande: &str| (qui.to_string(), commande.to_string());
+    let [ci] = &plan_de_relance(&plan, &assemblees(&plan), 12, "ctx").taches[..] else { panic!() };
+    // Celle de a, celle de c (sous la première tâche qui la porte), jamais la commande de la vague ; la tâche ci n'a
+    // pas de `fichiers`, que celles de a et de c soient à sa portée ou non.
+    let attendues = [paire("a", "test -f a.txt"), paire("c", "test -f c.txt")];
+    assert_eq!(ci.tenues, attendues);
+    assert_eq!(ci.preuve, None);
+    assert_eq!(ci.objectif, format!("{CORRIGER}\nctx\n{REJOUERA}\ntest -f a.txt\ntest -f c.txt"));
+    // c est refusée : sa preuve n'est plus portée que par d, qui la redit, et celle de a reste.
+    let mut issues = assemblees(&plan);
+    issues[2].1 = Err("refusée (6022)".into());
+    let [ci] = &plan_de_relance(&plan, &issues, 12, "").taches[..] else { panic!() };
+    assert_eq!(ci.tenues, [paire("a", "test -f a.txt"), paire("d", "test -f c.txt")]);
+    // d refusée aussi : il ne reste que a.
+    issues[3].1 = Err("refusée (6022)".into());
+    let [ci] = &plan_de_relance(&plan, &issues, 12, "").taches[..] else { panic!() };
+    assert_eq!(ci.tenues, [paire("a", "test -f a.txt")]);
+    // Aucune tâche assemblée : rien à rejouer, et l'objectif ne dit rien de tel.
+    for issue in &mut issues {
+        issue.1 = Err("refusée".into());
+    }
+    let [ci] = &plan_de_relance(&plan, &issues, 12, "").taches[..] else { panic!() };
+    assert!(ci.tenues.is_empty(), "{ci:?}");
+    assert_eq!(ci.objectif, CORRIGER);
 }
 
 /// Une empreinte de 64 chiffres hexadécimaux, faite du seul chiffre `c`.
