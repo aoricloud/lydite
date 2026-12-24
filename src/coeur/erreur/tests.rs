@@ -324,3 +324,19 @@ fn la_queue_garde_les_4000_derniers_caracteres() {
     assert_eq!(queue("court"), "court");
     assert_eq!(queue(""), "");
 }
+
+#[test]
+fn une_sortie_longue_perd_son_debut_et_jamais_son_entete() {
+    let entete = "vérification « c » : temps dépassé (3 s) :";
+    // Une sortie de 5003 caractères, dont les 3 derniers sont `fin` : seule elle se coupe, aux 4000 derniers.
+    let sortie = format!("{}fin", "é".repeat(5000));
+    let dit = entete_et_queue(entete, &sortie);
+    let debut: String = dit.chars().take(60).collect();
+    assert!(dit.starts_with(&format!("{entete}\n")), "l'en-tête reste devant : {debut}");
+    let gardee = &dit[entete.len() + 1..];
+    let attendue = format!("{}fin", "é".repeat(3997));
+    assert!(gardee == attendue, "les 4000 derniers caractères de la sortie : {} gardés", gardee.chars().count());
+    // Une sortie courte, ou vide, reste entière.
+    assert_eq!(entete_et_queue(entete, "court\n"), format!("{entete}\ncourt\n"));
+    assert_eq!(entete_et_queue(entete, ""), format!("{entete}\n"));
+}

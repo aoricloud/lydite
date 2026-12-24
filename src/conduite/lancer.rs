@@ -282,6 +282,10 @@ pub(crate) fn lancer_avec(
     // Une vague par lancement, nommée par son lot : les ids de ses mains et de ses bacs en sont faits.
     let id = lot();
     let assemblage = match &plan.preuve {
+        // Une suite part d'un travail déjà payé : un reste de la preuve sur la base ne la refuse pas.
+        Some(preuve) if liens.corrige.is_some() || liens.relance_ci => {
+            Some(assemblage::ouvrir_une_suite(depot, dossier, profil, &id, base, preuve)?)
+        }
         Some(preuve) => Some(assemblage::ouvrir(depot, dossier, profil, &id, base, preuve)?),
         None => None,
     };

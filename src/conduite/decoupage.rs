@@ -3,8 +3,8 @@
 //! `--plan` (`main.rs`). Dans l'ordre, une fois la base connue (la tête distante avec `--pr`, sinon le `HEAD` du dépôt
 //! visé) :
 //!
-//! 1. la base s'éprouve par la preuve de la vague (`assemblage::eprouver_la_base`) : rouge, c'est le refus 6022, et
-//!    aucune main ne part ;
+//! 1. la base s'éprouve par la preuve de la vague (`assemblage::eprouver_la_base`) : rouge, ou verte en laissant un
+//!    changement que git voit ou un chemin sous un `.claude`, c'est le refus 6022, et aucune main ne part ;
 //! 2. le découpeur part : une vague de copies d'une main, dans un bac posé sur la base, sans preuve de vague, donc sans
 //!    rien qui s'y assemble. Son modèle est la clé `decoupeur` du profil, à ses deux tentatives. Sa consigne est un
 //!    texte fixe de Kraken ([`consigne`]) : l'objectif, l'en-tête exact du plan à écrire, sa grammaire et les règles
