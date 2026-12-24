@@ -26,7 +26,8 @@
 //!
 //! 1. Avant le bac, Lydite crée un dossier neuf en 0700 à côté du temporaire du bac et lance, hors du bac,
 //!    `lydite-reseau filtre --socket <dossier>/s --domaines <a,b,c> --journal <Lydite>/reseau.journal`, le dossier
-//!    s'appelant `<dix hexadécimaux>.net`. Un chemin de socket de plus de 107 octets est refusé avant de lancer. Son
+//!    s'appelant `<dix hexadécimaux>.net`. Un chemin de socket de plus de 107 octets est refusé avant de lancer.
+//!    Son environnement est vide : il n'en lit rien, et la clé du fournisseur n'a rien à y faire. Son
 //!    entrée est un tuyau que Lydite tient ouvert : le filtre s'arrête quand elle se ferme. Lydite attend sa ligne
 //!    `ready` jusqu'à une échéance ; un filtre qui meurt avant, ou qui se tait, est un refus : rien n'est lancé,
 //!    rien ne reste.
@@ -39,8 +40,8 @@
 //! ```
 //!
 //! Le relais écoute avant de lancer la commande, donc avant le verrou ; la commande, elle, reste sous le verrou, et ne
-//! sort que par `127.0.0.1:3128`, où les variables de proxy la mènent. Le verrou ne refuse que la création d'un socket
-//! Unix : la commande pourrait sinon changer ce que le chemin du socket désigne, et le relais, hors du verrou, se
+//! sort que par `127.0.0.1:3128`, où les variables de proxy la mènent. D'un socket Unix, le verrou ne refuse que la
+//! création : la commande pourrait sinon changer ce que le chemin du socket désigne, et le relais, hors du verrou, se
 //! connecterait à autre chose. Le dossier est donc monté en lecture seule (rien ne s'y crée, ne s'y retire ni ne s'y
 //! renomme), et le relais épingle sa cible avant de lancer la commande : il refuse de partir si le dossier est un lien
 //! ou si l'entrée n'est pas un socket, ouvre le dossier une fois, et ne se connecte plus que par ce descripteur, jamais
@@ -613,6 +614,7 @@ fn attendre_pret(lignes: &Receiver<String>, delai: Duration) -> Result<(), Silen
 fn lancer_le_filtre(reseau: &Reseau) -> Result<Filtre, String> {
     let nom = reseau.programme.display();
     let mut enfant = Command::new(&reseau.programme)
+        .env_clear()
         .arg("filtre")
         .arg("--socket")
         .arg(&reseau.socket)

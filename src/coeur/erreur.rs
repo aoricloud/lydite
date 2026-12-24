@@ -189,9 +189,9 @@ codes! {
         "A profile that names a provider gives `api`, an https URL, and `cle`, the name of an environment \
          variable that is set and not empty, never the key itself.";
     MurRefuse = 6028, "lancer.mur_refuse",
-        "Under a required wall, the wall that replays the proof plays `true` before any hand and before the base \
-         check (srt under `mur = exige`, Lydite's native wall under `mur = natif`); otherwise nothing is \
-         launched.";
+        "Under a required wall, Lydite does not start under WSL, and the wall that replays the proof plays `true` \
+         before any hand and before the base check (srt under `mur = exige`, Lydite's native wall under \
+         `mur = natif`); otherwise nothing is launched.";
     IssueSansMur = 6029, "lancer.issue_sans_mur",
         "`--issue` only runs under a profile whose wall is required, because the text of an issue comes from \
          someone else: `mur = exige` in the profile, then `lydite accept <profile>`, or an objective typed by \
@@ -226,7 +226,8 @@ codes! {
         "A rehearsal's reference is a commit that descends from the base, and each file it changes is one a task may \
          write.";
     CompilationPartagee = 6040, "lancer.compilation_partagee",
-        "A rehearsal does not play while a cargo variable sends every sandbox's build to one folder.";
+        "Retired: neither a hand nor a replayed proof gets the cargo variables that send every sandbox's build to one \
+         folder.";
     FichierDejaLa = 6041, "lancer.fichier_deja_la",
         "`lydite new` replaces no file: when one of those it would write is already there, in either language, it \
          writes none; with `--keep`, it writes only the missing ones.";

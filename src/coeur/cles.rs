@@ -60,6 +60,9 @@ pub(crate) fn forme_de_cle(texte: &str) -> Option<&'static str> {
     if porte_un_prefixe(texte, "K00", |c| alphanumerique(c) || c == b'/' || c == b'+', 20) {
         return Some("Backblaze key");
     }
+    if porte_un_prefixe(texte, "cio", alphanumerique, 32) {
+        return Some("crates.io token");
+    }
     let pem = texte.find(DEBUT_PEM).is_some_and(|i| texte[i + DEBUT_PEM.len()..].contains(FIN_PEM));
     pem.then_some("PEM private key")
 }

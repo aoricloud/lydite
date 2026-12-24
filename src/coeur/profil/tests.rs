@@ -1374,8 +1374,8 @@ fn les_reglages_disent_le_mur_du_profil() {
     exige.borner(Path::new(dossier), Path::new(git_commun), Some(&config), None, Some(&personnel)).unwrap();
     let attendu = format!(
         concat!(
-            r#"{{"sandbox":{{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"#,
-            r#""filesystem":{{"denyRead":["~/",{dossier_json},{config_json}],"#,
+            r#"{{"sandbox":{{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":true,"#,
+            r#""allowUnsandboxedCommands":false,"filesystem":{{"denyRead":["~/",{dossier_json},{config_json}],"#,
             r#""allowRead":[{bac_json},{git_json},{lecture_json},"~/.cargo"]}},"#,
             r#""network":{{"allowedDomains":["docs.exemple.test","paquets.exemple.test"],"#,
             r#""strictAllowlist":true}},"#,
@@ -2058,7 +2058,8 @@ fn sous_le_mur_demande_la_preuve_pretee_sort_du_bac_a_sable() {
     let forme = |mur_exige: bool, exclues: &str, pret: &str| {
         format!(
             concat!(
-                r#"{{"sandbox":{{"enabled":true,"failIfUnavailable":{mur_exige},"allowUnsandboxedCommands":false,"#,
+                r#"{{"sandbox":{{"enabled":true,"failIfUnavailable":{mur_exige},"autoAllowBashIfSandboxed":true,"#,
+                r#""allowUnsandboxedCommands":false,"#,
                 r#"{exclues}"filesystem":{{"denyRead":["~/",{dossier},{config}],"allowRead":[{bac},{git}]}},"#,
                 r#""network":{{"allowedDomains":[],"strictAllowlist":true}},"#,
                 r#""credentials":{{"envVars":[{{"name":"ANTHROPIC_API_KEY","mode":"deny"}},"#,

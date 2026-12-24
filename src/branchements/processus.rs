@@ -231,6 +231,12 @@ fn descendants(racine: u32, liens: &[(u32, u32)]) -> Vec<u32> {
     trouves
 }
 
+/// Les variables qui sortent du bac la compilation de cargo : deux bacs y partageraient un dossier, et cargo, qui juge
+/// un fichier à sa date, y prendrait le binaire d'un autre arbre.
+// raccourci : cargo seul, et par ses variables ; un dossier partagé que nomme un fichier de configuration ou la preuve
+// elle-même ne se voit pas ici ; monter quand un autre outil des plans partage le sien
+const COMPILATION_AILLEURS: [&str; 3] = ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"];
+
 /// La variable de ce nom ne passe ni à la main ni à sa preuve : toute marque de session de Claude (`CLAUDE*`, sauf
 /// `CLAUDE_CONFIG_DIR`) ; les jetons `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` et `GITHUB_ENTERPRISE_TOKEN`,
 /// `GH_CONFIG_DIR`, le dossier de configuration de gh où l'humain garde son jeton (`XDG_CONFIG_HOME` passe : git et
@@ -239,19 +245,26 @@ fn descendants(racine: u32, liens: &[(u32, u32)]) -> Vec<u32> {
 /// un jeton ou un moyen de s'authentifier est un droit et aucun n'est prêté (Kraken les garde pour ses propres gestes,
 /// le push de la forge) ; les [`VARIABLES_DE_DEPOT`] de git, sans quoi chaque git que jouent la
 /// main ou sa preuve dans le bac (`add`, `commit`, `reset`) jouerait dans le dépôt qu'elles nomment. La casse ne compte
-/// pas : l'environnement de Windows l'ignore. `ANTHROPIC_*`, `CLAUDE_CONFIG_DIR`, `MCP_*` et les fichiers de
-/// configuration de git de l'humain (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`) passent à la main ; sa preuve perd en
-/// plus `CLAUDE_CONFIG_DIR` et `ANTHROPIC_*` ([`retire_de_la_preuve`]). Le fournisseur d'un profil n'y change rien : sa
-/// main a ses propres `ANTHROPIC_BASE_URL` et `ANTHROPIC_API_KEY`, perd un `ANTHROPIC_AUTH_TOKEN` hérité et la variable
-/// que `cle` nomme (`partir`), et sa preuve perd de plus la variable qui tient la clé (`executer`).
+/// pas : l'environnement de Windows l'ignore. Elle ôte aussi les [`COMPILATION_AILLEURS`], qui enverraient la
+/// compilation de tous les bacs dans un même dossier, et les jetons des registres de cargo : `CARGO_REGISTRY_TOKEN` et
+/// tout nom qui commence par `CARGO_REGISTRIES_` et finit par `_TOKEN`. Les autres variables de cargo passent
+/// (`CARGO_HOME`, `CARGO_BUILD_TARGET`, `CARGO_REGISTRIES_<NOM>_INDEX`). `ANTHROPIC_*`, `CLAUDE_CONFIG_DIR`, `MCP_*` et
+/// les fichiers de configuration de git de l'humain (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`) passent à la main ; sa
+/// preuve perd en plus `CLAUDE_CONFIG_DIR` et `ANTHROPIC_*` ([`retire_de_la_preuve`]). Le fournisseur d'un profil n'y
+/// change rien : sa main a ses propres `ANTHROPIC_BASE_URL` et `ANTHROPIC_API_KEY`, perd un `ANTHROPIC_AUTH_TOKEN`
+/// hérité et la variable que `cle` nomme (`partir`), et sa preuve perd de plus la variable qui tient la clé
+/// (`executer`).
 pub(crate) fn retire_de_l_env(nom: &str) -> bool {
     let nom = nom.to_ascii_uppercase();
     let jetons = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_CONFIG_DIR"];
     let authentification = ["GIT_SSH_COMMAND", "GIT_SSH", "GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK"];
+    let registre = nom == "CARGO_REGISTRY_TOKEN" || (nom.starts_with("CARGO_REGISTRIES_") && nom.ends_with("_TOKEN"));
     (nom.starts_with("CLAUDE") && nom != "CLAUDE_CONFIG_DIR")
         || jetons.contains(&nom.as_str())
         || authentification.contains(&nom.as_str())
         || VARIABLES_DE_DEPOT.contains(&nom.as_str())
+        || COMPILATION_AILLEURS.contains(&nom.as_str())
+        || registre
 }
 
 /// La variable de ce nom ne passe pas à la preuve que Kraken rejoue : tout ce que [`retire_de_l_env`] ôte à la main, et

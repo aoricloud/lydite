@@ -195,6 +195,12 @@ fn table(m: &Machine) -> Vec<Appel> {
     ajouter("socket, moitié haute pleine et basse à AF_UNIX", a, m.socket, famille(0xFFFF_FFFF_0000_0001), EPERM);
     ajouter("socket, moitié haute pleine et basse à AF_INET", a, m.socket, famille(0xFFFF_FFFF_0000_0002), PERMIS);
     ajouter("socket, moitié haute à un et basse à zéro", a, m.socket, famille(0x1_0000_0000), PERMIS);
+    // AF_VSOCK, la voie d'une machine virtuelle vers son hôte, entre AF_NFC (39) et AF_KCM (41)
+    ajouter("socket(AF_VSOCK)", a, m.socket, famille(40), EPERM);
+    ajouter("socket(AF_VSOCK, SOCK_STREAM | SOCK_CLOEXEC)", a, m.socket, [40, 0x8_0001, 0, 0, 0, 0], EPERM);
+    ajouter("socket, moitié haute pleine et basse à AF_VSOCK", a, m.socket, famille(0xFFFF_FFFF_0000_0028), EPERM);
+    ajouter("socket(AF_NFC)", a, m.socket, famille(39), PERMIS);
+    ajouter("socket(AF_KCM)", a, m.socket, famille(41), PERMIS);
     ajouter("socketpair(AF_UNIX)", a, m.socketpair, famille(1), PERMIS);
     ajouter("le numéro de socket de l'autre machine, avec AF_UNIX", a, m.socket_de_l_autre, famille(1), PERMIS);
 
@@ -275,26 +281,27 @@ fn comparaisons(programme: &Programme) -> Vec<usize> {
 }
 
 #[test]
-fn sans_la_regle_af_unix_la_table_rougit() {
-    for m in &MACHINES {
+fn sans_la_regle_d_une_famille_la_table_rougit_pour_elle_seule() {
+    for (m, (nom, famille)) in MACHINES.iter().flat_map(|m| [("AF_UNIX", 1), ("AF_VSOCK", 40)].map(|f| (m, f))) {
         let octets = filtre(m.architecture);
         let programme = Programme::charger(&octets).unwrap();
-        let af_unix: Vec<usize> =
-            comparaisons(&programme).into_iter().filter(|&position| programme.0[position].k == 1).collect();
-        assert_eq!(af_unix.len(), 1, "{} : une seule comparaison à AF_UNIX", m.nom);
+        let regle: Vec<usize> =
+            comparaisons(&programme).into_iter().filter(|&position| programme.0[position].k == famille).collect();
+        assert_eq!(regle.len(), 1, "{} : une seule comparaison à {nom}", m.nom);
 
-        // la règle disparaît : la branche qui refuse mène où mène l'autre, au verdict qui permet
+        // la règle disparaît : la branche qui refuse mène où mène l'autre
         let mut mute = octets.clone();
-        mute[af_unix[0] * 8 + 2] = mute[af_unix[0] * 8 + 3];
+        mute[regle[0] * 8 + 2] = mute[regle[0] * 8 + 3];
 
         let table = table(m);
-        let refus_de_socket: Vec<String> = table
+        let refus: Vec<String> = table
             .iter()
             .filter(|appel| appel.architecture == m.audit && appel.numero == m.socket && appel.verdict == EPERM)
+            .filter(|appel| appel.arguments[0] as u32 == famille)
             .map(|appel| appel.nom.clone())
             .collect();
-        assert!(!refus_de_socket.is_empty(), "{} : la table refuse au moins un socket", m.nom);
-        assert_eq!(ecarts(&Programme::charger(&mute).unwrap(), &table), refus_de_socket, "{}", m.nom);
+        assert!(!refus.is_empty(), "{} : la table refuse au moins un socket {nom}", m.nom);
+        assert_eq!(ecarts(&Programme::charger(&mute).unwrap(), &table), refus, "{} : {nom}", m.nom);
     }
 }
 
@@ -304,8 +311,8 @@ fn chaque_constante_du_filtre_est_tenue_par_la_table() {
         let octets = filtre(m.architecture);
         let programme = Programme::charger(&octets).unwrap();
         let comparaisons = comparaisons(&programme);
-        // l'architecture, x32 sur x86_64, les trois io_uring, socket, AF_UNIX
-        assert_eq!(comparaisons.len(), if m.x32 { 7 } else { 6 }, "{}", m.nom);
+        // l'architecture, x32 sur x86_64, les trois io_uring, socket, AF_UNIX, AF_VSOCK
+        assert_eq!(comparaisons.len(), if m.x32 { 8 } else { 7 }, "{}", m.nom);
         for position in comparaisons {
             let mut mute = octets.clone();
             let k = programme.0[position].k.wrapping_add(1);

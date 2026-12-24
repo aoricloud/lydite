@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-/// Les variables par lesquelles cargo sortirait la compilation du bac : le refus 6040.
+/// Les variables par lesquelles cargo sortirait la compilation du bac : aucune preuve ne les reçoit.
 const COMPILATION_AILLEURS: [&str; 3] = ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"];
 
 /// La variable que nomme le profil `fournisseur`, et qu'aucun de ces essais ne pose.
@@ -194,16 +194,25 @@ fn un_plan_ne_d_un_rapport_ne_se_joue_pas_sans_un_mur_exige() {
 }
 
 #[test]
-fn une_variable_de_cargo_qui_partage_la_compilation_est_le_refus_6040_et_rien_n_est_cree() {
+fn une_variable_de_cargo_qui_partage_la_compilation_ne_passe_pas_a_la_preuve() {
     let essai = Essai::neuf("cargo");
+    // L'épreuve d'un plan dont la preuve, celle de la base comme celle de la tâche, rougit si elle reçoit `variable`.
+    let jouer = |variable: &str| {
+        let preuve =
+            if cfg!(windows) { format!("if defined {variable} exit 1") } else { format!("test -z \"${variable}\"") };
+        let plan =
+            format!("plan 1\nobjectif : un essai\npreuve : {preuve}\n\ntache a\nfichiers : a.txt\n    Change a.\n");
+        fs::write(essai.dir.join("essai.plan"), plan).unwrap();
+        essai.epreuve("libre").env(variable, essai.dir.join("cible")).output().unwrap()
+    };
     for variable in COMPILATION_AILLEURS {
-        let sortie = essai.epreuve("libre").env(variable, essai.dir.join("cible")).output().unwrap();
-        refuse(&sortie, 6040);
-        let erreur = String::from_utf8_lossy(&sortie.stderr);
-        assert!(erreur.contains(variable) && sortie.stdout.is_empty(), "{}", dit(&sortie));
+        let sortie = jouer(variable);
+        assert_eq!(sortie.status.code(), Some(0), "{variable} : {}", dit(&sortie));
         essai.rien_ne_reste();
-        assert!(!essai.dossier().join("bacs").exists(), "{variable}");
     }
+    // La même preuve voit une variable que Lydite passe, et la base est rouge : son vert plus haut dit quelque chose.
+    refuse(&jouer("ESSAI_QUI_PASSE"), 6022);
+    essai.rien_ne_reste();
     essai.nettoyer();
 }
 

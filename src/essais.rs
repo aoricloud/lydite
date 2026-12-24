@@ -1008,8 +1008,9 @@ fn appels_notes(fichier: &Path) -> Vec<Vec<String>> {
 
 /// Un faux `lydite-reseau`, un `sh` d'un dossier neuf de `dir`, `reseau/`. Appelé en `filtre`, il note ses arguments
 /// (`filtres.txt`, un par ligne, fermés par `---`), puis, dans son dossier : son pid et ceux de ses enfants
-/// (`pids.txt`), si son entrée est un tuyau (`entrees.txt` : `tuyau` ou `autre`), le mode et l'existence du dossier de
-/// son socket (`dossiers.txt`) ; il écrit `pret` dans `ordre.txt` et `ready` sur sa sortie, puis lit son entrée
+/// (`pids.txt`), si son entrée est un tuyau (`entrees.txt` : `tuyau` ou `autre`), ce que vaut sa variable `HOME`
+/// (`maisons.txt` : `absente` s'il ne l'a pas reçue), le mode et l'existence du dossier de son socket
+/// (`dossiers.txt`) ; il écrit `pret` dans `ordre.txt` et `ready` sur sa sortie, puis lit son entrée
 /// jusqu'à sa fermeture, et écrit alors `entree-fermee` dans `ordre.txt`. Si `mort` est dans son dossier, il écrit
 /// `boom` sur ses erreurs et sort en 3 sans rien dire d'autre ; si `muet` y est, il ne dit pas `ready`, et dort sans
 /// rien lire de son entrée ; si `fichier` y est, il remplace le dossier de son socket par un fichier avant de dire
@@ -1033,6 +1034,7 @@ pub(crate) fn faux_reseau(dir: &Path) -> PathBuf {
         r#"    noter filtres "$@""#,
         r#"    echo $$ >> "$ici/pids.txt""#,
         r#"    if [ -p /dev/stdin ]; then echo tuyau; else echo autre; fi >> "$ici/entrees.txt""#,
+        r#"    echo "${HOME-absente}" >> "$ici/maisons.txt""#,
         r#"    dossier=$(dirname "$3")"#,
         r#"    if [ -d "$dossier" ]; then ls -ld "$dossier" | cut -c1-10; else echo absent; fi >> "$ici/dossiers.txt""#,
         r#"    if [ -f "$ici/mort" ]; then echo boom >&2; exit 3; fi"#,

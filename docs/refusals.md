@@ -42,7 +42,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 6025 | `lancer.plan_borne` | A plan weighs 1 MB at most; a split plan has 12 tasks at most, and each has `fichiers` and `modele`, with no `preuve` of its own (all play the wave's); a `fichiers` line has 100 paths at most. |
 | 6026 | `lancer.plan_entete` | A split plan carries the header that Lydite asked for: the human's objective and proof, as they are. |
 | 6027 | `lancer.fournisseur` | A profile that names a provider gives `api`, an https URL, and `cle`, the name of an environment variable that is set and not empty, never the key itself. |
-| 6028 | `lancer.mur_refuse` | Under a required wall, the wall that replays the proof plays `true` before any hand and before the base check (srt under `mur = exige`, Lydite's native wall under `mur = natif`); otherwise nothing is launched. |
+| 6028 | `lancer.mur_refuse` | Under a required wall, Lydite does not start under WSL, and the wall that replays the proof plays `true` before any hand and before the base check (srt under `mur = exige`, Lydite's native wall under `mur = natif`); otherwise nothing is launched. |
 | 6029 | `lancer.issue_sans_mur` | `--issue` only runs under a profile whose wall is required, because the text of an issue comes from someone else: `mur = exige` in the profile, then `lydite accept <profile>`, or an objective typed by hand. |
 | 6030 | `lancer.quota` | Under a daily quota that is set (`profils/quota`, in dollars), a hand does not start when the estimated spend of the UTC day reaches it, when the file cannot be read, or when its profile with `api` has no `prix` for its model; spending beyond it is for the human. |
 | 6031 | `lancer.lecon_mal_formee` | A lesson is a `.agents/skills/<name>/SKILL.md` of 4096 bytes at most, in UTF-8: a header `name` (the folder) and `description` (one line), then `## What happened`, `## Why`, `## How it is checked`, `## Pitfall`, `## Files` (lines `- <path>`) and `## Falls when`, each once, in order, with text. |
@@ -54,7 +54,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 6037 | `lancer.rapport_sans_mur` | A plan written from a report is launched only under a profile that requires the wall. |
 | 6038 | `lancer.rapport_refuse` | A hermes-security report is read strictly, and a plan is written only for a finding it keeps. |
 | 6039 | `lancer.reference_refusee` | A rehearsal's reference is a commit that descends from the base, and each file it changes is one a task may write. |
-| 6040 | `lancer.compilation_partagee` | A rehearsal does not play while a cargo variable sends every sandbox's build to one folder. |
+| 6040 | `lancer.compilation_partagee` | Retired: neither a hand nor a replayed proof gets the cargo variables that send every sandbox's build to one folder. |
 | 6041 | `lancer.fichier_deja_la` | `lydite new` replaces no file: when one of those it would write is already there, in either language, it writes none; with `--keep`, it writes only the missing ones. |
 | 7001 | `vague.bac_impossible` | Each task has its own worktree, which git creates just before its hand; a task without a worktree is refused, and the others go on. |
 | 7002 | `vague.main_active` | A task never has two active hands: a hand starts only on a task with no lease, open or expired. |

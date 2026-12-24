@@ -12,7 +12,8 @@
 //!   d'autres numéros que ceux que le filtre regarde ;
 //! - `io_uring_setup`, `io_uring_enter`, `io_uring_register` (425, 426, 427) : refus `EPERM` ; `io_uring` fait des
 //!   opérations sans passer par les appels que ce filtre regarde ;
-//! - `socket` dont la moitié basse du premier argument vaut `AF_UNIX` : refus `EPERM`, quelle que soit la moitié
+//! - `socket` dont la moitié basse du premier argument vaut `AF_UNIX` ou `AF_VSOCK` (la voie d'une machine virtuelle
+//!   vers celle qui l'héberge, que l'espace réseau séparé ne ferme pas) : refus `EPERM`, quelle que soit la moitié
 //!   haute (le noyau ne lit que la moitié basse : c'est un `int`) ;
 //! - tout le reste passe.
 
@@ -70,6 +71,8 @@ const X32: u32 = 0x4000_0000;
 const IO_URING: [u32; 3] = [425, 426, 427];
 /// `AF_UNIX`, valeur de la famille de `socket`.
 const AF_UNIX: u32 = 1;
+/// `AF_VSOCK`, valeur de la famille de `socket`.
+const AF_VSOCK: u32 = 40;
 
 /// Où mène un saut : à l'étape suivante, ou à l'un des trois verdicts que le programme porte à sa fin.
 #[derive(Clone, Copy)]
@@ -105,7 +108,8 @@ pub(crate) fn filtre(architecture: Architecture) -> Vec<u8> {
     }
     etapes.push(Etape::Egal(architecture.socket(), Cible::Suite, Cible::Permet));
     etapes.push(Etape::Charge(OFFSET_ARGUMENT_BAS));
-    etapes.push(Etape::Egal(AF_UNIX, Cible::Refuse, Cible::Permet));
+    etapes.push(Etape::Egal(AF_UNIX, Cible::Refuse, Cible::Suite));
+    etapes.push(Etape::Egal(AF_VSOCK, Cible::Refuse, Cible::Permet));
 
     // Les trois verdicts suivent les étapes, dans cet ordre.
     let fin = etapes.len();

@@ -69,11 +69,14 @@
 //!     preuve se rejoue dans le mur que Lydite tient lui-même, bubblewrap et `lydite-reseau`, au lieu de srt : Linux
 //!     seul, il demande bubblewrap et `lydite-reseau`. Les commandes d'une main Claude Code restent sous le bac à
 //!     sable de Claude Code, et ses réglages sont les mêmes à l'octet sous `exige` et sous `natif` ;
-//!   - `reseau` : les domaines que la main joint, en `[A-Za-z0-9.-]`, sans joker ni port ;
+//!   - `reseau` : les domaines que la main joint, en `[A-Za-z0-9.-]`, sans joker ni port : chacun se joint sur tous ses
+//!     ports. La machine elle-même (`localhost`, un nom en `.localhost`, une adresse en `127.` ou en `0.`) ne s'y
+//!     nomme pas ;
 //!   - `lecture` : ce que les commandes de la main lisent hors du bac, des chemins absolus ou en `~/…`, sans `..` ni
 //!     joker (`* ? [ ] { }`), qui ne recouvrent ni le dossier de Kraken ni un dossier de connexion de Claude
 //!     (`CLAUDE_CONFIG_DIR`, le `.claude` du dossier personnel) : ni l'un d'eux, ni un de ses ancêtres, ni un chemin
-//!     sous lui ;
+//!     sous lui. Il en va de même des dossiers de gh : celui de `GH_CONFIG_DIR`, sinon `$XDG_CONFIG_HOME/gh`, et
+//!     `~/.config/gh` ;
 //!   - `proteges` : les chemins du dépôt visé qu'aucune main ne change, une liste à virgules : chacun un fichier, ou
 //!     un dossier fini par `/`, relatif à la racine du dépôt et de la forme des `fichiers` d'une tâche (voir
 //!     `plan::hors_forme` : ni absolu, ni `..`, ni sous `.git/` ou `.claude/`), sans `( ) * ? [ ] { }` ni guillemet
@@ -107,11 +110,12 @@
 //! relance = sonnet
 //! mur = exige
 //! reseau = docs.exemple.test, paquets.exemple.test
-//! lecture = ~/.cargo, ~/.rustup
+//! lecture = ~/.cargo/bin, ~/.cargo/registry, ~/.cargo/git, ~/.rustup
 //! delai_main = 1800
 //! ```
 
 use std::ffi::OsString;
+use std::net::Ipv4Addr;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -259,6 +263,15 @@ const GH_A_DEPLACER: &str = "Déplace le dossier de configuration de gh à un ch
     permission sait écrire (sous Windows avec sa lettre de lecteur, et partout des noms sans parenthèse, joker, \
     guillemet ni barre inverse) et pose GH_CONFIG_DIR à ce chemin, ou retire-le de GH_CONFIG_DIR (sans GH_CONFIG_DIR \
     ni XDG_CONFIG_HOME, gh le garde sous le dossier personnel) ; puis relance.";
+
+/// La correction du refus 6023 d'un fichier où cargo garde ses jetons (`credentials.toml`, ou l'ancien `credentials`).
+const JETON_DE_CARGO_A_DEPLACER: &str = "Range le dossier de cargo à un chemin absolu qu'un mur sait fermer (sous \
+    Windows avec sa lettre de lecteur, et partout des noms sans joker : * ? [ ] { }) et pose CARGO_HOME à ce chemin, \
+    ou efface ce fichier si ses jetons ne servent plus, car `cargo logout` le laisse en place ; puis relance.";
+
+/// Les jokers qu'un chemin de `lecture` ne porte pas, et qu'un fichier de jeton ne porte pas non plus : le mur les
+/// lirait comme un motif, et ne fermerait pas ce fichier.
+const JOKERS: [char; 6] = ['*', '?', '[', ']', '{', '}'];
 
 /// Le fichier du dossier de configuration de gh où l'humain garde son jeton, faute de trousseau.
 const JETON_DE_GH: &str = "hosts.yml";
@@ -426,7 +439,7 @@ struct FournisseurDuProfil {
 
 /// Ce que `borner` pose sur une main Claude : le dossier de Kraken, tel quel et en règle de permission, les dossiers de
 /// connexion de Claude en règle, le dossier que nomme `CLAUDE_CONFIG_DIR` tel quel, le dossier de configuration de gh
-/// tel quel et en règle, et le git commun du dépôt visé, tel quel et en règle.
+/// tel quel et en règle, le git commun du dépôt visé, tel quel et en règle, et les fichiers où cargo garde ses jetons.
 #[derive(Clone)]
 struct Bornes {
     dossier: String,
@@ -440,6 +453,9 @@ struct Bornes {
     gh: Option<(String, String)>,
     git_commun: String,
     commun: String,
+    /// Les fichiers où cargo garde ses jetons, tels quels : vide après `borner_selon`, rempli par
+    /// [`Profil::fermer_les_jetons`]. Ils se ferment aux commandes (`denyRead`) après le dossier de gh.
+    jetons: Vec<String>,
 }
 
 /// Ce que [`Profil::demande`] rend pour une tentative : la ligne de commande de la main, et ce qu'elle déclare.
@@ -887,8 +903,12 @@ impl Profil {
     /// où l'humain garde son jeton : il se traite comme un dossier de connexion. Il se ferme aux commandes de la main
     /// (`denyRead`) et du rejeu, son fichier de jeton, `hosts.yml`, à ses outils, ou c'est le refus 6023 ; sous le
     /// dossier personnel, déjà fermé, il se ferme une seconde fois, sans rien changer.
+    /// Aux chemins qu'aucune `lecture` ne recouvre s'ajoute le dossier de gh par défaut, `.config/gh` de `personnel`,
+    /// que `gh` soit donné ou non, sans rien ajouter à ce que le mur ferme : `~/` le ferme déjà.
     /// Une `lecture` qui recouvre l'un de ces dossiers, fermé ou non, ou mène par `~/` à un dossier personnel
-    /// inconnu, est le refus 6009. Une main brute n'a rien à borner. `presente` dit si un dossier de connexion garde
+    /// inconnu, est le refus 6009 ; le chemin qu'une entrée nomme se calcule par `chemin_de_lecture`, comme pour
+    /// [`Profil::fermer_les_jetons`], qui ajoute les fichiers de jetons de cargo après ce que `borner_selon` pose :
+    /// `jetons` reste vide ici. Une main brute n'a rien à borner. `presente` dit si un dossier de connexion garde
     /// son fichier de connexion, que `preparer_dans` regarde sur le disque ; elle n'est appelée que pour un chemin
     /// refusé, `CLAUDE_CONFIG_DIR` posé.
     // raccourci : les chemins de `lecture` se comparent tels qu'écrits, un lien vers le dossier de Kraken passe ;
@@ -929,17 +949,15 @@ impl Profil {
             Some(gh) => Some((gh.to_string_lossy().into_owned(), en_regle(gh, de_gh, GH_A_DEPLACER)?)),
             None => None,
         };
+        let gh_par_defaut = personnel.filter(|personnel| personnel.is_absolute()).map(|p| p.join(".config").join("gh"));
         let mut gardes = vec![(dossier, kraken)];
         let connexions = de_la_config.iter().chain(&du_personnel);
         gardes.extend(connexions.map(|(chemin, quoi, _)| (chemin.as_path(), *quoi)));
         gardes.extend(gh.map(|gh| (gh, de_gh)));
+        gardes.extend(gh_par_defaut.as_deref().map(|defaut| (defaut, de_gh)));
         let personnel = personnel.filter(|personnel| personnel.is_absolute());
         for entree in &claude.lecture {
-            let chemin = match entree.strip_prefix("~/") {
-                Some(reste) => personnel.map(|personnel| personnel.join(reste)),
-                None => Some(PathBuf::from(entree)),
-            };
-            let faute = match chemin {
+            let faute = match chemin_de_lecture(entree, personnel) {
                 Some(chemin) => {
                     let recouvre = |garde: &Path| garde.starts_with(&chemin) || chemin.starts_with(garde);
                     let Some((garde, quoi)) = gardes.iter().find(|(garde, _)| recouvre(garde)) else { continue };
@@ -962,7 +980,51 @@ impl Profil {
             gh: du_gh,
             git_commun: git_commun.to_string_lossy().into_owned(),
             commun,
+            jetons: Vec::new(),
         });
+        Ok(())
+    }
+
+    /// Ferme aux commandes de la main et du rejeu les fichiers où cargo garde ses jetons, que `preparer` trouve sur le
+    /// disque (`jetons`, absolus) : ils s'ajoutent à la fin des chemins fermés, après le dossier de gh, et la main, srt
+    /// et le mur natif les reçoivent tous les trois. `personnel` est le dossier personnel, qui mène les `~/` de
+    /// `lecture`. Un fichier dont le chemin n'est pas de l'UTF-8, ou porte un joker, ne se fermerait pas, en silence :
+    /// c'est le refus 6023, qui le nomme. Une entrée de `lecture` qui nomme exactement l'un de ces fichiers, en absolu
+    /// ou par `~/`, l'emporterait sur la fermeture : c'est le refus 6009, qui nomme le fichier et l'entrée. Un dossier
+    /// lu qui contient un de ces fichiers passe, car le fichier reste fermé dessous. Un profil non borné, ou une main
+    /// brute, n'a rien à fermer. Ce qui était posé par un appel précédent est remplacé.
+    pub(crate) fn fermer_les_jetons(&mut self, jetons: Vec<PathBuf>, personnel: Option<&Path>) -> Result<(), Refus> {
+        let Sorte::Claude(claude) = &mut self.sorte else { return Ok(()) };
+        if claude.bornes.is_none() {
+            return Ok(());
+        }
+        let mut fermes = Vec::new();
+        for jeton in &jetons {
+            let texte = jeton.to_str().filter(|texte| !texte.contains(JOKERS));
+            let Some(texte) = texte else {
+                let preuve = format!(
+                    "le fichier de jetons de cargo {} ne se ferme pas : son chemin n'est pas de l'UTF-8 ou porte un \
+                     joker",
+                    jeton.display()
+                );
+                return Err(Refus::new(Code::DossierCheminRefuse, preuve, JETON_DE_CARGO_A_DEPLACER));
+            };
+            fermes.push(texte.to_string());
+        }
+        let personnel = personnel.filter(|personnel| personnel.is_absolute());
+        for entree in &claude.lecture {
+            let Some(chemin) = chemin_de_lecture(entree, personnel) else { continue };
+            let Some(jeton) = jetons.iter().find(|jeton| **jeton == chemin) else { continue };
+            let faute = format!(
+                "une lecture ne nomme pas {}, où cargo garde tes jetons, et {entree} le nomme",
+                jeton.display()
+            );
+            let (n, ligne) = &claude.ligne_lecture;
+            return Err(ligne_refusee(&claude.lieu(), &claude.nom, *n, ligne, &faute));
+        }
+        if let Some(bornes) = &mut claude.bornes {
+            bornes.jetons = fermes;
+        }
         Ok(())
     }
 
@@ -1139,7 +1201,8 @@ impl Profil {
     /// - `<json>` reste une chaîne (cassée, elle arrête la main ; un fichier cassé serait ignoré en silence), compacte,
     ///   ses clés dans cet ordre et ses chaînes écrites par `json::chaine` :
     ///   ```text
-    ///   {"sandbox":{"enabled":true,"failIfUnavailable":<mur exigé>,"allowUnsandboxedCommands":false,<exclues>
+    ///   {"sandbox":{"enabled":true,"failIfUnavailable":<mur exigé>,"autoAllowBashIfSandboxed":true,
+    ///   "allowUnsandboxedCommands":false,<exclues>
     ///   "filesystem":{"denyRead":["~/","<dossier>",<config>,<gh>],"allowRead":["<bac>","<git commun>",<lecture>…]},
     ///   "network":{"allowedDomains":[<reseau>…],"strictAllowlist":true},
     ///   "credentials":{"envVars":[{"name":"ANTHROPIC_API_KEY","mode":"deny"},
@@ -1155,6 +1218,8 @@ impl Profil {
     ///   "Edit(<bac en règle>/<dossier>/**)">…]},
     ///   "disableAllHooks":true,"autoMemoryEnabled":false}
     ///   ```
+    ///   `autoAllowBashIfSandboxed` est vrai sous tous les murs : sans lui, Claude Code demande un accord pour une
+    ///   commande du bac à sable depuis la 2.1.324, et personne ne répond à une main, qui se la voit refuser.
     ///   `credentials` ferme aux commandes du bac à sable la clé du fournisseur et un jeton hérité, que la main tient
     ///   de son environnement (constaté avec Claude Code 2.1.317 : sans la règle, une commande les lit).
     ///   `<exclues>` n'est rien, sauf sous un mur demandé quand un morceau de la preuve est prêté :
@@ -1172,7 +1237,8 @@ impl Profil {
     ///   de connexion, `.credentials.json`, et pour le dossier de configuration de gh, `<gh>`, que `borner` a posé
     ///   s'il est nommé, son fichier de jeton, `hosts.yml` ; `<gh>` n'est rien sinon. Ces règles ne valent pas pour
     ///   les commandes : `denyRead` ferme donc, après le dossier de Lydite, le dossier de connexion de Claude que
-    ///   nomme `CLAUDE_CONFIG_DIR`, `<config>`, tel quel, puis `<gh>` ; `<config>` n'est rien sans
+    ///   nomme `CLAUDE_CONFIG_DIR`, `<config>`, tel quel, puis `<gh>`, puis, à la fin, les fichiers où cargo garde ses
+    ///   jetons (voir [`Profil::fermer_les_jetons`]), un à un, s'il y en a ; `<config>` n'est rien sans
     ///   `CLAUDE_CONFIG_DIR`, car `~/` ferme déjà le `.claude` du dossier personnel.
     ///   Le dernier `Edit(...)` ferme le git commun du dépôt visé, que le bac à sable de Claude Code ouvre d'office en
     ///   écriture à une main posée dans un worktree : il le reprend en `denyWrite`, et les commandes ne l'écrivent pas.
@@ -1241,7 +1307,8 @@ impl Profil {
         };
         let reglages = format!(
             concat!(
-                r#"{{"sandbox":{{"enabled":true,"failIfUnavailable":{mur},"allowUnsandboxedCommands":false,"#,
+                r#"{{"sandbox":{{"enabled":true,"failIfUnavailable":{mur},"autoAllowBashIfSandboxed":true,"#,
+                r#""allowUnsandboxedCommands":false,"#,
                 r#"{exclues}"filesystem":{{"denyRead":{fermes},"allowRead":{lus}}},"#,
                 r#""network":{{"allowedDomains":{domaines},"strictAllowlist":true}},"#,
                 r#""credentials":{{"envVars":[{{"name":"ANTHROPIC_API_KEY","mode":"deny"}},"#,
@@ -1321,7 +1388,8 @@ impl Claude {
 
     /// Les règles de fichiers et de réseau d'une main posée dans `bac` : ce que ses commandes ne lisent pas (le dossier
     /// personnel, le dossier de Kraken, le dossier de connexion de Claude que nomme `CLAUDE_CONFIG_DIR` puis le
-    /// dossier de configuration de gh, si l'un ou l'autre est nommé), ce qu'elles lisent (le bac, le git commun, puis,
+    /// dossier de configuration de gh, si l'un ou l'autre est nommé, puis les fichiers de jetons de cargo que
+    /// [`Profil::fermer_les_jetons`] a posés, après le dossier de gh), ce qu'elles lisent (le bac, le git commun, puis,
     /// sous un mur exigé (`exige` ou `natif`) et si le profil a un exécutable de Lydite, ce fichier seul, jamais son
     /// dossier, puis `lecture`) et les domaines qu'elles joignent (`reseau`). Sous un mur demandé, l'exécutable n'y
     /// entre pas : la preuve prêtée sort du bac à sable par `excludedCommands`, et se lit déjà. Le `--settings` de la
@@ -1329,7 +1397,9 @@ impl Claude {
     fn regles(&self, bornes: &Bornes, bac: &Path) -> (Vec<String>, Vec<String>, Vec<String>) {
         let config = bornes.config.iter().cloned();
         let gh = bornes.gh.iter().map(|(gh, _)| gh.clone());
-        let fermes = ["~/".to_string(), bornes.dossier.clone()].into_iter().chain(config).chain(gh).collect();
+        let jetons = bornes.jetons.iter().cloned();
+        let fermes = ["~/".to_string(), bornes.dossier.clone()].into_iter().chain(config).chain(gh).chain(jetons);
+        let fermes = fermes.collect();
         let lydite = self.lydite.iter().filter(|_| !matches!(self.mur, Mur::Demande));
         let lydite = lydite.map(|lydite| lydite.to_string_lossy().into_owned());
         let lus = [bac.to_string_lossy().into_owned(), bornes.git_commun.clone()].into_iter();
@@ -1540,8 +1610,16 @@ pub(crate) fn lire(
             "mur" if valeur == "demande" => claude.mur = Mur::Demande,
             "mur" if valeur == "natif" => claude.mur = Mur::Natif,
             "mur" => return refus("le mur est exige, demande ou natif"),
-            "reseau" if elements.iter().all(domaine) => claude.reseau = liste(),
-            "reseau" => return refus("un domaine s'écrit en [A-Za-z0-9.-], sans joker ni port"),
+            "reseau" if !elements.iter().all(domaine) => {
+                return refus("un domaine s'écrit en [A-Za-z0-9.-], sans joker ni port");
+            }
+            "reseau" if elements.iter().any(|hote| mene_a_la_machine(hote)) => {
+                return refus(
+                    "reseau ne nomme pas la machine elle-même (localhost, 127.x, 0.x) : une commande de la main y \
+                     joindrait tout ce qui écoute",
+                );
+            }
+            "reseau" => claude.reseau = liste(),
             "lecture" if elements.iter().all(|chemin| lecture_permise(chemin)) => {
                 (claude.lecture, claude.ligne_lecture) = (liste(), (n, ligne.to_string()));
             }
@@ -1731,6 +1809,24 @@ fn hote_de(api: &str) -> Option<&str> {
     (nom_permis && port_permis && chemin_permis).then_some(hote)
 }
 
+/// L'adresse IPv4 que `hote` écrit en entier, lue par la bibliothèque standard, un point final toléré :
+/// `0.pool.exemple.test` est un nom, pas une adresse.
+fn adresse_ecrite(hote: &str) -> Option<Ipv4Addr> {
+    hote.strip_suffix('.').unwrap_or(hote).parse().ok()
+}
+
+/// Vrai si `hote` mène à la machine elle-même : `localhost`, un nom en `.localhost`, ou une adresse écrite dont le
+/// premier nombre est 127 ou 0. Ni la casse ni un point final ne comptent.
+// raccourci : une autre adresse de la machine, ou un nom qui y mène, passe, car Lydite ne lit pas ses interfaces ni ne
+// résout les noms ; monter (les lire) si un profil doit s'en garder
+fn mene_a_la_machine(hote: &str) -> bool {
+    let hote = hote.to_ascii_lowercase();
+    let nom = hote.strip_suffix('.').unwrap_or(&hote);
+    nom == "localhost"
+        || nom.ends_with(".localhost")
+        || adresse_ecrite(nom).is_some_and(|adresse| matches!(adresse.octets()[0], 127 | 0))
+}
+
 /// Le prix d'un modèle chez un fournisseur, en micro-dollars par million de jetons. La réflexion n'a pas de prix à
 /// elle : la sortie la contient déjà.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1797,7 +1893,16 @@ fn fournisseur_refuse(lieu: &str, nom: &str, n: usize, cle: &str, regle: &str) -
 fn lecture_permise(chemin: &str) -> bool {
     (chemin.starts_with("~/") || Path::new(chemin).is_absolute())
         && !Path::new(chemin).components().any(|composant| composant == Component::ParentDir)
-        && !chemin.contains(['*', '?', '[', ']', '{', '}'])
+        && !chemin.contains(JOKERS)
+}
+
+/// Le chemin qu'une entrée de `lecture` nomme : `~/…` déplié sous `personnel`, ou l'entrée telle quelle. `None` si elle
+/// mène par `~/` à un dossier personnel qu'on ne connaît pas.
+fn chemin_de_lecture(entree: &str, personnel: Option<&Path>) -> Option<PathBuf> {
+    match entree.strip_prefix("~/") {
+        Some(reste) => personnel.map(|personnel| personnel.join(reste)),
+        None => Some(PathBuf::from(entree)),
+    }
 }
 
 /// Les morceaux de la preuve que Kraken prête à la main : la commande coupée sur ` && `. Chaque morceau donne

@@ -4,7 +4,6 @@
 //! et la preuve du plan (`Assemblage`). Elle n'écrit rien au fil, ne prend ni quota, ni bail, ni verrou, et retire ce
 //! qu'elle a posé.
 
-use std::env;
 use std::path::Path;
 use std::time::Instant;
 
@@ -21,26 +20,9 @@ use crate::coeur::texte::{en_ligne, en_lignes};
 use crate::conduite::assemblage::{Assemblage, epingles_du_plan, epingles_tenues, ouvrir};
 use crate::conduite::tentative::Pris;
 
-/// Les variables qui sortent du bac la compilation de cargo : deux bacs y partageraient un dossier, et cargo, qui juge
-/// un fichier à sa date, y prendrait le binaire d'un autre arbre.
-// raccourci : cargo seul, et par ses variables ; un dossier partagé que nomme un fichier de configuration ou la preuve
-// elle-même ne se voit pas ici ; monter quand un autre outil des plans partage le sien
-const COMPILATION_AILLEURS: [&str; 3] = ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"];
-
 /// Les dernières lignes d'un rouge attendu que l'épreuve montre, les vides sautées : assez pour voir pourquoi il est
 /// rouge.
 const FIN_MONTREE: usize = 12;
-
-/// Le refus 6040, avant toute lecture : une variable de [`COMPILATION_AILLEURS`] est posée, quelle que soit sa valeur.
-pub(crate) fn compilation_a_soi() -> Result<(), Refus> {
-    let Some(nom) = COMPILATION_AILLEURS.into_iter().find(|nom| env::var_os(nom).is_some()) else { return Ok(()) };
-    let preuve = format!("{nom} is set: every sandbox would compile in one folder");
-    let correction = format!(
-        "Unset {nom} in this shell, then run again: cargo tells a file by its date, and would hand one sandbox the \
-         binary of another. `lydite launch` does not refuse it: unset it there too."
-    );
-    Err(Refus::new(Code::CompilationPartagee, preuve, correction))
-}
 
 /// Un plan à éprouver : ce que `launch --plan` lirait, et le commit de référence.
 pub(crate) struct Epreuve<'a> {

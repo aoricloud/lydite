@@ -570,9 +570,11 @@ impl Essai {
             .env("USERPROFILE", self.personnel())
             .env("HOME", self.personnel())
             .env("CLAUDE_CONFIG_DIR", self.config())
-            // Le dossier de configuration de gh de l'humain, ou de la CI, ne change pas les réglages attendus.
+            // Le dossier de configuration de gh de l'humain, ou de la CI, ne change pas les réglages attendus, ni le
+            // dossier de cargo (`CARGO_HOME`, que rustup pose) et le jeton qu'il peut garder.
             .env_remove("GH_CONFIG_DIR")
-            .env_remove("XDG_CONFIG_HOME");
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("CARGO_HOME");
         commande
     }
 
@@ -757,7 +759,8 @@ impl Essai {
         let deny: Vec<String> = deny.iter().map(|regle| regle.replace("@BAC@", &bac)).collect();
         format!(
             concat!(
-                r#"{{"sandbox":{{"enabled":true,"failIfUnavailable":{exige},"allowUnsandboxedCommands":false,"#,
+                r#"{{"sandbox":{{"enabled":true,"failIfUnavailable":{exige},"autoAllowBashIfSandboxed":true,"#,
+                r#""allowUnsandboxedCommands":false,"#,
                 r#"{exclues}"filesystem":{{"denyRead":{fermes},"allowRead":{lus}}},"#,
                 r#""network":{{"allowedDomains":{domaines},"strictAllowlist":true}},"#,
                 r#""credentials":{{"envVars":[{{"name":"ANTHROPIC_API_KEY","mode":"deny"}},"#,

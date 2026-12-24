@@ -4,9 +4,9 @@ Thank you for your interest. Lydite is young and moves fast; a short issue befor
 
 ## Build and test
 
-Linux on x86-64 is the main platform; Windows builds and tests too, but its wall does not hold. The Rust toolchain is
-pinned by `rust-toolchain.toml`, and `rustup` installs it on first use. Lydite has no crate dependency, and keeps it
-that way.
+Linux on x86-64 is the main platform; Windows builds and tests too, but its wall does not hold. Under WSL, Lydite
+refuses to start with a required wall, so many tests fail there. The Rust toolchain is pinned by `rust-toolchain.toml`,
+and `rustup` installs it on first use. Lydite has no crate dependency, and keeps it that way.
 
 ```bash
 cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check

@@ -535,8 +535,8 @@ fn faux_compilateur() {
 }
 
 /// L'erreur du 17/12 : deux tâches vertes seules et rouges ensemble. Chaque bac compile chez lui : la seconde rougit.
-/// Sous un dossier commun aux bacs, la dernière preuve reprend le `a` d'un autre arbre, et verdit à tort : c'est ce que
-/// le refus 6040 écarte (`tests/epreuve.rs`).
+/// Sous un dossier commun aux bacs, la dernière preuve reprend le `a` d'un autre arbre, et verdit à tort : c'est
+/// pourquoi aucune preuve ne reçoit les variables de cargo qui en imposent un (`tests/epreuve.rs`).
 #[test]
 fn deux_bacs_ne_partagent_pas_leur_dossier_de_compilation() {
     let banc = Banc::neuf("epreuve-1712", &[("a.txt", "vieux\n"), ("b.txt", "vieux\n"), (".gitignore", "/cible\n")]);
@@ -554,7 +554,7 @@ fn deux_bacs_ne_partagent_pas_leur_dossier_de_compilation() {
     assert!(!passe, "{lignes}");
     assert!(lignes.contains("a: merged, ") && lignes.contains("b: red: refusée (7008"), "{lignes}");
     let (passe, lignes) = jouer(&banc.dir.join("commun").display().to_string());
-    assert!(passe, "le piège ne mord plus : le refus 6040 a-t-il encore une raison ?\n{lignes}");
+    assert!(passe, "le piège ne mord plus : retirer ces variables a-t-il encore une raison ?\n{lignes}");
     effacer(&banc.dir);
 }
 
