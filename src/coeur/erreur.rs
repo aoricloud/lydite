@@ -203,7 +203,9 @@ codes! {
     LeconMalFormee = 6031, "lancer.lecon_mal_formee",
         "A lesson is a `.agents/skills/<name>/SKILL.md` of 4096 bytes at most, in UTF-8: a header `name` (the \
          folder) and `description` (one line), then `## What happened`, `## Why`, `## How it is checked`, \
-         `## Pitfall`, `## Files` (lines `- <path>`) and `## Falls when`, each once, in order, with text.";
+         `## Pitfall`, `## Files` (lines `- <path>`) and `## Falls when`, each once, in order, with text. A \
+         `SKILL.md` with a `---` header and none of the titles `What happened`, `How it is checked` and `Falls \
+         when` is an ordinary skill: Lydite does not check it and gives it to no hand.";
     DossierPris = 6032, "lancer.dossier_pris",
         "A launch holds Lydite's folder for itself until its process ends: a second launch on the same folder \
          is refused, because they would write the same thread and read the same quota.";

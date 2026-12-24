@@ -1160,7 +1160,9 @@ class Lecons(AvecOutils):
 
     def test_un_skill_md_symlink_vers_l_exterieur_n_est_pas_servi(self):
         exterieur = self.dossier / "hors-depot.md"
-        exterieur.write_text("---\nname: alpha\ndescription: Outside.\n---\n\n## Files\n- src/\n", encoding="utf-8")
+        exterieur.write_text(
+            "---\nname: alpha\ndescription: Outside.\n---\n\n## Files\n- src/\n\n## Falls when\nE.\n", encoding="utf-8"
+        )
         dossier = self.depot / ".agents" / "skills" / "alpha"
         dossier.mkdir(parents=True)
         self.lien(exterieur, dossier / "SKILL.md")
@@ -1174,7 +1176,7 @@ class Lecons(AvecOutils):
         exterieur = self.dossier / "hors-depot"
         exterieur.mkdir()
         (exterieur / "SKILL.md").write_text(
-            "---\nname: alpha\ndescription: Outside.\n---\n\n## Files\n- src/\n", encoding="utf-8"
+            "---\nname: alpha\ndescription: Outside.\n---\n\n## Files\n- src/\n\n## Falls when\nE.\n", encoding="utf-8"
         )
         skills = self.depot / ".agents" / "skills"
         skills.mkdir(parents=True)
@@ -1201,6 +1203,32 @@ class Lecons(AvecOutils):
         self.assertEqual(rendu["lessons"], [])
         self.assertEqual(rendu["count"], 0)
         self.assertIn("no lesson yet", rendu["note"])
+
+    def test_un_savoir_faire_ordinaire_n_est_pas_servi_et_une_liste_vide_n_annonce_pas_de_regles(self):
+        # Un `SKILL.md` à en-tête `---`, sans aucun des trois titres : un savoir-faire ordinaire, que Lydite ne lit pas.
+        dossier = self.depot / ".agents" / "skills" / "des"
+        dossier.mkdir(parents=True)
+        (dossier / "SKILL.md").write_text(
+            "---\nname: des\ndescription: Roll a die.\n---\n\n## Files\n- src/\n", encoding="utf-8"
+        )
+        self.faux_lydite()
+        # Le dossier existe, et il ne porte que ce savoir-faire : aucune leçon, et pas la note des règles apprises.
+        rendu = self.appeler()
+        self.assertEqual((rendu["lessons"], rendu["count"]), ([], 0))
+        self.assertIn("no lesson yet", rendu["note"])
+        self.assertNotIn("rules Lydite learned", rendu["note"])
+        self.assertIn("error", self.appeler(nom="des"))
+        # Une vraie leçon à côté est servie seule, et la note redevient celle des règles.
+        self.ecrire_lecon("alpha")
+        rendu = self.appeler()
+        self.assertEqual([lecon["name"] for lecon in rendu["lessons"]], ["alpha"])
+        self.assertIn("rules Lydite learned", rendu["note"])
+        # Un seul des trois titres, à un autre niveau, en autre casse et avec des deux-points, en fait une leçon.
+        (dossier / "SKILL.md").write_text(
+            "---\nname: des\ndescription: Roll a die.\n---\n\n### FALLS WHEN:\nE.\n", encoding="utf-8"
+        )
+        rendu = self.appeler()
+        self.assertEqual([lecon["name"] for lecon in rendu["lessons"]], ["alpha", "des"])
 
     def test_un_binaire_absent_est_dit_sous_lydite_sans_lecon(self):
         self.ecrire_lecon("alpha")

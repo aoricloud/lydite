@@ -275,7 +275,17 @@ pub(crate) fn lancer_avec(
     // vague reçoit celles de la vague première, et ne lit pas son commit de départ.
     let lecons = match liens.lecons {
         Some(donnees) => donnees.to_vec(),
-        None => lecons_du_commit(depot, base)?,
+        None => {
+            let (lecons, ordinaires) = lecons_du_commit(depot, base)?;
+            // Dits une fois par lancement : la vague d'un plan découpé les a déjà lus après le découpeur, qui les a
+            // dits.
+            if liens.decoupage.is_none()
+                && let Some(dits) = lecons::ordinaires_dits(&ordinaires)
+            {
+                eprintln!("{dits}");
+            }
+            lecons
+        }
     };
     // Le dossier se crée ici, et le lancement le tient pour lui seul (6032) ; ses autres vagues le trouvent tenu.
     tenir(dossier)?;
