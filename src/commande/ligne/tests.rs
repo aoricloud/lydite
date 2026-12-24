@@ -21,6 +21,8 @@ fn une_faute_de_frappe_sur_un_drapeau_ne_devient_ni_l_objectif_ni_la_preuve_d_un
         (&["launch", "p", "--plan=plan.txt"][..], "« --plan=plan.txt » is not an objective"),
         (&["launch", "p", "--dryrun", "--split", "--verify", "make"], "« --dryrun » is not an objective"),
         (&["launch", "p", "-dry-run"], "« -dry-run » is not an objective"),
+        // Une vraie phrase aussi : le refus ne coûte rien, et dit de commencer par un autre mot.
+        (&["launch", "p", "--json should print the plan"], "begin the objective with another word"),
         (
             &["launch", "p", "obj", "--verify", "--dryrun"],
             "--verify wants a command, and « --dryrun » looks like a flag",
@@ -45,6 +47,7 @@ fn une_preuve_de_plusieurs_lignes_est_refusee_avant_toute_main() {
             let refus = options(&args(&[&["launch", "p", "obj", "--verify", preuve], reste].concat())).unwrap_err();
             assert_eq!(refus.code, Code::CommandeMalFormee, "{refus}");
             assert!(refus.preuve.contains("--verify wants one line") && refus.preuve.contains("&&"), "{refus}");
+            assert!(refus.preuve.contains("stops at its first failure"), "un script de deux lignes a le même défaut");
         }
     }
     // Un saut de ligne final, celui d'un texte lu dans un fichier, n'est pas une seconde ligne.

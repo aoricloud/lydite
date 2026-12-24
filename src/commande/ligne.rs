@@ -435,7 +435,7 @@ fn branche_de_pr(valeur: &OsStr) -> Result<String, Refus> {
 
 /// Lit ce qui suit `launch` : le profil, l'objectif, puis les drapeaux, chacun une fois avec sa valeur, sauf
 /// `--split` et `--dry-run`, qui n'en prennent pas. Un drapeau à la place du profil, de l'objectif ou d'une valeur est
-/// refusé (1006), et une faute de frappe sur l'un d'eux aussi : un objectif qui commence par `-` sans blanc
+/// refusé (1006), et une faute de frappe sur l'un d'eux aussi : un objectif qui commence par `-` et n'est pas une liste
 /// (`--plan=x`, `-dry-run`), une preuve qui commence par `-`. `--n` va de 1 à `NOMBRE_MAX`, la borne que le fil lit.
 /// `--verify` refusé blanc (6014) : rejouée, une commande blanche réussirait toujours et ferait prendre toute main pour
 /// prouvée ; et sur plusieurs lignes (1006), dont une coquille ne rend le code que d'une. `--repo` garde son
@@ -477,10 +477,11 @@ fn options_lancer(args: &[OsString]) -> Result<Commande, Refus> {
                 return Err(manquant(manque));
             }
         }
-        // `- a` commence une liste ; `-dry-run` et `--plan=x`, une faute de frappe.
+        // `- a` commence une liste ; `-dry-run` et `--plan=x`, une faute de frappe. Une vraie phrase qui commence par
+        // un tiret est refusée aussi : ce refus ne coûte rien, une faute de frappe qui passe coûte une main.
         if objectif.to_str().is_some_and(|objectif| objectif.starts_with('-') && !objectif.starts_with("- ")) {
-            let faute = "is not an objective: write a flag and its value as two words, or begin the objective with \
-                         another word";
+            let faute = "is not an objective: check the spelling of the flag, write its value as a separate word, or \
+                         begin the objective with another word";
             return Err(manquant(&format!("{} {faute}", mot(objectif))));
         }
         (profil, texte(objectif, "the objective")?, reste)
@@ -550,7 +551,8 @@ fn options_lancer(args: &[OsString]) -> Result<Commande, Refus> {
                 if commande.trim().contains(['\n', '\r']) {
                     let preuve = format!(
                         "--verify wants one line, not {commande:?}: a shell may give the exit code of one line only; \
-                         join the commands with &&, or put them in a script"
+                         write it on one line, its commands joined with &&, or put them in a script that stops at its \
+                         first failure (set -e in sh)"
                     );
                     return Err(refus_de_ligne(Code::CommandeMalFormee, preuve));
                 }

@@ -845,8 +845,8 @@ impl Profil {
     ) -> Result<(), Refus> {
         let (nom, lue) = (&claude.nom, &claude.empreinte);
         let correction = format!(
-            "Run `lydite accept {nom}`: it shows the built-in profile and accepts it. Accept it again when a new \
-             Lydite version changes it."
+            "Run `lydite accept {nom}`: it accepts the built-in profile at once, then prints it. Accept it again when \
+             a new Lydite version changes it."
         );
         let Some(garde) = &claude.garde_integree else {
             let preuve = format!("the built-in profile \"{nom}\" has no known path for its accepted fingerprint");

@@ -110,6 +110,11 @@ fn ce_que_l_humain_n_a_pas_commite_se_dit_en_une_ligne_avant_la_vague() {
     // Le réglage de la personne qui tait les fichiers neufs ne fausse pas le compte.
     git(&depot, &["config", "status.showUntrackedFiles", "no"]);
     assert!(non_commites(&depot).is_some_and(|dit| dit.starts_with("5 paths ")));
+    // Un fichier rendu à son contenu, sous une autre date : `git status` en réécrirait l'index de la personne.
+    fs::write(depot.join("a.txt"), "un\n").unwrap();
+    let index = fs::read(depot.join(".git").join("index")).unwrap();
+    assert!(non_commites(&depot).is_some_and(|dit| dit.starts_with("4 paths ")));
+    assert!(fs::read(depot.join(".git").join("index")).unwrap() == index, "l'index a été réécrit");
     // Un git qui ne répond pas ne veut pas dire que tout est commité.
     let muet = non_commites(&depot.join("absent")).unwrap();
     assert!(muet.starts_with("git does not say which changes are not committed: "), "{muet}");

@@ -293,7 +293,7 @@ The two binaries land in two folders, `target/release/lydite` and `reseau/target
 
 **Check your setup.** Run `lydite doctor`: it launches no hand, writes nothing, and says for `git`, `gh`, Claude Code,
 `srt` and the state folder whether they are in order, and *(not in 0.5.2)* when your Claude Code is not one of the
-three versions it was checked on. Then, from your repository once the profile is accepted, run
+three versions Lydite was checked on. Then, from your repository once the profile is accepted, run
 `lydite doctor <profile>`: it also reads the profile and plays the wall check (the only thing it writes). Every
 `missing` line says what to do. Without a profile, `ready` means the wall was not tried: only the run with your
 profile plays it. With a profile, its line ends with `wall checked` only under `mur = exige` or `natif`; under
@@ -327,7 +327,7 @@ file only and never its folder, so a `lydite` installed under your home folder, 
 A proof that downloads something (dependencies, say) also needs a `reseau` line naming the domains it may reach.
 
 ```bash
-lydite accept first       # accepts the profile at once, then prints it: read it first; accept a changed one again
+lydite accept first       # accepts the profile at once, then prints it: read its file before; accept a changed one again
 lydite profile first      # read-only: what Lydite understood (models, efforts, wall, ceiling, timeouts)
 ```
 
@@ -335,8 +335,8 @@ The built-in `claude` profile (Sonnet, the wall required) needs no file, but it 
 
 **Look at a plan first.** Run this from your repository: it checks the wall, checks that your proof passes on the
 base, runs one hand that splits the objective into tasks, prints the plan, and stops. The base is a commit: your `HEAD`
-here, the head of `main` on `origin` with `--pr main`. Have there what the hands need. `launch` names the changes that
-are not committed, three paths at most, and goes on *(not in 0.5.2)*.
+here, the head of `main` on `origin` with `--pr main`. What the hands need must be in that commit. `launch` names the
+changes that are not committed, three paths at most, and goes on *(not in 0.5.2)*.
 
 ```bash
 lydite launch first "Add a test for the empty-input case of parse()" --split --verify "cargo test" --dry-run
@@ -641,7 +641,7 @@ The optional `efforts_permis` key lists, separated by commas, the efforts a plan
 The optional `mesure` key is made for a measurement bench; nothing refuses it in a real wave. It lists one or two settings, `sans-lecture` and `sans-a1`, to measure the effect of a lesson: `sans-lecture` keeps the lessons block in the system prompt but drops the reading instruction; `sans-a1` drops the two fixed sentences (honesty and perimeter) from a task hand's instruction, and keeps its list of files and everything else. Any other value is refused like any unknown profile value. The thread notes the active settings in `main.consigne.mesure`, and the receipt (the PR body and `lydite status`) says so on a line of its own, `Measurement: <settings>.`, so a real wave is never weakened without saying it.
 
 ```bash
-lydite accept <name>          # accepts the profile at once, then prints it: read it first; accept a changed one again
+lydite accept <name>          # accepts the profile at once, then prints it: read its file before; accept a changed one again
 lydite profile <name>         # read-only: loads the profile and checks its accepted fingerprint as `launch` does, without the other checks of a launch, and says its source, fingerprint, models, efforts, wall (required or requested), where the proof is replayed, the per-hand ceiling and the two timeouts
 ```
 

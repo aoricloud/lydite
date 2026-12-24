@@ -156,9 +156,10 @@ fn executer() -> Result<ExitCode, Refus> {
 
 /// Ce que l'humain a changé dans le dépôt visé sans le commiter, tel que `git status` le liste, `None` s'il n'y a
 /// rien : les bacs partent d'un commit. Un mot, jamais un refus ; un git qui ne le dit pas se dit aussi, et le
-/// lancement continue.
+/// lancement continue. `--no-optional-locks` : sans lui, `git status` réécrit l'index de la personne et en prend le
+/// verrou.
 fn non_commites(depot: &Path) -> Option<String> {
-    let args = ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=normal"];
+    let args = ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=normal"];
     let statut = match faire(geste(depot, &args)) {
         Ok(statut) => statut,
         Err(vu) => return Some(format!("git does not say which changes are not committed: {}", en_ligne(vu.trim()))),
