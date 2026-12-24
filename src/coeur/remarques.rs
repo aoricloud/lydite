@@ -70,7 +70,7 @@ const CITE_MAX: usize = 200;
 
 /// La correction d'un fichier de remarques hors de sa forme.
 const A_ECRIRE: &str = concat!(
-    "A remarks file starts with `remarques 2` (or `remarques 1`), then each remark is written as ",
+    "A remarks file starts with `remarques 2`, then each remark is written as ",
     "`remarque <n>` (1, 2, 3… in order), `fichier : <chemin>`, `ligne : <entier>` (optional), ",
     "`bloquante : oui` or `non`, then its finding and its fix as indented lines; under `remarques 2`, the ",
     "blocks `rejoue` then `non rejoue` follow, each with at least one indented line."
@@ -166,8 +166,7 @@ pub(crate) fn lire_fichier(octets: &[u8]) -> Result<Fichier, Refus> {
         "remarques 2" => 2,
         _ => {
             let mut correction = String::from(
-                "Write `remarques 2` alone on the first line (or `remarques 1`): Lydite reads only these forms, before \
-                 anything else.",
+                "Write `remarques 2` alone on the first line: Lydite reads the first line before anything else.",
             );
             let chiffres = premiere.texte.strip_prefix("remarques ");
             if chiffres.is_some_and(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit())) {

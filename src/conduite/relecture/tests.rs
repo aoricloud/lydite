@@ -1399,6 +1399,8 @@ fn des_bloquantes_a_la_seconde_relecture_sont_le_refus_7017_sans_seconde_correct
 #[test]
 fn un_second_relecteur_classe_laisse_pousser_t2_sans_seconde_relecture() {
     let essai = Essai::nouveau("relecture-seconde-classee");
+    // La base porte un fichier de remarques juste, commité : il ne tient pas lieu de relecture au second relecteur.
+    commiter(&essai.depot, &[(REMARQUES, SANS_REMARQUE)]);
     distant_nu(&essai.racine, &essai.depot);
     let gh = gh_qui_suit(&essai.racine, &essai.depot);
     essai.remarques(1, &remarques_justes());
@@ -1657,6 +1659,61 @@ fn un_fichier_illisible_deux_fois_est_7015_puis_7016_et_rien_ne_se_pousse() {
     // Le bac du relecteur reste, avec ce qu'il a écrit ; le travail critique n'est pas relu : le code est 1.
     assert!(essai.bacs().contains(&format!("main-{r}-1")), "{:?}", essai.bacs());
     assert_eq!(etat_dans(&essai.kraken), Ok(ExitCode::FAILURE));
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn une_tete_qui_porte_remarques_commite_ne_tient_pas_lieu_de_relecture_a_un_relecteur_muet() {
+    let essai = Essai::nouveau("relecture-remarques-commite");
+    // La base, donc la tête `t` de la vague, porte un fichier de remarques juste, commité ; le relecteur n'écrit rien.
+    commiter(&essai.depot, &[(REMARQUES, SANS_REMARQUE)]);
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    let plan = Plan::lire(PLAN_DE_VAGUE.as_bytes()).unwrap();
+    assert_eq!(essai.mener(&plan, Some(&gh)), ExitCode::FAILURE);
+    let fil = essai.fil();
+    let ouvertes = ouvertes(&fil);
+    let [v, r] = &ouvertes[..] else { panic!("la vague, le relecteur : {ouvertes:?}") };
+    // Le relecteur a eu ses deux tentatives, rouges au fil, faute de fichier (7014) : on les compte.
+    assert!(essai.garde("consigne-relecteur-2.txt").is_some(), "le relecteur a eu ses deux tentatives");
+    assert!(essai.garde("remarques-1.lydite").is_none(), "le relecteur n'a rien à écrire");
+    let fins = fins_de(&fil, r);
+    assert_eq!(fins.iter().map(|(couleur, _)| *couleur).collect::<Vec<_>>(), [Couleur::Rouge, Couleur::Rouge]);
+    for (_, texte) in &fins {
+        assert!(texte.starts_with("7014 vague.bac_touche : "), "{texte}");
+        assert!(texte.contains(&format!("{REMARQUES} is not at the root of the sandbox")), "{texte}");
+    }
+    // Aucune relecture ne se note : c'est le refus 7016, et rien ne se pousse.
+    assert!(!fil.iter().any(|e| matches!(e, Evenement::Relecture { .. } | Evenement::Correction { .. })));
+    let refus = refus_de_forge(&fil, v);
+    let [(7016, preuve)] = &refus[..] else { panic!("{refus:?}") };
+    assert!(preuve.contains(&format!("the review of wave {v} is set aside: main-{r}-1: 7014 ")), "{preuve}");
+    rien_de_pousse(&essai);
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[cfg(unix)]
+#[test]
+fn une_tete_dont_diff_et_preuve_sont_des_liens_ne_laisse_pas_ecrire_ce_qu_ils_visent() {
+    let essai = Essai::nouveau("relecture-liens");
+    let cible_du_diff = essai.racine.join("cible-diff.txt");
+    let cible_de_la_preuve = essai.racine.join("cible-preuve.txt");
+    fs::write(&cible_du_diff, "intact\n").unwrap();
+    fs::write(&cible_de_la_preuve, "intact\n").unwrap();
+    std::os::unix::fs::symlink(&cible_du_diff, essai.depot.join(DIFF)).unwrap();
+    std::os::unix::fs::symlink(&cible_de_la_preuve, essai.depot.join(FICHIER_PREUVE)).unwrap();
+    commiter(&essai.depot, &[]);
+    essai.remarques(1, SANS_REMARQUE);
+    let plan = Plan::lire(PLAN_DE_VAGUE.as_bytes()).unwrap();
+    assert_eq!(essai.mener(&plan, None), ExitCode::SUCCESS);
+    // Ce que les liens visent n'a pas bougé.
+    assert_eq!(fs::read_to_string(&cible_du_diff).unwrap(), "intact\n");
+    assert_eq!(fs::read_to_string(&cible_de_la_preuve).unwrap(), "intact\n");
+    // Le relecteur, lui, a vu le diff et la preuve de Kraken, en fichiers ordinaires à la place des liens.
+    let diff = essai.garde("diff-1.txt").expect("le relecteur a vu DIFF.lydite");
+    assert!(diff.contains("diff --git a/sortie/"), "{diff}");
+    let preuve = essai.garde("preuve-1.txt").expect("le relecteur a vu PREUVE.lydite");
+    assert!(preuve.starts_with("Proof command: exit 0\nReplayed green by Lydite on commit: "), "{preuve}");
     let _ = fs::remove_dir_all(&essai.racine);
 }
 

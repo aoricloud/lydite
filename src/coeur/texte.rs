@@ -13,8 +13,7 @@
 //!
 //! // raccourci : `lydite accepter`, qui montre à l'humain son propre profil, n'y passe pas ; ni les messages de git et
 //! // de la forge que impriment `src/conduite/publication.rs` et `src/branchements/github.rs` (dont l'adresse `PR …` et
-//! // la ligne `Measurement: …` du reçu) ; ni la preuve du 7017, qui recopie brute l'erreur de sa correction
-//! // (`src/conduite/relecture.rs`).
+//! // la ligne `Measurement: …` du reçu).
 
 /// Le texte sur une ligne : tout contrôle et toute marque bidirectionnelle y sont écrits.
 pub(crate) fn en_ligne(texte: &str) -> String {
