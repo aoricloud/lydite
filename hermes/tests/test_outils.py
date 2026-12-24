@@ -614,7 +614,7 @@ class Verrou(AvecOutils):
                 montree, _ = self.origine_montree(entete + ligne + "\n" + queue)
                 self.assertEqual(montree, "origin : none (no report line)")
 
-    def test_l_approbation_d_un_plan_sans_ligne_report_dit_qu_il_est_ecrit_a_la_main(self):
+    def test_l_approbation_d_un_plan_sans_ligne_report_le_dit(self):
         ligne, _ = self.origine_montree(PLAN)
         self.assertEqual(ligne, "origin : none (no report line)")
         for texte in (

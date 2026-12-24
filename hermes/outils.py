@@ -124,7 +124,8 @@ PLAN_REFUSE = (
     "Lydite refuses this plan; nothing was started. The refusal gives its code, the rule, what was seen and "
     "the fix. The rule is in English; what was seen (`seen`) and the fix (`fix`) may still be in French. "
     "Unless the plan is still your own draft, show the refusal to the user as written and agree on the change "
-    "with them. Check the plan again before any launch."
+    "with them. Never change the proof yourself, even in your own draft: if it is missing or refused, ask the "
+    "user. Check the plan again before any launch."
 )
 
 # Ce qui accompagne la fin d'un journal : Lydite y écrit aussi ce que ses mains ont dit (`dire`, src/conduite/mener.rs).
@@ -470,7 +471,7 @@ class Outils:
         if len(preuve.strip()) > LIMITE_DE_LA_PREUVE_D_UN_PLAN:
             raise Refus(
                 f"the `preuve :` line of this `plan` is over {LIMITE_DE_LA_PREUVE_D_UN_PLAN} characters, more than the "
-                "approval shows in full: put the command in a script and run that"
+                "approval shows in full: tell the user, who can put the command in a script and give that as the proof"
             )
         return str(chemin), octets
 

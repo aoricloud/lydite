@@ -41,12 +41,12 @@ SCHEMA_LANCER = {
                 "description": (
                     "Absolute path of a plan file (tasks, models, files, and its own `preuve :` line) instead of "
                     "letting Lydite split an issue or objective: one the user gives you (pass its path, do not read "
-                    "it), or one they asked you to write and have read in full. Do not execute it. Give one of "
-                    "`issue`, `objective`, `plan`; no `proof`, no `observe` with it. Before approving, the human is "
-                    "shown the plan's file name, its SHA-256, its number of tasks and its proof line; Lydite runs "
-                    "exactly those bytes. A plan that places files (`place` lines) or carries a `forme :` line is "
-                    "refused before anything starts: it is launched from a shell, with `lydite launch`. A plan's proof "
-                    "holds in 98 characters; a longer one goes in a script."
+                    "it), or one you wrote at their request, once they have read it in full. Do not execute it. Give "
+                    "one of `issue`, `objective`, `plan`; no `proof`, no `observe` with it. Before approving, the "
+                    "human is shown the plan's file name, its SHA-256, its number of tasks and its proof line; Lydite "
+                    "runs exactly those bytes. A plan that places files (`place` lines) or carries a `forme :` line "
+                    "is refused before anything starts: it is launched from a shell, with `lydite launch`. A plan's "
+                    "proof holds in 98 characters; a longer one goes in a script."
                 ),
             },
             "proof": {
