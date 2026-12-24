@@ -11,9 +11,9 @@ use std::sync::{Mutex, PoisonError};
 
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{
-    Base, Evenement, FinVague, IssueVague, LancementLu, LancementVague, Lecture, LigneLue, SceauLu, SceauVague,
-    ligne_d_issue, ligne_de_fin, ligne_de_lancement, ligne_de_note, ligne_de_sceau, lire_octets_avec_lancements,
-    lire_octets_avec_lignes, lot, origine_lue, premier_sceau_rompu,
+    Base, Evenement, FinVague, IssueVague, LancementLu, LancementVague, Lecture, LigneLue, PreuveVague, SceauLu,
+    SceauVague, ligne_d_issue, ligne_de_fin, ligne_de_lancement, ligne_de_note, ligne_de_preuve, ligne_de_sceau,
+    lire_octets_avec_lancements, lire_octets_avec_lignes, lot, origine_lue, premier_sceau_rompu,
 };
 use crate::coeur::profil::{self, Profil, empreinte, integre};
 
@@ -268,6 +268,13 @@ impl Fil {
         self.ecrire(&mut seq, ligne)
     }
 
+    /// Ajoute le `vague.preuve` d'une preuve au bout du fil, comme [`Fil::noter_lancement`].
+    pub(crate) fn noter_preuve(&self, preuve: &PreuveVague) -> io::Result<()> {
+        let mut seq = self.seq.lock().unwrap_or_else(PoisonError::into_inner);
+        let ligne = ligne_de_preuve(&self.seance, *seq + 1, &self.origine, preuve);
+        self.ecrire(&mut seq, ligne)
+    }
+
     /// Scelle le fil pour la vague `vague` : lit le fil tel qu'il est, puis ajoute à son bout le `vague.sceau` de ses
     /// octets et de leur empreinte. D'autres séances peuvent écrire entre la lecture et l'ajout : le sceau couvre ce
     /// qui précède ses `octets`, non ce qui précède sa ligne. Un fil vide ne se scelle pas (`InvalidInput`).
@@ -343,11 +350,12 @@ pub(crate) fn lire_avec_sceaux(kraken: &Path) -> Result<FilScelle, Refus> {
     lire_avec_lancements(kraken).map(|(scelle, _)| scelle)
 }
 
-/// Ce que [`lire_avec_lancements`] rend : ce que [`lire_avec_sceaux`] rend, et les `vague.lancement` et `vague.fin`
-/// lus, dans l'ordre du fil.
+/// Ce que [`lire_avec_lancements`] rend : ce que [`lire_avec_sceaux`] rend, et les `vague.lancement`, `vague.fin` et
+/// `vague.preuve` lus, dans l'ordre du fil.
 pub(crate) type FilAvecLancements = (FilScelle, Vec<LancementLu>);
 
-/// Le fil lu une fois, comme [`lire_avec_sceaux`], avec de plus ses lancements et ses fins, dans l'ordre du fil.
+/// Le fil lu une fois, comme [`lire_avec_sceaux`], avec de plus ses lancements, ses fins et ses preuves, dans l'ordre
+/// du fil.
 pub(crate) fn lire_avec_lancements(kraken: &Path) -> Result<FilAvecLancements, Refus> {
     let chemin = kraken.join(FICHIER);
     // `fs::read` ouvre en partage lecture, écriture et effacement : une note passe pendant la lecture.

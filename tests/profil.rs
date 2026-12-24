@@ -1402,11 +1402,12 @@ fn le_fil_inscrit_le_lancement_et_le_constat_de_chaque_tentative() {
     let genres: Vec<&str> = fil.lines().map(genre).collect();
     let tentative = ["main.bail", "main.debut", "main.lancement", "main.consigne", "main.constat", "main.fin"];
     // Puis le sceau de fin, sans PR à qui le citer, et la fin du lancement. Le lancement de la vague suit l'ouverture.
+    // Seule la seconde tentative, verte, a une preuve rejouée, dont les heures suivent la fin.
     let attendu: Vec<&str> = ["vague.ouverte", "vague.lancement"]
         .into_iter()
         .chain(tentative)
         .chain(tentative)
-        .chain(["main.verdict", "vague.sceau", "vague.fin"])
+        .chain(["vague.preuve", "main.verdict", "vague.sceau", "vague.fin"])
         .collect();
     assert_eq!(genres, attendu, "{fil}");
     // Un lancement par tentative : l'empreinte acceptée, le modèle de la tentative, le mur demandé, et les réglages
@@ -1862,7 +1863,7 @@ fn la_main_d_un_fournisseur_recoit_son_url_et_sa_cle_et_sa_preuve_ne_les_recoit_
         .into_iter()
         .chain(tentative)
         .chain(tentative)
-        .chain(["main.verdict", "vague.sceau", "vague.fin"])
+        .chain(["vague.preuve", "main.verdict", "vague.sceau", "vague.fin"])
         .collect();
     assert_eq!(genres, attendu, "{fil}");
     let fournisseurs = lignes_de(&fil, "main.fournisseur");
