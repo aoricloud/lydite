@@ -849,7 +849,9 @@ printed on stdout, and the exit is 2. As for `lydite status`, a seal does not co
   as the journal keeps it. Its file (`remarques 2`) ends with two mandatory blocks, `rejoue` (what the replayed proof
   shows) and `non rejoue` (what the work claims and nothing replayed here shows: another platform, the network, a path
   no test plays); the pull request body repeats the lines of the second under `Not replayed (from the review):`,
-  ten lines at most, each cut to 200 characters.
+  ten lines at most, each cut to 200 characters. *(not in 0.5.2)* `launch` prints the text of each remark on stderr when
+  it takes the review, except a line that has the shape of a key. The thread keeps that text; of the remarks, the pull
+  request gives only how many there are, and how many were blocking.
 
 ## Develop
 

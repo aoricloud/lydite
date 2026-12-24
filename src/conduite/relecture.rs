@@ -55,7 +55,8 @@
 //! subirait vaut une relecture manquée, c'est le refus 7016, rien ne se pousse, et aucun relecteur ne part ; à la
 //! seconde relecture, la même coupe la laisse de côté (étape 5), sans refus.
 //!
-//! Le texte des remarques n'est jamais publié : il vit au fil, et la correction le reçoit comme objectif, que le corps
+//! Le texte des remarques n'est jamais publié : il vit au fil, stderr le dit à la prise ([`dite`]), et la correction le
+//! reçoit comme objectif, que le corps
 //! de la PR ne reprend pas (`publication::corps` n'en garde que les nombres), à une exception : les lignes du bloc
 //! `non rejoue`, dix au plus et coupées à 200 caractères, sous « Not replayed (from the review): ».
 //! Avant toute correction, une remarque bloquante dont le fichier n'est couvert (`plan::couvre`) par aucune entrée des
@@ -73,12 +74,13 @@ use std::time::Duration;
 
 use crate::branchements::dossier::{Fil, lire};
 use crate::branchements::git::{faire, faire_borne, geste, racines};
+use crate::coeur::cles::forme_de_cle;
 use crate::coeur::erreur::{Code, Refus, nommee, queue};
 use crate::coeur::fil::Evenement;
 use crate::coeur::plan::{Plan, TAILLE_MAX, Tache, couvre};
 use crate::coeur::profil::Profil;
 use crate::coeur::remarques::{FORME, Remarque, lire_fichier};
-use crate::coeur::texte::en_ligne;
+use crate::coeur::texte::{en_ligne, en_lignes};
 use crate::conduite::alarmes;
 use crate::conduite::assemblage::seul_change;
 use crate::conduite::decoupage::retirer_le_bac;
@@ -155,6 +157,29 @@ fn juger(bac: &Path, depart: &str, proteges: &[String]) -> Result<(Vec<Remarque>
     let octets = lire_borne(&chemin).map_err(|e| Refus::from(nommee(e, format!("reading {}", chemin.display()))))?;
     let fichier = lire_fichier(&octets)?.exiger_la_forme_2()?;
     Ok((fichier.remarques, String::from_utf8_lossy(&octets).into_owned()))
+}
+
+/// La remarque `k` du relecteur `main`, telle que stderr la dit : déclarée, car rien ne la prouve, puis son fichier, sa
+/// ligne et son texte. Le texte vient d'une main : chacune de ses lignes suit `  | `, qu'aucune ligne de Lydite ne
+/// porte, et ses caractères de contrôle s'écrivent, la tabulation exceptée. Une ligne qui a la forme d'une clé ne se
+/// montre pas, ni un tel chemin : Lydite le dit à sa place, sans barre.
+// raccourci : rien ne borne le texte (1 Mo au plus, lu), et une ligne plus longue que le terminal s'y replie en colonne
+// 0 ; monter vers les bornes du corps de la PR si un relecteur noie l'écran
+fn dite(main: &str, k: usize, remarque: &Remarque) -> String {
+    let poids = if remarque.bloquante { ", blocking" } else { "" };
+    let ligne = remarque.ligne.map_or_else(String::new, |ligne| format!(":{ligne}"));
+    // U+2028 et U+2029 coupent une ligne chez certains lecteurs sans être des contrôles : ils s'écrivent ici.
+    let sans_coupure = |texte: String| texte.replace('\u{2028}', "\\u{2028}").replace('\u{2029}', "\\u{2029}");
+    let fichier = match forme_de_cle(&remarque.fichier) {
+        Some(forme) => format!("[path not shown: it has the shape of a key, {forme}]"),
+        None => sans_coupure(en_ligne(&remarque.fichier)),
+    };
+    let montree = |ligne: &str| match forme_de_cle(ligne) {
+        Some(forme) => format!("\n  [line not shown: it has the shape of a key, {forme}]"),
+        None => format!("\n  | {}", sans_coupure(en_lignes(ligne))),
+    };
+    let texte: String = remarque.texte.split('\n').map(montree).collect();
+    format!("remark {k} of {main} (declared{poids}) · {fichier}{ligne}{texte}")
 }
 
 /// Le texte de [`FICHIER_PREUVE`] : la commande de preuve de la vague `id` (`preuve`), le commit `tete` où Lydite l'a
@@ -678,9 +703,9 @@ impl Relecture<'_> {
     }
 
     /// Note au fil la relecture `lue` de la tête `tete` : `vague.relecture`, avec le nombre de remarques et leur texte,
-    /// puis son verdict (`vague.verdict` : `tete`, et le profil, l'empreinte et le modèle du lancement du relecteur) ;
-    /// puis le bac du relecteur se retire. Rend la main du relecteur et ses remarques. Une note ratée, ou un fil qui ne
-    /// se relit pas, est le refus 7012, et le bac demeure.
+    /// que stderr dit aussi ([`dite`]), puis son verdict (`vague.verdict` : `tete`, et le profil, l'empreinte et le
+    /// modèle du lancement du relecteur) ; puis le bac du relecteur se retire. Rend la main du relecteur et ses
+    /// remarques. Une note ratée, ou un fil qui ne se relit pas, est le refus 7012, et le bac demeure.
     fn noter_la_relecture(&self, lue: Lue, tete: &str) -> Result<(String, Vec<Remarque>), Refus> {
         let Lue { vague, main, remarques, texte } = lue;
         let (n, bloquantes) = compter(&remarques);
@@ -689,6 +714,9 @@ impl Relecture<'_> {
         if let Err(erreur) = Fil::seance(self.dossier, "humain").noter(&note) {
             let preuve = format!("the review {main} of wave {} is not noted: {erreur}", self.menee.id);
             return Err(Refus::new(Code::FilInjoignable, preuve, SANS_NOTE));
+        }
+        for (k, remarque) in (1..).zip(&remarques) {
+            eprintln!("{}", dite(&main, k, remarque));
         }
         // Le verdict : la tête relue, et le profil, l'empreinte et le modèle du lancement du relecteur.
         let (profil, empreinte, modele) = self.lancement_du_relecteur(&vague_du_relecteur).map_err(|erreur| {
