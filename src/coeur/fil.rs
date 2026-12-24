@@ -276,6 +276,23 @@
 //!   Règle de lecture de ces deux lignes : un seul lancement tient le dossier à la fois, donc la dernière vague du fil
 //!   est la dernière qu'a ouverte le dernier lancement ; si elle porte un `vague.lancement` et aucun `vague.fin`, ce
 //!   lancement n'est pas sorti. Un fil d'avant, sans ces lignes, se lit comme avant.
+//! - `vague.preuve {vague, sorte, main, tentative, debut, fin}` : Kraken a joué une preuve de la vague de `debut` à
+//!   `fin`, jamais avant lui, deux instants écrits et lus comme `instant` : l'heure de la machine juste avant le rejeu,
+//!   et cette heure plus le temps qu'il a pris, qui comprend la préparation du mur et, d'une preuve tuée du dehors, ses
+//!   deux jeux. Une ligne par preuve, verte ou rouge, une fois finie ; n'en ont pas celle qui n'a pas pu partir, ni
+//!   celle que Kraken n'a pas pu noter (lancement tué, vague pas ouverte ou arrêtée, main qui panique, note ratée). Sa
+//!   place ne dit pas quand la preuve a joué : celle de la base se note juste avant le `vague.lancement`, une autre
+//!   après ce qui dit son issue : la fin de la tentative (`main.fin` et son `main.rouge`, ou `main.perimee`), le
+//!   `vague.fusion` ou le `vague.refus`. Celle de la base, ratée, empêche la vague de s'ouvrir, comme toute note de
+//!   l'ouverture ; une autre, ratée, se dit sur la sortie d'erreur et n'arrête rien, car elle ne prouve rien. Une note
+//!   de Kraken, sans `foi`. Type neuf, il ne change pas `v`. Le rejeu n'en retient rien ; `lydite status --json` la
+//!   dit. `sorte` dit laquelle, et un nombre qu'elle n'a pas vaut `null` :
+//!   - `base`, sans `main` ni `tentative` : la preuve de la vague sur sa base, avant toute main ; celle qu'un découpage
+//!     joue avant son découpeur est dans la vague du découpeur. Une base rouge n'ouvre pas de vague (6022) ;
+//!   - `tache` : la preuve d'une tâche, ou le `verifier` de copies, dans le bac de la main, à cette tentative ;
+//!   - `rouge_dabord` : la même, sur le départ de ce bac plus les seuls fichiers du test de la tâche ;
+//!   - `fusion`, sans `tentative` : la preuve de la vague sur la fusion du travail de la main, avant que sa branche
+//!     avance.
 //!
 //! Au rejeu d'une vague à plan, `lydite etat` ne garde que ce qu'il dit, le reste vit au fil :
 //!
@@ -388,7 +405,7 @@ use std::path::Path;
 use std::process;
 use std::str;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::coeur::constats;
 use crate::coeur::empreinte::{hex, sha256};
@@ -716,11 +733,71 @@ impl FinVague {
     }
 }
 
-/// Une ligne `vague.lancement` ou `vague.fin` lue, dans l'ordre du fil.
+/// Les heures d'un rejeu de la preuve, écrites comme `instant`, à la milliseconde : la fin n'est jamais avant le début.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Heures {
+    pub(crate) debut: String,
+    pub(crate) fin: String,
+}
+
+impl Heures {
+    /// Les heures de ce qui a commencé à cette milliseconde de l'époque Unix et a pris `duree`, mesurée à part : une
+    /// horloge de la machine réglée entre-temps ne change ni la durée, ni l'ordre des deux.
+    pub(crate) fn de(debut: u128, duree: Duration) -> Heures {
+        Heures { debut: instant(debut), fin: instant(debut + duree.as_millis()) }
+    }
+}
+
+/// La preuve qu'un `vague.preuve` date : sur la base, dans le bac d'une tentative, sur le départ de ce bac plus les
+/// seuls fichiers du test, ou après la fusion du travail d'une main.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Jouee {
+    Base,
+    Tache { main: usize, tentative: usize },
+    RougeDAbord { main: usize, tentative: usize },
+    Fusion { main: usize },
+}
+
+/// `vague.preuve` : Kraken a joué cette preuve de la vague `vague`, à ces heures. Un événement plat comme
+/// [`LancementVague`], hors de l'énumération d'[`Evenement`] : ce que le rejeu, le reçu et l'attente tirent des notes
+/// ne change pas.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PreuveVague {
+    pub(crate) vague: String,
+    pub(crate) jouee: Jouee,
+    pub(crate) heures: Heures,
+}
+
+impl PreuveVague {
+    /// Son nom, le `type` de sa ligne.
+    const GENRE: &'static str = "vague.preuve";
+
+    /// Les champs de son corps, dans l'ordre de l'en-tête.
+    fn champs(&self) -> Vec<(&'static str, Valeur)> {
+        let (sorte, main, tentative) = match self.jouee {
+            Jouee::Base => ("base", None, None),
+            Jouee::Tache { main, tentative } => ("tache", Some(main), Some(tentative)),
+            Jouee::RougeDAbord { main, tentative } => ("rouge_dabord", Some(main), Some(tentative)),
+            Jouee::Fusion { main } => ("fusion", Some(main), None),
+        };
+        let ou_nul = |nombre: Option<usize>| nombre.map_or(Valeur::Nul, |n| Valeur::Entier(n as u64));
+        vec![
+            ("vague", Valeur::Texte(self.vague.clone())),
+            ("sorte", Valeur::Texte(sorte.into())),
+            ("main", ou_nul(main)),
+            ("tentative", ou_nul(tentative)),
+            ("debut", Valeur::Texte(self.heures.debut.clone())),
+            ("fin", Valeur::Texte(self.heures.fin.clone())),
+        ]
+    }
+}
+
+/// Une ligne `vague.lancement`, `vague.fin` ou `vague.preuve` lue, dans l'ordre du fil.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum LancementLu {
     Ouvert(LancementVague),
     Sorti(FinVague),
+    Preuve(PreuveVague),
 }
 
 /// Un sceau lu, avec l'octet où sa ligne commence.
@@ -736,14 +813,15 @@ pub(crate) fn premier_sceau_rompu<'a>(fil: &[u8], sceaux: &'a [SceauLu]) -> Opti
     sceaux.iter().find(|lu| !lu.sceau.tient(lu.debut, fil)).map(|lu| &lu.sceau)
 }
 
-/// Ce qu'une ligne d'un type connu donne : une note d'[`Evenement`], l'issue d'une vague, son sceau, ou le lancement
-/// qui l'ouvre ou sa fin.
+/// Ce qu'une ligne d'un type connu donne : une note d'[`Evenement`], l'issue d'une vague, son sceau, le lancement qui
+/// l'ouvre ou sa fin, ou les heures d'une de ses preuves.
 enum Lue {
     Note(Box<Note>),
     Issue(IssueVague),
     Sceau(SceauVague),
     Lancement(LancementVague),
     Fin(FinVague),
+    Preuve(PreuveVague),
 }
 
 /// Comment une tentative finit.
@@ -903,6 +981,11 @@ pub(crate) fn ligne_de_fin(seance: &str, seq: u64, origine: &str, fin: &FinVague
     ligne(seance, seq, origine.into(), FinVague::GENRE, fin.champs())
 }
 
+/// La ligne du `vague.preuve` d'une preuve, comme [`ligne_d_issue`] : à l'origine de la séance.
+pub(crate) fn ligne_de_preuve(seance: &str, seq: u64, origine: &str, preuve: &PreuveVague) -> String {
+    ligne(seance, seq, origine.into(), PreuveVague::GENRE, preuve.champs())
+}
+
 /// Une ligne, son enveloppe puis son corps.
 fn ligne(seance: &str, seq: u64, origine: String, genre: &str, corps: Vec<(&'static str, Valeur)>) -> String {
     debug_assert!(origine_lue(&origine), "une origine que le fil lit : {origine}");
@@ -931,8 +1014,8 @@ pub(crate) fn lire_octets(chemin: &Path, octets: &[u8]) -> Result<Lu, Refus> {
     lire_octets_avec_lignes(chemin, octets).map(|(lu, _)| lu)
 }
 
-/// Ce que `lire_octets` rend, et de plus les `vague.lancement` et `vague.fin` lus, dans l'ordre du fil : la dernière
-/// vague du fil, si elle porte un lancement et aucune fin, n'est pas sortie.
+/// Ce que `lire_octets` rend, et de plus les `vague.lancement`, `vague.fin` et `vague.preuve` lus, dans l'ordre du
+/// fil : la dernière vague du fil, si elle porte un lancement et aucune fin, n'est pas sortie.
 pub(crate) fn lire_octets_avec_lancements(chemin: &Path, octets: &[u8]) -> Result<(Lu, Vec<LancementLu>), Refus> {
     passer(chemin, octets).map(|(lu, _, lancements)| (lu, lancements))
 }
@@ -979,14 +1062,14 @@ impl LigneLue {
     }
 }
 
-/// Ce que `lire_octets` rend, et de plus une [`LigneLue`] par note, issue, sceau, lancement ou fin lu, dans l'ordre
-/// du fil.
+/// Ce que `lire_octets` rend, et de plus une [`LigneLue`] par note, issue, sceau, lancement, fin ou preuve lu, dans
+/// l'ordre du fil.
 pub(crate) fn lire_octets_avec_lignes(chemin: &Path, octets: &[u8]) -> Result<(Lu, Vec<LigneLue>), Refus> {
     passer(chemin, octets).map(|(lu, lignes, _)| (lu, lignes))
 }
 
 /// Ce que rend l'unique passage sur les octets du fil : ce que rend `lire_octets`, une [`LigneLue`] par ligne lue, et
-/// les lancements et fins lus. Les lectures publiques en prennent chacune leur part.
+/// les lancements, fins et preuves lus. Les lectures publiques en prennent chacune leur part.
 type Passage = (Lu, Vec<LigneLue>, Vec<LancementLu>);
 
 /// Le passage unique sur les octets du fil, que toutes les lectures publiques partagent.
@@ -1067,6 +1150,7 @@ fn passer(chemin: &Path, octets: &[u8]) -> Result<Passage, Refus> {
                     Lue::Sceau(sceau) => sceaux.push(SceauLu { sceau, debut: ici }),
                     Lue::Lancement(lancement) => lancements.push(LancementLu::Ouvert(lancement)),
                     Lue::Fin(fin) => lancements.push(LancementLu::Sorti(fin)),
+                    Lue::Preuve(preuve) => lancements.push(LancementLu::Preuve(preuve)),
                 }
             }
             Ok(None) => {} // un type d'une autre pièce, ignoré au rejeu
@@ -1527,6 +1611,31 @@ fn note(objet: &BTreeMap<String, Option<Valeur>>) -> Result<Option<Lue>, String>
             let fin = FinVague { vague: texte("vague")?.into(), code };
             en_trop(&fin.champs())?;
             return Ok(Some(Lue::Fin(fin)));
+        }
+        PreuveVague::GENRE => {
+            let nombre_ou_nul =
+                |cle: &str| if matches!(valeur(cle), Some(Valeur::Nul)) { Ok(None) } else { nombre(cle).map(Some) };
+            let sorte = texte("sorte")?;
+            let jouee = match (sorte, nombre_ou_nul("main")?, nombre_ou_nul("tentative")?) {
+                ("base", None, None) => Jouee::Base,
+                ("tache", Some(main), Some(tentative)) => Jouee::Tache { main, tentative },
+                ("rouge_dabord", Some(main), Some(tentative)) => Jouee::RougeDAbord { main, tentative },
+                ("fusion", Some(main), None) => Jouee::Fusion { main },
+                _ => {
+                    return Err(format!(
+                        "« sorte » vaut {sorte:?}, hors de son domaine : base, sans « main » ni « tentative », tache \
+                         ou rouge_dabord, avec les deux, ou fusion, avec « main » seul"
+                    ));
+                }
+            };
+            let heure = |cle: &str| instant_ecrit(cle).map(a_la_milliseconde);
+            let heures = Heures { debut: heure("debut")?, fin: heure("fin")? };
+            if heures.fin < heures.debut {
+                return Err(format!("« fin » vaut {:?}, avant « debut » : {:?}", heures.fin, heures.debut));
+            }
+            let preuve = PreuveVague { vague: texte("vague")?.into(), jouee, heures };
+            en_trop(&preuve.champs())?;
+            return Ok(Some(Lue::Preuve(preuve)));
         }
         SceauVague::GENRE => {
             let empreinte = texte("empreinte")?;
