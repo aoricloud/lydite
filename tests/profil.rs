@@ -759,7 +759,8 @@ impl Essai {
         let deny: Vec<String> = deny.iter().map(|regle| regle.replace("@BAC@", &bac)).collect();
         format!(
             concat!(
-                r#"{{"sandbox":{{"enabled":true,"failIfUnavailable":{exige},"allowUnsandboxedCommands":false,"#,
+                r#"{{"sandbox":{{"enabled":true,"failIfUnavailable":{exige},"autoAllowBashIfSandboxed":true,"#,
+                r#""allowUnsandboxedCommands":false,"#,
                 r#"{exclues}"filesystem":{{"denyRead":{fermes},"allowRead":{lus}}},"#,
                 r#""network":{{"allowedDomains":{domaines},"strictAllowlist":true}},"#,
                 r#""credentials":{{"envVars":[{{"name":"ANTHROPIC_API_KEY","mode":"deny"}},"#,

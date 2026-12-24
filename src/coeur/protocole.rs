@@ -100,11 +100,15 @@ const DOSSIERS: &str = "permissions.additionalDirectories";
 const FERMANT: &str = "sandbox.filesystem.denyRead";
 
 /// Les clés `sandbox.*` que le JSON de `--settings` écrit sans que `get_settings` les compare, chacune avec sa raison.
-/// Aucune aujourd'hui : toutes sont jugées, par [`MUR`], [`VARIABLES`], [`OUVRANT`] ou [`FERMANT`] (les autres feuilles
-/// de l'effectif, par [`PASSANTES`] et [`feuilles_non_jugees`]). Un test lit les clés du JSON du profil et exige que
-/// chacune soit jugée ou nommée ici.
+/// Les autres sont jugées, par [`MUR`], [`VARIABLES`], [`OUVRANT`] ou [`FERMANT`] (les autres feuilles de l'effectif,
+/// par [`PASSANTES`] et [`feuilles_non_jugees`]). Un test lit les clés du JSON du profil et exige que chacune soit
+/// jugée ou nommée ici.
 #[cfg(test)]
-const NON_JUGEES: [(&str, &str); 0] = [];
+const NON_JUGEES: [(&str, &str); 1] = [(
+    "sandbox.autoAllowBashIfSandboxed",
+    "elle s'écrit sans s'exiger : elle ne garde rien, là où une organisation l'éteint une main est bridée, le mur \
+     n'est pas ouvert, et une main bridée finit parfois quand même",
+)];
 
 /// Le mode de permission que Kraken passe à la main (`--permission-mode`) et que son ouverture doit dire.
 pub(crate) const MODE_DES_EDITIONS: &str = "acceptEdits";
