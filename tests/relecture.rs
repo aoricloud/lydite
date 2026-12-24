@@ -285,6 +285,12 @@ fn sans_remarque() -> String {
     texte(&["remarques 2", "", "rejoue", "    Vert.", "", "non rejoue", "    Rien."])
 }
 
+/// Une seule remarque, non bloquante : celle d'un second relecteur, qui laisse la tête de la correction partir.
+fn une_remarque_simple() -> String {
+    let remarque = ["remarque 1", "fichier : sortie/correction.txt", "bloquante : non", "    Un mot de trop.", ""];
+    sans_remarque().replacen("\nrejoue\n", &format!("\n{}rejoue\n", texte(&remarque)), 1)
+}
+
 /// La valeur du `PATH` que la fausse claude a gardée : la ligne `PATH=<valeur>`, le nom en toute casse.
 fn path_garde(fichier: &Path) -> String {
     let octets = fs::read(fichier).unwrap_or_else(|e| panic!("{} : {e}", fichier.display()));
@@ -770,7 +776,7 @@ fn le_travail_critique_se_relit_et_sa_correction_s_assemble() {
     let essai = Essai::nouveau("relue", Some("claude-opus-5-5"));
     essai.remarques(1, &remarques_justes());
     // Le second relecteur, qui relit la tête de la correction, est le second lancement de relecteur : rien de bloquant.
-    essai.remarques(2, &sans_remarque());
+    essai.remarques(2, &une_remarque_simple());
     let sortie = essai.lancer();
     assert_eq!(sortie.status.code(), Some(0), "{}", dit(&sortie));
     let fil = essai.fil();
@@ -789,7 +795,16 @@ fn le_travail_critique_se_relit_et_sa_correction_s_assemble() {
     };
     assert!(erreur.contains(&format!("relecture prise : main-{r}-1 · 2 remarques, dont 1 bloquantes\n")), "{erreur}");
     assert!(erreur.contains(&format!("correction assemblée : main-{c}-1 · la vague finit à {t2}\n")), "{erreur}");
-    assert!(erreur.contains(&format!("second review taken: main-{s}-1 · 0 remarks, none blocking\n")), "{erreur}");
+    assert!(erreur.contains(&format!("second review taken: main-{s}-1 · 1 remarks, none blocking\n")), "{erreur}");
+    // Le texte de chaque remarque, que l'humain lit là sans ouvrir le fil : déclarée, et bloquante si elle l'est ; les
+    // deux relectures le disent.
+    let dites = format!(
+        "remark 1 of main-{r}-1 (declared, blocking) · sortie/a.txt:3\n  | Le test ne peut pas echouer.\n  | Ajouter \
+         une assertion.\nremark 2 of main-{r}-1 (declared) · sortie/a.txt\n  | Un nom peu clair.\n"
+    );
+    assert!(erreur.contains(&dites), "{erreur}");
+    let seconde = format!("remark 1 of main-{s}-1 (declared) · sortie/correction.txt\n  | Un mot de trop.\n");
+    assert!(erreur.contains(&seconde), "{erreur}");
     // Les deux relectures sont au fil, avec le texte de chaque relecteur ; la correction est liée à la vague relue.
     let notees = lignes_de(&fil, "vague.relecture");
     let [notee, seconde] = &notees[..] else { panic!("{fil}") };
@@ -798,7 +813,7 @@ fn le_travail_critique_se_relit_et_sa_correction_s_assemble() {
         "{notee}"
     );
     assert!(
-        seconde.contains(&format!(r#""vague":"{s}","relue":"{v}","n":0,"bloquantes":0,"remarques":"remarques 2"#)),
+        seconde.contains(&format!(r#""vague":"{s}","relue":"{v}","n":1,"bloquantes":0,"remarques":"remarques 2"#)),
         "{seconde}"
     );
     let verdicts = lignes_de(&fil, "vague.verdict");
@@ -848,7 +863,7 @@ fn le_travail_critique_se_relit_et_sa_correction_s_assemble() {
     let etat = essai.etat();
     let montre = String::from_utf8_lossy(&etat.stdout);
     assert_eq!(etat.status.code(), Some(0), "{montre}");
-    assert!(montre.contains("Review: 2 remarks, 1 blocking. Second review: 0 remarks, 0 blocking\n"), "{montre}");
+    assert!(montre.contains("Review: 2 remarks, 1 blocking. Second review: 1 remarks, 0 blocking\n"), "{montre}");
     assert!(montre.contains(&format!("Correction: main-{c}-1 correction : assembled")), "{montre}");
     let _ = fs::remove_dir_all(&essai.racine);
 }

@@ -465,6 +465,28 @@ fn remarques_justes() -> String {
 const SANS_REMARQUE: &str = "remarques 2\n\nrejoue\n    La preuve de la vague est verte.\n\nnon rejoue\n    Rien.\n";
 
 #[test]
+fn une_remarque_se_dit_declaree_derriere_sa_barre_sans_controle_ni_cle() {
+    let remarque = |fichier: &str, ligne, bloquante, texte: &str| Remarque {
+        fichier: fichier.into(),
+        ligne,
+        bloquante,
+        texte: texte.into(),
+    };
+    let bloquante = remarque("src/a.rs", Some(12), true, "Faux.\n\n  Corriger\u{1b}[2J.");
+    assert_eq!(
+        dite("main-7-1", 1, &bloquante),
+        "remark 1 of main-7-1 (declared, blocking) · src/a.rs:12\n  | Faux.\n  | \n  |   Corriger\\u{1b}[2J."
+    );
+    let simple = remarque("a\u{202e}b.md", None, false, "Un mot.");
+    assert_eq!(dite("main-7-1", 2, &simple), "remark 2 of main-7-1 (declared) · a\\u{202e}b.md\n  | Un mot.");
+    // Une ligne en forme de clé ne se montre pas ; elle s'assemble ici, pour qu'aucune ne soit écrite dans le dépôt.
+    let cle = ["ghp", &"a".repeat(36)].join("_");
+    let montree = dite("main-7-1", 3, &remarque("a.rs", None, true, &format!("Une clé :\nlet jeton = \"{cle}\";")));
+    assert!(!montree.contains(&cle), "{montree}");
+    assert!(montree.contains("\n  | Une clé :\n  | [line not shown: it has the shape of a key, "), "{montree}");
+}
+
+#[test]
 fn le_juge_laisse_passer_une_butee_a_un_chemin_protege_du_profil_absent_du_depart() {
     let racine = racine("relecture-juge-butee");
     let (depot, kraken) = (depot(&racine), racine.join("lydite"));
