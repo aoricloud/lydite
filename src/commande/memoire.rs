@@ -75,8 +75,8 @@ pub(crate) fn rappel_ecrivant(
 }
 
 /// Écrit `octets` sur `sortie` d'un seul bloc, jamais par `println!`. Un tube fermé
-/// par son lecteur (`lydite memory | head`) n'est ni une panique ni un refus : la commande finit en silence, en 0.
-/// Toute autre écriture ratée est le refus 6006.
+/// par son lecteur (`lydite memory | head`) n'est ni une panique ni un refus : la fonction rend `SUCCESS` en silence
+/// (`doctor` rend ensuite son propre code). Toute autre écriture ratée est le refus 6006.
 pub(super) fn ecrire_d_un_bloc(sortie: &mut dyn Write, octets: &[u8]) -> Result<ExitCode, Refus> {
     match sortie.write_all(octets).and_then(|()| sortie.flush()) {
         Ok(()) => Ok(ExitCode::SUCCESS),

@@ -1,6 +1,7 @@
 //! La sortie d'une commande dont c'est tout le rendu (`lydite plan`, `lydite profile`…), quand elle ne s'écrit pas : un
 //! tube que plus personne ne lit (`| head`) n'est pas une faute, et la commande rend le code qu'elle rend lue ; toute
-//! autre écriture ratée est le refus 6006. Une vague entière que plus personne ne lit s'essaie dans `relecture.rs`.
+//! autre écriture ratée est le refus 6006 (`status` et `wait` en texte la taisent). Une vague entière que plus personne
+//! ne lit s'essaie dans `relecture.rs`, et `launch --split --dry-run` dans `decoupage.rs`.
 //! `kraken` tourne sur un dossier jetable, avec un `claude`, un `gh` et un `srt` qui n'existent pas.
 
 use std::fs;
@@ -71,6 +72,19 @@ fn une_commande_que_plus_personne_ne_lit_rend_le_code_qu_elle_rend_lue() {
         let non_lue = kraken(&racine, &args).stdout(Stdio::from(ecrivain)).output().unwrap();
         assert_eq!(non_lue.status.code(), Some(code), "{args:?} : {}", dit(&non_lue));
     }
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn un_refus_que_personne_ne_lit_sort_encore_en_2() {
+    let racine = racine("refus");
+    let args = ["profile".to_string(), "absent".to_string()];
+    let lue = kraken(&racine, &args).output().unwrap();
+    assert!(lue.status.code() == Some(2) && !lue.stderr.is_empty(), "{}", dit(&lue));
+    let (lecteur, ecrivain) = std::io::pipe().unwrap();
+    drop(lecteur);
+    let non_lue = kraken(&racine, &args).stderr(Stdio::from(ecrivain)).output().unwrap();
+    assert_eq!(non_lue.status.code(), Some(2), "{}", dit(&non_lue));
     let _ = fs::remove_dir_all(&racine);
 }
 

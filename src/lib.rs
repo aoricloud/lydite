@@ -3,9 +3,9 @@
 
 // Les `println!` et `eprintln!` de Kraken. Ceux de la bibliothèque standard paniquent quand plus personne ne lit la
 // sortie (`| head`) : une vague déjà payée s'arrêterait avant sa relecture, son sceau et sa PR. Ici la ligne se perd et
-// le reste se fait ; le fil et le code de sortie disent encore comment la vague finit. Une commande dont la sortie est
-// tout le rendu l'écrit par `commande::ecrire`, qui dit une écriture ratée. Sous `cfg(test)`, ceux de la bibliothèque
-// standard restent, que `cargo test` capture.
+// le reste se fait ; le fil et le code de sortie disent encore comment la vague finit. `plan`, `profile`, `accept`,
+// `doctor`, `findings`, `skill`, `--help` et `--version` écrivent leur rendu par `commande::ecrire`, qui dit une
+// écriture ratée. Sous `cfg(test)`, ceux de la bibliothèque standard restent, que `cargo test` capture.
 // raccourci : une ligne de `lancer` ratée pour une autre cause (un disque plein) se perd aussi sans un mot ; monter
 // vers un mot sur la sortie d'erreur si un programme lit ces lignes
 #[cfg(not(test))]

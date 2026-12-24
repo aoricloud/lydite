@@ -280,9 +280,10 @@ pub(crate) fn mener_sur(
 /// lit ensuite ce qu'il lui faut et la base est la tête distante, sinon le `HEAD` du dépôt visé ; puis le découpage
 /// (`decoupage::decouper`, ou `decoupage::decouper_issue`), qui éprouve la base (6022) avant son découpeur. Dehors, la
 /// ligne de sa main va sur stderr, aucune vague ne part, et le code est 1. Pris, le découpage se dit sur stderr ; avec
-/// `--observer`, le plan va sur stdout, et le code est 0, sans vague ; sinon la vague du plan part de la même base,
-/// liée à son découpage (et à son issue, `vague.issue`), et `mener_sur` la mène comme celle d'un `--plan`, avec `--pr`
-/// jusqu'à sa PR, dont le corps ferme l'issue (`Closes #<n>`).
+/// `--observer`, le plan va sur stdout, et le code est 0 (2 s'il ne s'écrit pas pour une autre cause qu'un tube fermé),
+/// sans vague ; sinon la vague du plan part de la même base, liée à son découpage (et à son issue, `vague.issue`), et
+/// `mener_sur` la mène comme celle d'un `--plan`, avec `--pr` jusqu'à sa PR, dont le corps ferme l'issue
+/// (`Closes #<n>`).
 pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Refus> {
     let issue = match o.issue {
         Some(numero) => Some(lire_l_issue(lieu, &o.profil, numero)?),
