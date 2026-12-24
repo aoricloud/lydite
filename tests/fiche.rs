@@ -123,8 +123,9 @@ fn un_plan_ecrit_a_la_main_laisse_la_fiche_de_chaque_tache_avant_tout_depart() {
     assert_eq!(sortie.status.code(), Some(1), "les tâches, sans claude, sont classées : {erreur}");
     let lignes = fil(&racine);
 
-    // L'ouverture, dans l'ordre : chaque tâche est suivie de sa fiche, et rien ne part avant la dernière.
-    let ouverture: Vec<&str> = lignes.iter().map(|ligne| genre(ligne)).take(9).collect();
+    // L'ouverture, dans l'ordre : chaque tâche est suivie de sa fiche, et rien ne part avant la dernière. Les heures de
+    // la preuve de la base, jouée avant la vague, précèdent son lancement.
+    let ouverture: Vec<&str> = lignes.iter().map(|ligne| genre(ligne)).take(10).collect();
     let attendue = [
         "vague.ouverte",
         "vague.assemblage",
@@ -134,6 +135,7 @@ fn un_plan_ecrit_a_la_main_laisse_la_fiche_de_chaque_tache_avant_tout_depart() {
         "vague.fiche",
         "vague.tache",
         "vague.fiche",
+        "vague.preuve",
         "vague.lancement",
     ];
     assert_eq!(ouverture, attendue, "{lignes:#?}");
