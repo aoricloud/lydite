@@ -45,8 +45,8 @@ Without the Hermes plugin, the tools below are commands: `lydite_lancer` is `lyd
    then says the last wave. Started before a launch has taken the folder, it gives up after 60 seconds if no launch has
    taken it and no note has come (exit 2). `lydite status` is no end signal: it exits 0 when there is no wave yet.
 7. Your environment goes to the hands, their commands and the proof, but for the `CLAUDE*` variables (not
-   `CLAUDE_CONFIG_DIR`), GitHub tokens, SSH agent variables and git's repository variables. Tell the user if your shell
-   holds a key for another service.
+   `CLAUDE_CONFIG_DIR`), GitHub tokens, SSH agent variables, git's repository variables, cargo's registry tokens and the
+   variables that move cargo's build folder. Tell the user if your shell holds a key for another service.
 
 ## Lessons
 
