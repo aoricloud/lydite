@@ -7,6 +7,7 @@ use std::fs;
 use std::thread;
 
 mod fiche;
+mod preuve;
 
 /// Pose ces lignes, chacune finie par `\n`, en fil du dossier.
 fn poser(dir: &Path, lignes: &[&str]) {
@@ -3758,9 +3759,11 @@ fn l_en_tete_dit_les_types_que_l_aller_retour_ne_porte_pas() {
     fil.noter_lancement(&LancementVague { vague: "v".into(), version: "0.4.0".into(), plan: None }).unwrap();
     fil.sceller("v").unwrap();
     fil.noter_fin(&FinVague { vague: "v".into(), code: 0 }).unwrap();
+    let heures = Heures::de(0, Duration::ZERO);
+    fil.noter_preuve(&PreuveVague { vague: "v".into(), jouee: Jouee::Base, heures }).unwrap();
     let en_tete: String = include_str!("../fil.rs").lines().map_while(|ligne| ligne.strip_prefix("//!")).collect();
     let ecrit = fs::read_to_string(dir.join(FICHIER)).unwrap();
-    assert_eq!(ecrit.lines().count(), 5, "{ecrit}");
+    assert_eq!(ecrit.lines().count(), 6, "{ecrit}");
     for ligne in ecrit.lines() {
         // Aucune de ces valeurs ne porte de virgule : le corps se coupe champ par champ.
         let (_, corps) = ligne.split_once(r#""type":""#).unwrap();
