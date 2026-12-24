@@ -691,7 +691,7 @@ fn une_cle_ajoutee_puis_retiree_se_nomme_dans_l_historique_pousse_8005() {
 }
 
 #[test]
-fn chacune_des_six_formes_de_cle_se_nomme_8005() {
+fn chaque_forme_de_cle_se_nomme_8005() {
     let lieu = lieu("forge-cle-formes");
     let base = lieu.base();
     let pem = format!("{PEM_DEBUT}RSA {PEM_FIN}");
@@ -702,6 +702,7 @@ fn chacune_des_six_formes_de_cle_se_nomme_8005() {
         (format!("{}{}", "github_pat_", "d".repeat(36)), "GitHub token"),
         (format!("{}{}", "AKIA", "B".repeat(16)), "AWS access key ID"),
         (format!("{}{}", "K00", "e".repeat(24)), "Backblaze key"),
+        (format!("{}{}", "cio", "f".repeat(32)), "crates.io token"),
         (pem, "PEM private key"),
     ];
     for (cle, forme) in formes {

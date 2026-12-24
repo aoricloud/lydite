@@ -379,6 +379,10 @@ fn backblaze(corps: usize) -> String {
     format!("K00{}", "a".repeat(corps))
 }
 
+fn crates_io(corps: usize) -> String {
+    format!("cio{}", "a".repeat(corps))
+}
+
 fn pem(genre: &str) -> String {
     format!("{ENTETE_DEBUT}{genre}{ENTETE_FIN}")
 }
@@ -427,6 +431,9 @@ fn chaque_forme_de_cle_rend_son_point_et_son_nom() {
         (format!("{}_x", aws("AKIA", 16)), "AWS access key ID"),
         (backblaze(20), "Backblaze key"),
         (format!("K00{}", "a/+b".repeat(5)), "Backblaze key"),
+        (crates_io(32), "crates.io token"),
+        (crates_io(48), "crates.io token"),
+        (format!("token = \"{}\"", crates_io(32)), "crates.io token"),
         (pem("RSA "), "PEM private key"),
         (pem("OPENSSH "), "PEM private key"),
         (pem("ENCRYPTED "), "PEM private key"),
@@ -451,6 +458,9 @@ fn une_forme_trop_courte_ou_incomplete_ne_rend_rien() {
         format!("{}z", aws("AKIA", 16)),
         backblaze(19),
         format!("K00{}-", "a".repeat(19)),
+        crates_io(31),
+        format!("{}_", crates_io(31)),
+        format!("CIO{}", "a".repeat(32)),
         format!("mask-{}", "a".repeat(32)),
         format!("x{}", aws("AKIA", 16)),
         ENTETE_DEBUT.to_string(),
@@ -505,6 +515,7 @@ fn la_frontiere_et_la_casse_d_une_forme() {
         format!("ax{cle_a}"),
         format!("_{cle_a}"),
         format!("9{}", backblaze(20)),
+        format!("so{}", crates_io(32)),
     ] {
         assert_eq!(points_de_la_ligne(&ligne), Vec::<String>::new(), "{ligne}");
     }
