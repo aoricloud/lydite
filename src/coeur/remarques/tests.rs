@@ -252,7 +252,7 @@ fn une_premiere_ligne_remarques_et_des_chiffres_autres_que_1_et_2_dit_que_le_chi
         assert!(refus.preuve.contains(&format!("line 1 « {premiere} » : the first line")), "{refus}");
         assert!(refus.correction.contains(RAPPEL), "{refus}");
         assert!(refus.correction.contains(ECRIS_2), "{refus}");
-        assert!(refus.correction.contains("Write `remarques 2` alone on the first line (or `remarques 1`)"), "{refus}");
+        assert!(refus.correction.contains("Write `remarques 2` alone on the first line"), "{refus}");
     }
     // Toute autre première ligne garde son refus d'avant, sans le rappel.
     for premiere in ["remarques deux", "remarques", "remarques ", "remarques 2a", "remarques -1", "Remarques 3"] {
@@ -260,8 +260,7 @@ fn une_premiere_ligne_remarques_et_des_chiffres_autres_que_1_et_2_dit_que_le_chi
         assert!(!refus.correction.contains(RAPPEL), "{premiere:?} : {refus}");
         assert_eq!(
             refus.correction,
-            "Write `remarques 2` alone on the first line (or `remarques 1`): Lydite reads only these forms, before \
-             anything else.",
+            "Write `remarques 2` alone on the first line: Lydite reads the first line before anything else.",
             "{premiere:?}"
         );
     }
@@ -423,4 +422,23 @@ fn la_ligne_fautive_est_citee_sans_piege_ni_demesure() {
     let refus = refuse(format!("remarques 1\n\u{1b}[2J{}\n", "x".repeat(500)));
     assert!(refus.preuve.contains("\\u{1b}[2J"), "{refus}");
     assert!(!refus.preuve.contains('\u{1b}') && refus.preuve.contains('…') && refus.preuve.len() < 400, "{refus}");
+}
+
+#[test]
+fn aucune_correction_ne_propose_remarques_1_au_relecteur() {
+    // Lydite refuse la forme 1 au relecteur : ses corrections disent `remarques 2` seul.
+    let proposition = "or `remarques 1`";
+    assert!(!A_ECRIRE.contains(proposition), "{A_ECRIRE}");
+    assert!(A_ECRIRE.contains("starts with `remarques 2`"), "{A_ECRIRE}");
+    let mut corrections = vec![lire_fichier(b"remarques 1\n").unwrap().exiger_la_forme_2().unwrap_err().correction];
+    for brut in ["", "remarques 0\n", "remarques deux\n", "remarques 2\nremarque 1\n", "remarques 2\nrejoue\n"] {
+        corrections.push(refuse(brut).correction);
+    }
+    corrections.push(refuse("remarques 1\nrejoue\n    a\n").correction);
+    for correction in corrections {
+        assert!(!correction.contains(proposition), "{correction}");
+        assert!(correction.contains("`remarques 2`"), "{correction}");
+    }
+    // Le même fichier, lu en forme 1, passe encore à la lecture.
+    assert_eq!(lire_remarques(b"remarques 1\n"), Ok(Vec::new()));
 }
