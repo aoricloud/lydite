@@ -641,7 +641,7 @@ The optional `efforts_permis` key lists, separated by commas, the efforts a plan
 The optional `mesure` key is made for a measurement bench; nothing refuses it in a real wave. It lists one or two settings, `sans-lecture` and `sans-a1`, to measure the effect of a lesson: `sans-lecture` keeps the lessons block in the system prompt but drops the reading instruction; `sans-a1` drops the two fixed sentences (honesty and perimeter) from a task hand's instruction, and keeps its list of files and everything else. Any other value is refused like any unknown profile value. The thread notes the active settings in `main.consigne.mesure`, and the receipt (the PR body and `lydite status`) says so on a line of its own, `Measurement: <settings>.`, so a real wave is never weakened without saying it.
 
 ```bash
-lydite accept <name>          # accepts the profile at once, then prints it: read its file before; accept a changed one again
+lydite accept <name>          # accepts the profile at once, then prints it: read its file before (the built-in `claude` has none); accept a changed one again
 lydite profile <name>         # read-only: loads the profile and checks its accepted fingerprint as `launch` does, without the other checks of a launch, and says its source, fingerprint, models, efforts, wall (required or requested), where the proof is replayed, the per-hand ceiling and the two timeouts
 ```
 
