@@ -281,10 +281,7 @@ fn plan_cmd(fichier: &Path, decoupe: bool) -> Result<ExitCode, Refus> {
         let octets: usize = posees.iter().map(|posee| posee.octets.len()).sum();
         eprintln!("Placed files checked: {} ({octets} bytes).", posees.len());
     }
-    for attente in attentes {
-        println!("{attente}");
-    }
-    Ok(ExitCode::SUCCESS)
+    ecrire(&attentes.iter().map(|attente| format!("{attente}\n")).collect::<String>())
 }
 
 /// `lydite remarques <fichier>` : lit le fichier comme Kraken lira celui du relecteur
@@ -443,11 +440,13 @@ fn texte_des_constats(fichier: &Path, plan: Option<(&str, &str)>) -> Result<Stri
 /// `lydite findings <report> [--plan <id> --verify "<proof>"]` : lit le rapport comme le lecteur le lit et écrit sur
 /// stdout sa liste, ou le plan du constat demandé, et rien d'autre.
 fn constats_cmd(fichier: &Path, plan: Option<(&str, &str)>) -> Result<ExitCode, Refus> {
-    use std::io::Write;
-    let texte = texte_des_constats(fichier, plan)?;
-    let mut sortie = std::io::stdout().lock();
-    sortie.write_all(texte.as_bytes()).and_then(|()| sortie.flush())?;
-    Ok(ExitCode::SUCCESS)
+    ecrire(&texte_des_constats(fichier, plan)?)
+}
+
+/// Écrit `texte` sur stdout : la sortie d'une commande dont c'est tout le rendu ([`memoire::ecrire_d_un_bloc`]). Un
+/// tube que plus personne ne lit n'est pas une faute ; une écriture ratée autrement (un disque plein), le refus 6006.
+fn ecrire(texte: &str) -> Result<ExitCode, Refus> {
+    memoire::ecrire_d_un_bloc(&mut std::io::stdout().lock(), texte.as_bytes())
 }
 
 /// `lydite lecons <dossier>` : lit chaque `.agents/skills/*/SKILL.md` du dépôt de ce dossier, dans l'ordre des noms, et
@@ -497,27 +496,20 @@ const SKILL: &str = include_str!("../hermes/skills/driving-lydite/SKILL.md");
 /// `lydite skill` : écrit sur stdout la skill de ce binaire, telle quelle. Elle ne lit ni profil, ni dossier de
 /// Lydite, ni dépôt, et n'écrit rien d'autre : elle marche partout.
 fn skill_cmd() -> Result<ExitCode, Refus> {
-    use std::io::Write;
-    let mut sortie = std::io::stdout().lock();
-    sortie.write_all(SKILL.as_bytes()).and_then(|()| sortie.flush())?;
-    Ok(ExitCode::SUCCESS)
+    ecrire(SKILL)
 }
 
 /// `lydite --help` : écrit sur stdout l'usage, une forme par ligne. Elle ne lit ni profil, ni dossier de Lydite, ni
 /// dépôt, et n'écrit rien d'autre.
 fn aide_cmd() -> Result<ExitCode, Refus> {
-    use std::io::Write;
-    let mut sortie = std::io::stdout().lock();
-    sortie.write_all(ligne::aide().as_bytes()).and_then(|()| sortie.flush())?;
-    Ok(ExitCode::SUCCESS)
+    ecrire(&ligne::aide())
 }
 
 /// `lydite accepter <nom>` : lit et valide le profil du dossier de Kraken, écrit l'empreinte qu'il accepte, puis dit à
 /// l'humain ce qu'il vient d'accepter : le texte du profil et son empreinte.
 fn accepter_cmd(nom: &str) -> Result<ExitCode, Refus> {
     let (texte, empreinte) = dossier::accepter(nom, &dossier::dossier()?)?;
-    println!("{}\nfingerprint: {empreinte}", texte.trim_end());
-    Ok(ExitCode::SUCCESS)
+    ecrire(&format!("{}\nfingerprint: {empreinte}\n", texte.trim_end()))
 }
 
 /// `lydite profil <nom>` : charge le profil comme `lancer` (le fichier ou l'intégré, puis l'empreinte acceptée) et
@@ -525,10 +517,7 @@ fn accepter_cmd(nom: &str) -> Result<ExitCode, Refus> {
 fn profil_cmd(nom: &str) -> Result<ExitCode, Refus> {
     let profil = dossier::charger_dans(nom, &dossier::dossier()?)?;
     profil.garder_selon(dossier::lire_empreinte)?;
-    for rangee in profil.rangees() {
-        println!("{rangee}");
-    }
-    Ok(ExitCode::SUCCESS)
+    ecrire(&(profil.rangees().join("\n") + "\n"))
 }
 
 fn etat_cmd(forme: etat::Forme) -> Result<ExitCode, Refus> {
@@ -543,8 +532,7 @@ fn attendre_cmd(forme: etat::Forme) -> Result<ExitCode, Refus> {
 
 /// `lydite --version` : dit la version du binaire, lue de `CARGO_PKG_VERSION` du `Cargo.toml`, sur stdout.
 fn version_cmd() -> Result<ExitCode, Refus> {
-    println!("lydite {}", env!("CARGO_PKG_VERSION"));
-    Ok(ExitCode::SUCCESS)
+    ecrire(concat!("lydite ", env!("CARGO_PKG_VERSION"), "\n"))
 }
 
 #[cfg(test)]

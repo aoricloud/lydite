@@ -854,6 +854,28 @@ fn le_travail_critique_se_relit_et_sa_correction_s_assemble() {
 }
 
 #[test]
+fn une_vague_que_plus_personne_ne_lit_se_relit_se_corrige_et_rend_son_code() {
+    // `lydite launch … 2>&1 | head` : la sortie et l'erreur vont à un tube dont le lecteur est déjà parti.
+    let essai = Essai::nouveau("non-lue", Some("claude-opus-5-5"));
+    essai.remarques(1, &remarques_justes());
+    essai.remarques(2, &sans_remarque());
+    let (lecteur, ecrivain) = std::io::pipe().unwrap();
+    drop(lecteur);
+    let mut commande = essai.kraken();
+    commande.args(["lancer", "essai", "--plan"]).arg(essai.racine.join("plan.lydite")).arg("--depot").arg(&essai.depot);
+    let statut = commande.stdout(ecrivain.try_clone().unwrap()).stderr(ecrivain).status().unwrap();
+    assert_eq!(statut.code(), Some(0));
+    // Après les mains, tout s'est fait : la relecture, sa correction, la seconde relecture, le sceau et la fin.
+    let fil = essai.fil();
+    assert_eq!(lignes_de(&fil, "vague.relecture").len(), 2, "{fil}");
+    assert_eq!(lignes_de(&fil, "vague.correction").len(), 1, "{fil}");
+    let dernieres: Vec<&str> = fil.lines().rev().take(2).collect();
+    assert!(dernieres[1].contains(r#""type":"vague.sceau""#), "{fil}");
+    assert!(dernieres[0].contains(r#""type":"vague.fin""#) && dernieres[0].ends_with(r#""code":0}"#), "{fil}");
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
 fn un_relecteur_sans_fichier_classe_la_relecture_et_rien_ne_se_pousse() {
     // Le relecteur n'écrit rien : sa propre preuve échoue (6006, code 2), et celle de Kraken aussi (7014), deux fois.
     // Le profil ne dit rien de `relecteur` : ses deux tentatives partent sur le défaut, opus.

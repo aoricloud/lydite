@@ -29,7 +29,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 /// L'objectif et la preuve que l'humain donne dans ces essais.
 const OBJECTIF: &str = "Ecrire deux fichiers";
@@ -901,6 +901,28 @@ fn observer_ecrit_le_plan_sur_stdout_sans_rien_construire() {
     assert!(recu.starts_with("Cost: unknown · 1 hand, 0 retries, 0 set aside"), "{montre}");
     assert_eq!(*effort, "Effort: splitter: Claude Code's default", "{montre}");
     let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn observer_que_personne_ne_lit_sort_en_0_et_sur_un_disque_plein_en_2() {
+    let observer = |nom: &str, stdout: Stdio| {
+        let essai = Essai::nouveau(nom);
+        essai.poser(1, &plan_juste());
+        let mut commande = essai.kraken();
+        commande.args(["lancer", "essai", OBJECTIF, "--decouper", "--verifier", VERIFIER, "--observer", "--depot"]);
+        let sortie = commande.arg(&essai.depot).stdout(stdout).output().unwrap();
+        let _ = fs::remove_dir_all(&essai.racine);
+        sortie
+    };
+    let (lecteur, ecrivain) = std::io::pipe().unwrap();
+    drop(lecteur);
+    let ferme = observer("observe-ferme", ecrivain.into());
+    assert_eq!(ferme.status.code(), Some(0), "{}", dit(&ferme));
+    // Toute écriture y rate comme sur un disque plein.
+    if cfg!(target_os = "linux") {
+        let plein = observer("observe-plein", fs::OpenOptions::new().write(true).open("/dev/full").unwrap().into());
+        assert!(plein.status.code() == Some(2) && dit(&plein).contains("lydite : 6006 "), "{}", dit(&plein));
+    }
 }
 
 #[test]
