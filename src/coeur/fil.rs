@@ -132,7 +132,8 @@
 //!     met « journal illisible : <erreur> », jamais la chaîne vide. Une preuve tuée du dehors (signal 9 ou 15, code
 //!     137 ou 143 ; jamais sous Windows) est rejouée une seule fois : la première ligne de la chaîne est alors écrite
 //!     par Lydite, `proof killed (<statut du premier jeu>), replayed once`, puis vient la fin de la sortie du second
-//!     jeu. La même ligne ouvre `verif` de `vague.fusion` et de `vague.refus` pour la preuve de la vague.
+//!     jeu. La même ligne ouvre `verif` de `vague.fusion` pour la preuve de la vague, et de `vague.refus` pour la
+//!     dernière preuve jouée.
 //! - `main.verdict {vague, main, verdict, foi}` : la main est `prise`, `classee` ou `impossible`. Prise `constate`, sa
 //!   vérification a réussi ; prise `declare`, elle ne tient qu'à la ligne `PREUVE: vert` de la main ; classée, Kraken
 //!   l'a vu, et écrit `constate`. Impossible, la main de la tâche a fini sur `IMPOSSIBLE: <raison>` : le verdict est
@@ -167,9 +168,9 @@
 //!   rien ne prend. Les champs de `main.fin`, dans les mêmes domaines ; déclaré, il porte l'origine de sa main, comme
 //!   une fin déclarée.
 //! - `vague.fusion {vague, main, sha, verif, foi}` : Kraken a fusionné le bac de la main dans la branche de la vague,
-//!   et la preuve de la vague y est verte. `sha` est la nouvelle tête de la branche, `verif` la fin de la sortie de
-//!   cette preuve. `foi` vaut `constate`, seule valeur que le lecteur prend : Kraken seul fusionne, et une fusion
-//!   déclarée s'afficherait comme un fait.
+//!   et la preuve de la vague y est verte, comme la preuve propre de chaque tâche entrée. `sha` est la nouvelle tête de
+//!   la branche, `verif` la fin de la sortie de la preuve de la vague. `foi` vaut `constate`, seule valeur que le
+//!   lecteur prend : Kraken seul fusionne, et une fusion déclarée s'afficherait comme un fait.
 //! - `main.gel {vague, main, sha}` : le commit `sha` (40 hexadécimaux minuscules, comme celui de `forge.poussee`) est
 //!   ce que Kraken a gelé du bac de la main prise, et c'est sur lui que porte son `main.verdict`. Noté juste après le
 //!   gel, avant la fusion ; une main classée ou impossible n'en note pas. Une note de Kraken, sans `foi`. Type neuf,
@@ -187,8 +188,9 @@
 //!   note de Kraken, sans `foi`. Type neuf, il ne change pas `v`. Le rejeu n'en retient rien.
 //! - `vague.refus {vague, main, code, regle, preuve, correction, verif}` : Kraken a refusé la tâche. Une décision de
 //!   Kraken, sans `foi`. `code` est le numéro d'un code, un entier de 1000 à 9999 ; `regle`, `preuve` et `correction`
-//!   sont les trois textes de son refus (`erreur.rs`). `verif` est la fin de la sortie de la preuve de la vague, `null`
-//!   quand elle n'a pas tourné.
+//!   sont les trois textes de son refus (`erreur.rs`). `verif` est la fin de la sortie de la dernière preuve que Kraken
+//!   a jouée pour cette tâche : celle de la vague, ou, pour un refus 7008 dont la preuve rouge est la preuve propre
+//!   d'une tâche, la sienne ; `null` quand elle n'a pas tourné.
 //! - `forge.poussee {vague, branche, sha}` : Kraken va pousser le commit `sha` dans la branche distante `branche`.
 //!   Notée avant le push : si la note rate, rien ne part.
 //! - `forge.pr {vague, branche, base, sha, numero, url, foi}` : la PR `numero`, d'adresse `url`, contre la branche
@@ -293,8 +295,9 @@
 //!     joue avant son découpeur est dans la vague du découpeur. Une base rouge n'ouvre pas de vague (6022) ;
 //!   - `tache` : la preuve d'une tâche, ou le `verifier` de copies, dans le bac de la main, à cette tentative ;
 //!   - `rouge_dabord` : la même, sur le départ de ce bac plus les seuls fichiers du test de la tâche ;
-//!   - `fusion`, sans `tentative` : la preuve de la vague sur la fusion du travail de la main, avant que sa branche
-//!     avance.
+//!   - `fusion`, sans `tentative` : une preuve rejouée sur la fusion du travail de la main, avant que sa branche
+//!     avance : la preuve de la vague d'abord, puis, une ligne chacune, la preuve propre de chaque tâche entrée, celle
+//!     de la tâche qui entre comprise. Une fusion note donc une ou plusieurs lignes `fusion`, de la même sorte.
 //!
 //! Au rejeu d'une vague à plan, `lydite etat` ne garde que ce qu'il dit, le reste vit au fil :
 //!
@@ -529,7 +532,8 @@ pub(crate) enum Evenement {
     /// `<fichier> <empreinte>` par élément, et `verif` est la fin de la sortie de la preuve.
     Rouge { vague: String, main: usize, tentative: usize, base: String, fichiers: Vec<String>, verif: String },
     /// `vague.refus` : Kraken refuse la tâche. `code` est le numéro d'un code (1000 à 9999), `verif` la fin de la
-    /// sortie de la preuve de la vague, `None` si elle n'a pas tourné.
+    /// sortie de la dernière preuve que Kraken a jouée pour elle (celle de la vague, ou la preuve propre rouge d'un
+    /// refus 7008), `None` si elle n'a pas tourné.
     Refus {
         vague: String,
         main: usize,

@@ -63,7 +63,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 7005 | `vague.main_tuee` | A hand that Lydite killed at its deadline is not retried, and its task is refused: killing it does not prove that its whole tree is dead. |
 | 7006 | `vague.claude_touche` | A hand touches no `.claude/` folder of its worktree, at any depth, except the state that Claude Code keeps there itself outside git; Lydite checks it before any retry in that worktree, and at the freeze, in what it commits as in the history it brings. A wall stop, an empty read-only ordinary file laid by the sandbox, is not a write by the hand. |
 | 7007 | `vague.conflit` | A hand's work merges onto the wave's head without conflict; in conflict, it is refused without a retry. |
-| 7008 | `vague.preuve_rouge` | After each merge, the wave's proof passes on the head; red, the merge is undone and the task refused without a retry. |
+| 7008 | `vague.preuve_rouge` | After each merge, the wave's proof passes on the head, and so does the own proof of each task merged there; red, the merge is undone and the task refused without a retry. |
 | 7009 | `vague.git_impossible` | The wave's git steps succeed; any other git failure refuses the task without advancing the wave's branch. |
 | 7010 | `vague.assemblage_ferme` | The wave's worktree returns to its head after each failure; if it cannot, the assembly closes and nothing is merged into it any more. |
 | 7011 | `vague.sautee` | A task starts only if all its dependencies are assembled; otherwise it is skipped, without a worktree. |

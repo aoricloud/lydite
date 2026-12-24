@@ -134,13 +134,15 @@ fn la_base_chaque_tentative_et_chaque_fusion_ont_leur_ligne_apres_celle_qui_dit_
         assemblee(id, issue);
     }
     let fusion = |main| Jouee::Fusion { main };
-    assert_eq!(jouees, [Jouee::Base, tache(1, 1), fusion(1), tache(2, 1), tache(2, 2), fusion(2)]);
+    // La fusion de `b` rejoue deux preuves : celle de la vague, puis la preuve propre de `b`, une ligne chacune.
+    assert_eq!(jouees, [Jouee::Base, tache(1, 1), fusion(1), tache(2, 1), tache(2, 2), fusion(2), fusion(2)]);
     let attendues = [
         ["vague.fiche", "vague.lancement"],
         ["main.fin", "main.verdict"],
         ["vague.fusion", "main.bail"],
         ["main.fin", "main.bail"],
         ["main.fin", "main.verdict"],
+        ["vague.fusion", "rien"],
         ["vague.fusion", "rien"],
     ];
     assert_eq!(voisines(&racine, &v), attendues);
@@ -169,7 +171,12 @@ fn une_preuve_rouge_apres_la_fusion_a_sa_ligne_apres_le_refus() {
 fn le_rouge_d_abord_a_sa_ligne_qu_il_rougisse_ou_non_et_aucune_s_il_n_a_pas_joue() {
     // `vert` : la preuve ne demande que le test, elle passe donc sur la base plus lui, et la tentative rougit.
     let cas = [
-        ("rouge", "red : test.txt", "fix.txt", vec![tache(1, 1), rouge(1, 1), Jouee::Fusion { main: 1 }]),
+        (
+            "rouge",
+            "red : test.txt",
+            "fix.txt",
+            vec![tache(1, 1), rouge(1, 1), Jouee::Fusion { main: 1 }, Jouee::Fusion { main: 1 }],
+        ),
         ("vert", "red : test.txt", "test.txt", vec![tache(1, 1), rouge(1, 1), tache(1, 2), rouge(1, 2)]),
         ("sans-jeu", "red : declared", "fix.txt", vec![tache(1, 1), tache(1, 2)]),
     ];
@@ -313,12 +320,13 @@ fn les_heures_d_une_preuve_encadrent_son_jeu_sans_la_main_la_mise_en_forme_ni_la
         "red : test.txt",
         "    Écrire le test et le correctif",
     ]);
-    // Six pas, un à la fois : la base, la main, la mise en forme, la preuve de la tâche, le rouge d'abord, la fusion.
-    // L'essai lit l'heure pendant que chacun l'attend : elle tombe dans ce pas, quelle que soit la charge. Il le laisse
-    // encore durer un peu : le début et la durée se coupent chacun à la milliseconde.
+    // Sept pas, un à la fois : la base, la main, la mise en forme, la preuve de la tâche, le rouge d'abord, la fusion,
+    // puis la preuve propre de la tâche entrée, rejouée sur la tête de la vague. L'essai lit l'heure pendant que chacun
+    // l'attend : elle tombe dans ce pas, quelle que soit la charge. Il le laisse encore durer un peu : le début et la
+    // durée se coupent chacun à la milliseconde.
     let mut vus: Vec<(String, String)> = Vec::new();
     let (_, issues) = pendant_la_vague(&depot, &kraken, &profil, &plan, |vague| {
-        for n in 1..=6 {
+        for n in 1..=7 {
             let ici = racine.join(format!("pas-{n}.ici"));
             attendre(&format!("le pas {n}"), vague, || ici.is_file());
             vus.push((fs::read_to_string(&ici).unwrap().trim().to_string(), instant(maintenant())));
@@ -327,14 +335,15 @@ fn les_heures_d_une_preuve_encadrent_son_jeu_sans_la_main_la_mise_en_forme_ni_la
         }
     });
     assemblee(&issues[0].0, &issues[0].1);
-    assert!(!racine.join("pas-7.ici").exists(), "six pas, et pas un de plus");
+    assert!(!racine.join("pas-8.ici").exists(), "sept pas, et pas un de plus");
     let (v, notees) = (vague_du_fil(&kraken), preuves(&kraken));
     let lieux: Vec<&str> = vus.iter().map(|(ou, _)| ou.as_str()).collect();
     let (vague, bac) = (format!("vague-{v}"), format!("main-{v}-1"));
-    assert_eq!(lieux, [&vague, &bac, &bac, &bac, &format!("{bac}-rouge-1"), &vague]);
+    assert_eq!(lieux, [&vague, &bac, &bac, &bac, &format!("{bac}-rouge-1"), &vague, &vague]);
     // Chaque preuve et son pas : l'heure lue pendant lui est dedans, celles des pas d'avant et d'après sont dehors.
-    let attendues: [(Jouee, usize); 4] =
-        [(Jouee::Base, 0), (tache(1, 1), 3), (rouge(1, 1), 4), (Jouee::Fusion { main: 1 }, 5)];
+    let fusion = Jouee::Fusion { main: 1 };
+    let attendues: [(Jouee, usize); 5] =
+        [(Jouee::Base, 0), (tache(1, 1), 3), (rouge(1, 1), 4), (fusion, 5), (fusion, 6)];
     assert_eq!(notees.iter().map(|preuve| preuve.jouee).collect::<Vec<_>>(), attendues.map(|(jouee, _)| jouee));
     for (PreuveVague { jouee, heures: Heures { debut, fin }, .. }, (_, pas)) in notees.iter().zip(attendues) {
         let vu = |pas: usize| vus.get(pas).map(|(_, vu)| vu);
@@ -363,6 +372,7 @@ fn les_heures_d_une_preuve_encadrent_son_jeu_sans_la_main_la_mise_en_forme_ni_la
         "main.verdict",
         "main.gel",
         "vague.fusion",
+        "vague.preuve",
         "vague.preuve",
     ];
     assert_eq!(genres_de(&kraken, &v), attendus);

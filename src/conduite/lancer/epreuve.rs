@@ -224,19 +224,27 @@ impl<'a> Epreuve<'a> {
             dire(&format!("{id}: red first, with only {}:\n{}", noms.join(", "), fin_montree(&verif)));
         }
         let (fichiers, debut) = (tache.fichiers.as_deref(), Instant::now());
-        let (_, issue) = assemblage.fusionner_et_noter_le_gel(
+        let propres = self.plan.propres(&[tache]);
+        let (jouees, issue) = assemblage.fusionner_et_noter_le_gel(
             bac,
             jeu.depart,
             id,
             fichiers,
             rang + 1,
             &epingles,
+            &propres,
             |_| Ok(()),
             |_, _| Ok(()),
             |_, _| Ok(()),
         );
         issue.map_err(|refus| en_clair(&refus))?;
-        dire(&format!("{id}: merged, the plan's proof is green ({} s)", debut.elapsed().as_secs()));
+        // La preuve de la vague est la première des preuves jouées : les autres sont celles des tâches entrées.
+        let autres = match jouees.heures.len().saturating_sub(1) {
+            0 => String::new(),
+            1 => " and so is 1 other proof".to_string(),
+            n => format!(" and so are {n} other proofs"),
+        };
+        dire(&format!("{id}: merged, the plan's proof is green{autres} ({} s)", debut.elapsed().as_secs()));
         Ok(apport)
     }
 

@@ -4808,10 +4808,11 @@ mod rouge {
         assert_eq!(constatee, &base);
         assert_eq!(du_test, &[format!("test.txt {}", sha_de("le test\n"))]);
         assert!(verif.contains("fix.txt is missing"), "la fin de la sortie du rejeu rouge : {verif}");
-        // La preuve de la tâche a joué dans le bac de la main, puis dans le bac du rouge.
+        // La preuve de la tâche a joué dans le bac de la main, puis dans le bac du rouge, puis, preuve propre de la
+        // tâche entrée, sur la tête de la vague.
         let id = vague_du_fil(&kraken);
         let bac = format!("main-{id}-1");
-        assert_eq!(rejeux(&racine), [bac.clone(), format!("{bac}-rouge-1")]);
+        assert_eq!(rejeux(&racine), [bac.clone(), format!("{bac}-rouge-1"), format!("vague-{id}")]);
         // Le bac du rouge est retiré, son dossier temporaire avec lui, et la branche de la vague a les deux fichiers.
         assert_eq!(bacs_du_rouge(&kraken), Vec::<String>::new());
         assert!(!temporaire_de(&kraken.join("bacs").join(format!("{bac}-rouge-1"))).unwrap().exists());
@@ -4931,7 +4932,7 @@ mod rouge {
         };
         assert_eq!((constatee, du_test), (&base, &vec![format!("tests/test.txt {}", sha_de("le test\n"))]));
         let id = vague_du_fil(&kraken);
-        assert_eq!(rejeux(&racine), [format!("main-{id}-1"), format!("main-{id}-1-rouge-1")]);
+        assert_eq!(rejeux(&racine), [format!("main-{id}-1"), format!("main-{id}-1-rouge-1"), format!("vague-{id}")]);
         let _ = fs::remove_dir_all(&racine);
     }
 
@@ -4971,7 +4972,7 @@ mod rouge {
     }
 
     #[test]
-    fn une_tache_sans_red_ne_note_aucun_main_rouge_et_ne_rejoue_sa_preuve_qu_une_fois() {
+    fn une_tache_sans_red_ne_note_aucun_main_rouge_et_ne_rejoue_sa_preuve_que_dans_son_bac_puis_sur_la_tete() {
         let racine = racine("rouge-sans-red");
         let (depot, kraken) = (depot(&racine), racine.join("lydite"));
         let profil = Profil::faux(main_qui_ecrit(&racine, &[("fix.txt", "le correctif")], ""), DELAI);
@@ -4982,7 +4983,10 @@ mod rouge {
         let attendu =
             ["tâche a", "bail 1", "début 1", "fin 1 Vert Constate", "verdict Prise Constate", "gel", "fusion"];
         assert_eq!(histoire_de(&evenements, 1), attendu);
-        assert_eq!(rejeux(&racine), [format!("main-{}-1", vague_du_fil(&kraken))]);
+        // Une fois dans son bac, jamais dans un bac du rouge, et une fois sur la tête de la vague, où Lydite rejoue la
+        // preuve propre d'une tâche entrée.
+        let id = vague_du_fil(&kraken);
+        assert_eq!(rejeux(&racine), [format!("main-{id}-1"), format!("vague-{id}")]);
         // Sa consigne ne dit rien du rouge.
         let consigne = fs::read_to_string(racine.join("consigne-1.txt")).unwrap();
         assert!(!consigne.contains("Red first") && !consigne.contains("RED:"), "{consigne}");

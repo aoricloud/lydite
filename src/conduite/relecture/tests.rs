@@ -3,7 +3,7 @@ use crate::branchements::bac::bac;
 use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, empreinte_gardee};
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::fil::{Couleur, Lecture, Verdict, etat};
-use crate::coeur::plan::Rouge as RougeDuPlan;
+use crate::coeur::plan::{REJOUERA, Rouge as RougeDuPlan};
 use crate::coeur::remarques::lire_remarques;
 use crate::commande::etat::{etat_dans, rendu};
 use crate::conduite::lancer::base_du_depot;
@@ -258,6 +258,43 @@ fn un_plan_sans_exact_ni_epingle_rend_la_correction_d_avant() {
     };
     let preuve = Some("exit 0".into());
     assert_eq!(correction, Plan { objectif, preuve, rapport: None, forme: None, taches: vec![tache] });
+}
+
+#[test]
+fn la_correction_tient_les_preuves_propres_des_assemblees_et_son_objectif_les_dit() {
+    // a (critique, `sortie/`) et b (`autre/`, non critique, hors de la portée de la correction) ont une preuve
+    // propre ; c la redit ; la preuve de la vague, `exit 0`, que d porte aussi, n'est jamais rejouée une seconde fois.
+    let texte = PLAN
+        .replace("tache a\n", "tache a\npreuve : test -f sortie/a.txt\n")
+        .replace("tache b\n", "tache b\npreuve : test -f autre/b.txt\n")
+        .replace("tache c\n", "tache c\npreuve : test -f sortie/a.txt\n")
+        + "tache d\npreuve : exit 0\n    Ecrire d\n";
+    let plan = Plan::lire(texte.as_bytes()).unwrap();
+    let critiques: Vec<&Tache> = plan.taches.iter().filter(|tache| tache.critique).collect();
+    let remarques = [remarque("sortie/a.txt", None, true, "Perdu.")];
+    let profil = claude("sorte = claude\n");
+    let paire = |qui: &str, commande: &str| (qui.to_string(), commande.to_string());
+    // Toutes assemblées : celle de a, celle de b (hors de ses `fichiers`), la commande de c étant celle de a.
+    let toutes: Vec<&Tache> = plan.taches.iter().collect();
+    let correction = plan_de_la_correction(&profil, &plan, &critiques, &toutes, &remarques);
+    let [tache] = &correction.taches[..] else { panic!("{correction:?}") };
+    let attendues = [paire("a", "test -f sortie/a.txt"), paire("b", "test -f autre/b.txt")];
+    assert_eq!(tache.tenues, attendues);
+    assert_eq!(tache.preuve, None);
+    let dit = format!("{REJOUERA}\ntest -f sortie/a.txt\ntest -f autre/b.txt");
+    assert_eq!(tache.objectif, format!("{}\n{dit}", objectif_de_la_correction(&remarques)));
+    // L'objectif du plan, lui, ne dit rien de plus que celui de la correction.
+    assert_eq!(correction.objectif, objectif_de_la_correction(&remarques));
+    // b mise de côté : sa preuve n'est plus rejouée, et l'objectif ne la dit plus.
+    let sans_b: Vec<&Tache> = plan.taches.iter().filter(|tache| tache.id != "b").collect();
+    let correction = plan_de_la_correction(&profil, &plan, &critiques, &sans_b, &remarques);
+    assert_eq!(correction.taches[0].tenues, [paire("a", "test -f sortie/a.txt")]);
+    assert!(!correction.taches[0].objectif.contains("autre/b.txt"), "{correction:?}");
+    // Aucune assemblée à preuve propre : rien à rejouer, rien dans l'objectif.
+    let d: Vec<&Tache> = plan.taches.iter().filter(|tache| tache.id == "d").collect();
+    let correction = plan_de_la_correction(&profil, &plan, &critiques, &d, &remarques);
+    assert!(correction.taches[0].tenues.is_empty(), "{correction:?}");
+    assert_eq!(correction.taches[0].objectif, objectif_de_la_correction(&remarques));
 }
 
 #[test]
@@ -1257,6 +1294,61 @@ fn une_correction_non_assemblee_est_le_refus_7017_et_rien_ne_se_pousse() {
     assert!(dit.contains(&format!("Correction: main-{c}-1 correction : set aside")), "{dit}");
     assert!(dit.contains("refusée (7017) : "), "{dit}");
     assert_eq!(etat_dans(&essai.kraken), Ok(ExitCode::FAILURE));
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+/// La preuve propre de la tâche `b` des essais : verte tant que la correction n'a pas écrit `sortie/correction.txt`,
+/// rouge ensuite, et si bavarde que sa sortie passe 4 000 caractères, ce que garde `queue` d'une erreur.
+fn preuve_que_la_correction_rougit(racine: &Path) -> String {
+    let remplissage = "ligne-de-remplissage-0000000000000000000000000000000000000000";
+    if cfg!(windows) {
+        let chemin = racine.join("bavarde.bat");
+        let texte = format!(
+            "@echo off\r\nif not exist sortie\\correction.txt exit /b 0\r\necho DEBUT-DE-LA-SORTIE\r\n\
+             for /l %%i in (1,1,100) do echo {remplissage}\r\nexit /b 1\r\n"
+        );
+        fs::write(&chemin, texte).unwrap();
+        chemin.display().to_string()
+    } else {
+        let chemin = racine.join("bavarde.sh");
+        let texte = format!(
+            "if [ ! -f sortie/correction.txt ]; then exit 0; fi\necho DEBUT-DE-LA-SORTIE\ni=0\n\
+             while [ $i -lt 100 ]; do echo {remplissage}; i=$((i+1)); done\nexit 1\n"
+        );
+        fs::write(&chemin, texte).unwrap();
+        format!("sh {}", chemin.display())
+    }
+}
+
+#[test]
+fn une_correction_qui_rougit_la_preuve_propre_d_une_autre_tache_est_le_refus_7017_qui_la_nomme() {
+    let essai = Essai::nouveau("relecture-7017-preuve-propre");
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    essai.remarques(1, &remarques_justes());
+    // La preuve propre de b est verte à sa fusion ; la correction écrit `sortie/correction.txt`, et elle rougit.
+    let preuve = preuve_que_la_correction_rougit(&essai.racine);
+    let plan = Plan::lire(PLAN_DE_VAGUE.replace("tache b\n", &format!("tache b\npreuve : {preuve}\n")).as_bytes());
+    let plan = plan.unwrap();
+    assert_eq!(essai.mener(&plan, Some(&gh)), ExitCode::FAILURE);
+    let fil = essai.fil();
+    let ouvertes = ouvertes(&fil);
+    let [v, _, c] = &ouvertes[..] else { panic!("la vague, le relecteur, la correction : {ouvertes:?}") };
+    // Sa consigne disait cette preuve, après les remarques et leur réponse : la ligne qui annonce, puis la commande.
+    let consigne = essai.garde("consigne-correction.txt").expect("la main de la correction a gardé sa consigne");
+    assert!(consigne.contains(&format!("\n{REJOUERA}\n{preuve}\n")), "{consigne}");
+    assert!(consigne.find(REPONDRE) < consigne.find(REJOUERA), "{consigne}");
+    // Le refus 7017 nomme la tâche qui porte la preuve, celle qui entre, et son texte est entier : sa sortie passe
+    // 4 000 caractères, et la couper en ôterait ce début.
+    let refus = refus_de_forge(&fil, v);
+    let [(7017, preuve_du_refus)] = &refus[..] else { panic!("{refus:?}") };
+    assert!(preuve_du_refus.chars().count() > 4000, "{}", preuve_du_refus.chars().count());
+    let nomme = "the proof of task b, replayed after the merge of correction: ";
+    assert!(preuve_du_refus.contains(&format!("correction wave {c} did not assemble its task: refusée (7008)")));
+    assert!(preuve_du_refus.contains(nomme), "{preuve_du_refus}");
+    // La correction n'a pas été prise, la branche de la vague n'a pas avancé, et rien ne se pousse.
+    assert_eq!(git(&essai.depot, &["rev-parse", &format!("lydite/vague-{v}")]), tete_de(&fil, v));
+    rien_de_pousse(&essai);
     let _ = fs::remove_dir_all(&essai.racine);
 }
 

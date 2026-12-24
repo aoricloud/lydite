@@ -77,7 +77,7 @@ use crate::branchements::git::{faire, faire_borne, geste, racines};
 use crate::coeur::cles::forme_de_cle;
 use crate::coeur::erreur::{Code, Refus, nommee, queue};
 use crate::coeur::fil::Evenement;
-use crate::coeur::plan::{Plan, TAILLE_MAX, Tache, couvre};
+use crate::coeur::plan::{Plan, TAILLE_MAX, Tache, couvre, objectif_avec_les_preuves};
 use crate::coeur::profil::Profil;
 use crate::coeur::remarques::{FORME, Remarque, lire_fichier};
 use crate::coeur::texte::{en_ligne, en_lignes};
@@ -893,7 +893,8 @@ impl Relecture<'_> {
             })?;
         let dehors = corrigee.issues.iter().find_map(|(_, issue)| issue.as_ref().err());
         if corrigee.arretee || dehors.is_some() {
-            let dehors = dehors.map(|erreur| queue(erreur)).unwrap_or_default();
+            // L'erreur en entier : sa coupe en ôterait le début, qui nomme la tâche et la commande d'une preuve rouge.
+            let dehors = dehors.cloned().unwrap_or_default();
             return Err(manque(format!("correction wave {} did not assemble its task: {dehors}", corrigee.id)));
         }
         let Some(nouvelle) = corrigee.tete.clone().filter(|nouvelle| nouvelle != tete) else {
@@ -942,9 +943,11 @@ fn plan_du_relecteur(profil: &Profil, plan: &Plan, critiques: &[&Tache], points:
 /// [`objectif_de_la_correction`], de `fichiers` l'union de ceux des tâches critiques, d'`exacts` et d'épingles ceux
 /// des tâches critiques et ceux de toute autre tâche `assemblees` (dans l'ordre du plan) dont le fichier est couvert
 /// par ces `fichiers`, ou de toute tâche assemblée si une tâche critique n'a pas de `fichiers`
-/// ([`portes_de_la_correction`]), et de modèle la clé `relance` du profil à ses deux tentatives. Elle n'est pas
-/// critique : sa seconde relecture est celle de [`Relecture::relire_la_correction`], et elle n'a pas d'autre
-/// correction.
+/// ([`portes_de_la_correction`]), de `tenues` les preuves propres de toutes les tâches `assemblees`, que leurs fichiers
+/// soient ou non à sa portée (`Plan::propres` : Lydite les rejoue après son travail, et une rouge à la fusion perdrait
+/// toute la vague), que son objectif dit à la main ([`objectif_avec_les_preuves`]), et de modèle la clé `relance` du
+/// profil à ses deux tentatives. Elle n'est pas critique : sa seconde relecture est celle de
+/// [`Relecture::relire_la_correction`], et elle n'a pas d'autre correction.
 fn plan_de_la_correction(
     profil: &Profil,
     plan: &Plan,
@@ -955,14 +958,18 @@ fn plan_de_la_correction(
     let relance = profil.relance().map(str::to_string);
     let objectif = objectif_de_la_correction(remarques);
     let Portes { fichiers, exacts, empreintes } = portes_de_la_correction(critiques, assemblees);
+    // Les preuves propres de toutes les tâches assemblées, que leurs fichiers soient ou non à portée de la correction :
+    // elle les rejoue après son travail, et sa main les sait.
+    let tenues = plan.propres(assemblees);
     let tache = Tache {
         id: "correction".into(),
-        objectif: objectif.clone(),
+        objectif: objectif_avec_les_preuves(objectif.clone(), &tenues),
         modele: relance.clone(),
         relance,
         fichiers,
         exacts,
         empreintes,
+        tenues,
         ..Tache::default()
     };
     // La correction est une main de tâche : elle reprend la mise en forme du plan, jouée avant chacune de ses preuves.
