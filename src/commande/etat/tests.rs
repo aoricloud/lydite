@@ -1702,6 +1702,57 @@ fn une_vague_qui_s_ouvre_et_finit_pendant_le_delai_est_rendue_sans_avoir_vu_le_d
 }
 
 #[test]
+fn un_fil_qui_n_a_pas_grandi_ne_se_relit_pas_pendant_l_attente() {
+    let dossier = dossier_d_attente("pas-relu");
+    ecrire_au_fil(&dossier, &vague_d_une_main(PRISE), false);
+    // Une ligne d'un type que Lydite ne connaît pas : ce n'est pas une note.
+    changer_dans_le_fil(&dossier, "main.verdict", "main.verdicx");
+    let mut pauses = 0;
+    let code = attendre_avec(&dossier, 4, &mut || {
+        pauses += 1;
+        match pauses {
+            // Le fil grandit d'une ligne qui n'est pas une note : il se relit une fois, et l'attente continue.
+            2 => noter_la_fin(&dossier, V1, 0),
+            // À longueur égale, la ligne devient une note : seule une relecture la verrait.
+            3 => changer_dans_le_fil(&dossier, "main.verdicx", "main.verdict"),
+            _ => {}
+        }
+    });
+    assert_eq!(code, Ok(ExitCode::from(2)), "relu, le fil a une note de plus");
+    assert_eq!(pauses, 4);
+    // Une vraie note allonge le fil : elle se voit, même après une ligne mal formée, qui n'en est pas une.
+    pauses = 0;
+    let chemin = dossier.join("fil.jsonl");
+    let code = attendre_avec(&dossier, 4, &mut || {
+        pauses += 1;
+        match pauses {
+            1 => fs::write(&chemin, fs::read_to_string(&chemin).unwrap() + "{\"ajoutee\":\"apres\"}\n").unwrap(),
+            2 => ecrire_au_fil(&dossier, &[refus_de_forge(V1, 8005)], true),
+            _ => {}
+        }
+    });
+    assert_eq!((code, pauses), (Ok(ExitCode::FAILURE), 2));
+    let _ = fs::remove_dir_all(&dossier);
+}
+
+#[test]
+fn une_attente_vaine_dure_son_delai_depuis_son_depart_quoi_qu_ait_pris_la_lecture() {
+    let dossier = dossier_d_attente("delai");
+    // Jamais moins : une note a tout le délai pour venir.
+    let depart = Instant::now();
+    let code = attendre_dans(Forme::Texte, &dossier, depart, Duration::from_millis(300), Duration::from_millis(100));
+    assert_eq!(code, Ok(ExitCode::from(2)));
+    assert!(depart.elapsed() >= Duration::from_millis(300), "{:?}", depart.elapsed());
+    // Jamais plus : partie il y a une minute, comme après une lecture aussi longue, elle n'a plus rien à dormir. Des
+    // pauses comptées de leur début la feraient durer une minute de plus.
+    let (maintenant, minute) = (Instant::now(), Duration::from_secs(60));
+    let code = attendre_dans(Forme::Texte, &dossier, maintenant - minute, minute, Duration::from_secs(2));
+    assert_eq!(code, Ok(ExitCode::from(2)));
+    assert!(maintenant.elapsed() < minute / 2, "{:?}", maintenant.elapsed());
+    let _ = fs::remove_dir_all(&dossier);
+}
+
+#[test]
 fn kraken_etat_n_ecrit_aucun_controle_venu_d_une_main_et_garde_ses_propres_mots() {
     let piege = "rouge\r\u{1b}[2K\u{202e}impossible (declared)";
     let evenements = vec![

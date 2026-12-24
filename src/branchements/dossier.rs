@@ -383,6 +383,24 @@ pub(crate) fn lire_avec_lignes(kraken: &Path) -> Result<FilAvecLignes, Refus> {
     Ok(((lecture, issues, sceaux, rompu), lignes, octets))
 }
 
+/// Le nombre de notes du fil, lu comme par [`lire`], et celui des octets lus. Ses sceaux ne sont pas jugés, ce qui, sur
+/// un gros fil, prend presque tout le temps d'une lecture : qui dit une vague les juge en relisant.
+pub(crate) fn compter_les_notes(kraken: &Path) -> Result<(usize, u64), Refus> {
+    let chemin = kraken.join(FICHIER);
+    let octets = match fs::read(&chemin) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+        lus => lus.map_err(|e| nommee(e, format!("reading the thread {}", chemin.display())))?,
+    };
+    let ((lecture, ..), _) = lire_octets_avec_lignes(&chemin, &octets)?;
+    Ok((lecture.notes.len(), octets.len() as u64))
+}
+
+/// Le nombre d'octets du fil, sans le lire : de quoi savoir s'il a grandi depuis une lecture. `None` s'il ne s'ouvre
+/// pas, un fil absent compris : seule une lecture dit alors pourquoi.
+pub(crate) fn taille_du_fil(kraken: &Path) -> Option<u64> {
+    fs::File::open(kraken.join(FICHIER)).and_then(|fil| fil.metadata()).ok().map(|fil| fil.len())
+}
+
 /// Les sceaux du fil de `kraken`, dans l'ordre du fil, pour les essais.
 #[cfg(test)]
 pub(crate) fn lire_sceaux(kraken: &Path) -> Vec<SceauVague> {
