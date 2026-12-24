@@ -156,19 +156,20 @@ fn tenter_ne_rend_de_constat_que_d_une_main_declaree() {
     // Une main Claude que `borner` n'a pas bornée ne part pas, et ne déclare rien : pas de constat, et rien n'est
     // créé à côté de son bac.
     let libre = crate::coeur::profil::lire("essai", "sorte = claude\nmur = demande\n", None, None).unwrap();
-    let (constat, _, verdict) = tenter(&libre, &bac, "objectif", None, None, &journal, None, None, None);
+    let (constat, _, verdict, _) = tenter(&libre, &bac, "objectif", None, None, &journal, None, None, None);
     assert_eq!(constat, None);
     assert!(erreur(verdict).starts_with("hand: no program to start"));
     assert!(!temporaire_de(&bac).unwrap().exists());
     // Une main brute ne déclare rien : l'erreur de son départ, sans constat.
     let brute = Profil::faux(vec!["lydite-main-introuvable".into()], DELAI);
-    let (constat, verif, verdict) = tenter(&brute, &bac, "objectif", Some("exit 0"), None, &journal, None, None, None);
+    let (constat, verif, verdict, _) =
+        tenter(&brute, &bac, "objectif", Some("exit 0"), None, &journal, None, None, None);
     assert_eq!((constat, verif), (None, None));
     assert!(erreur(verdict).starts_with("cannot start lydite-main-introuvable"));
     // Une main Claude déclare : Kraken rend le constat de ce qu'il en a lu, ici rien, et l'erreur de son départ. Un
     // constat vide est un constat : la vague le note, car la main était déclarée.
     let claude = profil_borne("sorte = claude\nprogramme = lydite-claude-introuvable\n", &dir);
-    let (constat, verif, verdict) =
+    let (constat, verif, verdict, _) =
         tenter(&claude, &bac, "objectif", Some("exit 0"), Some("échec"), &journal, None, None, None);
     assert_eq!((constat, verif), (Some(Constat::default()), None));
     assert!(erreur(verdict).starts_with("cannot start lydite-claude-introuvable"));
@@ -617,11 +618,12 @@ fn la_mise_en_forme_se_joue_dans_le_bac_avant_la_preuve_et_reussie_n_ajoute_rien
     let journal = dir.join("journal.tmp");
     let main = main_qui_dit("fait");
     // Sans `forme`, la preuve ne voit pas `forme.txt` : elle rougit, et rien ne l'a posé.
-    let (_, _, verdict) = tenter(&main, &bac, "o", Some(VOIT_FORME), None, &journal, None, None, None);
+    let (_, _, verdict, _) = tenter(&main, &bac, "o", Some(VOIT_FORME), None, &journal, None, None, None);
     assert!(verdict.is_err(), "{verdict:?}");
     assert!(!bac.join("forme.txt").exists());
     // Avec `forme`, la mise en forme pose le fichier dans le bac, avant la preuve, qui passe.
-    let (_, verif, verdict) = tenter(&main, &bac, "o", Some(VOIT_FORME), None, &journal, None, None, Some(POSE_FORME));
+    let (_, verif, verdict, _) =
+        tenter(&main, &bac, "o", Some(VOIT_FORME), None, &journal, None, None, Some(POSE_FORME));
     assert!(matches!(verdict, Ok(Pris { prouve: true, .. })), "{verdict:?}");
     assert!(bac.join("forme.txt").is_file());
     // Réussie, elle n'ajoute rien au texte rendu : la seule fin de la sortie de la preuve.
@@ -638,7 +640,7 @@ fn une_mise_en_forme_ratee_n_arrete_pas_la_preuve_et_sa_fin_precede_celle_de_la_
     let main = main_qui_dit("fait");
     let forme = "echo sortie-de-forme && exit 3";
     for (preuve, verte) in [("echo sortie-de-preuve", true), ("echo sortie-de-preuve && exit 1", false)] {
-        let (_, verif, verdict) = tenter(&main, &bac, "o", Some(preuve), None, &journal, None, None, Some(forme));
+        let (_, verif, verdict, _) = tenter(&main, &bac, "o", Some(preuve), None, &journal, None, None, Some(forme));
         // La preuve juge : verte, la tentative est prise ; rouge, elle rougit sur la preuve.
         assert_eq!(verdict.is_ok(), verte, "{verdict:?}");
         if let Err(echec) = &verdict {
@@ -652,7 +654,7 @@ fn une_mise_en_forme_ratee_n_arrete_pas_la_preuve_et_sa_fin_precede_celle_de_la_
         assert_eq!(verif.matches("formatting failed").count(), 1, "{verif}");
     }
     // Une mise en forme qui ne part pas est ratée de même : son erreur, sous la même ligne.
-    let (_, verif, verdict) = tenter(&main, &bac, "o", Some("exit 0"), None, &journal, None, None, Some("  "));
+    let (_, verif, verdict, _) = tenter(&main, &bac, "o", Some("exit 0"), None, &journal, None, None, Some("  "));
     assert!(verdict.is_ok(), "{verdict:?}");
     assert!(verif.unwrap().starts_with("formatting failed:   \n"));
     let _ = fs::remove_dir_all(&dir);
@@ -665,18 +667,18 @@ fn la_mise_en_forme_ne_se_joue_jamais_pour_un_juge_ni_pour_une_main_declaree_imp
     let main = main_qui_dit("fait");
     // Un juge : son verdict est le sien, et rien n'est mis en forme dans le bac.
     let juge = |_: &Path| Ok(());
-    let (_, verif, verdict) =
+    let (_, verif, verdict, _) =
         tenter(&main, &bac, "o", Some("exit 0"), None, &journal, Some(&juge), None, Some(POSE_FORME));
     assert!(verdict.is_ok() && verif.is_none(), "{verdict:?} {verif:?}");
     assert!(!bac.join("forme.txt").exists(), "aucune mise en forme pour un juge");
     // Une main déclarée impossible : rien ne se rejoue, ni la mise en forme, ni la preuve.
     let impossible = main_qui_dit("IMPOSSIBLE: non");
-    let (_, verif, verdict) =
+    let (_, verif, verdict, _) =
         tenter(&impossible, &bac, "o", Some("exit 0"), None, &journal, None, None, Some(POSE_FORME));
     assert!(matches!(verdict, Err(Echec::Impossible(_))), "{verdict:?}");
     assert!(verif.is_none() && !bac.join("forme.txt").exists(), "{verif:?}");
     // La même main de tâche, ni jugée ni impossible, la joue : la recherche trouve le fichier quand il y est.
-    let (_, _, verdict) = tenter(&main, &bac, "o", Some("exit 0"), None, &journal, None, None, Some(POSE_FORME));
+    let (_, _, verdict, _) = tenter(&main, &bac, "o", Some("exit 0"), None, &journal, None, None, Some(POSE_FORME));
     assert!(verdict.is_ok() && bac.join("forme.txt").is_file(), "{verdict:?}");
     let _ = fs::remove_dir_all(&dir);
 }

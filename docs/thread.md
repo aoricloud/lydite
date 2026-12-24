@@ -13,7 +13,9 @@ checks the seals. See [status-json.md](status-json.md).
 ## Reading it
 
 One line, one JSON object, in UTF-8, ended by `\n`. Lines are only added; Lydite never changes nor removes one. The
-order of the lines is the order of the facts: do not sort them by their instants.
+order of the lines is the order of the facts: do not sort them by their instants. One type stands apart: a
+[`vague.preuve`](#vaguepreuve) line comes after the proof it times, sometimes well after. Its place does not say when the
+proof ran; its `debut` and its `fin` do.
 
 - Read bytes, and cut them on `\n` only (in Python, not `splitlines()`).
 - What follows the last `\n` is still being written: leave it for the next read.
@@ -47,6 +49,7 @@ The names and the words are in French, without accents.
 | `vert`, `rouge` | green, red |
 | `prise`, `classee`, `impossible` | taken, set aside, impossible |
 | `vague`, `main`, `tache`, `tentative` | wave, hand, task, attempt |
+| `preuve`, `sorte`, `debut`, `fin` | proof, kind, start, end |
 
 ## The envelope
 
@@ -81,7 +84,9 @@ As long as `v` is 2:
 - a line keeps the shape above: one flat object, with this envelope;
 - a type of this page keeps its name, its fields and what they mean;
 - from the first release after 0.5.2, every `vague.tache` of a wave that has its `vague.lancement` is followed by its
-  `vague.fiche`.
+  `vague.fiche`;
+- from that same release, every wave that has a `vague.assemblage` and its `vague.lancement` has a `vague.preuve` of the
+  `sorte` `base`. A wave that has the first two and not the third comes from an earlier Lydite, which timed no proof.
 
 Without notice, and without changing `v`:
 
@@ -283,6 +288,40 @@ Lydite refuses a task. The last of `vague.fusion` and `vague.refus` wins: a refu
 | `preuve` | text | what Lydite saw |
 | `correction` | text | what to do about it |
 | `verif` | text or `null` | the end of the output of the wave's proof; `null` if it did not run |
+
+### `vague.preuve`
+
+Lydite played a proof of the wave, from `debut` to `fin`. One line per proof, green or red, written once it is over. A proof
+has no line when it could not start, when its launch was killed first, when the wave had already stopped (7012), or when
+the line itself could not be written. If that is the line of the `base`, the wave does not open (6006); if it is another,
+Lydite says so on stderr and the wave goes on.
+
+| Field | Value | Meaning |
+|---|---|---|
+| `vague` | text | the wave |
+| `sorte` | `base`, `tache`, `rouge_dabord` or `fusion` | which proof: see below |
+| `main` | integer, 1 to 10,000, or `null` | the hand whose work it judges; `null` for `base` |
+| `tentative` | integer, 1 to 10,000, or `null` | the attempt; `null` for `base` and `fusion` |
+| `debut` | instant | the machine's clock just before Lydite played it |
+| `fin` | instant | `debut` plus the time that the proof took, which a change of that clock does not alter; never before `debut` |
+
+- `base`: the wave's proof on the commit the wave starts from, before any hand. It ran before `vague.ouverte`, but its line
+  comes just before `vague.lancement`. A splitter's wave has one too: the proof of the plan to come, which Lydite plays
+  again when it opens the wave of that plan. A base whose proof is red opens no wave (6022), so it leaves no line.
+- `tache`: the proof of the task, or the `verifier` of copies, in the sandbox of the hand. The line comes after the end of
+  the attempt: its `main.fin` and its `main.rouge`, or its `main.perimee`.
+- `rouge_dabord`: red first, the same proof on the commit that the sandbox of the hand started from, with only the test
+  files added. Its line follows the one of `tache`.
+- `fusion`: the wave's proof on the merge of the work of the hand, before the branch of the wave moves. The line comes after
+  the `vague.fusion` or the `vague.refus`.
+
+The line does not say how the proof ended; other lines do. A `base` was green. A `fusion` was green if its `vague.fusion` is
+there, red if its `vague.refus` has the code 7008. A `main.rouge` says that the `rouge_dabord` failed, as it must. For a
+`tache`, a green `main.fin` means a green proof; a red one does not mean a red proof, since another check may have turned
+the work down: its `texte` says why.
+
+The time covers what Lydite does to play the proof, such as setting up the wall, and both plays of a proof that was killed
+from outside. It does not cover the plan's formatting command (`forme`), which runs before.
 
 ### `vague.relecture`
 

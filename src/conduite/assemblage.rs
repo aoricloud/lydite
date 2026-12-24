@@ -49,13 +49,13 @@ use std::path::{Path, PathBuf};
 
 use crate::branchements::bac::{CLAUDE, butees_du_bac, exclusions_de_l_etat, poser, sans_claude, temporaire_de};
 use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, decrire, empreinte_gardee, faire, geste};
-use crate::branchements::srt::rejouer;
 use crate::coeur::erreur::{Code, Refus, nommee};
-use crate::coeur::fil::lot;
+use crate::coeur::fil::{Heures, lot};
 use crate::coeur::natif::TOUJOURS_REFUSES;
 use crate::coeur::plan::{Plan, couvre};
 use crate::coeur::profil::Profil;
 use crate::coeur::texte::en_ligne;
+use crate::conduite::heures::rejouer_a_l_heure;
 
 /// Les chemins qu'un refus 7013 cite au plus, pour ce que la main a changé comme pour les `fichiers` de sa tâche :
 /// au-delà, il dit le nombre des autres. Le refus tient dans l'erreur de la tentative, que le fil note et que la
@@ -147,6 +147,8 @@ pub(crate) struct Assemblage<'a> {
     tete: String,
     /// Ce qui a fermé l'assemblage, un retour à la tête raté : plus rien ne s'y fusionne.
     fermeture: Option<String>,
+    /// Les heures de l'épreuve de la base, que la vague note en s'ouvrant.
+    epreuve: Option<Heures>,
 }
 
 /// Ouvre l'assemblage de la vague `vague` sur la base (un sha) : la branche `lydite/vague-<v>` sur elle, puis le
@@ -154,7 +156,7 @@ pub(crate) struct Assemblage<'a> {
 /// `verif-<v>-base.tmp`, effacé ; voir [`eprouver`]). Rouge, le worktree et la branche se retirent, et c'est le refus
 /// 6022 : éprouver la base protège l'imputation, car un vert d'assemblage ne se doit alors qu'aux tâches. Un geste git
 /// raté avant la preuve est le refus 6006, qui porte la commande et la sortie de git ; ce que ce geste a posé se
-/// retire. Rien n'est noté ici.
+/// retire. Rien n'est noté ici : la vague note les heures de l'épreuve ([`Assemblage::epreuve`]).
 pub(crate) fn ouvrir<'a>(
     depot: &Path,
     dossier: &Path,
@@ -173,6 +175,7 @@ pub(crate) fn ouvrir<'a>(
         branche: format!("lydite/vague-{vague}"),
         tete: base.into(),
         fermeture: None,
+        epreuve: None,
     };
     let rate = |vu: String| {
         let correction = format!(
@@ -191,20 +194,28 @@ pub(crate) fn ouvrir<'a>(
         return Err(rate(format!("{vu}{retrait}")));
     }
     let journal = dossier.join(format!("verif-{vague}-base.tmp"));
-    if let Err(mut refus) = eprouver(profil, preuve, &assemblage.worktree, &journal, base) {
-        if let Err(echec) = assemblage.retirer() {
-            refus.preuve = format!("{}\nthen {echec}", refus.preuve);
+    match eprouver(profil, preuve, &assemblage.worktree, &journal, base) {
+        Ok(epreuve) => Ok(Assemblage { epreuve, ..assemblage }),
+        Err(mut refus) => {
+            if let Err(echec) = assemblage.retirer() {
+                refus.preuve = format!("{}\nthen {echec}", refus.preuve);
+            }
+            Err(refus)
         }
-        return Err(refus);
     }
-    Ok(assemblage)
 }
 
 /// L'épreuve de la base : la preuve de la vague, jouée dans `worktree`, posé sur `base`, sa sortie par `journal`,
-/// effacé. Rouge, c'est le refus 6022.
-fn eprouver(profil: &Profil, preuve: &str, worktree: &Path, journal: &Path, base: &str) -> Result<(), Refus> {
-    let (_, rejeu) = rejouer(profil, preuve, worktree, journal);
-    rejeu.map_err(|erreur| {
+/// effacé. Verte, rend ses heures ; rouge, c'est le refus 6022.
+fn eprouver(
+    profil: &Profil,
+    preuve: &str,
+    worktree: &Path,
+    journal: &Path,
+    base: &str,
+) -> Result<Option<Heures>, Refus> {
+    let (datee, rejeu, _) = rejouer_a_l_heure(profil, preuve, worktree, journal);
+    rejeu.map(|()| datee.map(|(_, heures)| heures)).map_err(|erreur| {
         Refus::new(Code::BaseRouge, format!("the wave's proof, played on the base {base}: {erreur}"), BASE_ROUGE)
     })
 }
@@ -213,7 +224,8 @@ fn eprouver(profil: &Profil, preuve: &str, worktree: &Path, journal: &Path, base
 /// `<dossier>/bacs/base-<lot>`, où la preuve de la vague se joue (journal `verif-<lot>-base.tmp`, effacé), puis qui se
 /// retire de force, avec ce que la preuve y a laissé : il n'est qu'à Kraken. Rouge, c'est le refus 6022, et aucune main
 /// ne part. Un dossier de Kraken qui ne se crée pas, un geste git raté, ou un worktree qui ne se retire pas après une
-/// épreuve verte, est le refus 6006, qui porte sa commande et la sortie de git. Rien n'est noté ici.
+/// épreuve verte, est le refus 6006, qui porte sa commande et la sortie de git. Rien n'est noté ici : rend les heures
+/// de l'épreuve, que la vague du découpeur note en s'ouvrant.
 // raccourci : la base s'éprouve deux fois, ici puis à l'ouverture de la vague du plan, ce qui coûte des secondes de
 // CPU et non des jetons ; monter vers une épreuve gardée par sha si elle pèse
 pub(crate) fn eprouver_la_base(
@@ -222,7 +234,7 @@ pub(crate) fn eprouver_la_base(
     profil: &Profil,
     base: &str,
     preuve: &str,
-) -> Result<(), Refus> {
+) -> Result<Option<Heures>, Refus> {
     fs::create_dir_all(dossier).map_err(|e| nommee(e, format!("creating the state folder {}", dossier.display())))?;
     let lot = lot();
     let worktree = dossier.join("bacs").join(format!("base-{lot}"));
@@ -241,8 +253,8 @@ pub(crate) fn eprouver_la_base(
         [faire(retrait).map(drop), effacer_le_temporaire(&worktree)].into_iter().filter_map(Result::err).collect();
     let retrait = if echecs.is_empty() { Ok(()) } else { Err(echecs.join("\n")) };
     match (epreuve, retrait) {
-        (Ok(()), Ok(())) => Ok(()),
-        (Ok(()), Err(echec)) => Err(rate(echec)),
+        (Ok(heures), Ok(())) => Ok(heures),
+        (Ok(_), Err(echec)) => Err(rate(echec)),
         (Err(refus), Ok(())) => Err(refus),
         (Err(mut refus), Err(echec)) => {
             refus.preuve = format!("{}\nthen {echec}", refus.preuve);
@@ -267,6 +279,11 @@ impl Assemblage<'_> {
     /// part de là.
     pub(crate) fn tete(&self) -> &str {
         &self.tete
+    }
+
+    /// Les heures de l'épreuve de la base, jouée à l'ouverture.
+    pub(crate) fn epreuve(&self) -> Option<&Heures> {
+        self.epreuve.as_ref()
     }
 
     /// Assemble la prise de la tâche `id`, numéro `k`, dont le bac est parti de `depart` et dont les `fichiers` bornent
@@ -302,7 +319,9 @@ impl Assemblage<'_> {
         k: usize,
         noter: impl FnOnce(&str, &str) -> io::Result<()>,
     ) -> (Option<String>, Result<String, Refus>) {
-        self.fusionner_et_noter_le_gel(bac, depart, id, fichiers, k, &[], |_| Ok(()), |_, _| Ok(()), noter)
+        let (datee, issue) =
+            self.fusionner_et_noter_le_gel(bac, depart, id, fichiers, k, &[], |_| Ok(()), |_, _| Ok(()), noter);
+        (datee.map(|(verif, _)| verif), issue)
     }
 
     /// `fusionner`, avec `noter_gel(gel)` appelé juste après le gel du bac (étape 3), avant tout jugement du gel et
@@ -310,7 +329,8 @@ impl Assemblage<'_> {
     /// de la fusion. `epingles` sont celles de tout le plan (voir [`epingles_du_plan`]) : celles de la tâche `id` et
     /// celles des autres, que le gel contrôle aussi (étape 5 bis). Tous les jugements passés, et seulement si la tâche
     /// a des épingles, `noter_empreintes(gel, fichiers)` se joue juste avant la fusion, `fichiers` étant un
-    /// `<fichier> <empreinte>` par épingle de la tâche ; raté, 7012.
+    /// `<fichier> <empreinte>` par épingle de la tâche ; raté, 7012. Rend de plus, avec le `verif` de la preuve de la
+    /// vague, ses heures.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fusionner_et_noter_le_gel(
         &mut self,
@@ -323,7 +343,7 @@ impl Assemblage<'_> {
         noter_gel: impl FnOnce(&str) -> io::Result<()>,
         noter_empreintes: impl FnOnce(&str, Vec<String>) -> io::Result<()>,
         noter: impl FnOnce(&str, &str) -> io::Result<()>,
-    ) -> (Option<String>, Result<String, Refus>) {
+    ) -> (Option<(String, Heures)>, Result<String, Refus>) {
         if let Some(fermeture) = &self.fermeture {
             let preuve =
                 format!("the assembly of wave {} is closed, and {id} does not enter it: {fermeture}", self.vague);
@@ -332,7 +352,7 @@ impl Assemblage<'_> {
         if let Err(refus) = sans_claude(bac, depart).and_then(|()| self.revenir(&format!("before the merge of {id}"))) {
             return (None, Err(refus));
         }
-        let (verif, issue) = self.assembler(bac, depart, id, fichiers, k, epingles, noter_gel, noter_empreintes, noter);
+        let (datee, issue) = self.assembler(bac, depart, id, fichiers, k, epingles, noter_gel, noter_empreintes, noter);
         let issue = match issue {
             Ok(sha) => {
                 self.tete.clone_from(&sha);
@@ -343,7 +363,7 @@ impl Assemblage<'_> {
                 Err(self.revenir(&pourquoi).err().unwrap_or(refus))
             }
         };
-        (verif, issue)
+        (datee, issue)
     }
 
     /// Les étapes 3 à 8 de `fusionner`, depuis le worktree de la vague revenu à sa tête.
@@ -359,7 +379,7 @@ impl Assemblage<'_> {
         noter_gel: impl FnOnce(&str) -> io::Result<()>,
         noter_empreintes: impl FnOnce(&str, Vec<String>) -> io::Result<()>,
         noter: impl FnOnce(&str, &str) -> io::Result<()>,
-    ) -> (Option<String>, Result<String, Refus>) {
+    ) -> (Option<(String, Heures)>, Result<String, Refus>) {
         let rate = |vu: String| Refus::new(Code::GitImpossible, vu, RATE);
         let proteges = self.profil.proteges();
         let gel = match geler(bac, depart, proteges, id) {
@@ -425,24 +445,24 @@ impl Assemblage<'_> {
             Err(vu) => return (None, Err(rate(vu))),
         };
         let journal = self.dossier.join(format!("verif-{}-fusion-{k}.tmp", self.vague));
-        let (verif, rejeu) = rejouer(self.profil, &self.preuve, &self.worktree, &journal);
+        let (datee, rejeu, _) = rejouer_a_l_heure(self.profil, &self.preuve, &self.worktree, &journal);
         if let Err(erreur) = rejeu {
             let preuve = format!("the wave's proof, replayed after the merge of {id}: {erreur}");
             let correction = "The task is refused without a retry, and the wave branch did not move: read the end of \
                               the proof's output, then run the task again on the head of the wave.";
-            return (verif, Err(Refus::new(Code::PreuveRouge, preuve, correction)));
+            return (datee, Err(Refus::new(Code::PreuveRouge, preuve, correction)));
         }
-        if let Err(erreur) = noter(&sha, verif.as_deref().unwrap_or_default()) {
+        if let Err(erreur) = noter(&sha, datee.as_ref().map_or("", |(verif, _)| verif)) {
             let preuve = format!("the merge of {id} ({sha}) is not noted: {erreur}");
             let correction = "The merge is undone and the wave stops: make the thread writable, then run the \
                               unassembled tasks again.";
-            return (verif, Err(Refus::new(Code::FilInjoignable, preuve, correction)));
+            return (datee, Err(Refus::new(Code::FilInjoignable, preuve, correction)));
         }
         let reference = format!("refs/heads/{}", self.branche);
         if let Err(vu) = faire(geste(&self.depot, &["update-ref", &reference, &sha, &self.tete])) {
-            return (verif, Err(rate(format!("the merge of {id} is noted, but {vu}"))));
+            return (datee, Err(rate(format!("the merge of {id} is noted, but {vu}"))));
         }
-        (verif, Ok(sha))
+        (datee, Ok(sha))
     }
 
     /// Ramène le worktree de la vague à la tête de la branche, `pourquoi` disant à quel moment : `reset --hard`, puis

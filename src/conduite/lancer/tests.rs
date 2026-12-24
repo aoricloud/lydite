@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::process::Command;
 
+mod preuves;
+
 /// Les notes du fil du dossier de Kraken, lues par `dossier::lire` : toutes ses lignes se lisent, sans écart, et aucune
 /// tâche n'y a deux mains actives (`une_main_a_la_fois`). Chaque test de vague lit son fil par elle.
 fn notes(kraken: &Path) -> Vec<Note> {
@@ -1282,9 +1284,9 @@ fn chaque_lancement_ouvre_sa_seance_numerotee_de_1() {
     for (seance, (seqs, vagues)) in &seances {
         // Une ouverture, son `vague.lancement` (le seq 2, que `notes` ne rend pas : ce n'est pas une note d'événement),
         // puis un bail, un début, une consigne, une fin et un verdict par main : les deux mains notent au même
-        // compteur.
-        let attendus: Vec<u64> = iter::once(1).chain(3..=12).collect();
-        assert_eq!(seqs, &attendus, "séance {seance} : de 1 à ses douze lignes, sans trou, le seq 2 en plus");
+        // compteur. Entre la fin et le verdict de chacune, les heures de sa preuve, qui ne sont pas une note non plus.
+        let attendus: Vec<u64> = iter::once(1).chain(3..=9).chain([11, 12, 14]).collect();
+        assert_eq!(seqs, &attendus, "séance {seance} : de 1 à ses 14 lignes, sans trou, les seq 2, 10 et 13 en plus");
         assert_eq!(vagues.len(), 1, "séance {seance} : une seule vague");
         assert!(!vagues.contains(seance), "la séance n'est pas la vague");
         nommees.extend(vagues.iter().cloned());
@@ -1939,20 +1941,21 @@ fn une_main_sans_programme_est_classee_sans_faire_tomber_la_vague() {
 
 #[test]
 fn une_panique_de_main_devient_son_message() {
-    let (constat, verif, verdict, rouge) = en_message(|| panic!("boum"));
+    let (constat, verif, verdict, rouge, preuves) = en_message(|| panic!("boum"));
     assert_eq!(
         (constat, verif, verdict.unwrap_err(), rouge),
         (None, None, Echec::Erreur("the hand panicked: boum".to_string()), None)
     );
-    let (_, _, verdict, _) = en_message(|| panic!("boum {}", 2));
+    assert!(preuves.is_empty(), "{preuves:?}");
+    let (_, _, verdict, ..) = en_message(|| panic!("boum {}", 2));
     assert_eq!(verdict.unwrap_err(), Echec::Erreur("the hand panicked: boum 2".to_string()));
     // Une charge ni `&str` ni `String` n'a pas de message lisible : le repli le dit, en anglais.
-    let (_, _, verdict, _) = en_message(|| std::panic::panic_any(1));
+    let (_, _, verdict, ..) = en_message(|| std::panic::panic_any(1));
     assert_eq!(verdict.unwrap_err(), Echec::Erreur("the hand panicked: no message".to_string()));
     // Sans panique, ce que la main rend passe tel quel, son constat compris.
     let lu = Constat { version: Some("2.1.312".into()), mur_actif: Some(false), ..Constat::default() };
     let pris = Ok(Pris { sortie: "fait".into(), prouve: true });
-    let (constat, verif, verdict, _) = en_message(|| (Some(lu.clone()), Some("vert".into()), pris, None));
+    let (constat, verif, verdict, ..) = en_message(|| (Some(lu.clone()), Some("vert".into()), pris, None, Vec::new()));
     let pris = verdict.unwrap();
     assert_eq!(constat, Some(lu));
     assert_eq!((verif.as_deref(), pris.sortie.as_str(), pris.prouve), (Some("vert"), "fait", true));
@@ -3863,21 +3866,29 @@ fn toute_vague_note_un_seul_lancement_apres_son_ouverture_et_avant_son_premier_d
             un_plan.clone(),
             Liens::default(),
             None,
-            vec!["vague.ouverte", "vague.assemblage", "vague.tache", "vague.fiche"],
+            vec!["vague.ouverte", "vague.assemblage", "vague.tache", "vague.fiche", "vague.preuve"],
         ),
         (
             "un plan découpé, né d'une issue",
             un_plan.clone(),
             Liens { decoupage: Some("d"), issue: Some(7), ..Liens::default() },
             None,
-            vec!["vague.ouverte", "vague.assemblage", "vague.joue", "vague.tache", "vague.fiche", "vague.issue"],
+            vec![
+                "vague.ouverte",
+                "vague.assemblage",
+                "vague.joue",
+                "vague.tache",
+                "vague.fiche",
+                "vague.issue",
+                "vague.preuve",
+            ],
         ),
         (
             "une correction",
             un_plan.clone(),
             Liens { corrige: Some("v"), ..Liens::default() },
             None,
-            vec!["vague.ouverte", "vague.assemblage", "vague.correction", "vague.tache", "vague.fiche"],
+            vec!["vague.ouverte", "vague.assemblage", "vague.correction", "vague.tache", "vague.fiche", "vague.preuve"],
         ),
     ];
     for (nom, plan, liens, attendue, avant) in cas {
@@ -4061,13 +4072,36 @@ mod quota {
         let modele = modele_de("deepseek-flash", jeton, 0, None);
         let constat = constat_de(Some("ANTHROPIC_API_KEY"), jeton, 0, vec![modele]);
         let pris = Pris { sortie: "PREUVE: vert".into(), prouve: true };
-        let message = Message { main: 1, tentative: 1, rendu: (Some(constat), None, Ok(pris), None) };
+        let preuves = vec![(Jouee::Tache { main: 1, tentative: 1 }, Heures::de(1_000, Duration::from_secs(1)))];
+        let message = Message { main: 1, tentative: 1, rendu: (Some(constat), None, Ok(pris), None, preuves) };
         let (envoi, _recu) = mpsc::channel();
         thread::scope(|s| vague.recevoir(s, &envoi, message));
         let evenements = fil(&kraken);
         assert_eq!(histoire(&evenements), ["usage 1 deepseek-flash Estime", "périmée 1 Vert Constate"]);
+        // Sa preuve a joué, et ses heures le disent, après ce qui date sa péremption.
+        assert_eq!(genres_de(&kraken, "v"), ["main.usage", "main.perimee", "vague.preuve"]);
         let jour = &instant(maintenant())[..10];
         assert_eq!(depense_du_jour(&kraken, jour).unwrap(), 150_000, "sa dépense compte pour le quota");
+        // Des heures qui ne se notent pas n'arrêtent rien : le fil revenu, la note d'après s'écrit, sans trou.
+        let (chemin, cote) = (kraken.join("fil.jsonl"), racine.join("cote"));
+        let fermer = || fs::rename(&chemin, &cote).and_then(|()| fs::create_dir(&chemin)).unwrap();
+        let rouvrir = || fs::remove_dir(&chemin).and_then(|()| fs::rename(&cote, &chemin)).unwrap();
+        let encore = || [(Jouee::Fusion { main: 1 }, Heures::de(3_000, Duration::ZERO))];
+        let note = Evenement::Verdict { vague: "v".into(), main: 1, verdict: Verdict::Classee, foi: Foi::Constate };
+        fermer();
+        vague.noter_les_preuves(encore());
+        rouvrir();
+        assert!(vague.arret.is_none(), "{:?}", vague.arret);
+        assert!(vague.noter(&note));
+        vague.noter_les_preuves(encore());
+        assert_eq!(genres_de(&kraken, "v")[3..], ["main.verdict", "vague.preuve"]);
+        assert_eq!(fil(&kraken).len(), 3, "les notes se lisent, sans écart");
+        // Une note ratée, elle, arrête la vague, qui n'écrit plus d'heures, même si le fil revient.
+        fermer();
+        assert!(!vague.noter(&note));
+        rouvrir();
+        vague.noter_les_preuves(encore());
+        assert_eq!(genres_de(&kraken, "v").len(), 5);
         let _ = fs::remove_dir_all(&racine);
     }
 

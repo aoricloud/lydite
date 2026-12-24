@@ -65,8 +65,8 @@ split, the ids, the titles and the paths of the tasks are what the splitter wrot
 | `version` | text or `null` | the version of Lydite that launched |
 | `plan` | text or `null` | the SHA-256 of the file given to `--plan`; `null` without one |
 | `repository` | text or `null` | the path of the target repository on this machine |
-| `opened` | instant or `null` | the first line of its first wave; the checks before it are not in the thread |
-| `updated` | instant or `null` | the last note of its waves; the closing seal and the end of the launch do not move it |
+| `opened` | instant or `null` | the first line of its first wave: the checks before it do not count, not even the proof on the base, which has its own [run](#a-proof-run) |
+| `updated` | instant or `null` | the last note of its waves; the times of its proofs, the closing seal and the end of the launch do not move it |
 | `cost` | object | see [below](#a-cost) |
 | `waves` | list | its waves, in the order of the thread |
 
@@ -81,6 +81,7 @@ split, the ids, the titles and the paths of the tasks are what the splitter wrot
 | `objective` | text or `null` | its objective |
 | `branch` | text or `null` | the branch its tasks are merged into; `null` for a wave without a plan |
 | `proof` | text or `null` | its proof command |
+| `proof_runs` | list | when Lydite played a proof in this wave, in the order of the thread; see [below](#a-proof-run) |
 | `review` | object or `null` | for a `review`, once taken: `remarks` and `blocking`, two integers, as the reviewer declared them |
 | `pr` | object or `null` | its pull request: `number`, `url`, `head` (the commit) and `ci` (`green`, `red`, or `null` while no verdict was read). A wave that was retried keeps its own; the new head and `ci` are in the `ci_retry` wave |
 | `refusal` | object or `null` | why Lydite went no further with this wave: the forge stopped, or its review did, even without a pull request; see [below](#a-refusal) |
@@ -140,6 +141,29 @@ A card is what the plan and the profile ask, not what the hand did. The files th
 | `red_seen` | list | the test files that Lydite saw fail on the base |
 
 `model` and `effort` are what the plan and the profile declare; `provider` and `wall_asked`, what the profile declares.
+
+### A proof run
+
+| Key | Value | Meaning |
+|---|---|---|
+| `kind` | text | `base`: the wave's proof, on the commit the wave starts from, before any hand; `task`: the proof of a task, in the sandbox of its hand; `red_first`: the same proof, on the commit that sandbox started from, with only the test files added; `merge`: the wave's proof, on the merge of the work of a task, before the branch of the wave moves |
+| `task` | text or `null` | the `name` of the task; `null` for a `base` |
+| `attempt` | integer or `null` | the `n` of the attempt; `null` for a `base` and a `merge` |
+| `started` | instant | when Lydite set out to play it |
+| `ended` | instant | when it was over: `started` plus the time that the proof took; never before `started` |
+
+A run says when, not how it ended. A `base` was green, and a `merge` was if its task is `assembled`. The `task` run of a
+green attempt was green; an attempt can be red although its proof was green, when another check turned its work down.
+
+Hands work side by side, so runs can overlap, and a run can come in the list after one that started later. A `base` run
+starts before the wave is `opened`; in a `split`, it is the proof of the plan to come.
+
+No run does not always mean no proof. An earlier Lydite noted no times: a wave with a `branch`, or a `split`, that has no
+`base` run comes from one, unless its launch died while it opened the wave; nothing tells for `copies`. Lydite can also fail
+to note a run, which it says on stderr. Such a time is unknown, not zero.
+
+To time a hand without its proof, go from the `started` of its attempt to the `started` of its `task` run. That includes the
+plan's formatting command and, in the attempt that follows an `outage`, the minute that Lydite waits first.
 
 ### A cost
 
