@@ -55,6 +55,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 6038 | `lancer.rapport_refuse` | A hermes-security report is read strictly, and a plan is written only for a finding it keeps. |
 | 6039 | `lancer.reference_refusee` | A rehearsal's reference is a commit that descends from the base, and each file it changes is one a task may write. |
 | 6040 | `lancer.compilation_partagee` | A rehearsal does not play while a cargo variable sends every sandbox's build to one folder. |
+| 6041 | `lancer.fichier_deja_la` | `lydite new` replaces no file: when one of those it would write is already there, in either language, it writes none; with `--keep`, it writes only the missing ones. |
 | 7001 | `vague.bac_impossible` | Each task has its own worktree, which git creates just before its hand; a task without a worktree is refused, and the others go on. |
 | 7002 | `vague.main_active` | A task never has two active hands: a hand starts only on a task with no lease, open or expired. |
 | 7003 | `vague.resultat_perime` | A result is taken only if it carries the attempt of its task's open lease; any other is stale. |

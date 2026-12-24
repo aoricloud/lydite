@@ -452,7 +452,7 @@ pre.cmd .c { color: var(--cendre); }
 <section class="sec" id="installer"><div class="enveloppe">
 <p class="sur" aria-hidden="true"><i class="trait"></i></p>
 <h2>Install, check your machine, look at a plan first</h2>
-<p class="chapo">What it takes: Linux on x86-64 (or WSL2 on Windows), <code>git</code>, <code>gh</code> logged in, Claude Code signed in, and about an hour the first time.</p>
+<p class="chapo">What it takes: Linux on x86-64 (not WSL2: do not run Lydite there for now), <code>git</code>, <code>gh</code> logged in, Claude Code signed in, and about an hour the first time.</p>
 <div class="deux">
 <div>
 <pre class="cmd"><span class="c"># download, verify it was built by this repository’s GitHub Actions, install</span>
@@ -480,7 +480,7 @@ lydite launch first "Add a test for the empty-input case of parse()" --split --v
 <p class="chapo">After a review, a receipt ends with what the reviewer says was not replayed. So does this page. Status: early.</p>
 <ul class="limites">
 <li><i class="trait creux"></i><div><b>Anyone but us.</b>Lydite has only run on our own repositories. We know of no one else who has run it yet.</div></li>
-<li><i class="trait creux"></i><div><b>The wall outside Linux.</b>It only works there. On Windows it does not hold: under the default profile, Lydite refuses before any hand (6028); under a requested wall (<code>mur = demande</code>), chosen knowingly, it says nothing.</div></li>
+<li><i class="trait creux"></i><div><b>The wall outside Linux.</b>It only works on Linux, and WSL2 is not supported yet. On Windows it does not hold: under the default profile, Lydite refuses before any hand (6028); under a requested wall (<code>mur = demande</code>), chosen knowingly, it says nothing.</div></li>
 <li><i class="trait creux"></i><div><b>Your tests.</b>A green proof is worth what your proof is worth. Lydite does not judge whether your tests are good.</div></li>
 <li><i class="trait creux"></i><div><b>The native wall around the hands.</b>It holds the wall check and the replay of your proof, not yet the hands’ commands, which stay under Claude Code’s sandbox.</div></li>
 </ul>
