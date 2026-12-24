@@ -64,7 +64,7 @@ with the id).
 
 | Tool | What it does |
 | --- | --- |
-| `lydite_lancer` | Starts `lydite lancer <profile> --issue <n> --decouper --verifier "<proof>" --depot <repo> --pr main` in the background and returns with an id: it first waits up to 3 seconds for an immediate refusal from Lydite, which is then in the answer, else at the end of the launch's log (`lydite_etat` with the id) (Lydite 0.5 still reads those French words as doubles of its English ones: `lydite launch ... --split --verify ...`). Also takes `objective` (instead of `issue`), `plan` (instead of both: a plan file written by hand, with its own models, files and `preuve :` line; see below; a plan that places files, with `place` lines, that carries a `forme :` line, or whose proof is over 98 characters, is refused before the prompt and without starting Lydite: launch it from a shell), `profile`, `pr`, and `observe` (the hand that splits the work runs, then the plan is shown; no wave is built). |
+| `lydite_lancer` | Starts `lydite lancer <profile> --issue <n> --decouper --verifier "<proof>" --depot <repo> --pr main` in the background and returns with an id: it first waits up to 3 seconds for an immediate refusal from Lydite, which is then in the answer, else at the end of the launch's log (`lydite_etat` with the id) (Lydite 0.5 still reads those French words as doubles of its English ones: `lydite launch ... --split --verify ...`). Also takes `objective` (instead of `issue`), `plan` (instead of both: a plan file, the user's or one the agent wrote at their request, with its own models, files and `preuve :` line; see below; a plan that places files, with `place` lines, that carries a `forme :` line, or whose proof is over 98 characters, is refused before the prompt and without starting Lydite: launch it from a shell), `profile`, `pr`, and `observe` (the hand that splits the work runs, then the plan is shown; no wave is built). |
 | `lydite_etat` | Returns `lydite etat` (what Lydite itself recorded: tasks, proofs, pull request, CI) and the launches made from this plugin, with the end of a launch's log when given its `id`: raw text, where the words of the workers can be mixed with Lydite's lines, as the note beside it says. |
 | `lydite_lecons` | Returns the lessons of a repository: the written rules kept in the repository, each from a past mistake, which Lydite gives to its workers, one per folder under `.agents/skills/<name>/SKILL.md`. Without `name`, the list of each lesson's name, rule and files; with `name`, one lesson in full. It is read-only, and Lydite checks the lessons first. Nothing is approved, because nothing is started or written. |
 | `lydite_plan` | Runs `lydite plan <file>` on a plan file and returns what Lydite accepts or refuses, and why: the plan's SHA-256, its number of tasks, its proof line, the tasks that will wait for one another because they share a file, and Lydite's warnings (such as a plan with no critical task, which is not reviewed), or Lydite's refusal (its code, its rule, what was seen, the fix). It starts nothing and costs nothing, so nothing is approved: use it to fix a plan with the human before approving a launch. It refuses, without running Lydite, what `lydite_lancer` refuses of a plan file, such as `place` lines, a `forme :` line, a proof that the approval would not show in full, or a file that does not start with `plan 1`. |
@@ -109,7 +109,7 @@ data, bounded and on one line. The plan that `lydite_findings` writes carries it
 itself refuses a plan that carries that line (6037) unless the profile requires the wall. That is all that holds: a plan
 whose `report` line was removed, or one written by hand from a report, goes as a plan written by hand, and the human's
 reading of the plan before approving is what holds. The approval message says the origin of a plan, `report <finding
-id>` or `none (written by hand)`. To use a plan that carries the line, put `mur = exige` in the profile, and have a
+id>` or `none (no report line)`. To use a plan that carries the line, put `mur = exige` in the profile, and have a
 human run `lydite accept <name>`; or use another profile.
 
 ### Names still in French
@@ -251,7 +251,7 @@ hermes config set tools.tool_search.enabled off
   instead of the branch with `observe`); a long value is cut with a `…`, the repository at its start, but never the
   proof: one that is too long is refused. A plan is
   shown by its file name, its size, its number of tasks, its origin (`report <finding id>` if its header carries a
-  well-formed `report` line, else `none (written by hand)`), its proof line and the SHA-256 of its bytes, not its text.
+  well-formed `report` line, else `none (no report line)`), its proof line and the SHA-256 of its bytes, not its text.
   A request that would be refused anyway is answered without asking. "Always" only covers the same repository, profile,
   issue, objective, target branch, mode (a dry run with `observe` or a real launch) and proof (or the same plan
   bytes). The plugin disables no guard and does
