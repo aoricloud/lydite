@@ -145,7 +145,7 @@ A card is what the plan and the profile ask, not what the hand did. The files th
 
 | Key | Value | Meaning |
 |---|---|---|
-| `estimated_micro_dollars` | integer | the attempts priced with the profile's `prix` |
+| `estimated_micro_dollars` | integer | the attempts priced with the profile's `prix` or, on an Anthropic API key, at the list price that Claude Code announces |
 | `subscription_micro_dollars` | integer | the equivalent that Claude Code announces under a subscription |
 | `unknown_attempts` | integer | the attempts with no usage in the thread, or a part of it without a price, the running ones included |
 

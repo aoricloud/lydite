@@ -257,7 +257,7 @@ fn fiche(evenement: &Evenement) -> String {
     ])
 }
 
-/// La dépense de ces tentatives, en micro-dollars : l'estimée au prix du profil, l'équivalent annoncé sous
+/// La dépense de ces tentatives, en micro-dollars : l'estimée ([`Base::Estime`]), l'équivalent annoncé sous
 /// l'abonnement, et le nombre de celles dont une part au moins est inconnue, sans usage au fil ou d'une base inconnue.
 fn cout<'a>(tentatives: impl Iterator<Item = &'a Tentative>) -> String {
     let (mut estime, mut abonnement, mut inconnues) = (0u64, 0u64, 0u64);

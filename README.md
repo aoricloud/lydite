@@ -351,7 +351,19 @@ its proof replayed green and, with `--pr`, the pull request's CI green; 1 otherw
 included; and 2 for any refusal, even one after the wave opened. [Commands](#commands) gives every command's exit codes.
 
 **A ceiling per hand.** Each hand has a ceiling, `plafond` (20 dollars by default), enforced by Claude Code: a hand
-that reaches it is stopped, and its task comes back to you. With another provider (`api`) it may never trigger.
+that reaches it is stopped, and its task comes back to you. With another provider (`api`), Claude Code counts tokens at
+its own prices, not the provider's: with a cheaper model, the ceiling comes before that sum is spent; with a dearer one,
+after.
+
+**A quota per day.** The ceiling is for one hand, not for a wave: each retry, splitter and reviewer has its own. To
+limit a day, write a number of dollars (`20`, `12.50`) alone in the file `profils/quota` of Lydite's
+[state folder](#a-profile). Once the spend counted since midnight UTC reaches it, no new hand starts (refusal 6030); the
+running ones, four at most, finish, so a day can end above it.
+
+- It counts the hands of another provider, at the profile's `prix` (a hand whose model has none does not start), and
+  *(not in 0.5.2)* those on an Anthropic API key, at the list price that Claude Code announces.
+- It does not count a subscription; nor a bearer token or a cloud provider, which Claude Code reports like one; nor, on
+  an Anthropic key, a cost without a list price, or a hand that ends before it says its cost.
 
 **The French words you meet first in a profile or a plan** (the full lists are `CLES` in `src/coeur/profil.rs`, and
 `CLES_ENTETE` and `CLES_TACHE` in `src/coeur/plan.rs`):
@@ -628,7 +640,7 @@ accepts it.
 
 The optional `proteges` key lists repository paths (files, or folders ending in `/`) that no hand may change, whatever the `fichiers` of its task, and the hand never runs `git commit`: Lydite commits its work itself. The lessons folder `.agents/skills/` is always protected, with or without the key: a hand never changes a lesson (a change there turns its attempt red, and at the freeze the task is refused with 7018), only the human does. A neighbouring path such as `.agents/other` stays free.
 
-The optional `plafond` key caps what each hand may spend, in dollars (20 by default; a positive number with two decimals at most, for example `plafond = 7.5`). Every Claude hand is started with `--max-budget-usd <plafond>`; a hand that reaches it is stopped and not retried: its task is refused with 7019, the rest of the wave goes on, and the decision comes back to the human (raise `plafond` in the profile, accept it with `lydite accept`, then rerun the task in a new wave, or leave it). It is a ceiling, not a budget (20 dollars by default): it stops any hand that reaches it, sub-agents included, and nothing measures whether it holds back a normal hand. For a profile that names another provider (`api`), Claude Code counts the spend at the prices it knows, possibly zero, so the ceiling may never trigger; that is not measured.
+The optional `plafond` key caps what each hand may spend, in dollars (20 by default; a positive number with two decimals at most, for example `plafond = 7.5`). Every Claude hand is started with `--max-budget-usd <plafond>`; a hand that reaches it is stopped and not retried: its task is refused with 7019, the rest of the wave goes on, and the decision comes back to the human (raise `plafond` in the profile, accept it with `lydite accept`, then rerun the task in a new wave, or leave it). It is a ceiling, not a budget (20 dollars by default): it stops any hand that reaches it, sub-agents included, and nothing measures whether it holds back a normal hand. For a profile that names another provider (`api`), Claude Code counts tokens at its own prices, not the provider's: 2.1.317 counted `deepseek-flash` at $4 per million input tokens and $20 per million output tokens. With a cheaper model the ceiling comes before that sum is really spent, with a dearer one after, and a `prix` line, which only Lydite reads, does not change it.
 
 The optional `effort`, `effort_relance`, `effort_decoupeur` and `effort_relecteur` keys set Claude Code's effort (`low`, `medium`, `high`, `xhigh` or `max`) for the hand, its retry (also the hand that corrects a review), the splitter and the reviewer; a key becomes `--effort <value>` for that hand, and Lydite checks that Claude Code applied it. Without them Claude Code takes its own default (we saw `medium` on 2.1.317), which `lydite profile` shows as "Claude Code's default" on its `effort:` row. Under `api`, Lydite passes `--effort` as for any hand and checks that Claude Code applies it; what the provider does with it is not measured.
 

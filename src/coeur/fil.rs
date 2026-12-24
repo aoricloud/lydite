@@ -112,7 +112,8 @@
 //!   modèle du détail de l'usage de la main ou, sans détail, une seule ligne du total sous le modèle de la tentative ;
 //!   une tentative à l'usage vide n'en écrit aucune. `modele` est un jeton (de l'ASCII sans blanc, non vide). `base`
 //!   dit d'où vient `micro_dollars`, une dépense en micro-dollars : `forfait`, sous l'abonnement (`apiKeySource`
-//!   `none` et `costBasis` `list`), l'équivalent estimé que Claude Code annonce ; `estime`, sous un profil à `api` qui
+//!   `none` et `costBasis` `list`), l'équivalent estimé que Claude Code annonce ; `estime`, sous une clé d'Anthropic
+//!   (une autre `apiKeySource`, et `costBasis` `list`), le coût que Claude Code annonce, ou sous un profil à `api` qui
 //!   a un `prix` pour ce modèle, ou à défaut pour le modèle de la tentative (entrée, sortie, cache lu et cache écrit,
 //!   chacun à son prix, la réflexion étant déjà dans la sortie ; arrondi au micro-dollar supérieur) ; `inconnu`
 //!   sinon, `micro_dollars` à 0 : jamais le coût de Claude Code quand sa base n'est pas `list`.
@@ -599,7 +600,8 @@ pub(crate) enum Evenement {
 pub(crate) enum Base {
     /// Sous l'abonnement : l'équivalent estimé que Claude Code annonce.
     Forfait,
-    /// Estimée par Kraken au `prix` du profil : la seule qui compte pour le quota.
+    /// Estimée, par Kraken au `prix` du profil ou par Claude Code sous une clé d'Anthropic : la seule que compte le
+    /// quota.
     Estime,
     /// Ni l'un ni l'autre : la dépense est 0.
     Inconnu,
