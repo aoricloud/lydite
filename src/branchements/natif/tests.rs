@@ -519,6 +519,23 @@ fn avec_des_domaines_le_filtre_est_pret_avant_le_bac_et_les_deux_appels_ont_leur
 
 #[cfg(unix)]
 #[test]
+fn le_filtre_part_sans_aucune_variable() {
+    // `HOME` tient la place de la clé du fournisseur : une variable que Lydite a sûrement, et que le filtre n'a pas à
+    // recevoir. Le profil ne nomme aucune clé : rien n'est retiré par son nom, l'environnement est vide.
+    let d = decor_court();
+    let (faux, reglage) = (d.faux(), reglage_du_faux(&d));
+    let profil = d.profil("reseau = exemple.test\n");
+    let commande = r#"[ -n "$HOME" ] && echo la-preuve-a-la-sienne"#;
+    let (verif, rejeu) = d.rejouer_avec(&faux, &profil, commande, &reglage);
+    assert_eq!(rejeu, Ok(()));
+    // La preuve garde `HOME` : sans cette ligne, un `HOME` absent partout ne prouverait rien du filtre.
+    assert_eq!(verif, Some("la-preuve-a-la-sienne\n".to_string()));
+    assert_eq!(notes_du_faux_reseau(&d, "maisons.txt"), ["absente"]);
+    let _ = fs::remove_dir_all(&d.dir);
+}
+
+#[cfg(unix)]
+#[test]
 fn apres_un_echec_le_filtre_est_arrete_et_son_dossier_retire() {
     let d = decor_court();
     let (faux, reglage) = (d.faux(), reglage_du_faux(&d));
