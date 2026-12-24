@@ -226,7 +226,8 @@ codes! {
         "A rehearsal's reference is a commit that descends from the base, and each file it changes is one a task may \
          write.";
     CompilationPartagee = 6040, "lancer.compilation_partagee",
-        "A rehearsal does not play while a cargo variable sends every sandbox's build to one folder.";
+        "Retired: neither a hand nor a replayed proof gets the cargo variables that send every sandbox's build to one \
+         folder.";
     FichierDejaLa = 6041, "lancer.fichier_deja_la",
         "`lydite new` replaces no file: when one of those it would write is already there, in either language, it \
          writes none; with `--keep`, it writes only the missing ones.";
