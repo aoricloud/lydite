@@ -289,3 +289,49 @@ fn la_liste_du_decoupeur_et_du_relecteur_a_une_ligne_par_lecon() {
          - a: Une règle.\n- b: Une règle.\n"
     );
 }
+
+#[test]
+fn un_skill_a_en_tete_sans_aucun_des_trois_titres_est_ordinaire() {
+    let ordinaire = "---\nname: des\ndescription: Lancer un dé.\nlicense: MIT\n---\n\n## Why\nLance un dé.\n## Files\n";
+    assert!(!est_une_lecon(ordinaire.as_bytes()));
+    // Les `\r\n`, et la marque d'ordre UTF-8 que des outils de Windows écrivent devant, ne changent rien.
+    assert!(!est_une_lecon(ordinaire.replace('\n', "\r\n").as_bytes()));
+    assert!(!est_une_lecon(format!("\u{feff}{ordinaire}").as_bytes()));
+    // Un titre, quels que soient son niveau, sa casse et ses deux-points : une leçon, que `lire` jugera.
+    let titres = ["## What happened", "# what happened", "###### HOW IT IS CHECKED:", "#### Falls when ::"];
+    for titre in titres.into_iter().chain(["#Falls when"]) {
+        let texte = format!("---\nname: des\ndescription: Une règle.\n---\n\n{titre}\nA.\n");
+        assert!(est_une_lecon(texte.as_bytes()), "{titre}");
+    }
+    // Un titre qui n'en est pas un : dans une phrase, sans `#`, à sept `#`, ou un titre qui n'est pas propre.
+    let autres = ["What happened", "## What happened next", "####### What happened", "## Pitfall", "- Falls when"];
+    for pas_un_titre in autres {
+        let texte = format!("---\nname: des\ndescription: Une règle.\n---\n\n{pas_un_titre}\n");
+        assert!(!est_une_lecon(texte.as_bytes()), "{pas_un_titre}");
+    }
+    // Sans l'en-tête `---` en première ligne, même sans titre : une leçon, donc refusée par `lire`.
+    for sans_entete in ["", "pas une leçon\n", "\n---\nname: des\n---\n", "--- \nname: des\n---\n"] {
+        assert!(est_une_lecon(sans_entete.as_bytes()), "{sans_entete:?}");
+    }
+    // La marque d'ordre devant un en-tête `---` ne le rend pas absent ; mais une leçon juste reste une leçon.
+    assert!(est_une_lecon(format!("\u{feff}{}", en_texte(&lecon_avec(&[]))).as_bytes()));
+    assert!(est_une_lecon(en_texte(&lecon_avec(&[])).as_bytes()));
+}
+
+#[test]
+fn les_savoir_faire_ordinaires_se_disent_sur_une_ligne() {
+    assert_eq!(ordinaires_dits(&[]), None);
+    let un = ["des".to_string()];
+    assert_eq!(
+        ordinaires_dits(&un).as_deref(),
+        Some("Skills of .agents/skills that are not lessons, which Lydite gives to no hand: des.")
+    );
+    // Plusieurs, dans l'ordre reçu ; un nom venu du disque ne casse pas la ligne.
+    let deux = ["a".to_string(), "b\nc\u{1b}[31m".to_string()];
+    let dit = ordinaires_dits(&deux).unwrap();
+    assert_eq!(
+        dit,
+        "Skills of .agents/skills that are not lessons, which Lydite gives to no hand: a, b\\nc\\u{1b}[31m."
+    );
+    assert_eq!(dit.lines().count(), 1);
+}

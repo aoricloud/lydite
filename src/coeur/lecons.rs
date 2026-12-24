@@ -25,11 +25,16 @@
 //! - UTF-8, 4096 octets au plus, `\r\n` admis.
 //!
 //! Toute faute est le refus 6031, qui nomme la ligne qu'il vise.
+//!
+//! Un `SKILL.md` qui a l'en-tête `---` et aucun des trois titres propres à une leçon (`What happened`,
+//! `How it is checked`, `Falls when`) est un savoir-faire ordinaire, rangé là par un autre outil : [`est_une_lecon`]
+//! le dit faux, Lydite ne le lit pas, ne le juge pas et ne le donne à aucune main ; [`ordinaires_dits`] le nomme.
 
 use std::str;
 
 use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::plan;
+use crate::coeur::texte::en_ligne;
 
 /// Ce que pèse une leçon au plus, en octets.
 pub(crate) const TAILLE_MAX: usize = 4096;
@@ -176,6 +181,38 @@ pub(crate) fn lire(dossier: &str, octets: &[u8]) -> Result<Lecon, Refus> {
     }
     let texte = texte.replace("\r\n", "\n");
     Ok(Lecon { nom: nom.to_string(), regle: regle.to_string(), fichiers, texte })
+}
+
+/// Les titres qui n'appartiennent qu'à une leçon.
+const TITRES_PROPRES: [&str; 3] = ["What happened", "How it is checked", "Falls when"];
+
+/// Vrai si ce `SKILL.md` est une leçon, que [`lire`] doit juger : il a un des trois titres propres à une leçon, quels
+/// que soient son niveau (`#` à `######`), sa casse et ses deux-points finaux, ou il n'a pas l'en-tête `---` (la marque
+/// d'ordre UTF-8 devant ne compte pas). Faux sinon : c'est un savoir-faire ordinaire.
+pub(crate) fn est_une_lecon(octets: &[u8]) -> bool {
+    let texte = String::from_utf8_lossy(octets);
+    let texte = texte.strip_prefix('\u{feff}').unwrap_or(&texte);
+    let mut lignes = texte.split('\n').map(|ligne| ligne.strip_suffix('\r').unwrap_or(ligne));
+    if lignes.next() != Some("---") {
+        return true;
+    }
+    lignes.any(|ligne| {
+        let ligne = ligne.trim_start();
+        let titre = ligne.trim_start_matches('#');
+        let niveau = ligne.len() - titre.len();
+        let titre = titre.trim().trim_end_matches(':').trim_end();
+        (1..=6).contains(&niveau) && TITRES_PROPRES.iter().any(|propre| titre.eq_ignore_ascii_case(propre))
+    })
+}
+
+/// La phrase qui nomme les savoir-faire ordinaires de `.agents/skills`, s'il y en a : leurs noms passés par
+/// [`en_ligne`], séparés par `, `.
+pub(crate) fn ordinaires_dits(noms: &[String]) -> Option<String> {
+    if noms.is_empty() {
+        return None;
+    }
+    let noms: Vec<String> = noms.iter().map(|nom| en_ligne(nom)).collect();
+    Some(format!("Skills of .agents/skills that are not lessons, which Lydite gives to no hand: {}.", noms.join(", ")))
 }
 
 /// Les leçons que reçoit une main de tâche dont les `fichiers` sont ceux-ci : d'abord celles dont un chemin et un des

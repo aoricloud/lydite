@@ -509,6 +509,7 @@ fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
         }
     }
     dossiers.sort();
+    let mut ordinaires = Vec::new();
     for nom in dossiers {
         let fichier = skills.join(&nom).join("SKILL.md");
         let mut octets = Vec::new();
@@ -518,9 +519,17 @@ fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(illisible(&fichier, e)),
         }
+        if !lecons::est_une_lecon(&octets) {
+            ordinaires.push(nom.to_string_lossy().into_owned());
+            continue;
+        }
         lecons::lire(&nom.to_string_lossy(), &octets).map_err(|refus| {
             Refus::new(refus.code, format!("{} : {}", fichier.display(), refus.preuve), refus.correction)
         })?;
+    }
+    // Les savoir-faire ordinaires se disent sur stderr, une fois toutes les leçons lues : le reste est juste.
+    if let Some(dits) = lecons::ordinaires_dits(&ordinaires) {
+        eprintln!("{dits}");
     }
     Ok(ExitCode::SUCCESS)
 }

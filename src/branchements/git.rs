@@ -241,9 +241,9 @@ pub(crate) fn hors_du_depot(racine: &Path, dossier: &Path) -> Result<(), Refus> 
 }
 
 /// Les leçons du commit `base` du dépôt `depot`, lues par git (`.agents/skills/<nom>/SKILL.md`), jamais dans un bac,
-/// dans l'ordre des noms. Une leçon fausse est le refus 6031, qui nomme son chemin ; un git qui ne les dit pas, le
-/// refus 6006.
-pub(crate) fn lecons_du_commit(depot: &Path, base: &str) -> Result<Vec<Lecon>, Refus> {
+/// dans l'ordre des noms, puis le nom des savoir-faire ordinaires (`lecons::est_une_lecon`), qu'elle ne juge pas. Une
+/// leçon fausse est le refus 6031, qui nomme son chemin ; un git qui ne les dit pas, le refus 6006.
+pub(crate) fn lecons_du_commit(depot: &Path, base: &str) -> Result<(Vec<Lecon>, Vec<String>), Refus> {
     let illisible = |vu: String| {
         Refus::new(
             Code::EntreeSortie,
@@ -261,16 +261,20 @@ pub(crate) fn lecons_du_commit(depot: &Path, base: &str) -> Result<Vec<Lecon>, R
         })
         .collect();
     fichiers.sort();
-    let mut lecons = Vec::new();
+    let (mut lecons, mut ordinaires) = (Vec::new(), Vec::new());
     for (nom, chemin) in fichiers {
         let objet = format!("{base}:{chemin}");
         let (octets, _) =
             faire_borne(geste(depot, &["cat-file", "blob", &objet]), lecons::TAILLE_MAX + 1).map_err(illisible)?;
+        if !lecons::est_une_lecon(&octets) {
+            ordinaires.push(nom.to_string());
+            continue;
+        }
         let lecon = lecons::lire(nom, &octets)
             .map_err(|refus| Refus::new(refus.code, format!("{chemin}: {}", refus.preuve), refus.correction))?;
         lecons.push(lecon);
     }
-    Ok(lecons)
+    Ok((lecons, ordinaires))
 }
 
 /// La borne de la lecture d'un fichier épinglé (`sha256` du plan) : 64 Mio. Au-delà, le fichier est trop lourd, et
