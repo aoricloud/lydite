@@ -206,6 +206,36 @@ const MUR_REFUSE: &str = if cfg!(windows) {
      qui y joue `srt --settings <fichier> sh -c true`. Puis relance."
 };
 
+/// La correction d'un mur exigé sous WSL (6028) : le mur n'y tient pas encore.
+const WSL_REFUSE: &str = "Run Lydite on a Linux that is not WSL: another machine, a server or an ordinary virtual \
+     machine. To run here anyway, knowingly, with no wall that holds: write `mur = demande` in the profile (for the \
+     built-in profile, a file `profils/claude.profil` that takes its text with `mur = demande`), accept it again \
+     with `lydite accept <profile>`, then run again. Under a requested wall, the commands of the hands may run \
+     outside the sandbox and see the provider's key if there is one, and the proof is replayed outside the wall.";
+
+/// Ce qui montre que Lydite tourne sous WSL, vu depuis `proc` (`/proc`), `None` ailleurs. Le nom du noyau, dans
+/// `sys/kernel/osrelease`, qui contient `microsoft` sans égard à la casse, passe d'abord : `its kernel is <nom>`. Un
+/// noyau fait maison ne porte pas ce nom : `self/mountinfo` dit alors ce que WSL2 pose dans toute distribution, une
+/// ligne de type `tmpfs` dont le point de montage (le cinquième champ) finit par `/wsl` : `its mount table shows
+/// <point>`. Un fichier qui ne se lit pas ne montre rien.
+fn sous_wsl(proc: &Path) -> Option<String> {
+    // raccourci : tout WSL est refusé, même réglé pour ne plus montrer ces chemins ; on montera quand un vrai essai
+    // sous WSL2 aura montré que le mur y tient.
+    if let Ok(noyau) = fs::read_to_string(proc.join("sys/kernel/osrelease")) {
+        let noyau = noyau.trim();
+        if noyau.to_lowercase().contains("microsoft") {
+            return Some(format!("its kernel is {noyau}"));
+        }
+    }
+    let montages = fs::read_to_string(proc.join("self/mountinfo")).ok()?;
+    montages
+        .lines()
+        .filter(|ligne| ligne.contains(" - tmpfs "))
+        .filter_map(|ligne| ligne.split(' ').nth(4))
+        .find(|point| point.ends_with("/wsl"))
+        .map(|point| format!("its mount table shows {point}"))
+}
+
 /// L'épreuve du mur : sous un mur exigé, avant toute main et avant l'épreuve de la base, `true` se rejoue par srt
 /// comme une preuve ([`rejouer`]), dans un dossier neuf du dossier de Kraken, `bacs/mur-<lot>`, retiré ensuite avec son
 /// dossier temporaire (journal `verif-<lot>-mur.tmp`, effacé). Si srt ne rend pas 0, ou ne se lance pas, c'est le refus
@@ -215,14 +245,22 @@ const MUR_REFUSE: &str = if cfg!(windows) {
 /// Sous `mur = natif`, `true` se joue dans le mur natif ([`rejouer`]), avec le filtre du réseau si le profil demande
 /// des domaines, et srt n'est ni cherché ni lancé. Le refus 6028 nomme ce qui manque ([`refus_du_mur_natif`]) : un
 /// `bwrap` qui ne part pas est refusé avant que rien soit créé.
+///
+/// Sous WSL ([`sous_wsl`]), un mur exigé est refusé en 6028 avant tout le reste, srt comme mur natif : rien n'est
+/// joué ni créé.
 pub(crate) fn eprouver_le_mur(profil: &Profil, dossier: &Path) -> Result<(), Refus> {
-    eprouver_le_mur_avec(profil, dossier, &MurNatif::de_l_environnement())
+    eprouver_le_mur_avec(profil, dossier, &MurNatif::de_l_environnement(), Path::new("/proc"))
 }
 
-/// [`eprouver_le_mur`], avec le mur natif donné.
-fn eprouver_le_mur_avec(profil: &Profil, dossier: &Path, natif: &MurNatif) -> Result<(), Refus> {
+/// [`eprouver_le_mur`], avec le mur natif et le `/proc` donnés. Juste après la sortie d'un profil qui n'exige pas le
+/// mur, et avant tout le reste, un `/proc` qui montre WSL est le refus 6028 : rien n'est joué ni créé.
+fn eprouver_le_mur_avec(profil: &Profil, dossier: &Path, natif: &MurNatif, proc: &Path) -> Result<(), Refus> {
     if !profil.exige() {
         return Ok(());
+    }
+    if let Some(vu) = sous_wsl(proc) {
+        let preuve = format!("the wall is required, and it does not hold under WSL yet: {vu}");
+        return Err(Refus::new(Code::MurRefuse, preuve, WSL_REFUSE));
     }
     let sous_natif = profil.mur_du_rejeu() == MurDuRejeu::Natif;
     if sous_natif && let Err(e) = natif::bwrap_part(&natif.programme) {
