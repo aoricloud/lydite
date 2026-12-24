@@ -112,12 +112,14 @@
 //!   modèle du détail de l'usage de la main ou, sans détail, une seule ligne du total sous le modèle de la tentative ;
 //!   une tentative à l'usage vide n'en écrit aucune. `modele` est un jeton (de l'ASCII sans blanc, non vide). `base`
 //!   dit d'où vient `micro_dollars`, une dépense en micro-dollars : `forfait`, sous l'abonnement (`apiKeySource`
-//!   `none` et `costBasis` `list`), l'équivalent estimé que Claude Code annonce ; `estime`, sous un profil à `api` qui
+//!   `none` et `costBasis` `list`), l'équivalent estimé que Claude Code annonce ; `estime`, sous une clé d'Anthropic
+//!   (une autre `apiKeySource`, et `costBasis` `list`), le coût que Claude Code annonce, ou sous un profil à `api` qui
 //!   a un `prix` pour ce modèle, ou à défaut pour le modèle de la tentative (entrée, sortie, cache lu et cache écrit,
 //!   chacun à son prix, la réflexion étant déjà dans la sortie ; arrondi au micro-dollar supérieur) ; `inconnu`
 //!   sinon, `micro_dollars` à 0 : jamais le coût de Claude Code quand sa base n'est pas `list`.
 //!   Seules les lignes `estime` comptent pour le quota du jour (`quota`, voir `lancer.rs`). `foi` vaut toujours
-//!   `declare` : c'est ce que la main a compté, et ce que le profil prix. Elle porte l'origine de la séance.
+//!   `declare` : c'est ce que la main a compté, au prix du profil ou à celui que Claude Code annonce. Elle porte
+//!   l'origine de la séance.
 //! - `main.fin {vague, main, tentative, couleur, foi, texte, verif}` : la tentative finit `vert` ou `rouge`. Vert et
 //!   `constate`, la vérification que Kraken a jouée a réussi ; vert et `declare`, sans vérification, la main a fini sur
 //!   `PREUVE: vert` ; rouge, Kraken l'a vu, et écrit `constate` ; rouge et `declare`, la main a fini sur
@@ -616,7 +618,8 @@ pub(crate) enum Evenement {
 pub(crate) enum Base {
     /// Sous l'abonnement : l'équivalent estimé que Claude Code annonce.
     Forfait,
-    /// Estimée par Kraken au `prix` du profil : la seule qui compte pour le quota.
+    /// Estimée, par Kraken au `prix` du profil ou par Claude Code sous une clé d'Anthropic : la seule que compte le
+    /// quota.
     Estime,
     /// Ni l'un ni l'autre : la dépense est 0.
     Inconnu,

@@ -1532,12 +1532,12 @@ impl<'a> Vague<'a> {
 
 /// Les `main.usage` d'une tentative : une ligne par modèle du détail de l'usage du `constat`, ou, sans détail, une
 /// ligne du total sous `modele`, le modèle de la tentative ; aucune si l'usage est vide ([`Usage::est_vide`]). La base
-/// de chaque ligne : `Forfait` sous l'abonnement (`apiKeySource` `none`) quand Claude Code dit sa base `list`, et sa
-/// dépense est celle qu'il annonce ; `Estime` si le profil donne un `prix` à ce modèle, ou, à défaut, au modèle de la
-/// tentative (sous un fournisseur, Claude Code appelle aussi des modèles que la main ne nomme pas, que le fournisseur
-/// sert et facture), la ligne gardant son propre nom (voir [`estimer`]) ; sinon `Inconnu`, à 0 : jamais le coût de
-/// Claude Code quand sa base n'est pas `list`. Un nom de modèle que le fil ne lirait pas (vide, ou avec un blanc ou un
-/// caractère hors de l'ASCII) s'écrit `?`.
+/// de chaque ligne : quand Claude Code dit la sienne `list`, `Forfait` sous l'abonnement (`apiKeySource` `none`) et
+/// `Estime` sous une clé d'Anthropic (toute autre source), et sa dépense est celle qu'il annonce ; `Estime` si le
+/// profil donne un `prix` à ce modèle, ou, à défaut, au modèle de la tentative (sous un fournisseur, Claude Code
+/// appelle aussi des modèles que la main ne nomme pas, que le fournisseur sert et facture), la ligne gardant son propre
+/// nom (voir [`estimer`]) ; sinon `Inconnu`, à 0 : jamais le coût de Claude Code quand sa base n'est pas `list`. Un nom
+/// de modèle que le fil ne lirait pas (vide, ou avec un blanc ou un caractère hors de l'ASCII) s'écrit `?`.
 fn usages_de(
     vague: &str,
     main: usize,
@@ -1552,14 +1552,19 @@ fn usages_de(
     }
     let total = [UsageModele { modele: modele.into(), jetons: *jetons, micro_dollars: *micro_dollars, base: None }];
     let lignes = if modeles.is_empty() { &total[..] } else { &modeles[..] };
-    // Le forfait ne vaut que pour une main qui ne parle pas à un fournisseur (le relecteur sous `api_relecteur`
-    // compris) : chez un `api`, ce que la main dit de sa clé et de sa base ne compte pas.
-    let abonnement = !profil.parle_a_un_fournisseur() && constat.source_cle.as_deref() == Some("none");
+    // Le coût que Claude Code annonce ne vaut que pour une main qui ne parle pas à un fournisseur (le relecteur sous
+    // `api_relecteur` compris) : chez un `api`, ce que la main dit de sa clé et de sa base ne compte pas.
+    let annoncee = match constat.source_cle.as_deref() {
+        Some(source) if !profil.parle_a_un_fournisseur() => {
+            Some(if source == "none" { Base::Forfait } else { Base::Estime })
+        }
+        _ => None,
+    };
     lignes
         .iter()
         .map(|ligne| {
-            let (base, depense) = if abonnement && ligne.base.as_deref() == Some("list") {
-                (Base::Forfait, ligne.micro_dollars)
+            let (base, depense) = if let Some(base) = annoncee.filter(|_| ligne.base.as_deref() == Some("list")) {
+                (base, ligne.micro_dollars)
             } else if let Some(prix) = profil.prix(&ligne.modele).or_else(|| profil.prix(modele)) {
                 (Base::Estime, estimer(&ligne.jetons, &prix))
             } else {

@@ -467,7 +467,7 @@ What an attempt used, one line per model. An attempt with no usage has none.
 | `cache_lu` | integer | cache tokens read |
 | `reflexion` | integer | thinking tokens, already counted in the output |
 | `micro_dollars` | integer | the spend, in millionths of a dollar: an estimate, never an invoice |
-| `base` | `forfait`, `estime` or `inconnu` | where the spend comes from: the equivalent that Claude Code announces under a subscription, an estimate at the profile's `prix`, or unknown (the spend is then 0) |
+| `base` | `forfait`, `estime` or `inconnu` | where the spend comes from: the equivalent that Claude Code announces when it names no API key (a subscription, but also a bearer token or a cloud provider); an estimate, at the profile's `prix` or, on an Anthropic API key, at the list price that Claude Code announces; or unknown (the spend is then 0). The day's quota counts `estime` alone |
 | `foi` | `declare` | always declared: what the hand counted |
 
 ### `main.fin`

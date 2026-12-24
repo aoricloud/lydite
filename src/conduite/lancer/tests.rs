@@ -3978,7 +3978,7 @@ mod quota {
     }
 
     #[test]
-    fn le_cout_de_claude_code_ne_passe_jamais_hors_du_forfait_ou_d_une_base_list() {
+    fn le_cout_de_claude_code_ne_passe_jamais_sans_une_source_lue_et_une_base_list() {
         let profil = profil_lu("sorte = claude\n");
         // Sous l'abonnement, une base qui n'est pas `list`, ou absente : inconnu, à zéro.
         let inconnue = modele_de("a", jetons(1, 1, 0, 0, 0), 900, Some("unknown"));
@@ -3986,25 +3986,50 @@ mod quota {
         let constat = constat_de(Some("none"), jetons(2, 2, 0, 0, 0), 1800, vec![inconnue, absente]);
         let lignes = usages_de("v", 1, 1, "sonnet", &profil, &constat);
         assert_eq!(dit(&lignes), [("a".to_string(), 0, Base::Inconnu), ("b".to_string(), 0, Base::Inconnu)]);
-        // Une base `list` sous une clé, non sous l'abonnement : ce n'est pas un forfait, et sans prix, c'est inconnu.
+        // Sous une clé non plus : la main tuée avant son `result` est de ce cas, elle n'a pas dit de coût.
+        let constat = Constat { source_cle: Some("ANTHROPIC_API_KEY".into()), ..constat };
+        let lignes = usages_de("v", 1, 1, "sonnet", &profil, &constat);
+        assert_eq!(dit(&lignes), [("a".to_string(), 0, Base::Inconnu), ("b".to_string(), 0, Base::Inconnu)]);
+        // Une base `list` sans `apiKeySource` lu : ni l'abonnement ni une clé, c'est inconnu.
         let liste = modele_de("c", jetons(1, 1, 0, 0, 0), 900, Some("list"));
-        let constat = constat_de(Some("ANTHROPIC_API_KEY"), jetons(1, 1, 0, 0, 0), 900, vec![liste.clone()]);
-        assert_eq!(dit(&usages_de("v", 1, 1, "sonnet", &profil, &constat)), [("c".to_string(), 0, Base::Inconnu)]);
-        // Sans `apiKeySource` lu non plus.
         let constat = constat_de(None, jetons(1, 1, 0, 0, 0), 900, vec![liste]);
         assert_eq!(dit(&usages_de("v", 1, 1, "sonnet", &profil, &constat)), [("c".to_string(), 0, Base::Inconnu)]);
     }
 
     #[test]
+    fn sous_une_cle_d_anthropic_le_cout_que_claude_code_annonce_est_une_depense_que_le_quota_compte() {
+        let racine = racine("quota-cle");
+        let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+        poser_le_quota(&kraken, "1.50\n");
+        let ligne = modele_de("claude-sonnet-5-5", jetons(1, 1, 0, 0, 0), 500_000, Some("list"));
+        for source in ["ANTHROPIC_API_KEY", "/login managed key", "apiKeyHelper"] {
+            let constat = constat_de(Some(source), jetons(1, 1, 0, 0, 0), 500_000, vec![ligne.clone()]);
+            let usages = usages_de("amorce", 1, 1, "sonnet", &profil_lu("sorte = claude\n"), &constat);
+            assert_eq!(dit(&usages), [("claude-sonnet-5-5".to_string(), 500_000, Base::Estime)], "{source}");
+            Fil::seance(&kraken, "humain").noter(&usages[0]).unwrap();
+        }
+        // Les trois mains ont dépensé 1,50 $, le quota du jour : la suivante ne part pas.
+        let profil = Profil::faux(main_de_vague(&racine), DELAI);
+        let (id, issue) =
+            lancer(&depot, &kraken, &profil, &Plan::copies("objectif", None, 1), BAIL).unwrap().1.remove(0);
+        refusee(&id, &issue, 6030);
+        assert_eq!(histoire_de_la_vague(&kraken), ["vague 1", "refus 6030"]);
+        let _ = fs::remove_dir_all(&racine);
+    }
+
+    #[test]
     fn sous_un_profil_a_api_le_forfait_que_la_main_declare_ne_vaut_pas() {
-        // Une ligne qui se dit `none` et `list` : sous un `api`, elle est estimée au prix du profil, sinon inconnue.
+        // Une ligne qui se dit `list` : sous un `api`, elle est estimée au prix du profil, sinon inconnue, qu'elle se
+        // dise sans clé ou sous une clé, celle du fournisseur, que Lydite pose en `ANTHROPIC_API_KEY`.
         let ligne = modele_de("deepseek-flash", jetons(1_000_000, 0, 0, 0, 0), 900, Some("list"));
-        let constat = constat_de(Some("none"), jetons(1_000_000, 0, 0, 0, 0), 900, vec![ligne]);
-        let lignes = usages_de("v", 1, 1, "sonnet", &profil_lu(AVEC_PRIX), &constat);
-        assert_eq!(dit(&lignes), [("deepseek-flash".to_string(), 150_000, Base::Estime)]);
         let sans_prix = "sorte = claude\napi = https://api.exemple.test/anthropic\ncle = CLE_ESSAI\n";
-        let lignes = usages_de("v", 1, 1, "sonnet", &profil_lu(sans_prix), &constat);
-        assert_eq!(dit(&lignes), [("deepseek-flash".to_string(), 0, Base::Inconnu)]);
+        for source in ["none", "ANTHROPIC_API_KEY"] {
+            let constat = constat_de(Some(source), jetons(1_000_000, 0, 0, 0, 0), 900, vec![ligne.clone()]);
+            let lignes = usages_de("v", 1, 1, "sonnet", &profil_lu(AVEC_PRIX), &constat);
+            assert_eq!(dit(&lignes), [("deepseek-flash".to_string(), 150_000, Base::Estime)], "{source}");
+            let lignes = usages_de("v", 1, 1, "sonnet", &profil_lu(sans_prix), &constat);
+            assert_eq!(dit(&lignes), [("deepseek-flash".to_string(), 0, Base::Inconnu)], "{source}");
+        }
     }
 
     #[test]
@@ -4013,9 +4038,13 @@ mod quota {
         // au coût que Claude Code annonce. Les mains du fournisseur, sous le même constat, ne le sont pas.
         let profil = profil_lu(&format!("{AVEC_PRIX}api_relecteur = anthropic\n"));
         let ligne = modele_de("claude-opus-5-5", jetons(1_000_000, 0, 0, 0, 0), 900, Some("list"));
-        let constat = constat_de(Some("none"), jetons(1_000_000, 0, 0, 0, 0), 900, vec![ligne]);
+        let constat = constat_de(Some("none"), jetons(1_000_000, 0, 0, 0, 0), 900, vec![ligne.clone()]);
         let relecteur = usages_de("v", 1, 1, "opus", &profil.pour_le_relecteur(), &constat);
         assert_eq!(dit(&relecteur), [("claude-opus-5-5".to_string(), 900, Base::Forfait)]);
+        // Sous une clé d'Anthropic, la même ligne est une dépense, que le quota compte.
+        let payee = constat_de(Some("ANTHROPIC_API_KEY"), jetons(1_000_000, 0, 0, 0, 0), 900, vec![ligne]);
+        let relecteur = usages_de("v", 1, 1, "opus", &profil.pour_le_relecteur(), &payee);
+        assert_eq!(dit(&relecteur), [("claude-opus-5-5".to_string(), 900, Base::Estime)]);
         let mains = [
             ("main", profil.clone()),
             ("correction", profil.pour_la_correction()),

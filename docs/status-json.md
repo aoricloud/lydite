@@ -174,12 +174,12 @@ plan's formatting command and, in the attempt that follows an `outage`, the minu
 
 | Key | Value | Meaning |
 |---|---|---|
-| `estimated_micro_dollars` | integer | the attempts priced with the profile's `prix` |
-| `subscription_micro_dollars` | integer | the equivalent that Claude Code announces under a subscription |
+| `estimated_micro_dollars` | integer | the attempts priced with the profile's `prix` or, on an Anthropic API key, at the list price that Claude Code announces |
+| `subscription_micro_dollars` | integer | the equivalent that Claude Code announces when it names no API key: a subscription, but also a bearer token or a cloud provider |
 | `unknown_attempts` | integer | the attempts with no usage in the thread, or a part of it without a price, the running ones included |
 
-If `unknown_attempts` is not 0, the two sums are partial. They can be short by a little even when it is 0: a hand that was
-killed is counted for what it had said it used.
+If `unknown_attempts` is not 0, the two sums are partial. They can be short by a little even when it is 0: a killed hand
+that is priced with `prix` is counted only for what it had said it used.
 
 ### A refusal
 

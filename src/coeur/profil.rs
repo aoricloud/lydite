@@ -1278,9 +1278,10 @@ impl Profil {
         }
         argv.extend(["--setting-sources", "user", "--model"].map(String::from));
         argv.extend([modele.clone(), "--settings".to_string(), reglages.clone()]);
-        // raccourci : pour un profil qui nomme un autre fournisseur (`api`), Claude Code compte la dépense aux prix
-        // qu'il connaît, peut-être nuls ; le plafond peut alors ne jamais jouer. Monter vers un compte de Lydite au
-        // prix du profil (`prix`) si un banc le montre.
+        // raccourci : pour un profil qui nomme un autre fournisseur (`api`), Claude Code compte les jetons à ses prix à
+        // lui (4 et 20 dollars le million pour `deepseek-flash`, `protocole/exemples/result-deepseek.json`) ; avec un
+        // modèle moins cher, le plafond tombe trop tôt, avec un plus cher, trop tard. Monter vers un compte de Lydite
+        // au prix du profil (`prix`) si une main s'y arrête à tort.
         argv.extend(["--max-budget-usd".to_string(), self.plafond()]);
         if let Some(effort) = effort {
             argv.extend(["--effort".to_string(), effort.clone()]);

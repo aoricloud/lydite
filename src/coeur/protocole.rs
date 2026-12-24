@@ -151,7 +151,7 @@ pub(crate) struct Constat {
     pub(crate) mur_actif: Option<bool>,
     /// L'usage de la main : celui de sa ligne `result`, ou le cumul de ses lignes `assistant` si elle est tuée avant.
     pub(crate) usage: Usage,
-    /// `apiKeySource` de l'ouverture : `none` est la connexion de l'abonnement, une autre valeur une clé.
+    /// `apiKeySource` de l'ouverture : `none` quand aucune clé ne sert, une autre valeur une clé (voir [`source_cle`]).
     pub(crate) source_cle: Option<String>,
     /// Le statut de la coupure de l'API que dit la ligne `result` ([`coupure`]), `None` sinon.
     pub(crate) coupure: Option<u16>,
@@ -381,7 +381,10 @@ pub(crate) fn plafond_atteint(ligne: &Json) -> bool {
     texte_de(ligne, "subtype") == Some("error_max_budget_usd")
 }
 
-/// `apiKeySource` de l'ouverture : `none` est la connexion de l'abonnement, une autre valeur une clé.
+/// `apiKeySource` de l'ouverture : une clé (`ANTHROPIC_API_KEY`, `apiKeyHelper`, `/login managed key`), ou `none` quand
+/// aucune ne sert.
+// raccourci : `none` se lit comme l'abonnement ; Claude Code le dit aussi d'un jeton porteur et d'un nuage tiers, que
+// le quota ne compte donc pas ; monter vers une source de plus si l'un d'eux se montre
 pub(crate) fn source_cle(ouverture: &Json) -> Option<String> {
     texte_de(ouverture, "apiKeySource").map(str::to_string)
 }
