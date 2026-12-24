@@ -14,7 +14,7 @@ the proof.
   journal. After a review, the body can also list what the reviewer says was not replayed (ten lines at most, long
   lines cut).
 
-**Install** on Linux x86-64 with glibc 2.34 or later (or WSL2), then check your setup:
+**Install** on Linux x86-64 with glibc 2.34 or later (not WSL2: do not run Lydite there for now), then check your setup:
 
 ```bash
 # with gh logged in, instead: gh release download --repo aoricloud/lydite --pattern 'lydite-*-linux-x86_64.tar.gz*'
@@ -259,7 +259,7 @@ is sealed by its SHA-256 before the pull request is written. What a hand does in
 
 ## Try it
 
-**What it takes.** Linux on x86-64 with glibc 2.34 or later (or WSL2 on Windows), about an hour the first time, and
+**What it takes.** Linux on x86-64 with glibc 2.34 or later (not WSL2 for now), about an hour the first time, and
 Claude Code sessions on your own account or provider key: even looking at a plan runs one hand.
 
 | | Why | How |
@@ -267,7 +267,7 @@ Claude Code sessions on your own account or provider key: even looking at a plan
 | `git`, and `gh` logged in | the pull request | `gh auth status`. To verify the download you need `gh` 2.67 or later; Debian 13's packaged 2.46 has no `gh attestation` (use the `.sha256` file instead) |
 | [Claude Code](https://claude.com/claude-code), signed in | the hands | Lydite reads Claude Code's output in a precise form, checked on 2.1.312, 2.1.316 and 2.1.317, not on 2.1.325 (two waves ran on it on 15 November 2026); another version may break it |
 | Node and npm; `srt` | the wall | First Node and npm: `sudo apt install nodejs npm` (the command we checked, on Debian 13 only).<br>Then `sudo apt install bubblewrap socat ripgrep`.<br>Then `srt`: `sudo npm install -g @anthropic-ai/sandbox-runtime`. Its versions since 0.0.79 need Node 22.12 or later; with Debian 13's Node 20, install `@anthropic-ai/sandbox-runtime@0.0.78`, the version we run. Install it outside your home folder: the wall closes your home, and an `srt` under it fails with 6028 unless a `lecture` line of the profile opens its folder. `LYDITE_SRT` names an `srt` that is not on your `PATH`. On Ubuntu 24.04 and later, see the sandbox runtime's note on AppArmor and user namespaces. With `mur = natif`, Lydite neither looks for nor runs `srt`, but the hands' commands still run in Claude Code's sandbox, which needs bubblewrap and socat according to its [sandboxing page](https://code.claude.com/docs/en/sandboxing): keep the `apt install` above, with which we ran it (Debian 13, Claude Code 2.1.317; see [Native wall](#native-wall-optional)) |
-| a target repository | the work | on GitHub, with a branch you may push to, a CI that runs on pull requests, and a proof command that is green today |
+| a target repository | the work | on GitHub, with a branch you may push to, a CI that runs on pull requests, and a proof command that is green today. None yet? See "No project yet?" below |
 
 **Install.** Download the archive, verify it was built by this repository's GitHub Actions, and put the binary on your
 `PATH`:
@@ -299,6 +299,13 @@ profile plays it. With a profile, its line ends with `wall checked` only under `
 `mur = demande` (on Windows, say), `ready` says nothing of the wall. `LYDITE_GH`, `LYDITE_CLAUDE` and `LYDITE_SRT`
 name a `gh`, `claude` or `srt` that is not on your `PATH`.
 
+**No project yet?** *(not in 0.5.2)* `lydite new my-project --verify "cargo test"` writes the first files of one, and
+replaces no file: instructions for the coding agent you work with (`AGENTS.md`, and a `CLAUDE.md` that sends to it;
+Lydite does not give them to its hands), a page for where things stand, a page for what you decided, and a GitHub check
+that runs your proof on every pull request. `--lang fr` writes them in French.
+[docs/new-project.md](https://github.com/aoricloud/lydite/blob/main/docs/new-project.md) goes from there to the first
+wave, with a proof to start from in Rust and in Python.
+
 **A profile** says what the hands are lent. First create the folder: `mkdir -p ~/.local/state/lydite/profils` (under `LYDITE_DOSSIER` if it is set, else under
 `$XDG_STATE_HOME/lydite`, else `~/.local/state/lydite`). This is for a profile written by hand only: `lydite accept claude`, the built-in profile, creates it itself. Write `~/.local/state/lydite/profils/first.profil` (the default state
 folder; `LYDITE_DOSSIER` or `XDG_STATE_HOME` moves it). This one is for a Rust project:
@@ -311,8 +318,8 @@ relance = sonnet
 decoupeur = sonnet
 relecteur = sonnet
 mur = exige
-# the wall closes your home folder: open what your proof's tools need to read there
-lecture = ~/.cargo, ~/.rustup
+# the wall closes your home folder: open only what your proof's tools need to read there
+lecture = ~/.cargo/bin, ~/.cargo/registry, ~/.cargo/git, ~/.rustup
 delai_main = 3600
 delai_preuve = 300
 ```
@@ -323,7 +330,31 @@ replay of your proof, the real file of its own executable (links followed), that
 file only and never its folder, so a `lydite` installed under your home folder, as above, runs there with nothing in
 `lecture`. Under `mur = demande` nothing more is lent: those checks run outside the sandbox and find it anyway.
 
-A proof that downloads something (dependencies, say) also needs a `reseau` line naming the domains it may reach.
+In `~/.cargo`, open only `bin`, `registry` and `git`, not the folder itself: `cargo login` keeps your crates.io token
+there by default, and the hands' commands and your proof can read what `lecture` opens. If your build needs something
+else there, such as your own `~/.cargo/config.toml`, add that path once you have checked that it holds no token or
+password. If you copied the earlier example (`lecture = ~/.cargo, ~/.rustup`), change the line and accept the profile
+again. If a crates.io token was there while any hand ran with the earlier line (a `--dry-run` included), revoke that
+token on crates.io and create a new one.
+
+The wall opens what `lecture` names read-only: fetch your dependencies (`cargo fetch`) before you launch. When your
+proof is replayed, a folder that does not exist yet is skipped.
+
+**What the wall closes, and what stays readable.** Under a required wall, Lydite closes these to the hands' commands
+and to your proof: your home folder, its own state folder, and the folders where `gh` and Claude Code keep your
+sign-in. This is not guaranteed on every Linux setup. Inside those folders, Lydite reopens the hand's own worktree and
+its temporary folder, your repository's `.git` folder, the `lydite` executable, the files of its network filter under
+the native wall, and what `lecture` names. So keep no token in `.git/config` (in a remote's URL, say), and never add
+`~/.config` to `lecture`: `gh` keeps your sign-in there by default.
+
+The hands' commands and your proof can read every other file on your machine that your account can read. If one of
+them holds a secret, run Lydite from another user account on that machine, one that cannot read it. The wall holds
+commands only: a hand's Claude Code session itself runs outside it, and its file and web tools follow Claude Code's
+permission rules.
+
+A proof that downloads something (dependencies, say) also needs a `reseau` line naming the domains it may reach. Each
+domain is open on every port, to the hands' commands and your proof, and a hand's web tool (WebFetch) may fetch from it
+too. Naming `localhost`, or an address of your own machine, can give access to what listens there.
 
 ```bash
 lydite accept first       # shows the profile and accepts its fingerprint; a changed profile must be accepted again
@@ -361,7 +392,7 @@ that reaches it is stopped, and its task comes back to you. With another provide
 | `sorte`, `modele`, `relance` | profile: kind of hand, its model, the model of the retry |
 | `decoupeur`, `relecteur` | profile: the models of the hand that splits an objective and of the hand that reviews |
 | `mur = exige` / `demande` / `natif` | the wall is required (srt replays your proof) / only requested / required, and Lydite's native wall replays your proof (see "Native wall") |
-| `lecture`, `reseau` | paths the hands' commands may read, domains they may reach |
+| `lecture`, `reseau` | paths reopened inside the folders that the wall closes, for the hands' commands and your proof (never Lydite's state folder or Claude Code's sign-in folder: 6009); domains they may reach, on every port |
 | `plafond` | the most one hand may spend, in dollars |
 | `delai_main`, `delai_preuve` | how long a hand, and a replay of your proof, may run, in seconds |
 | `api`, `cle`, `prix` | another provider: its URL, the name of the variable that holds its key, its prices |
@@ -397,9 +428,9 @@ neither the provider's URL nor its key, nor the variable that `cle` names. Under
 as subscription usage, and a quota does not ask `prix` for its model. The tasks' hands, their retries, the hand that
 fixes a review's remarks and the splitter stay with the provider. `lydite profile` says so in one more row.
 
-**Windows.** The wall (the sandbox) is required everywhere, Windows included: a profile with no `mur` line, and the built-in `claude` profile, require it. But Claude Code's sandbox and srt do not hold under Windows, so the wall check fails there (6028) before any hand. To launch anyway, knowingly, write `mur = demande` in the profile (for the built-in profile, a file `profils/claude.profil` that repeats its text with `mur = demande`), then `lydite accept <name>`. Under a requested wall the hand's commands may run outside Claude Code's sandbox and see the provider's key if there is one, and the proof is replayed outside the wall. Lydite also refuses `--issue` there (6029), and replays your proof through `cmd /C`. WSL2 gives you the Linux path, wall included.
+**Windows.** The wall (the sandbox) is required everywhere, Windows included: a profile with no `mur` line, and the built-in `claude` profile, require it. But Claude Code's sandbox and srt do not hold under Windows, so the wall check fails there (6028) before any hand. To launch anyway, knowingly, write `mur = demande` in the profile (for the built-in profile, a file `profils/claude.profil` that repeats its text with `mur = demande`), then `lydite accept <name>`. Under a requested wall the hand's commands may run outside Claude Code's sandbox and see the provider's key if there is one, and the proof is replayed outside the wall. Lydite also refuses `--issue` there (6029), and replays your proof through `cmd /C`. WSL2 is not supported yet: do not run Lydite there.
 
-For that use, each release also has a Windows build: download it with `gh release download --repo aoricloud/lydite
+Each release also has a build for Windows itself: download it with `gh release download --repo aoricloud/lydite
 --pattern 'lydite-*-windows-x86_64.zip*'`, verify it with `gh attestation verify` as above (or compare `Get-FileHash`
 with its `.sha256` file), unzip it, and put `lydite.exe` on your `PATH`.
 
@@ -472,9 +503,9 @@ their own Claude account, their own API key or their provider's key, as they wou
   no other secret. The `gh` configuration folder, where `gh` keeps your token, is closed to the agents too, even
   outside your home folder (`GH_CONFIG_DIR`, `XDG_CONFIG_HOME`), and so is the folder `CLAUDE_CONFIG_DIR` names,
   where Claude Code keeps your sign-in: under a required wall only, both are closed to the hands' commands and to the
-  replayed proof. Sign in with `claude` itself, or use an API key. The
-  agent keeps the key to reach its model, but the commands it runs in the sandbox do not see `ANTHROPIC_API_KEY` or
-  `ANTHROPIC_AUTH_TOKEN`.
+  replayed proof (a `lecture` line that names `~/.config` would reopen the `gh` folder in its default location). Sign
+  in with `claude` itself, or use an API key. The agent keeps the key to reach its model, but the commands it runs in
+  the sandbox do not see `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`.
 - **Your own Claude Code settings.** A hand loads your Claude Code settings (`~/.claude/settings.json`). Two kinds of
   entry there would let a hand reach outside its sandbox. One is an `allow` rule that Lydite did not declare, on any
   tool but `Bash` and `PowerShell` (the file tools, WebFetch, WebSearch, an MCP tool…), or an `additionalDirectories`
@@ -503,7 +534,7 @@ So that a copy never ages, give your agent a pointer, not the text. For Claude C
 ```markdown
 ---
 name: lydite
-description: Hand a coding job to Lydite and report what it recorded. Use when asked to give Lydite an issue, an objective or a plan file, or where a Lydite wave stands.
+description: Hand a coding job to Lydite and report what it recorded. Use when asked to give Lydite an issue, an objective or a plan file, to write a plan for Lydite, or where a Lydite wave stands.
 ---
 
 Run `lydite skill` and follow what it prints. Run it again after Lydite is upgraded.
@@ -553,7 +584,8 @@ the object of `lydite status --json` *(not in 0.5.2)* is in
 [docs/status-json.md](https://github.com/aoricloud/lydite/blob/main/docs/status-json.md), and the lines of the thread are
 in [docs/thread.md](https://github.com/aoricloud/lydite/blob/main/docs/thread.md); both say what may change. Until the
 other reference pages exist, the full format of profiles and plans is at the top of `src/coeur/profil.rs` and
-`src/coeur/plan.rs` (in French).
+`src/coeur/plan.rs` (in French). The example profile in `profil.rs` still opens all of `~/.cargo`: take the `lecture`
+line of [Try it](#try-it) instead.
 
 ### Commands
 
@@ -561,6 +593,7 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 
 | Command | What it does | Exits |
 |---|---|---|
+| `lydite new <folder> [--lang en\|fr] [--verify "<proof>"] [--keep]` *(not in 0.5.2)* | writes the first files of a project, and says what is left to you (see [docs/new-project.md](https://github.com/aoricloud/lydite/blob/main/docs/new-project.md)). If one of them is already there, it writes nothing (6041); with `--keep`, it leaves that one as it is and writes the others | 0 |
 | `lydite launch` | runs a wave from an objective, a plan file (`--plan <file>`) or an issue (`--issue <n>`, with `--split`); `lydite --help` prints every form (see [Try it](#try-it)) | 0 if every task was taken, its proof replayed green and, with `--pr`, the CI green; 1 otherwise. With `--split --dry-run`: 0 once the plan is printed |
 | `lydite status [--json]` | says the last wave, read from the thread; with `--json` *(not in 0.5.2)*, prints every wave as one JSON object, for a program | 0 if it was carried through and green, or there is none; 1 if it is running or red; 2 if the thread cannot be read or a seal is broken; 3 if the launch was interrupted (see [Waiting for a wave](#waiting-for-a-wave)): what it counted is partial. For a thread written by an earlier Lydite, it does not check that the wave was sealed (a killed launch can read green): `lydite wait` does |
 | `lydite wait [--json]` | waits for a running launch, then says the last wave, or prints the object of `status --json` *(not in 0.5.2)* | see [Waiting for a wave](#waiting-for-a-wave) |
