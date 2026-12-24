@@ -28,6 +28,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Instant;
 
 use self::ligne::{Commande, options};
 use crate::branchements::dossier;
@@ -523,7 +524,8 @@ fn etat_cmd(forme: etat::Forme) -> Result<ExitCode, Refus> {
 
 /// `lydite attendre` : attend la fin du lancement qui tient le dossier, puis dit la dernière vague comme `etat`.
 fn attendre_cmd(forme: etat::Forme) -> Result<ExitCode, Refus> {
-    etat::attendre_dans(forme, &dossier::dossier()?, etat::DELAI_D_OUVERTURE, etat::PAUSE_DE_L_ATTENTE)
+    let depart = Instant::now();
+    etat::attendre_dans(forme, &dossier::dossier()?, depart, etat::DELAI_D_OUVERTURE, etat::PAUSE_DE_L_ATTENTE)
 }
 
 /// `lydite --version` : dit la version du binaire, lue de `CARGO_PKG_VERSION` du `Cargo.toml`, sur stdout.

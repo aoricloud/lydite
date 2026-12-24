@@ -1074,8 +1074,9 @@ pub(crate) fn appels_du_faux_reseau(dir: &Path, quoi: &str) -> Vec<Vec<String>> 
 /// Avant la vague, rien n'est noté, et la première faute est un refus, dans cet ordre : 6002 (le dépôt n'est pas un
 /// dossier), 6003 (git n'y lit pas de commit, d'où partiraient les bacs), 6006 (le dossier de Kraken ne se crée pas),
 /// puis, pour un plan, l'ouverture de l'assemblage, qui éprouve la base (6022, ou 6006). La vague s'ouvre par ses
-/// notes, `vague.ouverte`, puis, pour un plan, `vague.assemblage` et, par tâche, un `vague.tache` et sa `vague.fiche` ;
-/// si l'une rate, l'assemblage se retire, et c'est le refus 6006 : rien n'en reste sans trace.
+/// notes, `vague.ouverte`, puis, pour un plan, `vague.assemblage` et, par tâche, un `vague.tache` et sa `vague.fiche`,
+/// puis les heures de la base éprouvée (`vague.preuve`) ; si l'une rate, l'assemblage se retire, et c'est le refus
+/// 6006 : rien n'en reste sans trace.
 ///
 /// Dans la vague, tout geste se note au fil avant d'agir, dans une séance à elle, à l'origine `humain` :
 ///
@@ -1092,11 +1093,15 @@ pub(crate) fn appels_du_faux_reseau(dir: &Path, quoi: &str) -> Vec<Vec<String>> 
 ///   `.claude/` du bac (7006), puis si la main a été tuée à son délai (7005), et sinon la relance, dans le même bac,
 ///   l'erreur en contexte ; rouge à la seconde, la tâche est classée (`main.verdict`), son bac gardé ; verte, elle est
 ///   prise (`main.verdict`), puis assemblée ;
-/// - un résultat périmé n'est ni pris, ni figé, ni assemblé : il se note en `main.perimee`, et c'est tout ;
+/// - les heures de chaque preuve jouée se notent (`vague.preuve`) après ce qui dit son issue : la fin de la tentative,
+///   ou la fusion ou le refus de la tâche ; ratées, elles se disent sur la sortie d'erreur et n'arrêtent rien ;
+/// - un résultat périmé n'est ni pris, ni figé, ni assemblé : il se note en `main.perimee`, puis les heures de sa
+///   preuve ;
 /// - une main qui n'a rien rendu à l'échéance de son bail expire (7004) ;
 /// - une tâche dont une dépendance ne sera jamais assemblée est sautée (7011), sans bac ;
-/// - une note ratée arrête la vague (7012) : plus aucune note, ni départ, ni fusion. Les mains en cours finissent, et
-///   chaque issue qui n'était pas décidée porte ce refus, dont la preuve nomme le fil, puis la sortie de sa main.
+/// - toute autre note ratée arrête la vague (7012) : plus aucune note, ni départ, ni fusion. Les mains en cours
+///   finissent, et chaque issue qui n'était pas décidée porte ce refus, dont la preuve nomme le fil, puis la sortie de
+///   sa main.
 ///
 /// La vague finit quand plus aucune de ses mains ne court, mains expirées comprises. Ses bacs restent en place, et le
 /// worktree de la vague aussi, détaché sur la tête de sa branche.

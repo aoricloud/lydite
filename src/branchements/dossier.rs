@@ -11,9 +11,9 @@ use std::sync::{Mutex, PoisonError};
 
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{
-    Base, Evenement, FinVague, IssueVague, LancementLu, LancementVague, Lecture, LigneLue, SceauLu, SceauVague,
-    ligne_d_issue, ligne_de_fin, ligne_de_lancement, ligne_de_note, ligne_de_sceau, lire_octets_avec_lancements,
-    lire_octets_avec_lignes, lot, origine_lue, premier_sceau_rompu,
+    Base, Evenement, FinVague, IssueVague, LancementLu, LancementVague, Lecture, LigneLue, PreuveVague, SceauLu,
+    SceauVague, ligne_d_issue, ligne_de_fin, ligne_de_lancement, ligne_de_note, ligne_de_preuve, ligne_de_sceau,
+    lire_octets_avec_lancements, lire_octets_avec_lignes, lot, origine_lue, premier_sceau_rompu,
 };
 use crate::coeur::profil::{self, Profil, empreinte, integre};
 
@@ -268,6 +268,13 @@ impl Fil {
         self.ecrire(&mut seq, ligne)
     }
 
+    /// Ajoute le `vague.preuve` d'une preuve au bout du fil, comme [`Fil::noter_lancement`].
+    pub(crate) fn noter_preuve(&self, preuve: &PreuveVague) -> io::Result<()> {
+        let mut seq = self.seq.lock().unwrap_or_else(PoisonError::into_inner);
+        let ligne = ligne_de_preuve(&self.seance, *seq + 1, &self.origine, preuve);
+        self.ecrire(&mut seq, ligne)
+    }
+
     /// Scelle le fil pour la vague `vague` : lit le fil tel qu'il est, puis ajoute à son bout le `vague.sceau` de ses
     /// octets et de leur empreinte. D'autres séances peuvent écrire entre la lecture et l'ajout : le sceau couvre ce
     /// qui précède ses `octets`, non ce qui précède sa ligne. Un fil vide ne se scelle pas (`InvalidInput`).
@@ -343,11 +350,12 @@ pub(crate) fn lire_avec_sceaux(kraken: &Path) -> Result<FilScelle, Refus> {
     lire_avec_lancements(kraken).map(|(scelle, _)| scelle)
 }
 
-/// Ce que [`lire_avec_lancements`] rend : ce que [`lire_avec_sceaux`] rend, et les `vague.lancement` et `vague.fin`
-/// lus, dans l'ordre du fil.
+/// Ce que [`lire_avec_lancements`] rend : ce que [`lire_avec_sceaux`] rend, et les `vague.lancement`, `vague.fin` et
+/// `vague.preuve` lus, dans l'ordre du fil.
 pub(crate) type FilAvecLancements = (FilScelle, Vec<LancementLu>);
 
-/// Le fil lu une fois, comme [`lire_avec_sceaux`], avec de plus ses lancements et ses fins, dans l'ordre du fil.
+/// Le fil lu une fois, comme [`lire_avec_sceaux`], avec de plus ses lancements, ses fins et ses preuves, dans l'ordre
+/// du fil.
 pub(crate) fn lire_avec_lancements(kraken: &Path) -> Result<FilAvecLancements, Refus> {
     let chemin = kraken.join(FICHIER);
     // `fs::read` ouvre en partage lecture, écriture et effacement : une note passe pendant la lecture.
@@ -381,6 +389,25 @@ pub(crate) fn lire_avec_lignes(kraken: &Path) -> Result<FilAvecLignes, Refus> {
     let ((lecture, issues, sceaux), lignes) = lire_octets_avec_lignes(&chemin, &octets)?;
     let rompu = premier_sceau_rompu(&octets, &sceaux).cloned();
     Ok(((lecture, issues, sceaux, rompu), lignes, octets))
+}
+
+/// Le nombre de notes du fil, lu comme par [`lire`], et celui des octets lus. Ses sceaux ne sont pas jugés : les juger
+/// prend, sur un gros fil qui en porte beaucoup, presque tout le temps d'une lecture. Qui dit une vague les juge en
+/// relisant.
+pub(crate) fn compter_les_notes(kraken: &Path) -> Result<(usize, u64), Refus> {
+    let chemin = kraken.join(FICHIER);
+    let octets = match fs::read(&chemin) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+        lus => lus.map_err(|e| nommee(e, format!("reading the thread {}", chemin.display())))?,
+    };
+    let ((lecture, ..), _) = lire_octets_avec_lignes(&chemin, &octets)?;
+    Ok((lecture.notes.len(), octets.len() as u64))
+}
+
+/// Le nombre d'octets du fil, sans le lire : de quoi savoir s'il a grandi depuis une lecture. `None` s'il ne s'ouvre
+/// pas, un fil absent compris : seule une lecture dit alors pourquoi.
+pub(crate) fn taille_du_fil(kraken: &Path) -> Option<u64> {
+    fs::File::open(kraken.join(FICHIER)).and_then(|fil| fil.metadata()).ok().map(|fil| fil.len())
 }
 
 /// Les sceaux du fil de `kraken`, dans l'ordre du fil, pour les essais.

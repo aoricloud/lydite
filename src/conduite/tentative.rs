@@ -4,9 +4,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::branchements::claude::{ErreurMain, jouer, temporaire};
 use crate::branchements::srt::rejouer;
 use crate::coeur::erreur::queue;
+use crate::coeur::fil::Heures;
 use crate::coeur::plan::Rouge;
 use crate::coeur::profil::{Demande, Profil};
 use crate::coeur::protocole::{Attendu, Constat};
+use crate::conduite::heures::rejouer_a_l_heure;
 use crate::conduite::socle::socle;
 
 const PREUVE: &str = "\n\nQuand tu as fini, joue toi-même le test qui prouve ton travail. La dernière ligne \
@@ -249,9 +251,9 @@ pub(crate) fn consigne_de(
 /// La ligne de commande de la main et ce qu'elle déclare viennent du
 /// profil (`Profil::demande`, pure : la vague en tire déjà le `main.lancement`) ; la main joue sous `delai_main`. Rend
 /// le constat de la main (`None` pour une main brute, qui ne déclare rien), le `verif` de la tentative, la fin de la
-/// sortie de la vérification (`None` sans commande, après une main rouge, ou si elle n'a pas pu partir), et le
-/// verdict. `precedente` est l'erreur de la tentative d'avant, et ouvre la relance ; la sortie de la vérification passe
-/// par `journal`.
+/// sortie de la vérification (`None` sans commande, après une main rouge, ou si elle n'a pas pu partir), le verdict, et
+/// les heures de la vérification (`None` si elle n'est pas partie). `precedente` est l'erreur de la tentative d'avant,
+/// et ouvre la relance ; la sortie de la vérification passe par `journal`.
 ///
 /// Une main de tâche (sans `juge`) dont la dernière ligne non vide est `IMPOSSIBLE: <raison>` est déclarée impossible :
 /// sa preuve n'est pas rejouée, et son verdict est [`Echec::Impossible`]. `fichiers` est le
@@ -268,13 +270,14 @@ pub(crate) fn consigne_de(
 /// Si le profil nomme un fournisseur ([`Profil::fournisseur`]), la main, le découpeur et le relecteur compris, reçoit
 /// l'URL de son API et sa clé, et perd la variable que `cle` nomme (voir `partir`) ; sous `api_relecteur`, le profil du
 /// relecteur ne nomme plus de fournisseur, et sa main ne perd que cette variable ([`Profil::environnement`]). La preuve
-/// que Kraken rejoue ne reçoit rien du fournisseur ([`rejouer`]).
+/// que Kraken rejoue ne reçoit rien du fournisseur ([`rejouer_a_l_heure`]).
 ///
 /// `forme` est la commande de mise en forme du plan (sa clé `forme`). Pour une main de tâche dont la preuve se rejoue
 /// (ni juge, ni main déclarée impossible, ni main sans commande), Lydite la joue juste avant la preuve, dans le même
 /// bac et de la même façon ([`mettre_en_forme`]). Son échec n'arrête rien : la preuve juge, et la fin de sa sortie,
 /// sous `formatting failed: <forme>`, précède celle de la preuve dans le `verif` rendu ; réussie, elle n'ajoute rien.
-/// Ce qu'elle change dans le bac est jugé ensuite comme le travail de la main.
+/// Ce qu'elle change dans le bac est jugé ensuite comme le travail de la main. Elle finit avant que les heures de la
+/// preuve commencent.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tenter(
     profil: &Profil,
@@ -286,8 +289,8 @@ pub(crate) fn tenter(
     juge: Option<Juge<'_>>,
     lecons: Option<&Path>,
     forme: Option<&str>,
-) -> (Option<Constat>, Option<String>, Result<Pris, Echec>) {
-    let mut verif = None;
+) -> (Option<Constat>, Option<String>, Result<Pris, Echec>, Option<Heures>) {
+    let (mut verif, mut heures) = (None, None);
     let Demande { argv, declaration } = profil.demande_avec(bac, verifier, precedente.is_some(), lecons);
     let attendu = declaration.as_ref().map(|d| Attendu {
         reglages: &d.reglages,
@@ -317,7 +320,9 @@ pub(crate) fn tenter(
                 // La mise en forme du plan, juste avant la preuve, dans le même bac et de la même façon ; ratée, elle
                 // n'arrête rien : la preuve juge.
                 let ratee = forme.and_then(|forme| mettre_en_forme(profil, forme, bac, journal));
-                let (fin, rejeu) = rejouer(profil, commande, bac, journal);
+                let (datee, rejeu, _) = rejouer_a_l_heure(profil, commande, bac, journal);
+                let (fin, les_siennes) = datee.unzip();
+                heures = les_siennes;
                 verif = match (ratee, fin) {
                     (Some(ratee), Some(fin)) => Some(format!("{ratee}\n{fin}")),
                     (ratee, fin) => ratee.or(fin),
@@ -327,7 +332,7 @@ pub(crate) fn tenter(
             (None, None) => annonce_vert(sortie).map(|sortie| Pris { sortie, prouve: false }).map_err(Echec::Erreur),
         }
     });
-    (constat, verif, verdict)
+    (constat, verif, verdict, heures)
 }
 
 /// La mise en forme `forme` du plan, jouée dans le bac comme la preuve ([`rejouer`] : le même mur, le même délai, la
