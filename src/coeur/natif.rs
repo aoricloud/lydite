@@ -11,11 +11,12 @@
 //! --unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts
 //! --cap-drop ALL
 //! --ro-bind / /
-//! <--tmpfs <dossier fermé>  |  --ro-bind /dev/null <fichier fermé>>…
+//! <--tmpfs <dossier fermé>>…
 //! <--ro-bind <chemin lu> <chemin lu>>…
 //! <--bind <chemin écrit> <chemin écrit>>…
 //! <--ro-bind <chemin refusé en écriture> <chemin refusé en écriture>>…
 //! <--ro-bind <ancêtre> <ancêtre>>…
+//! <--ro-bind /dev/null <fichier fermé>>…
 //! --dev /dev --proc /proc
 //! ```
 //!
@@ -29,13 +30,18 @@
 //!   refusé en écriture qui est absent est sauté sans bruit.
 //! - Un dossier fermé se couvre d'un `--tmpfs`, un fichier fermé de `/dev/null`. Le `--tmpfs` vient avant tout
 //!   montage : un chemin lu ou écrit sous un dossier fermé est rouvert par son propre montage, qui le suit.
+//! - Un fichier fermé se couvre après tous les montages, juste avant `--dev` : `bwrap` garde le dernier montage, donc
+//!   il reste fermé sous un dossier lu qui le contient. Un fichier fermé qu'un dossier fermé cache déjà, sans chemin
+//!   rouvert entre les deux, n'est pas monté.
 //! - Un chemin lu et écrit à la fois (le bac) est monté deux fois, en lecture seule puis en écriture : l'écriture, qui
 //!   vient après, l'emporte. Un chemin refusé en écriture vient encore après, et reprend la lecture seule sous le
 //!   bac : le git commun, `.vscode`.
 //! - Les ancêtres épinglés sont les dossiers entre un chemin refusé en écriture et la racine écrite qui le contient
 //!   (la plus profonde, ni l'un ni l'autre compris) : en lecture seule, la main ne les renomme ni ne les remplace.
 //! - Un montage qui recouvrirait un chemin fermé, le sien compris, le rouvrirait : c'est une erreur, jamais un
-//!   chemin fermé qui s'ouvre en silence. Un chemin refusé en écriture que la fermeture cache, sans qu'un chemin lu ou
+//!   chemin fermé qui s'ouvre en silence. Seul un fichier fermé strictement contenu dans un dossier lu y échappe (voir
+//!   plus haut) ; il reste refusé sous un chemin écrit, refusé en écriture ou épinglé, et quand le chemin lu est ce
+//!   fichier même. Un chemin refusé en écriture que la fermeture cache, sans qu'un chemin lu ou
 //!   écrit ne le rouvre, est sauté : le monter exposerait ce qu'il couvre.
 
 use std::ffi::OsString;
@@ -148,9 +154,14 @@ pub(crate) fn arguments(regles: &Regles, disque: impl Fn(&Path) -> Disque) -> Re
         }
     }
 
-    let montes = lus.iter().chain(&ecrits).chain(&refuses).map(|present| present.reel.as_path());
-    for monte in montes.chain(epingles.iter().map(PathBuf::as_path)) {
-        if let Some(ferme) = fermes.iter().find(|ferme| ferme.reel.starts_with(monte)) {
+    // Un fichier fermé se couvre après tous les montages : un dossier lu qui le contient ne le rouvre donc pas, et seul
+    // son propre montage en lecture le rouvre. Tout autre montage qui contient un chemin fermé le rouvre.
+    let lus_montes = lus.iter().map(|present| (present.reel.as_path(), true));
+    let autres = ecrits.iter().chain(&refuses).map(|present| (present.reel.as_path(), false));
+    let montes = lus_montes.chain(autres).chain(epingles.iter().map(|ancetre| (ancetre.as_path(), false)));
+    for (monte, lu) in montes {
+        let rouvert = |ferme: &&Present| ferme.reel.starts_with(monte) && (ferme.dossier || !lu || ferme.reel == monte);
+        if let Some(ferme) = fermes.iter().find(rouvert) {
             return Err(format!("monter {} rouvrirait {}, un chemin fermé", monte.display(), ferme.reel.display()));
         }
     }
@@ -171,12 +182,8 @@ pub(crate) fn arguments(regles: &Regles, disque: impl Fn(&Path) -> Disque) -> Re
         "/",
     ];
     args.extend(fixes.map(OsString::from));
-    for ferme in &fermes {
-        if ferme.dossier {
-            args.extend(["--tmpfs".into(), ferme.reel.clone().into_os_string()]);
-        } else {
-            monter(&mut args, "--ro-bind", Path::new("/dev/null"), &ferme.reel);
-        }
+    for ferme in fermes.iter().filter(|ferme| ferme.dossier) {
+        args.extend(["--tmpfs".into(), ferme.reel.clone().into_os_string()]);
     }
     for lu in &lus {
         monter(&mut args, "--ro-bind", &lu.reel, &lu.reel);
@@ -189,6 +196,10 @@ pub(crate) fn arguments(regles: &Regles, disque: impl Fn(&Path) -> Disque) -> Re
     }
     for ancetre in &epingles {
         monter(&mut args, "--ro-bind", ancetre, ancetre);
+    }
+    // Un fichier qu'un dossier fermé cache déjà, sans chemin rouvert entre les deux, n'est pas monté.
+    for ferme in fermes.iter().filter(|ferme| !ferme.dossier && !cache(&ferme.reel)) {
+        monter(&mut args, "--ro-bind", Path::new("/dev/null"), &ferme.reel);
     }
     args.extend(["--dev", "/dev", "--proc", "/proc"].map(OsString::from));
     Ok(Natif { arguments: args, sautes, fermes_absents })

@@ -126,12 +126,9 @@ fn l_ordre_des_arguments_est_celui_du_mur() {
     let (cas, faux) = cas_complet();
     let mut attendus: Vec<&str> = OUVERTURE.to_vec();
     attendus.extend([
-        // fermé : un dossier en tmpfs, un fichier par /dev/null
+        // un dossier fermé, en tmpfs
         "--tmpfs",
         "/srv/maison",
-        "--ro-bind",
-        "/dev/null",
-        "/srv/secret.env",
         // lus, dans l'ordre des règles
         "--ro-bind",
         "/srv/maison/.cargo",
@@ -163,6 +160,10 @@ fn l_ordre_des_arguments_est_celui_du_mur() {
         "--ro-bind",
         "/srv/maison/bac/.claude",
         "/srv/maison/bac/.claude",
+        // un fichier fermé, par /dev/null, après tous les montages
+        "--ro-bind",
+        "/dev/null",
+        "/srv/secret.env",
         "--dev",
         "/dev",
         "--proc",
@@ -412,8 +413,16 @@ fn un_montage_qui_rouvrirait_un_chemin_ferme_est_refuse() {
         Cas { ecrits: chemins(&["/srv/maison"]), ..ferme.clone() },
         Cas { refuses: chemins(&["/srv/maison"]), ..ferme.clone() },
         Cas { lus: chemins(&["/srv/maison/secret"]), ..ferme.clone() },
-        // un fichier fermé, que le dossier lu qui le contient rouvrirait
-        Cas { fermes: chemins(&["/srv/maison/cle"]), lus: chemins(&["/srv/maison"]), ..Cas::default() },
+        // un fichier fermé, que rouvrirait le dossier écrit ou refusé qui le contient, ou le même fichier, lu
+        Cas { fermes: chemins(&["/srv/maison/cle"]), ecrits: chemins(&["/srv/maison"]), ..Cas::default() },
+        Cas { fermes: chemins(&["/srv/maison/cle"]), refuses: chemins(&["/srv/maison"]), ..Cas::default() },
+        Cas { fermes: chemins(&["/srv/maison/cle"]), lus: chemins(&["/srv/maison/cle"]), ..Cas::default() },
+        // un dossier fermé et un fichier fermé dans le même dossier lu : le dossier refuse encore
+        Cas {
+            fermes: chemins(&["/srv/maison/cle", "/srv/maison/secret"]),
+            lus: chemins(&["/srv/maison"]),
+            ..Cas::default()
+        },
     ];
     for cas in cas {
         let refus = cas.jouer(&faux).expect_err("le chemin fermé se rouvrirait");
@@ -422,6 +431,39 @@ fn un_montage_qui_rouvrirait_un_chemin_ferme_est_refuse() {
     // un chemin lu à côté du chemin fermé, ou dessous, se monte
     let a_cote = Cas { fermes: chemins(&["/srv/maison/secret"]), lus: chemins(&["/srv/maison/cle"]), ..Cas::default() };
     assert!(a_cote.jouer(&faux).is_ok());
+}
+
+#[test]
+fn un_fichier_ferme_le_reste_sous_le_dossier_lu_qui_le_contient() {
+    let faux = Faux(vec![
+        dossier("/srv/maison"),
+        dossier("/srv/maison/.cargo"),
+        dossier("/srv/maison/.cargo/bin"),
+        fichier("/srv/maison/.cargo/jeton"),
+        lien("/srv/lien/jeton", "/srv/maison/.cargo/jeton", false),
+    ]);
+    // le dossier rouvert, puis le fichier fermé, même nommé par un lien : `bwrap` garde le dernier montage
+    for jeton in ["/srv/maison/.cargo/jeton", "/srv/lien/jeton"] {
+        let cas = Cas {
+            fermes: chemins(&["/srv/maison", jeton]),
+            lus: chemins(&["/srv/maison/.cargo"]),
+            ecrits: chemins(&["/srv/bac"]),
+            ..Cas::default()
+        };
+        let args = cas.args(&faux);
+        let rouvert = place(&args, &["--ro-bind", "/srv/maison/.cargo", "/srv/maison/.cargo"]).expect("rouvert");
+        let ferme = place(&args, &["--ro-bind", "/dev/null", "/srv/maison/.cargo/jeton"]).expect("fermé");
+        assert!(rouvert < ferme, "{args:?}");
+        assert_eq!(args[ferme + 3..], ["--dev", "/dev", "--proc", "/proc"], "le fichier fermé vient en dernier");
+    }
+    // sous un dossier fermé que rien ne rouvre jusqu'à lui, il ne se voit déjà pas : rien n'est posé à sa place
+    let cas = Cas {
+        fermes: chemins(&["/srv/maison", "/srv/maison/.cargo/jeton"]),
+        lus: chemins(&["/srv/maison/.cargo/bin"]),
+        ..Cas::default()
+    };
+    let args = cas.args(&faux);
+    assert_eq!(destinations(&args, "--ro-bind"), ["/srv/maison/.cargo/bin"], "{args:?}");
 }
 
 #[test]

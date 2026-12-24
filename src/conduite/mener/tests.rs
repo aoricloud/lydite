@@ -201,6 +201,105 @@ fn l_executable_de_lydite_prepare_n_est_lu_que_sous_un_mur_exige_et_s_il_se_reso
 }
 
 #[test]
+fn les_jetons_de_cargo_se_cherchent_la_ou_cargo_les_garde() {
+    // Deux faux dossiers de cargo, sous la racine jetable, aux fichiers vides : seule leur existence compte, et
+    // l'environnement de l'humain n'est pas lu.
+    let racine = racine("jetons-cherches");
+    let (personnel, nomme) = (racine.join("personnel"), racine.join("cargo"));
+    let d_office = personnel.join(".cargo");
+    let trouves = |cargo_home: Option<&Path>| {
+        jetons_de_cargo(cargo_home.map(|dossier| dossier.as_os_str().to_owned()), Some(&personnel))
+    };
+    // Aucun dossier, puis des dossiers sans jeton : un dossier qui porte le nom d'un jeton n'en est pas un.
+    assert!(trouves(Some(&nomme)).is_empty());
+    fs::create_dir_all(d_office.join("credentials")).unwrap();
+    fs::create_dir_all(&nomme).unwrap();
+    assert!(trouves(Some(&nomme)).is_empty());
+    // Le jeton du dossier personnel, que `CARGO_HOME` soit absent, vide, ou le même dossier : une seule fois.
+    let premier = d_office.join("credentials.toml");
+    fs::write(&premier, "").unwrap();
+    for cargo_home in [None, Some(Path::new("")), Some(&d_office)] {
+        assert_eq!(trouves(cargo_home), std::slice::from_ref(&premier), "{cargo_home:?}");
+    }
+    // `CARGO_HOME` ailleurs, avec le fichier d'aujourd'hui et l'ancien : le jeton du dossier personnel compte aussi.
+    let (second, ancien) = (nomme.join("credentials.toml"), nomme.join("credentials"));
+    fs::write(&second, "").unwrap();
+    fs::write(&ancien, "").unwrap();
+    assert_eq!(trouves(Some(&nomme)), [premier, second.clone(), ancien.clone()]);
+    // `CARGO_HOME` relatif part du dossier courant, comme pour cargo, et le chemin à fermer est absolu.
+    #[cfg(unix)]
+    {
+        let remonte: PathBuf = std::env::current_dir().unwrap().components().skip(1).map(|_| "..").collect();
+        let relatif = remonte.join(nomme.strip_prefix("/").unwrap());
+        let vus = jetons_de_cargo(Some(relatif.into_os_string()), None);
+        assert!(vus.len() == 2 && vus.iter().all(|jeton| jeton.is_absolute()), "{vus:?}");
+    }
+    // Sans dossier personnel, `CARGO_HOME` seul.
+    assert_eq!(jetons_de_cargo(Some(nomme.into_os_string()), None), [second, ancien]);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn un_jeton_de_cargo_se_ferme_sous_les_trois_murs_et_aucune_lecture_ne_le_nomme() {
+    let racine = racine("jetons-fermes");
+    let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+    let (config, personnel) = (racine.join("config"), racine.join("personnel"));
+    fs::create_dir_all(kraken.join("profils")).unwrap();
+    let jeton = personnel.join(".cargo").join("credentials.toml");
+    let (bac, temporaire) = (racine.join("bac"), racine.join("tmp"));
+    let preparer = |mur: &str, lecture: &str, jetons: &[&Path]| -> Result<Profil, Refus> {
+        let texte = format!("sorte = claude\nmur = {mur}\nlecture = {lecture}\n");
+        fs::write(kraken.join("profils").join("essai.profil"), texte).unwrap();
+        dossier::accepter("essai", &kraken).unwrap();
+        let (mut profil, _, _) =
+            preparer_dans("essai", Some(&depot), kraken.clone(), Some(&config), None, Some(&personnel), None)?;
+        profil.fermer_les_jetons(jetons.iter().map(|jeton| jeton.to_path_buf()).collect(), Some(&personnel))?;
+        Ok(profil)
+    };
+    let ecrits = [&kraken, &config, &jeton].map(|chemin| json::chaine(&chemin.to_string_lossy()));
+    let avec = format!(r#""denyRead":["~/",{}],"#, ecrits.join(","));
+    let sans = format!(r#""denyRead":["~/",{}],"#, ecrits[..2].join(","));
+    for mur in ["exige", "natif", "demande"] {
+        // Le dossier de cargo est rouvert en entier : le jeton reste fermé, au bout de la liste.
+        for (jetons, attendu) in [(&[jeton.as_path()][..], &avec), (&[][..], &sans)] {
+            let profil = preparer(mur, "~/.cargo, ~/.rustup", jetons).unwrap_or_else(|refus| panic!("{refus}"));
+            let reglages = profil.demande(&bac, None, false).declaration.expect("une main bornée").reglages;
+            assert!(reglages.contains(attendu.as_str()), "{mur} : {attendu}\n{reglages}");
+            // Ce que la preuve rejouée ne lit pas : la même liste, par srt et par le mur natif.
+            let Some(listes) = profil.listes_du_mur(&bac, &temporaire).unwrap() else {
+                assert_eq!(mur, "demande");
+                continue;
+            };
+            let fermes: Vec<String> = listes.fermes[1..].iter().map(|ferme| json::chaine(ferme)).collect();
+            assert_eq!(format!(r#""denyRead":["~/",{}],"#, fermes.join(",")), *attendu, "{mur}");
+        }
+        // Une lecture qui nomme ce fichier l'emporterait : 6009, qui le nomme, en absolu ou par `~/`. Un voisin passe.
+        let absolue = jeton.display().to_string();
+        for entree in ["~/.cargo/credentials.toml", &absolue] {
+            let refus = preparer(mur, &format!("~/.rustup, {entree}"), &[&jeton]).err().expect("nommé");
+            assert_eq!(refus.code, Code::ProfilLigneRefusee, "{refus}");
+            let faute = format!("une lecture ne nomme pas {absolue}, où cargo garde tes jetons, et {entree} le nomme");
+            assert!(refus.preuve.ends_with(&faute), "{refus}");
+        }
+        assert!(preparer(mur, "~/.cargo/config.toml", &[&jeton]).is_ok());
+    }
+    // Le mur lirait un joker dans ce chemin, ou ne saurait pas écrire cet octet, et ne fermerait rien, en silence :
+    // 6023, qui le nomme.
+    #[cfg(windows)]
+    let hors_utf8: OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0xD800]);
+    #[cfg(unix)]
+    let hors_utf8: OsString = std::os::unix::ffi::OsStringExt::from_vec(vec![0xFF]);
+    for dossier in [OsString::from("c[1]"), hors_utf8] {
+        let refuse = racine.join(dossier).join("credentials.toml");
+        let refus = preparer("exige", "~/.cargo", &[&jeton, &refuse]).err().expect("un chemin qui ne se ferme pas");
+        assert_eq!(refus.code, Code::DossierCheminRefuse, "{refus}");
+        assert!(refus.preuve.contains(&refuse.display().to_string()), "{refus}");
+        assert!(refus.correction.contains("CARGO_HOME") && refus.correction.contains("cargo logout"), "{refus}");
+    }
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
 fn la_relance_de_la_ci_porte_son_drapeau_et_aucun_autre_lien() {
     let liens = liens_de_la_relance(&[]);
     assert!(liens.relance_ci);
