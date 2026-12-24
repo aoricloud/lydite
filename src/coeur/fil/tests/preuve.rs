@@ -2,8 +2,8 @@
 
 use super::*;
 
-const DEBUT: &str = "2026-12-23T16:20:33.115Z";
-const FIN: &str = "2026-12-23T16:27:29.716Z";
+const DEBUT: &str = "2026-10-31T21:00:12.115Z";
+const FIN: &str = "2026-10-31T21:02:45.716Z";
 
 /// Cette preuve de la vague `v`, jouée de `debut` à `fin`.
 fn jouee_entre(jouee: Jouee, debut: &str, fin: &str) -> PreuveVague {
@@ -83,13 +83,13 @@ fn une_preuve_aux_champs_faux_est_mal_formee() {
         (change(r#""main":2"#, r#""main":"2""#), "« main » manque ou n'est pas un entier"),
         (change(r#""tentative":1"#, r#""tentative":0"#), "« tentative » vaut 0"),
         (change(&format!(r#""debut":"{DEBUT}","#), ""), "« debut » manque"),
-        (change(DEBUT, "2026-12-23 16:20:33"), "« debut » n'est pas un instant"),
+        (change(DEBUT, "2026-10-31 21:00:12"), "« debut » n'est pas un instant"),
         (change(&format!(r#""{DEBUT}""#), "null"), "« debut » manque"),
         (change(&format!(r#","fin":"{FIN}""#), ""), "« fin » manque"),
-        (change(FIN, "2026-12-23T16:27:61Z"), "« fin » n'est pas un instant"),
+        (change(FIN, "2026-10-31T21:02:61Z"), "« fin » n'est pas un instant"),
         // La fin est avant le début, d'une milliseconde, puis d'une demi-seconde qu'un des deux n'écrit pas.
-        (change(FIN, "2026-12-23T16:20:33.114Z"), "avant « debut »"),
-        (change(DEBUT, "2026-12-23T16:27:29.5Z").replace(FIN, "2026-12-23T16:27:29Z"), "avant « debut »"),
+        (change(FIN, "2026-10-31T21:00:12.114Z"), "avant « debut »"),
+        (change(DEBUT, "2026-10-31T21:02:45.5Z").replace(FIN, "2026-10-31T21:02:45Z"), "avant « debut »"),
         (format!(r#"{juste},"foi":"constate""#), "champ en trop pour vague.preuve : « foi »"),
     ];
     // Chaque ligne fausse est suivie d'une juste, de la même séance : aucun trou ne s'y voit.
@@ -120,13 +120,13 @@ fn des_heures_se_relisent_a_la_milliseconde_et_la_fin_est_le_debut_plus_la_duree
     poser(
         &dir,
         &[
-            &ligne_s(1, &corps("2026-12-23T16:20:33Z", "2026-12-23T16:20:33.5Z")),
-            &ligne_s(2, &corps("2026-12-23T16:20:33.50Z", "2026-12-23T16:20:33.5Z")),
+            &ligne_s(1, &corps("2026-10-31T21:00:12Z", "2026-10-31T21:00:12.5Z")),
+            &ligne_s(2, &corps("2026-10-31T21:00:12.50Z", "2026-10-31T21:00:12.5Z")),
         ],
     );
     let (lecture, lues) = relu(&dir);
     assert!(lecture.ecarts.is_empty(), "{:?}", lecture.ecarts);
-    let (entiere, demie) = ("2026-12-23T16:20:33.000Z", "2026-12-23T16:20:33.500Z");
+    let (entiere, demie) = ("2026-10-31T21:00:12.000Z", "2026-10-31T21:00:12.500Z");
     let attendues = [(entiere, demie), (demie, demie)]
         .map(|(debut, fin)| jouee_entre(Jouee::Base, debut, fin))
         .map(LancementLu::Preuve);

@@ -226,8 +226,8 @@ fn eprouver(
 /// ne part. Un dossier de Kraken qui ne se crée pas, un geste git raté, ou un worktree qui ne se retire pas après une
 /// épreuve verte, est le refus 6006, qui porte sa commande et la sortie de git. Rien n'est noté ici : rend les heures
 /// de l'épreuve, que la vague du découpeur note en s'ouvrant.
-// raccourci : la base s'éprouve deux fois, ici puis à l'ouverture de la vague du plan, ce qui coûte des secondes de
-// CPU et non des jetons ; monter vers une épreuve gardée par sha si elle pèse
+// raccourci : la base s'éprouve deux fois, ici puis à l'ouverture de la vague du plan, ce qui coûte une preuve de plus,
+// des minutes sur certains dépôts, et non des jetons ; monter vers une épreuve gardée par sha si elle pèse
 pub(crate) fn eprouver_la_base(
     depot: &Path,
     dossier: &Path,
