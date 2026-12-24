@@ -17,13 +17,15 @@ use crate::coeur::plan::Rouge;
 const SCHEMA: u64 = 1;
 
 /// L'objet entier. `lancements` sont les `vague.lancement`, `vague.fin` et `vague.preuve` du fil ; `court` dit si le
-/// dernier lancement, qui n'a pas écrit sa fin, tient encore le dossier.
+/// dernier lancement, qui n'a pas écrit sa fin, tient encore le dossier ; `tenu` dit si un lancement tient le dossier
+/// (la clé `running`, que `wait` dit fausse), ouvert ou non.
 pub(super) fn dire(
     vagues: &[Vague],
     lancements: &[LancementLu],
     (sceaux, ecarts): (usize, usize),
     maintenant: &str,
     court: bool,
+    tenu: bool,
 ) -> String {
     let ouverture = |id: &str| {
         lancements.iter().find_map(|lu| match lu {
@@ -88,6 +90,7 @@ pub(super) fn dire(
         ("read_at", texte(maintenant)),
         ("seals", sceaux.to_string()),
         ("faults", ecarts.to_string()),
+        ("running", tenu.to_string()),
         ("launches", liste(dits)),
     ])
 }

@@ -15,12 +15,13 @@ object. What goes to stderr is the same too.
 | Exit | stdout |
 |---|---|
 | 0: the last wave is carried through and green, or there is no wave (`"launches":[]`) | the object |
-| 1: it is red, or not carried through; for `wait`, also when it has no seal | the object |
+| 1: it is red, or not carried through, or its launch ended with another code than 0; for `status`, also while a launch holds the state folder; for `wait`, also when it has no seal | the object |
 | 2: a seal is broken, the thread cannot be read, or `wait` had nothing to wait for | nothing |
 | 3: the launch was interrupted | the object |
 
-A 0 can come while the launch still runs: read the `state` of the last launch too. One exception to the table: an object
-that cannot be written, other than to a closed pipe, is refused with 6006 and exits 2.
+`status` does not exit 0 while a launch holds the state folder (`"running":true`), even before that launch has opened its
+wave: the last launch of the list is then the one before. One exception to the table: an object that cannot be written,
+other than to a closed pipe, is refused with 6006 and exits 2.
 
 A line of the thread that Lydite cannot read is skipped, said on stderr and counted in `faults`. If `faults` is not 0, the
 object may miss a fact.
@@ -53,6 +54,7 @@ split, the ids, the titles and the paths of the tasks are what the splitter wrot
 | `read_at` | instant | when the thread was read; a lease is judged at that time |
 | `seals` | integer | the seals of the thread, all checked, all good |
 | `faults` | integer | the lines skipped or out of sequence |
+| `running` | boolean | for `status`, whether a launch holds the state folder, with or without a wave opened; `wait` says `false` |
 | `launches` | list | the launches, in the order of the thread: the last one is the latest |
 
 ### A launch
@@ -146,13 +148,13 @@ A card is what the plan and the profile ask, not what the hand did. The files th
 
 | Key | Value | Meaning |
 |---|---|---|
-| `kind` | text | `base`: the wave's proof, on the commit the wave starts from, before any hand; `task`: the proof of a task, in the sandbox of its hand; `red_first`: the same proof, on the commit that sandbox started from, with only the test files added; `merge`: the wave's proof, on the merge of the work of a task, before the branch of the wave moves |
+| `kind` | text | `base`: the wave's proof, on the commit the wave starts from, before any hand; `task`: the proof of a task, in the sandbox of its hand; `red_first`: the same proof, on the commit that sandbox started from, with only the test files added; `merge`: a proof on the merge of the work of a task, before the branch of the wave moves: the wave's, then one run for each own proof of a task replayed there |
 | `task` | text or `null` | the `name` of the task; `null` for a `base` |
 | `attempt` | integer or `null` | the `n` of the attempt; `null` for a `base` and a `merge` |
 | `started` | instant | when Lydite set out to play it |
 | `ended` | instant | `started` plus the time that the proof took, which a change of the machine's clock does not alter; never before `started`. On Linux, the time that the machine spent asleep is not counted |
 
-A run says when, not how it ended. A `base` was green, and a `merge` was if its task is `assembled`. The `task` run of a
+A run says when, not how it ended. A `base` was green, and every `merge` of a task was if it is `assembled`. The `task` run of a
 green attempt was green; an attempt can be red although its proof was green, when another check turned its work down.
 
 Hands work side by side, so runs can overlap, and a run can come in the list after one that started later. A `base` run
@@ -197,7 +199,7 @@ linked to it.
 
 | `state` | When | `faith` |
 |---|---|---|
-| `assembled` | its work is merged into the branch, and the wave's proof is green there | `observed` |
+| `assembled` | its work is merged into the branch, and the wave's proof is green there; from the first release after 0.5.2, so are the own proofs of the tasks merged there | `observed` |
 | `refused` | Lydite refused it | `observed` |
 | `impossible` | its hand said that no honest code passes the proof | `declared` |
 | `set_aside` | its last attempt failed | `observed` or `declared` |
@@ -231,6 +233,6 @@ key you do not know pass, and show an unknown word as it is.
 Nothing else is promised: not the order of the keys, not the size of the object, not the wording nor the language of the
 texts, not the time it takes. Lydite checks every seal at each call, and that grows with the thread: we saw 4 to 6 seconds
 on threads of 7 to 10 MB. To follow a wave, do not call it every second: call it when `fil.jsonl` has grown, and also now and
-then when it has not, because `interrupted` and `silent` come without a new line.
+then when it has not, because `running`, `interrupted` and `silent` change without a new line.
 
 The lines behind the object are described in [thread.md](thread.md).

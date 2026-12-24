@@ -788,7 +788,9 @@ class Outils:
             rendu["state"] = fin.stdout.strip()
             rendu["code"] = fin.returncode
             rendu["note"] = (
-                "0: last wave finished (or none); 1: it is not (running or failed); 2: thread unreadable; "
+                "0: last wave finished (or none); "
+                "1: it is not (running or failed), or a launch is running; "
+                "2: thread unreadable; "
                 "3: the launch was interrupted, its counts are partial"
             )
             if fin.stderr.strip():
