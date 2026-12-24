@@ -1786,6 +1786,40 @@ fn une_base_rouge_ne_lance_rien() {
 }
 
 #[test]
+fn une_preuve_qui_laisse_un_reste_refuse_une_vague_mais_pas_une_suite() {
+    let racine = racine("base-reste");
+    let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+    let base = git(&depot, &["rev-parse", "HEAD"]);
+    let profil = Profil::faux(main_de_vague(&racine), DELAI);
+    // Verte sur la base, et elle y laisse un fichier neuf que git n'ignore pas.
+    let plan = plan(&["plan 1", "objectif : o", "preuve : echo vu> rapport.txt", "tache a", "    Écrire a"]);
+    // Une vague, ou une vague qui n'en corrige ni n'en relance aucune : refusée avant toute main, sans rien ouvrir.
+    for liens in [Liens::default(), Liens { decoupage: Some("d"), ..Liens::default() }] {
+        let Err(refus) = lancer_avec(&depot, &kraken, &profil, &plan, BAIL, &base, liens) else {
+            panic!("un reste de la preuve refuse la vague")
+        };
+        assert_eq!(refus.code, Code::BaseRouge, "{refus}");
+        assert!(refus.preuve.ends_with("in its copy: \"rapport.txt\""), "{refus}");
+    }
+    assert!(!kraken.join("fil.jsonl").exists(), "ni fil");
+    let bacs = kraken.join("bacs");
+    assert!(!bacs.exists() || noms(&bacs).is_empty(), "ni bac");
+    assert_eq!(git(&depot, &["branch", "--list", "lydite/*"]), "", "ni branche");
+    assert_eq!(git(&depot, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1, "ni worktree");
+    // La correction d'une relecture et la relance d'une CI partent : elles viennent d'un travail déjà payé.
+    for (nom, liens) in [
+        ("correction", Liens { corrige: Some("v"), ..Liens::default() }),
+        ("relance", Liens { relance_ci: true, ..Liens::default() }),
+    ] {
+        let menee = lancer_avec(&depot, &kraken, &profil, &plan, BAIL, &base, liens).unwrap();
+        let notee = |e: &Evenement| matches!(e, Evenement::Assemblage { vague, .. } if *vague == menee.id);
+        let ouverte = fil(&kraken).iter().any(notee);
+        assert!(ouverte, "{nom} : la vague s'est ouverte, son assemblage est noté");
+    }
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
 fn une_main_jamais_conclue_expire_et_son_resultat_tardif_est_refuse() {
     let racine = racine("expire");
     let (depot, kraken) = (depot(&racine), racine.join("lydite"));

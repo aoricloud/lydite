@@ -172,7 +172,7 @@ codes! {
          `report`, `preuve`, `modele`, `relance` or `critique` is not blank (only `depend` may be).";
     BaseRouge = 6022, "lancer.base_rouge",
         "The wave's proof passes on the base before any hand, so that a green assembly is owed only to the \
-         tasks.";
+         tasks, and leaves there no change that git sees, nor any in a `.claude/` folder.";
     DossierCheminRefuse = 6023, "lancer.dossier_chemin_refuse",
         "A path that Lydite writes into a permission rule, its folder or a Claude connection folder, is \
          absolute and is written as is: on Windows it starts with a drive letter, and its names carry no \
@@ -414,6 +414,12 @@ pub(crate) fn nommee(erreur: io::Error, ce: impl fmt::Display) -> io::Error {
 pub(crate) fn queue(texte: &str) -> String {
     let n = texte.chars().count();
     texte.chars().skip(n.saturating_sub(4000)).collect()
+}
+
+/// `entete`, une ligne, puis `sortie` coupée par [`queue`] : seule la sortie perd son début, jamais l'en-tête, qui dit
+/// la commande et ce qu'elle a rendu (son statut, « temps dépassé »).
+pub(crate) fn entete_et_queue(entete: &str, sortie: &str) -> String {
+    format!("{entete}\n{}", queue(sortie))
 }
 
 #[cfg(test)]

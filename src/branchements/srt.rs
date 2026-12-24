@@ -13,7 +13,7 @@ use crate::branchements::natif::{self, Manque};
 use crate::branchements::processus::{
     attendre, coquille, echeance, retire_de_la_preuve, sans_session, tuer_et_attendre,
 };
-use crate::coeur::erreur::{Code, Refus, nommee, queue};
+use crate::coeur::erreur::{Code, Refus, entete_et_queue, nommee, queue};
 use crate::coeur::fil::lot;
 use crate::coeur::profil::{MurDuRejeu, Profil, Srt};
 
@@ -185,9 +185,10 @@ fn jouer_sous_srt(profil: &Profil, commande: &str, bac: &Path, journal: &Path) -
     let rejeu = match issue {
         Err(erreur) => Err(erreur),
         Ok(Some(statut)) if statut.success() => Ok(()),
-        Ok(Some(statut)) => Err(queue(&format!("vérification « {commande} » rouge ({statut}) :\n{sortie}"))),
+        Ok(Some(statut)) => Err(entete_et_queue(&format!("vérification « {commande} » rouge ({statut}) :"), &sortie)),
         Ok(None) => {
-            Err(queue(&format!("vérification « {commande} » : temps dépassé ({} s) :\n{sortie}", delai.as_secs_f32())))
+            let entete = format!("vérification « {commande} » : temps dépassé ({} s) :", delai.as_secs_f32());
+            Err(entete_et_queue(&entete, &sortie))
         }
     };
     ((Some(queue(&sortie)), rejeu), fin)

@@ -589,12 +589,119 @@ fn une_base_rouge_n_ouvre_rien() {
     assert_eq!(refus.code, Code::BaseRouge);
     assert!(refus.preuve.starts_with(&format!("the wave's proof, played on the base {base}: ")), "{refus}");
     assert!(refus.preuve.contains("base rouge"), "la sortie de la preuve : {refus}");
-    assert!(!refus.correction.trim().is_empty());
+    // La correction dit où la preuve se joue, ce qu'elle ne voit pas, et comment réparer.
+    for mot in ["at the root", "not committed", "not pushed", ".gitignore", "`reseau`", "`lecture`", "--plan"] {
+        assert!(refus.correction.contains(mot), "{mot} : {refus}");
+    }
     // Ni worktree, ni branche, ni journal.
     assert!(!kraken.join("bacs").join("vague-v").exists());
     assert_eq!(git(&depot, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1);
     assert_eq!(git(&depot, &["branch", "--list", "lydite/*"]), "");
     assert_eq!(journaux(&racine), Vec::<PathBuf>::new());
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn une_preuve_verte_qui_laisse_un_reste_n_ouvre_rien_sauf_a_une_suite() {
+    let (racine, depot, kraken, base) = vise_avec_fichiers("base-reste");
+    // Verte, et elle laisse un fichier neuf que git n'ignore pas.
+    let laisse = "echo vu> rapport.txt";
+    let Err(refus) = ouvrir(&depot, &kraken, &profil(), "v", &base, laisse) else { panic!("un reste est refusé") };
+    assert_eq!(refus.code, Code::BaseRouge);
+    let attendue = format!(
+        "the wave's proof is green on the base {base}, but it leaves changed or new files in its copy: \"rapport.txt\""
+    );
+    assert_eq!(refus.preuve, attendue);
+    for mot in ["Make the proof leave nothing for git to see", ".gitignore", "git add --renormalize .", "`.claude/`"] {
+        assert!(refus.correction.contains(mot), "{mot} : {refus}");
+    }
+    // Ni worktree, ni branche, ni journal : le même retrait qu'une base rouge.
+    assert!(!kraken.join("bacs").join("vague-v").exists());
+    assert_eq!(git(&depot, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1);
+    assert_eq!(git(&depot, &["branch", "--list", "lydite/*"]), "");
+    assert_eq!(journaux(&racine), Vec::<PathBuf>::new());
+    // Avant un découpeur, la même épreuve : le même refus, et son worktree est retiré.
+    let Err(refus) = eprouver_la_base(&depot, &kraken, &profil(), &base, laisse) else {
+        panic!("un reste est refusé")
+    };
+    assert_eq!((refus.code, refus.preuve), (Code::BaseRouge, attendue));
+    assert_eq!(noms(&kraken.join("bacs")), Vec::<String>::new());
+    // Une suite de vague part malgré le reste : elle part d'un travail déjà payé.
+    let profil = profil();
+    let suite = ouvrir_une_suite(&depot, &kraken, &profil, "v", &base, laisse).unwrap();
+    assert!(suite.epreuve().is_some(), "la base s'est éprouvée");
+    suite.retirer().unwrap();
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn le_reste_de_la_preuve_nomme_ce_que_git_voit_et_chaque_chemin_sous_un_claude_meme_ignore() {
+    let (racine, depot, kraken, base) = vise_avec_fichiers("reste-liste");
+    let bac = prise(&depot, &kraken, "t", &base, &[]);
+    assert_eq!(reste_de_la_preuve(&profil(), &bac, &base).unwrap(), Vec::<String>::new(), "un bac neuf est propre");
+    // Un suivi changé, un neuf ; un neuf que git ignore, qui n'est pas un reste ; un `.claude/` au fond d'un dossier
+    // ignoré, et un autre au fond d'un dossier que git voit : `chemins_changes` les taît, chacun se nomme en entier.
+    for (chemin, contenu) in [
+        ("src/a.txt", "autre\n"),
+        ("neuf.txt", "n\n"),
+        ("target/x.txt", "x\n"),
+        ("target/paquet/.claude/settings.json", "{}"),
+        ("doc/.claude/skills/s.md", "s\n"),
+    ] {
+        ecrire(&bac, chemin, contenu);
+    }
+    assert_eq!(git(&bac, &["check-ignore", "target/x.txt", "target/paquet/.claude/settings.json"]).lines().count(), 2);
+    assert_eq!(
+        reste_de_la_preuve(&profil(), &bac, &base).unwrap(),
+        ["doc/.claude/skills/s.md", "neuf.txt", "src/a.txt", "target/paquet/.claude/settings.json"]
+    );
+    assert_eq!(chemins_changes(&bac, &base).unwrap(), ["neuf.txt", "src/a.txt"], "ce que chemins_changes taît");
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn une_butee_du_mur_n_est_pas_un_reste_de_la_preuve_mais_un_fichier_non_vide_ou_inscriptible_l_est() {
+    let (racine, depot, kraken, base) = vise_avec_fichiers("reste-butees");
+    let profil = profil().avec_proteges(&["secret.env"]);
+    let bac = prise(&depot, &kraken, "t", &base, &[]);
+    // Une butée à un chemin protégé, à un nom que le mur ferme toujours, et directement sous `.claude/`.
+    let butees = ["secret.env", ".bashrc", ".claude/settings.json"];
+    for chemin in butees {
+        butee(&bac, chemin);
+    }
+    assert_eq!(reste_de_la_preuve(&profil, &bac, &base).unwrap(), Vec::<String>::new());
+    // La même forme, mais qu'on peut écrire : un reste.
+    for chemin in butees {
+        regler_ecriture(&bac, chemin, true);
+    }
+    assert_eq!(reste_de_la_preuve(&profil, &bac, &base).unwrap(), [".bashrc", ".claude/settings.json", "secret.env"]);
+    // Non vide, elle l'est aussi, même en lecture seule.
+    for chemin in butees {
+        regler_ecriture(&bac, chemin, true);
+        ecrire(&bac, chemin, "écrit\n");
+        regler_ecriture(&bac, chemin, false);
+    }
+    assert_eq!(reste_de_la_preuve(&profil, &bac, &base).unwrap(), [".bashrc", ".claude/settings.json", "secret.env"]);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn un_git_qui_ne_dit_pas_le_reste_est_6006_et_n_accuse_aucune_main() {
+    let (racine, depot, kraken, base) = vise("reste-git");
+    let bac = prise(&depot, &kraken, "t", &base, &[]);
+    // Une base qui n'est pas un commit : git ne dit pas ce que la preuve a changé depuis elle.
+    let refus = reste_de_la_preuve(&profil(), &bac, "pas-un-commit").unwrap_err();
+    assert_eq!(refus.code, Code::EntreeSortie, "{refus}");
+    let journal = kraken.join("journal.tmp");
+    let Err(refus) = eprouver(&profil(), "exit 0", &bac, &journal, "pas-un-commit", Reste::Refuse) else {
+        panic!("un git qui ne répond pas ne prouve pas que la base est propre")
+    };
+    assert_eq!(refus.code, Code::EntreeSortie, "{refus}");
+    let debut = "git does not say what the wave's proof leaves in its copy of the base pas-un-commit: ";
+    assert!(refus.preuve.starts_with(debut), "{refus}");
+    assert!(!refus.correction.contains("hand") && refus.correction.contains("git"), "{refus}");
+    // Une suite ne demande rien à git, et la preuve verte passe.
+    assert!(eprouver(&profil(), "exit 0", &bac, &journal, "pas-un-commit", Reste::Permis).is_ok());
     let _ = fs::remove_dir_all(&racine);
 }
 

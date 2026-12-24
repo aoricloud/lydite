@@ -41,7 +41,10 @@
 //! soient `fichiers` et `proteges`, juste avant la fusion. Au gel, un écart est le refus 7022.
 //!
 //! La base s'éprouve par la preuve de la vague (6022) à l'ouverture de l'assemblage, et, pour un découpage, avant le
-//! découpeur (`eprouver_la_base`), par la même épreuve mise à part (`eprouver`).
+//! découpeur (`eprouver_la_base`), par la même épreuve mise à part (`eprouver`). Verte, la preuve ne doit rien laisser
+//! dans sa copie de la base que git voie, ni sous un dossier `.claude`, même ignoré (`reste_de_la_preuve`) : un tel
+//! reste paraîtrait dans chaque bac et rougirait une main innocente. Seule une suite de vague, correction ou relance de
+//! CI (`ouvrir_une_suite`), part malgré un reste : elle part d'un travail déjà payé.
 //!
 //! Ce module ne connaît pas les événements du fil : la note d'une fusion lui vient par une fermeture.
 
@@ -49,7 +52,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::branchements::bac::{CLAUDE, butees_du_bac, exclusions_de_l_etat, poser, sans_claude, temporaire_de};
+use crate::branchements::bac::{
+    CLAUDE, butees_du_bac, chemins_sous_claude, exclusions_de_l_etat, poser, sans_claude, temporaire_de,
+};
 use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, decrire, empreinte_gardee, faire, geste};
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{Heures, lot};
@@ -67,7 +72,9 @@ const CITES_MAX: usize = 20;
 /// La correction d'un chemin changé hors des `fichiers` de la tâche (7013), que la relance reçoit en contexte.
 const HORS_FICHIERS: &str = "Put each of these paths back as in the base, or remove it, in this same sandbox: work is \
                              taken only if it changes only the paths of `fichiers`, a folder (ending in `/`) covering \
-                             what it contains.";
+                             what it contains. If your proof writes one of them because of your change, make it write \
+                             elsewhere; if it would without your change, .gitignore must name it: do it if that file \
+                             is yours to change, otherwise say so and stop.";
 
 /// La correction d'un chemin changé hors des `fichiers` de la tâche, vu au gel (7013) : la fusion n'a pas eu lieu, et
 /// la tâche est refusée sans relance automatique.
@@ -119,8 +126,29 @@ const SEUL: &str = "Write your file, and nothing else, at the root of the sandbo
                     commit nothing.";
 
 /// La correction d'une base rouge (6022).
-const BASE_ROUGE: &str = "Give the wave a proof that passes on the base; to repair the base, give the repair task its \
-                          own proof, then run again.";
+const BASE_ROUGE: &str = "Give the wave a proof that passes where Lydite plays it: at the root of a fresh copy of the \
+                          base commit, without what is not committed (your changes, .venv, node_modules) or, with \
+                          `--pr`, not pushed to that branch. The proof must install what is missing, in folders \
+                          that .gitignore names. A required wall closes the network and your home folder: in the \
+                          profile, name the domains the proof may reach (`reseau`) and the folders it may read \
+                          (`lecture`), raise `delai_preuve` if it is too short, and accept the profile again. To \
+                          repair the base, write a plan (`--plan`) whose header proof passes on this base, and give \
+                          the repair task its own `preuve`. Then run again.";
+
+/// La correction d'une preuve verte sur la base qui y laisse un changement que git voit, ou un chemin sous un dossier
+/// `.claude` (6022).
+const RESTE_DE_LA_PREUVE: &str = "Make the proof leave nothing for git to see, then run again. Name in .gitignore what \
+                                  it creates, and commit once what it changes in a file that git tracks. Make it \
+                                  write elsewhere what changes at every run, and anything it puts in a `.claude/` \
+                                  folder, even one that git ignores. If `git status` shows these files as changed in \
+                                  a fresh clone, before any proof, run `git add --renormalize .` and commit. With \
+                                  `--pr`, push these commits too. What a proof writes in a sandbox would pass for the \
+                                  work of its hand, or get its task refused.";
+
+/// La correction d'un git qui ne dit pas ce que la preuve de la vague a laissé sur la base (6006) : aucune main n'y est
+/// pour rien.
+const RESTE_ILLISIBLE: &str = "Check that git runs in the target repository and that the base is a commit of it, then \
+                               run again.";
 
 /// Tout dossier `.claude` d'un bac, à toute profondeur et en toute casse, ce qui est sous lui comme l'entrée elle-même,
 /// ôtés d'un geste de git : ce que la main y change est à 7006, qui ne fige ni ne relance ce bac.
@@ -192,6 +220,9 @@ impl Jouees {
 /// 6022 : éprouver la base protège l'imputation, car un vert d'assemblage ne se doit alors qu'aux tâches. Un geste git
 /// raté avant la preuve est le refus 6006, qui porte la commande et la sortie de git ; ce que ce geste a posé se
 /// retire. Rien n'est noté ici : la vague note les heures de l'épreuve ([`Assemblage::epreuve`]).
+///
+/// Verte, la preuve ne doit rien laisser dans le worktree que git voie, ni sous un dossier `.claude` : sinon le refus
+/// 6022 et le même retrait, avant toute main ([`reste_de_la_preuve`]).
 pub(crate) fn ouvrir<'a>(
     depot: &Path,
     dossier: &Path,
@@ -199,6 +230,40 @@ pub(crate) fn ouvrir<'a>(
     vague: &str,
     base: &str,
     preuve: &str,
+) -> Result<Assemblage<'a>, Refus> {
+    ouvrir_selon(depot, dossier, profil, vague, base, preuve, Reste::Refuse)
+}
+
+/// [`ouvrir`] pour une suite de vague, la correction d'une relecture ou la relance d'une CI : un reste de la preuve
+/// ne la refuse pas, car elle part d'un travail déjà payé qu'il ne doit pas perdre.
+pub(crate) fn ouvrir_une_suite<'a>(
+    depot: &Path,
+    dossier: &Path,
+    profil: &'a Profil,
+    vague: &str,
+    base: &str,
+    preuve: &str,
+) -> Result<Assemblage<'a>, Refus> {
+    ouvrir_selon(depot, dossier, profil, vague, base, preuve, Reste::Permis)
+}
+
+/// Ce que l'épreuve de la base fait d'un reste de la preuve verte, changé ou neuf pour git, ou sous un `.claude`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reste {
+    /// Le refus 6022.
+    Refuse,
+    /// Rien n'est lu : une suite de vague.
+    Permis,
+}
+
+fn ouvrir_selon<'a>(
+    depot: &Path,
+    dossier: &Path,
+    profil: &'a Profil,
+    vague: &str,
+    base: &str,
+    preuve: &str,
+    reste: Reste,
 ) -> Result<Assemblage<'a>, Refus> {
     let assemblage = Assemblage {
         depot: depot.into(),
@@ -230,7 +295,7 @@ pub(crate) fn ouvrir<'a>(
         return Err(rate(format!("{vu}{retrait}")));
     }
     let journal = dossier.join(format!("verif-{vague}-base.tmp"));
-    match eprouver(profil, preuve, &assemblage.worktree, &journal, base) {
+    match eprouver(profil, preuve, &assemblage.worktree, &journal, base, reste) {
         Ok(epreuve) => Ok(Assemblage { epreuve, ..assemblage }),
         Err(mut refus) => {
             if let Err(echec) = assemblage.retirer() {
@@ -242,18 +307,50 @@ pub(crate) fn ouvrir<'a>(
 }
 
 /// L'épreuve de la base : la preuve de la vague, jouée dans `worktree`, posé sur `base`, sa sortie par `journal`,
-/// effacé. Verte, rend ses heures ; rouge, c'est le refus 6022.
+/// effacé. Rouge, c'est le refus 6022. Verte, et sauf si le `reste` est permis, elle ne doit rien avoir laissé dans
+/// `worktree` ([`reste_de_la_preuve`]) : un reste est le refus 6022, un git qui ne le dit pas le refus 6006. Rend ses
+/// heures.
 fn eprouver(
     profil: &Profil,
     preuve: &str,
     worktree: &Path,
     journal: &Path,
     base: &str,
+    reste: Reste,
 ) -> Result<Option<Heures>, Refus> {
     let (datee, rejeu, _) = rejouer_a_l_heure(profil, preuve, worktree, journal);
-    rejeu.map(|()| datee.map(|(_, heures)| heures)).map_err(|erreur| {
+    rejeu.map_err(|erreur| {
         Refus::new(Code::BaseRouge, format!("the wave's proof, played on the base {base}: {erreur}"), BASE_ROUGE)
-    })
+    })?;
+    if reste == Reste::Refuse {
+        let laisse = reste_de_la_preuve(profil, worktree, base)?;
+        if !laisse.is_empty() {
+            let preuve = format!(
+                "the wave's proof is green on the base {base}, but it leaves changed or new files in its copy: {}",
+                citer(&laisse)
+            );
+            return Err(Refus::new(Code::BaseRouge, preuve, RESTE_DE_LA_PREUVE));
+        }
+    }
+    Ok(datee.map(|(_, heures)| heures))
+}
+
+/// Ce que la preuve de la vague a laissé dans `worktree`, posé sur `base` : les chemins changés ou neufs que git ne
+/// ignore pas ([`chemins_changes`], de `base`), et ceux que `sans_claude` verrait ([`chemins_sous_claude`]), que
+/// `chemins_changes` taît : sous un dossier `.claude`, à toute profondeur, même dans un dossier que git ignore (un
+/// paquet installé peut porter son `.claude/`). Triés, chacun une fois. Une butée du mur n'est pas un reste. Un git qui
+/// ne dit pas ce reste est le refus 6006, dont la correction n'accuse aucune main.
+fn reste_de_la_preuve(profil: &Profil, worktree: &Path, base: &str) -> Result<Vec<String>, Refus> {
+    let illisible = |refus: Refus| {
+        let preuve =
+            format!("git does not say what the wave's proof leaves in its copy of the base {base}: {}", refus.preuve);
+        Refus::new(Code::EntreeSortie, preuve, RESTE_ILLISIBLE)
+    };
+    let mut chemins = chemins_changes(worktree, base, profil.proteges()).map_err(illisible)?;
+    chemins.extend(chemins_sous_claude(worktree, base).map_err(illisible)?);
+    chemins.sort();
+    chemins.dedup();
+    Ok(chemins)
 }
 
 /// Éprouve la base avant le découpeur, par la même épreuve que `ouvrir` ([`eprouver`]) : un worktree détaché sur elle,
@@ -282,7 +379,8 @@ pub(crate) fn eprouver_la_base(
         Refus::new(Code::EntreeSortie, vu, correction)
     };
     poser(depot, &worktree, &["--detach"], base).map_err(rate)?;
-    let epreuve = eprouver(profil, preuve, &worktree, &dossier.join(format!("verif-{lot}-base.tmp")), base);
+    let journal = dossier.join(format!("verif-{lot}-base.tmp"));
+    let epreuve = eprouver(profil, preuve, &worktree, &journal, base, Reste::Refuse);
     let mut retrait = geste(depot, &["worktree", "remove", "--force"]);
     retrait.arg(&worktree);
     let echecs: Vec<String> =
