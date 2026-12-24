@@ -279,7 +279,8 @@
 //! - `vague.preuve {vague, sorte, main, tentative, debut, fin}` : Kraken a joué une preuve de la vague de `debut` à
 //!   `fin`, jamais avant lui, deux instants écrits et lus comme `instant` : l'heure de la machine juste avant le rejeu,
 //!   et cette heure plus le temps qu'il a pris, qui comprend la préparation du mur et, d'une preuve tuée du dehors, ses
-//!   deux jeux. Une ligne par preuve, verte ou rouge, une fois finie ; une preuve qui n'a pas pu partir n'en a pas. Sa
+//!   deux jeux. Une ligne par preuve, verte ou rouge, une fois finie ; n'en ont pas celle qui n'a pas pu partir, ni
+//!   celle que Kraken n'a pas pu noter (lancement tué, vague pas ouverte ou arrêtée, main qui panique, note ratée). Sa
 //!   place ne dit pas quand la preuve a joué : celle de la base se note juste avant le `vague.lancement`, une autre
 //!   après ce qui dit son issue : la fin de la tentative (`main.fin` et son `main.rouge`, ou `main.perimee`), le
 //!   `vague.fusion` ou le `vague.refus`. Celle de la base, ratée, empêche la vague de s'ouvrir, comme toute note de

@@ -289,10 +289,10 @@ Lydite refuses a task. The last of `vague.fusion` and `vague.refus` wins: a refu
 ### `vague.preuve`
 
 Lydite played a proof of the wave, from `debut` to `fin`. One line per proof, green or red, written once it is over: a proof
-that is still playing has none yet. A proof never gets one when it could not start, when its launch was killed first, when
-its wave did not open or had already stopped (7012), when its attempt ended on `the hand panicked`, or when the line itself
-could not be written. If that is the line of the `base`, the wave does not open (6006); if it is another, Lydite says so on
-stderr and the wave goes on.
+that is still playing has none yet. A proof never gets one when it could not start, or start again after it was killed from
+outside; when its launch was killed first; when its wave did not open or had already stopped (7012); when its attempt ended
+on `the hand panicked`; or when the line itself could not be written. If that is the line of the `base`, the wave does not
+open (6006); if it is another, Lydite says so on stderr and the wave goes on.
 
 | Field | Value | Meaning |
 |---|---|---|

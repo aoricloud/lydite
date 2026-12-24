@@ -418,7 +418,7 @@ fn lancement_fini(nom: &str) -> Fil {
     fil.preuve(V, "fusion", ("1", "null"), ["2026-10-31T21:00:15.005Z", "2026-10-31T21:00:15.006Z"]);
     fil.depart(V, 2, 1, "sonnet", LOIN).usage(V, 2, 1, 40, "forfait");
     fil.finie(V, 2, 1, "rouge", "constate", "7013 vague.hors_fichiers : règle\\nchemin en trop");
-    // La preuve de `b` a joué avant la fusion de `a`, et ne se note qu'après elle.
+    // Un début fabriqué, d'avant celui de la ligne d'avant : la liste doit suivre le fil, non les débuts.
     fil.preuve(V, "tache", ("2", "1"), ["2026-10-31T21:00:14.007Z", "2026-10-31T21:00:14.008Z"]);
     fil.depart(V, 2, 2, "opus", LOIN).usage(V, 2, 2, 9, "inconnu").usage(V, 2, 2, 5, "estime");
     fil.finie(V, 2, 2, "vert", "constate", "fait");

@@ -164,8 +164,8 @@ Until then, nothing here tells a hand at work from its proof being played.
 No run does not always mean no proof. An earlier Lydite noted no times: today, a wave with a `branch`, or a `split`, that has
 no `base` run comes from one, unless its launch died, or could not write a line (6006), while it opened the wave; nothing
 tells for `copies`. A proof has no run either when its launch was killed, or its wave had already stopped (7012), before
-Lydite noted it; when the `reason` of its attempt says `the hand panicked`; or when the note failed, which Lydite says on
-stderr. Such a time is unknown, not zero.
+Lydite noted it, when the `reason` of its attempt says `the hand panicked`, or when the note failed, which Lydite says on
+stderr; [thread.md](thread.md#vaguepreuve) has the whole list. Such a time is unknown, not zero.
 
 To time a hand without its proof, go from the `started` of its attempt to the `started` of its `task` run. That includes the
 plan's formatting command and, in the attempt that follows an `outage`, the minute that Lydite waits first.
