@@ -42,6 +42,8 @@ another commit. Its owner, a human, merged it: 14 commits into `main`.
 
 - **`git`, `gh` signed in** (2.67 or later for `gh attestation`), **Claude Code signed in**, and **`srt`** for the
   wall: [the table in Lydite's README](https://github.com/aoricloud/lydite#try-it) says how to install each.
+- **What the plugin does not pass to Lydite**: your SSH agent (`SSH_AUTH_SOCK`), `GH_TOKEN` and the proxy variables
+  (`HTTPS_PROXY` and the like). Sign in with `gh auth login`: a token that is only in `GH_TOKEN` does not reach Lydite.
 - **A Lydite profile, written and accepted by a human** ([A profile](https://github.com/aoricloud/lydite#a-profile),
   then `lydite accept <name>`; the built-in `claude` profile is accepted too, by `lydite accept claude`). The plugin
   never accepts one.
@@ -59,10 +61,10 @@ with the id).
 
 | Tool | What it does |
 | --- | --- |
-| `lydite_lancer` | Starts `lydite lancer <profile> --issue <n> --decouper --verifier "<proof>" --depot <repo> --pr main` in the background and returns with an id: it first waits up to 3 seconds for an immediate refusal from Lydite, which is then in the answer, else at the end of the launch's log (`lydite_etat` with the id) (Lydite 0.5 still reads those French words as doubles of its English ones: `lydite launch ... --split --verify ...`). Also takes `objective` (instead of `issue`), `plan` (instead of both: a plan file written by hand, with its own models, files and `preuve :` line; see below; a plan that places files, with `place` lines, is refused before the prompt and without starting Lydite: launch it from a shell), `profile`, `pr`, and `observe` (the hand that splits the work runs, then the plan is shown; no wave is built). |
-| `lydite_etat` | Returns `lydite etat` (what Lydite itself recorded: tasks, proofs, pull request, CI) and the launches made from this plugin, with the end of a launch's log when given its `id`. |
+| `lydite_lancer` | Starts `lydite lancer <profile> --issue <n> --decouper --verifier "<proof>" --depot <repo> --pr main` in the background and returns with an id: it first waits up to 3 seconds for an immediate refusal from Lydite, which is then in the answer, else at the end of the launch's log (`lydite_etat` with the id) (Lydite 0.5 still reads those French words as doubles of its English ones: `lydite launch ... --split --verify ...`). Also takes `objective` (instead of `issue`), `plan` (instead of both: a plan file written by hand, with its own models, files and `preuve :` line; see below; a plan that places files, with `place` lines, or that carries a `forme :` line, is refused before the prompt and without starting Lydite: launch it from a shell), `profile`, `pr`, and `observe` (the hand that splits the work runs, then the plan is shown; no wave is built). |
+| `lydite_etat` | Returns `lydite etat` (what Lydite itself recorded: tasks, proofs, pull request, CI) and the launches made from this plugin, with the end of a launch's log when given its `id`: raw text, where the words of the workers can be mixed with Lydite's lines, as the note beside it says. |
 | `lydite_lecons` | Returns the lessons of a repository: the written rules kept in the repository, each from a past mistake, which Lydite gives to its workers, one per folder under `.agents/skills/<name>/SKILL.md`. Without `name`, the list of each lesson's name, rule and files; with `name`, one lesson in full. It is read-only, and Lydite checks the lessons first. Nothing is approved, because nothing is started or written. |
-| `lydite_plan` | Runs `lydite plan <file>` on a plan file and returns what Lydite accepts or refuses, and why: the plan's SHA-256, its number of tasks, its proof line and the tasks that will wait for one another because they share a file, or Lydite's refusal (its code, its rule, what was seen, the fix). It starts nothing and costs nothing, so nothing is approved: use it to fix a plan with the human before approving a launch. It refuses, without running Lydite, a plan that places files (`place` lines): see `lydite_lancer`. |
+| `lydite_plan` | Runs `lydite plan <file>` on a plan file and returns what Lydite accepts or refuses, and why: the plan's SHA-256, its number of tasks, its proof line, the tasks that will wait for one another because they share a file, and Lydite's warnings (such as a plan with no critical task, which is not reviewed), or Lydite's refusal (its code, its rule, what was seen, the fix). It starts nothing and costs nothing, so nothing is approved: use it to fix a plan with the human before approving a launch. It refuses, without running Lydite, what `lydite_lancer` refuses of a plan file, such as `place` lines, a `forme :` line, a proof that the approval would not show in full, or a file that does not start with `plan 1`. |
 | `lydite_findings` | Runs `lydite findings` (read-only, and nothing else) on a hermes-security findings export (JSON, `1.0`) and turns it into Lydite plans. It needs a Lydite binary that has `lydite findings`, newer than 0.4.0. Without `ids`, it lists the findings Lydite can take and the ones it sets aside, each with the reason (the plugin also sets aside a finding that cites a file which is not in the repository). With `ids` (from 1 to 12) and `proof`, it writes one plan file per chosen finding, as Lydite wrote it, under the plugin's data folder (mode 0600), and starts nothing, so nothing is approved. It saves a plan only if its header carries the `report` line of that scan and finding. It is launched like any plan, with `lydite_lancer`, after the human's approval; Lydite refuses a plan that carries the `report` line unless the profile requires the wall (6037; see below). |
 
 It also ships one skill, `lydite:driving-lydite`, in the open `SKILL.md` format with only its common fields (`name`, `description`, `license`, `compatibility`), so
@@ -160,8 +162,9 @@ line is refused, because Lydite would run the task's proof, which the human is n
 
 Hermes shows at most ten rows of an approval, and the plugin's message holds in nine: the repository, the work, the
 proof, the profile and the target branch (with `observe`, the branch row says `plan only`). A plan file is shown by its
-name, its size, its number of tasks, its origin, its proof line and the SHA-256 of its bytes; Lydite runs those exact
-bytes, and the launch is refused if the file changed since it was shown. Read the plan file before you approve: Hermes shows its name and its SHA-256, not its text. Check it
+name, its size, its number of tasks, its origin, its proof line in full (a plan whose proof is over 98 characters is
+refused: put the command in a script) and the SHA-256 of its bytes; Lydite runs those exact bytes, and the launch is
+refused if the file changed since it was shown. Read the plan file before you approve: Hermes shows its name and its SHA-256, not its text. Check it
 with `sha256sum <file>` to see the bytes Lydite will run. Hermes waits for your approval before anything starts, unless it skips the prompt (see Approvals below).
 
 ![The Hermes approval box for a Lydite launch: the repository, the issue, the proof command in full and the profile, shown before anything starts](docs/screenshot-approval.png)
@@ -191,6 +194,8 @@ hermes config set tools.tool_search.enabled off
 - A plan that places files (`place` lines) cannot be launched through the plugin: it launches a copy of the plan
   without its `.files` folder, so it refuses such a plan before asking. Launch it with `lydite launch <profile> --plan
   <file> --repo <repo> --pr <branch>` from a shell.
+- Nor can a plan that carries a `forme :` line, a command that Lydite runs too and that the approval does not show: the
+  plugin refuses it before asking. Launch it the same way.
 - Lydite's proof is only as good as your command: a test that is wrong is replayed as faithfully as one that is right.
 - A plan born from a report is held to a required wall only while it carries the `report` line that `lydite_findings`
   writes (Lydite refuses it otherwise, 6037). A plan whose line was removed, or written by hand from a report, goes as
@@ -231,14 +236,16 @@ hermes config set tools.tool_search.enabled off
   unless a task of the wave is critical: then none.
 - **Secrets.** Only through Hermes: `get_secret("LYDITE_CLE_FOURNISSEUR")`, passed in the environment of the
   Lydite process under the variable named by `cle_nom`; the plugin writes it in no log, argument, state or tool
-  result. The plugin never reads `.env`, `auth.json` or any key file.
+  result. The plugin looks for no `.env`, `auth.json` or key file. It reads the `plan` or the `report` that a call
+  names, whatever file that is; a `plan` whose first line is not `plan 1` is refused without quoting its text.
 - **Environment.** The Lydite process gets a closed list of variables (`PATH`, `HOME`, `LANG`, the `LYDITE_*` paths of
   the binary, `GH_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, ...), not the rest of Hermes' environment. Started from Hermes,
   the native wall takes `bwrap` from `LYDITE_BWRAP` or the `PATH`, and `lydite-reseau` from `LYDITE_RESEAU` or next
   to the `lydite` binary; the plugin passes these two variables, as it passes `LYDITE_SRT`.
 - **Approvals.** A `pre_tool_call` hook sends every `lydite_lancer` call to Hermes' human approval: at most ten rows,
   the plugin's message holding in nine, with the repository, work, proof, profile and target branch (`plan only`
-  instead of the branch with `observe`); a long value is cut with a `…`, the repository at its start. A plan is
+  instead of the branch with `observe`); a long value is cut with a `…`, the repository at its start, but never the
+  proof: one that is too long is refused. A plan is
   shown by its file name, its size, its number of tasks, its origin (`report <finding id>` if its header carries a
   well-formed `report` line, else `none (written by hand)`), its proof line and the SHA-256 of its bytes, not its text.
   A request that would be refused anyway is answered without asking. "Always" only covers the same repository, profile,
