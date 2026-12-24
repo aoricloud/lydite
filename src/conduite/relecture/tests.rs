@@ -483,7 +483,23 @@ fn une_remarque_se_dit_declaree_derriere_sa_barre_sans_controle_ni_cle() {
     let cle = ["ghp", &"a".repeat(36)].join("_");
     let montree = dite("main-7-1", 3, &remarque("a.rs", None, true, &format!("Une clé :\nlet jeton = \"{cle}\";")));
     assert!(!montree.contains(&cle), "{montree}");
-    assert!(montree.contains("\n  | Une clé :\n  | [line not shown: it has the shape of a key, "), "{montree}");
+    assert!(montree.contains("\n  | Une clé :\n  [line not shown: it has the shape of a key, "), "{montree}");
+    // Un retour chariot seul s'écrit, la tabulation reste, et la ligne qui suit une ligne cachée se montre.
+    let autre = remarque("a.rs", None, false, &format!("a\rb\tc\n{cle}\naprès"));
+    assert_eq!(
+        dite("main-7-1", 4, &autre),
+        "remark 4 of main-7-1 (declared) · a.rs\n  | a\\rb\tc\n  [line not shown: it has the shape of a key, GitHub \
+         token]\n  | après"
+    );
+    // Ni un séparateur de ligne d'Unicode ni un chemin en forme de clé ne passent.
+    let piege = remarque(&cle, None, false, "a\u{2028}b\u{2029}c");
+    assert_eq!(
+        dite("main-7-1", 5, &piege),
+        "remark 5 of main-7-1 (declared) · [path not shown: it has the shape of a key, GitHub token]\n  | \
+         a\\u{2028}b\\u{2029}c"
+    );
+    let coupe = remarque("a\u{2028}b.rs", None, false, "Un mot.");
+    assert_eq!(dite("main-7-1", 6, &coupe), "remark 6 of main-7-1 (declared) · a\\u{2028}b.rs\n  | Un mot.");
 }
 
 #[test]

@@ -161,19 +161,25 @@ fn juger(bac: &Path, depart: &str, proteges: &[String]) -> Result<(Vec<Remarque>
 
 /// La remarque `k` du relecteur `main`, telle que stderr la dit : déclarée, car rien ne la prouve, puis son fichier, sa
 /// ligne et son texte. Le texte vient d'une main : chacune de ses lignes suit `  | `, qu'aucune ligne de Lydite ne
-/// porte, ses caractères de contrôle s'écrivent, la tabulation exceptée, et une ligne qui a la forme d'une clé ne se
-/// montre pas.
+/// porte, et ses caractères de contrôle s'écrivent, la tabulation exceptée. Une ligne qui a la forme d'une clé ne se
+/// montre pas, ni un tel chemin : Lydite le dit à sa place, sans barre.
 // raccourci : rien ne borne le texte (1 Mo au plus, lu), et une ligne plus longue que le terminal s'y replie en colonne
 // 0 ; monter vers les bornes du corps de la PR si un relecteur noie l'écran
 fn dite(main: &str, k: usize, remarque: &Remarque) -> String {
     let poids = if remarque.bloquante { ", blocking" } else { "" };
     let ligne = remarque.ligne.map_or_else(String::new, |ligne| format!(":{ligne}"));
+    // U+2028 et U+2029 coupent une ligne chez certains lecteurs sans être des contrôles : ils s'écrivent ici.
+    let sans_coupure = |texte: String| texte.replace('\u{2028}', "\\u{2028}").replace('\u{2029}', "\\u{2029}");
+    let fichier = match forme_de_cle(&remarque.fichier) {
+        Some(forme) => format!("[path not shown: it has the shape of a key, {forme}]"),
+        None => sans_coupure(en_ligne(&remarque.fichier)),
+    };
     let montree = |ligne: &str| match forme_de_cle(ligne) {
-        Some(forme) => format!("\n  | [line not shown: it has the shape of a key, {forme}]"),
-        None => format!("\n  | {}", en_lignes(ligne)),
+        Some(forme) => format!("\n  [line not shown: it has the shape of a key, {forme}]"),
+        None => format!("\n  | {}", sans_coupure(en_lignes(ligne))),
     };
     let texte: String = remarque.texte.split('\n').map(montree).collect();
-    format!("remark {k} of {main} (declared{poids}) · {}{ligne}{texte}", en_ligne(&remarque.fichier))
+    format!("remark {k} of {main} (declared{poids}) · {fichier}{ligne}{texte}")
 }
 
 /// Le texte de [`FICHIER_PREUVE`] : la commande de preuve de la vague `id` (`preuve`), le commit `tete` où Lydite l'a
