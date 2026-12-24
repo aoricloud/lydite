@@ -43,7 +43,7 @@ use crate::coeur::plan;
 use crate::coeur::plan::Plan;
 use crate::coeur::remarques;
 use crate::coeur::texte::en_ligne;
-use crate::conduite::lancer::epreuve::{Epreuve, compilation_a_soi};
+use crate::conduite::lancer::epreuve::Epreuve;
 use crate::conduite::lancer::{Liens, Posee, base_du_depot};
 use crate::conduite::mener::{Lieu, decouper_cmd, exiger_le_mur_du_rapport, mener_sur, preparer, preparer_sans_main};
 use crate::conduite::publication;
@@ -181,11 +181,10 @@ fn non_commites(depot: &Path) -> Option<String> {
     })
 }
 
-/// `lydite rehearse` : le refus d'une compilation partagée (6040), avant toute lecture ; ceux de `launch --plan`, sauf
-/// celui de la clé du fournisseur, qu'aucune main ne demande ; puis l'épreuve, dite sur stdout. Le code est 0 si chaque
-/// tâche passe et que la branche finit sur la référence, 1 sinon.
+/// `lydite rehearse` : les refus de `launch --plan`, sauf celui de la clé du fournisseur, qu'aucune main ne demande ;
+/// puis l'épreuve, dite sur stdout. Le code est 0 si chaque tâche passe et que la branche finit sur la référence, 1
+/// sinon.
 fn epreuve_cmd(nom: &str, fichier: &Path, depot: Option<&Path>, reference: &str) -> Result<ExitCode, Refus> {
-    compilation_a_soi()?;
     let (profil, depot, dossier) = preparer_sans_main(nom, depot)?;
     let (plan, _, empreinte, poses) = lire_plan(fichier, plan::Mode::Main)?;
     exiger_le_mur_du_rapport(&plan, &profil, nom)?;

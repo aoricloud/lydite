@@ -23,9 +23,10 @@ use std::fs;
 #[test]
 fn l_environnement_de_session_est_retire() {
     // Les marques de session, les jetons, le dossier de configuration de gh, les moyens de s'authentifier comme
-    // l'humain et les variables de git qui nomment un dépôt, ses objets, sa configuration ou son programme partent de
-    // la main et de sa preuve, quelle que soit la casse ; les fichiers de configuration de git de l'humain,
-    // `XDG_CONFIG_HOME`, `MCP_*` et le reste passent aux deux.
+    // l'humain, les variables de git qui nomment un dépôt, ses objets, sa configuration ou son programme, les jetons
+    // des registres de cargo et les variables qui sortent du bac la compilation de cargo partent de la main et de sa
+    // preuve, quelle que soit la casse ; les fichiers de configuration de git de l'humain, `XDG_CONFIG_HOME`, `MCP_*`,
+    // les autres variables de cargo et le reste passent aux deux.
     let retires = [
         "CLAUDECODE",
         "CLAUDE_CODE_ENTRYPOINT",
@@ -60,6 +61,13 @@ fn l_environnement_de_session_est_retire() {
         "SSH_AUTH_SOCK",
         "git_dir",
         "ssh_auth_sock",
+        "CARGO_REGISTRY_TOKEN",
+        "CARGO_REGISTRIES_PRIVE_TOKEN",
+        "cargo_registries_autre_registre_token",
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_BUILD_BUILD_DIR",
+        "cargo_target_dir",
     ];
     for nom in retires {
         assert!(retire_de_l_env(nom), "{nom} part de la main");
@@ -78,6 +86,12 @@ fn l_environnement_de_session_est_retire() {
         "GIT_CONFIG_SYSTEM",
         "GIT_CONFIG_KEY_0",
         "GIT_CONFIG_VALUE_0",
+        "CARGO_HOME",
+        "CARGO_NET_OFFLINE",
+        "CARGO_BUILD_TARGET",
+        "CARGO_REGISTRIES_PRIVE_INDEX",
+        "CARGO_REGISTRY_DEFAULT",
+        "XCARGO_TARGET_DIR",
     ];
     for nom in gardes {
         assert!(!retire_de_l_env(nom), "{nom} passe à la main");
