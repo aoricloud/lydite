@@ -292,7 +292,8 @@ mkdir -p ~/.local/bin && install -m 755 target/release/lydite reseau/target/rele
 The two binaries land in two folders, `target/release/lydite` and `reseau/target/release/lydite-reseau`. The install line copies `lydite-reseau` every time; only the native wall (`mur = natif`) uses it.
 
 **Check your setup.** Run `lydite doctor`: it launches no hand, writes nothing, and says for `git`, `gh`, Claude Code,
-`srt` and the state folder whether they are in order. Then, from your repository once the profile is accepted, run
+`srt` and the state folder whether they are in order, and *(not in 0.5.2)* when your Claude Code is not one of the
+three versions it was checked on. Then, from your repository once the profile is accepted, run
 `lydite doctor <profile>`: it also reads the profile and plays the wall check (the only thing it writes). Every
 `missing` line says what to do. Without a profile, `ready` means the wall was not tried: only the run with your
 profile plays it. With a profile, its line ends with `wall checked` only under `mur = exige` or `natif`; under
@@ -326,14 +327,16 @@ file only and never its folder, so a `lydite` installed under your home folder, 
 A proof that downloads something (dependencies, say) also needs a `reseau` line naming the domains it may reach.
 
 ```bash
-lydite accept first       # shows the profile and accepts its fingerprint; a changed profile must be accepted again
+lydite accept first       # accepts the profile at once, then prints it: read it first; accept a changed one again
 lydite profile first      # read-only: what Lydite understood (models, efforts, wall, ceiling, timeouts)
 ```
 
 The built-in `claude` profile (Sonnet, the wall required) needs no file, but it is accepted like the others: run `lydite accept claude` once, and again when a new Lydite version changes the built-in profile. It is your gesture as the human: the hands of Lydite cannot reach the state folder to do it, but nothing stops another process of your account from running `lydite accept`, so do not leave it to an agent.
 
 **Look at a plan first.** Run this from your repository: it checks the wall, checks that your proof passes on the
-base, runs one hand that splits the objective into tasks, prints the plan, and stops.
+base, runs one hand that splits the objective into tasks, prints the plan, and stops. The base is a commit: your `HEAD`
+here, the head of `main` on `origin` with `--pr main`. Have there what the hands need. `launch` names the changes that
+are not committed, three paths at most, and goes on *(not in 0.5.2)*.
 
 ```bash
 lydite launch first "Add a test for the empty-input case of parse()" --split --verify "cargo test" --dry-run
@@ -572,7 +575,7 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 | `lydite remarks <file>` | reads a reviewer's remarks file | 0 |
 | `lydite lessons <folder>` | reads a repository's lessons | 0 |
 | `lydite findings <report> [--plan <id> --verify "<proof>"]` | reads a hermes-security findings export, and prints the list of the findings it keeps and the ones it sets aside, or, with `--plan` and `--verify`, the plan of one kept finding; it runs nothing | 0 |
-| `lydite accept <profile>` | shows a profile and accepts its fingerprint | 0 |
+| `lydite accept <profile>` | accepts a profile's fingerprint at once, then prints the profile and the fingerprint | 0 |
 | `lydite profile <profile>` | shows what Lydite understood of a profile | 0 |
 | `lydite skill` | prints the skill an agent follows to drive Lydite | 0 |
 | `lydite --help` (or `-h`) | prints the usage, one form per line; anywhere else on the line, `--help` and `-h` are refused | 0 |
@@ -583,7 +586,8 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 The state folder (below) holds the thread, `fil.jsonl`, and the day's quota. One
 `lydite launch` (with or without `--split`) holds the folder alone until its process ends, CI included: a second
 launch on the same folder is refused with 6032 (`lancer.dossier_pris`), and its correction says to wait for the other
-one or to take another folder (`LYDITE_DOSSIER`). The waves of one launch do not refuse each other. The hold is an
+one, and *(not in 0.5.2)* that another folder (`LYDITE_DOSSIER`) would not have this one's accepted profiles, quota and
+`garde` list. The waves of one launch do not refuse each other. The hold is an
 operating-system file lock on `lancer.verrou` in the folder, never on the thread: a process that dies or is killed
 loses it and leaves nothing to clean. `lydite status` and `lydite accept` do not take it; `lydite status` probes it
 for an instant, without keeping it, when the last wave of the thread has its `vague.lancement` and no `vague.fin`. A launch that meets the
@@ -637,7 +641,7 @@ The optional `efforts_permis` key lists, separated by commas, the efforts a plan
 The optional `mesure` key is made for a measurement bench; nothing refuses it in a real wave. It lists one or two settings, `sans-lecture` and `sans-a1`, to measure the effect of a lesson: `sans-lecture` keeps the lessons block in the system prompt but drops the reading instruction; `sans-a1` drops the two fixed sentences (honesty and perimeter) from a task hand's instruction, and keeps its list of files and everything else. Any other value is refused like any unknown profile value. The thread notes the active settings in `main.consigne.mesure`, and the receipt (the PR body and `lydite status`) says so on a line of its own, `Measurement: <settings>.`, so a real wave is never weakened without saying it.
 
 ```bash
-lydite accept <name>          # shows the profile and accepts its fingerprint; a changed profile must be accepted again
+lydite accept <name>          # accepts the profile at once, then prints it: read it first; accept a changed one again
 lydite profile <name>         # read-only: loads the profile and checks its accepted fingerprint as `launch` does, without the other checks of a launch, and says its source, fingerprint, models, efforts, wall (required or requested), where the proof is replayed, the per-hand ceiling and the two timeouts
 ```
 

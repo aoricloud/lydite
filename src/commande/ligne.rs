@@ -434,11 +434,13 @@ fn branche_de_pr(valeur: &OsStr) -> Result<String, Refus> {
 }
 
 /// Lit ce qui suit `launch` : le profil, l'objectif, puis les drapeaux, chacun une fois avec sa valeur, sauf
-/// `--split` et `--dry-run`, qui n'en prennent pas. Un drapeau à la place du profil ou de l'objectif est refusé
-/// (1006) : `launch claude --verify x` ne lance pas une main sur l'objectif « --verify ». `--n` va de 1 à
-/// `NOMBRE_MAX`, la borne que le fil lit. `--verify` refusé blanc (6014) : rejouée, une commande blanche
-/// réussirait toujours et ferait prendre toute main pour prouvée. `--repo` garde son `OsString` : un chemin n'est
-/// pas forcément de l'UTF-8. `--split` demande `--verify` et un objectif d'une ligne, et exclut `--n` ;
+/// `--split` et `--dry-run`, qui n'en prennent pas. Un drapeau à la place du profil, de l'objectif ou d'une valeur est
+/// refusé (1006), et une faute de frappe sur l'un d'eux aussi : un objectif qui commence par `-` sans blanc
+/// (`--plan=x`, `-dry-run`), une preuve qui commence par `-`. `--n` va de 1 à `NOMBRE_MAX`, la borne que le fil lit.
+/// `--verify` refusé blanc (6014) : rejouée, une commande blanche réussirait toujours et ferait prendre toute main pour
+/// prouvée ; et sur plusieurs lignes (1006), dont une coquille ne rend le code que d'une. `--repo` garde son
+/// `OsString` : un chemin n'est pas forcément de l'UTF-8. `--split` demande `--verify` et un objectif d'une ligne, et
+/// exclut `--n` ;
 /// `--dry-run` et `--pr` ne vont qu'avec lui. `--issue <n>`, un entier positif, tient lieu d'objectif : le profil
 /// n'est suivi que des drapeaux, un objectif donné avec lui est refusé, et il ne va qu'avec `--split` (1006).
 fn options_lancer(args: &[OsString]) -> Result<Commande, Refus> {
@@ -474,6 +476,12 @@ fn options_lancer(args: &[OsString]) -> Result<Commande, Refus> {
             if est_drapeau(arg) {
                 return Err(manquant(manque));
             }
+        }
+        // `- a` commence une liste ; `-dry-run` et `--plan=x`, une faute de frappe.
+        if objectif.to_str().is_some_and(|objectif| objectif.starts_with('-') && !objectif.starts_with("- ")) {
+            let faute = "is not an objective: write a flag and its value as two words, or begin the objective with \
+                         another word";
+            return Err(manquant(&format!("{} {faute}", mot(objectif))));
         }
         (profil, texte(objectif, "the objective")?, reste)
     };
@@ -513,7 +521,7 @@ fn options_lancer(args: &[OsString]) -> Result<Commande, Refus> {
             }
             _ => {}
         }
-        let Some(valeur) = reste.next() else {
+        let Some(valeur) = reste.next().filter(|valeur| !est_drapeau(valeur)) else {
             return Err(refus_de_ligne(Code::CommandeMalFormee, format!("flag without a value: {nom}")));
         };
         match nom {
@@ -530,9 +538,21 @@ fn options_lancer(args: &[OsString]) -> Result<Commande, Refus> {
                     return Err(Refus::new(
                         Code::PreuveVide,
                         format!("--verify is {commande:?}, a blank command"),
-                        "Give --verify a command that is not blank, the one Lydite replays in each worktree, or \
-                         drop --verify: the work then rests only on the hand's PREUVE: line, and stays declared.",
+                        "Give --verify a command that is not blank, the one Lydite replays in each worktree. Without \
+                         --split, you can also drop --verify: the work then rests only on the hand's PREUVE: line, \
+                         and stays declared.",
                     ));
+                }
+                if commande.trim_start().starts_with('-') {
+                    let preuve = format!("--verify wants a command, and {} looks like a flag", mot(valeur));
+                    return Err(refus_de_ligne(Code::CommandeMalFormee, preuve));
+                }
+                if commande.trim().contains(['\n', '\r']) {
+                    let preuve = format!(
+                        "--verify wants one line, not {commande:?}: a shell may give the exit code of one line only; \
+                         join the commands with &&, or put them in a script"
+                    );
+                    return Err(refus_de_ligne(Code::CommandeMalFormee, preuve));
                 }
                 o.verifier = Some(commande);
             }
@@ -551,16 +571,10 @@ fn options_lancer(args: &[OsString]) -> Result<Commande, Refus> {
     if o.observer && !o.decouper {
         return Err(mal_formee("`launch`: --dry-run goes only with --split"));
     }
-    if o.pr.is_some() && !o.decouper {
-        return Err(pr_hors_de_sa_place());
-    }
     if o.issue.is_some() && !o.decouper {
         return Err(mal_formee(
             "`launch`: --issue goes only with --split: the issue is split into a plan, which the wave plays",
         ));
-    }
-    if par_issue && o.issue.is_none() {
-        return Err(manquant("the objective, or `--issue <n>`, is missing"));
     }
     if o.decouper && vus.iter().any(|(nom, _)| *nom == "--n") {
         return Err(mal_formee("`launch`: --split excludes --n: the split plan sets its own tasks, hence its hands"));

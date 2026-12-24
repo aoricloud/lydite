@@ -37,6 +37,8 @@ fn un_dossier_que_tient_un_autre_est_refuse_en_6032_et_se_prend_des_qu_il_le_lac
     assert_eq!(refus.code, Code::DossierPris);
     assert!(refus.preuve.contains(&dir.display().to_string()), "{refus}");
     assert!(refus.correction.contains("Wait for the other launch to finish"), "{refus}");
+    // Un autre dossier n'est pas un remède sans suite : la liste des noms à ne pas publier n'y est pas.
+    assert!(refus.correction.contains("`garde`") && refus.correction.contains("quota"), "{refus}");
     assert!(!dir.join(FICHIER).exists(), "le refus n'écrit pas au fil");
     // Il ne reste rien du refus : l'autre fini (ou tué), le dossier se prend.
     drop(autre);

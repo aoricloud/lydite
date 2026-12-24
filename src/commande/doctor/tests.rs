@@ -56,11 +56,20 @@ fn faux_gh(dir: &Path, code: u8) -> OsString {
     faux(dir, &format!("gh{code}"), &unix, &windows)
 }
 
-/// Un faux `claude` : `auth status` écrit un courriel et rend `code`, le reste dit la version.
+/// Un faux `claude` d'une version que Lydite a essayée : `auth status` écrit un courriel et rend `code`, le reste dit
+/// la version.
 fn faux_claude(dir: &Path, code: u8) -> OsString {
-    let unix = format!("if [ \"$1\" = auth ]; then echo 'someone@example.com'; exit {code}; fi\necho 'claude 9.9'");
-    let windows = format!("if \"%1\"==\"auth\" (echo someone@example.com& exit /b {code})\necho claude 9.9");
-    faux(dir, &format!("claude{code}"), &unix, &windows)
+    faux_claude_en(dir, code, CLAUDE_ESSAYES[2])
+}
+
+/// [`faux_claude`] en cette version.
+fn faux_claude_en(dir: &Path, code: u8, version: &str) -> OsString {
+    let unix = format!(
+        "if [ \"$1\" = auth ]; then echo 'someone@example.com'; exit {code}; fi\necho '{version} (Claude Code)'"
+    );
+    let windows =
+        format!("if \"%1\"==\"auth\" (echo someone@example.com& exit /b {code})\necho {version} (Claude Code)");
+    faux(dir, &format!("claude{code}-{version}"), &unix, &windows)
 }
 
 /// Un faux `srt` qui dit sa version.
@@ -116,7 +125,7 @@ fn lignes_pretes() -> Vec<String> {
     [
         "ok git: git version 9.9".to_string(),
         "ok gh: logged in".into(),
-        "ok claude: claude 9.9".into(),
+        "ok claude: 2.1.317 (Claude Code)".into(),
         "ok claude login: signed in".into(),
         "ok srt: srt 9.9".into(),
         format!("ok state folder: {} (created at the first launch)", dossier.display()),
@@ -124,6 +133,30 @@ fn lignes_pretes() -> Vec<String> {
         "ready".into(),
     ]
     .to_vec()
+}
+
+#[test]
+fn une_version_de_claude_code_que_lydite_n_a_pas_essayee_se_dit_sans_etre_un_manque() {
+    let dir = racine("doctor-version");
+    for version in ["9.9.9", "2.1.3170"] {
+        let claude = faux_claude_en(&dir, 0, version);
+        let (lignes, code) = verifier(&Programmes { claude, ..tout_present(&dir) }, &dossier_court(), None, false);
+        let mut attendues = lignes_pretes();
+        attendues[2] = format!(
+            "ok claude: {version} (Claude Code), which is not a version Lydite was checked with (2.1.312, 2.1.316, \
+             2.1.317): it may break Lydite"
+        );
+        assert_eq!(lignes, attendues);
+        assert_eq!(code, 0);
+    }
+    effacer(&dir);
+}
+
+#[test]
+fn les_versions_de_claude_code_essayees_sont_celles_du_readme() {
+    let [premiere, deuxieme, troisieme] = CLAUDE_ESSAYES;
+    let dites = format!("checked on {premiere}, {deuxieme} and {troisieme}");
+    assert!(include_str!("../../../README.md").contains(&dites), "le README ne dit pas « {dites} »");
 }
 
 #[test]
@@ -355,7 +388,7 @@ fn un_profil_natif_verifie_bwrap_et_lydite_reseau_a_la_place_de_srt() {
     let attendues = [
         "ok git: git version 9.9".to_string(),
         "ok gh: logged in".into(),
-        "ok claude: claude 9.9".into(),
+        "ok claude: 2.1.317 (Claude Code)".into(),
         "ok claude login: signed in".into(),
         "ok bwrap: bubblewrap 9.9".into(),
         format!("ok lydite-reseau: {}", reseau.display()),
