@@ -172,10 +172,11 @@ class Demande(AvecOutils):
         self.assertIn("own `preuve", self.refus(plan=plan, issue=None))
         self.assertIn("`observe` goes with", self.refus(plan=plan, issue=None, preuve=None, observer=True))
 
-    def test_un_plan_illisible_ou_trop_long_est_refuse(self):
+    def test_un_plan_illisible_ou_vide_est_refuse(self):
         sans = {"issue": None, "preuve": None}
         self.assertIn("absolute", self.refus(plan="plan.txt", **sans))
-        self.assertIn("is not a file of", self.refus(plan=str(self.dossier / "absent.txt"), **sans))
+        self.assertIn("cannot be found", self.refus(plan=str(self.dossier / "absent.txt"), **sans))
+        self.assertIn("is not a regular file", self.refus(plan=str(self.dossier), **sans))
         chemin = self.dossier / "mauvais.txt"
         chemin.write_bytes(b"\xff\xfe plan")
         self.assertIn("UTF-8", self.refus(plan=str(chemin), **sans))
@@ -190,7 +191,7 @@ class Demande(AvecOutils):
         self.assertEqual(len(demande["plan_octets"]), borne)
         with self.assertRaises(sous_module("outils").Refus) as contexte:
             self.outils()._demande(self.demande_de_plan(juste + "\n"))
-        self.assertIn(f"is not a file of {borne} bytes at most", str(contexte.exception))
+        self.assertIn(f"is over {borne} bytes", str(contexte.exception))
 
     def test_un_fichier_qui_n_est_pas_un_plan_est_refuse_sans_citer_son_texte(self):
         for texte in ("CLE=sk-secret\n", "plan 2 sk-secret\n", " plan 1\nsk-secret\n", "\nplan 1\nsk-secret\n"):
@@ -284,8 +285,9 @@ class Verrou(AvecOutils):
                     lignes = decision["message"].splitlines()
                     debut = next(rang for rang, ligne in enumerate(lignes) if ligne.startswith("proof  : "))
                     fin = next(rang for rang, ligne in enumerate(lignes) if ligne.startswith("origin : "))
-                    montree = "".join(ligne[9:] for ligne in lignes[debut:fin])
-                    self.assertEqual(self.compact(montree), self.compact(preuve))
+                    rangees = [ligne[9:] for ligne in lignes[debut:fin]]
+                    # Une pliure est une coupe nette ou un seul espace : aucun autre blanc ne se perd.
+                    self.assertIn(preuve, ("".join(rangees), " ".join(rangees)))
         for preuve in ("p" * 99, "p" * 300):
             args = self.demande_de_plan(self.plan_a_preuve(preuve))
             decision = self.outils().verrou(tool_name=lancer, args=args)
@@ -848,6 +850,7 @@ class Lancement(AvecOutils):
         self.assertNotIn("error", self.lancer(outils))
 
     def test_l_environnement_est_ferme(self):
+        self.environ.update(SSH_AUTH_SOCK="/s", GH_TOKEN="t", GITHUB_TOKEN="t", HTTPS_PROXY="p")
         self.faux_lydite("sleep 30")
         self.lancer()
         env = self.lu("env")
@@ -855,6 +858,9 @@ class Lancement(AvecOutils):
         self.assertIn("PATH=/usr/bin:/bin", env)
         self.assertNotIn("OPENAI_API_KEY", env)
         self.assertNotIn("HERMES_YOLO_MODE", env)
+        # Ce que le README dit ne pas passer à Lydite.
+        for nom in ("SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN", "HTTPS_PROXY"):
+            self.assertNotIn(f"{nom}=", env)
 
     def test_les_programmes_du_mur_natif_arrivent_tels_quels(self):
         self.environ["LYDITE_BWRAP"] = "/srv/bin/bwrap"
@@ -1404,6 +1410,16 @@ class Plan(AvecOutils):
         for args in ({}, {"plan": ""}, {"plan": "plan.txt"}, {"plan": absent}, {"plan": str(illisible)}):
             rendu = json.loads(outils.plan(args))
             self.assertIn("error", rendu, args)
+        self.assertFalse((self.sortie / "argv").exists())
+
+    def test_lydite_plan_refuse_aussi_un_fichier_quelconque_et_une_preuve_trop_longue(self):
+        self.faux_lydite()
+        trop_longue = PLAN.replace("preuve : cargo test", "preuve : " + "p" * 99)
+        for texte, attendu in (("CLE=sk-secret\n", "is not `plan 1`"), (trop_longue, "over 98 characters")):
+            with self.subTest(attendu=attendu):
+                rendu = self.appeler(self.ecrire_plan(texte))
+                self.assertIn(attendu, rendu["error"])
+                self.assertNotIn("sk-secret", rendu["error"])
         self.assertFalse((self.sortie / "argv").exists())
 
     def test_un_binaire_introuvable_rend_error(self):

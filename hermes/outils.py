@@ -429,14 +429,17 @@ class Outils:
     @staticmethod
     def _lire_le_plan(plan: str):
         """Le chemin et les octets d'un fichier de plan, que Lydite lira, ou le refus de ce que `lancer` ne prend pas :
-        `lydite_plan` lit par ici aussi, et n'accepte donc rien que `lancer` refuserait."""
+        `lydite_plan` lit par ici aussi, et passe donc les mêmes contrôles de fichier. Lydite peut encore refuser au
+        lancement ce qu'il accepte ici (6037, un plan à `report` sous un profil sans mur exigé)."""
         _exiger_lisible("plan", plan)
         chemin = Path(plan.strip()).expanduser()
         if not chemin.is_absolute():
             raise Refus(f"`plan` must be an absolute path, not {plan!r}")
         try:
             if not chemin.is_file() or chemin.stat().st_size > LIMITE_DU_PLAN:
-                raise Refus(f"`plan` {str(chemin)!r} is not a file of {LIMITE_DU_PLAN} bytes at most")
+                raise Refus(
+                    f"`plan` {str(chemin)!r} cannot be found, is not a regular file, or is over {LIMITE_DU_PLAN} bytes"
+                )
             octets = chemin.read_bytes()
             texte = octets.decode("utf-8")
         except (OSError, UnicodeDecodeError) as exc:
@@ -458,8 +461,9 @@ class Outils:
             )
         if Outils._valeur_brute(texte, "forme") is not None:
             raise Refus(
-                "this `plan` carries a `forme :` line, a command that Lydite runs too and that the approval does not "
-                "show. Launch it from a shell: `lydite launch <profile> --plan <file> --repo <repo> --pr <branch>`"
+                "this `plan` carries a `forme :` line, a command that Lydite runs besides the proof, and that the "
+                "approval does not show. Launch it from a shell: "
+                "`lydite launch <profile> --plan <file> --repo <repo> --pr <branch>`"
             )
         preuve = Outils._valeur_brute(texte, "preuve") or ""
         _exiger_lisible("proof", preuve)
@@ -998,7 +1002,7 @@ class Outils:
         if not isinstance(plan, str) or not plan.strip():
             return {"error": "`plan` is required: the absolute path of the plan file to check"}
         try:
-            # Les bornes d'un lancement : un plan que cet outil accepte, `lancer` le prend aussi.
+            # Les contrôles de fichier d'un lancement, les mêmes.
             chemin, octets = self._lire_le_plan(plan)
             binaire = self._binaire()
         except Refus as refus:

@@ -132,7 +132,7 @@ SCHEMA_PLAN = {
         "a file, and its `warnings`; or Lydite's refusal (its code, its rule, what was seen and the fix; the rule is "
         "in English, while `seen` and `fix` may still be in French). Fix a refused "
         "plan with the user, then check it again. A plan that places files (`place` lines) or carries a `forme :` line "
-        "is refused here, and so is a proof over 98 characters, as by "
+        "is refused here, and so is one whose proof is over 98 characters, as by "
         + LANCER
         + ": such a plan is launched from a shell, with `lydite launch`. Pass the path; do not run the plan yourself."
     ),
