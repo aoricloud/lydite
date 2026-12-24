@@ -1,5 +1,6 @@
 //! `lydite skill`, joué sur le binaire lui-même : il écrit la skill de pilotage, telle quelle, sans rien lire ni écrire
-//! d'autre ; et cette skill ne peut pas vieillir : chaque commande qu'elle cite est un mot que le binaire connaît.
+//! d'autre ; et cette skill ne peut pas vieillir : chaque commande qu'elle cite est un mot que le binaire connaît, et
+//! le plan entier qu'elle montre est un plan qu'il accepte.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -121,15 +122,16 @@ fn est_connu(mot: &str, dossier: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Le texte servi par le binaire : ce que `lydite skill` écrit.
-fn texte_servi() -> String {
-    let dossier = neuf("servi");
+/// Le texte servi par le binaire : ce que `lydite skill` écrit. `nom` est celui du dossier de l'essai : deux essais qui
+/// effacent le même rougiraient au hasard.
+fn texte_servi(nom: &str) -> String {
+    let dossier = neuf(nom);
     String::from_utf8(jouer(kraken(&dossier).arg("skill")).stdout).unwrap()
 }
 
 #[test]
 fn la_skill_servie_ne_cite_que_des_commandes_que_le_binaire_connait() {
-    let texte = texte_servi();
+    let texte = texte_servi("servi");
     let citees = commandes_citees(&texte);
     // Le relevé voit bien les commandes que la skill doit citer : un relevé vide ne ferait rien rougir.
     for attendu in ["launch", "status", "lessons", "plan", "findings", "accept", "doctor", "wait"] {
@@ -149,4 +151,23 @@ fn le_releve_voit_un_mot_inconnu_et_le_binaire_le_refuse_en_1005() {
     let erreur = est_connu("frobnicate", &dossier).unwrap_err();
     assert!(erreur.contains("1005 contrat.commande_inconnue"), "{erreur}");
     assert!(est_connu("skill", &dossier).is_ok());
+}
+
+/// Le plan entier que la skill montre : son bloc qui commence par `plan 1`, sans les retours chariot que git a pu y
+/// poser sous Windows.
+fn plan_de_la_skill(texte: &str) -> String {
+    let texte = texte.replace("\r\n", "\n");
+    let (_, apres) = texte.split_once("```text\nplan 1\n").expect("la skill ne montre aucun plan entier");
+    let (suite, _) = apres.split_once("```").expect("le bloc du plan ne se ferme pas");
+    format!("plan 1\n{suite}")
+}
+
+#[test]
+fn le_plan_que_la_skill_montre_est_accepte_sans_un_mot() {
+    let dossier = neuf("plan");
+    let (plan, fichier) = (plan_de_la_skill(&texte_servi("plan-servi")), dossier.join("plan.txt"));
+    fs::write(&fichier, &plan).unwrap();
+    let sortie = jouer(kraken(&dossier).arg("plan").arg(&fichier));
+    let (dit, erreur) = (String::from_utf8_lossy(&sortie.stdout), String::from_utf8_lossy(&sortie.stderr));
+    assert_eq!((sortie.status.code(), &*dit, &*erreur), (Some(0), "", ""), "{plan}");
 }
