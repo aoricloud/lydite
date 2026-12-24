@@ -37,6 +37,8 @@ fn un_dossier_que_tient_un_autre_est_refuse_en_6032_et_se_prend_des_qu_il_le_lac
     assert_eq!(refus.code, Code::DossierPris);
     assert!(refus.preuve.contains(&dir.display().to_string()), "{refus}");
     assert!(refus.correction.contains("Wait for the other launch to finish"), "{refus}");
+    // Un autre dossier n'est pas un remède sans suite : la liste des noms à ne pas publier n'y est pas.
+    assert!(refus.correction.contains("`garde`") && refus.correction.contains("quota"), "{refus}");
     assert!(!dir.join(FICHIER).exists(), "le refus n'écrit pas au fil");
     // Il ne reste rien du refus : l'autre fini (ou tué), le dossier se prend.
     drop(autre);
@@ -244,8 +246,8 @@ fn le_profil_integre_s_accepte_comme_un_fichier_dans_un_dossier_neuf() {
     assert!(refus.preuve.contains(&garde.display().to_string()), "{refus}");
     assert_eq!(
         refus.correction,
-        "Run `lydite accept claude`: it shows the built-in profile and accepts it. Accept it again when a new Lydite \
-         version changes it."
+        "Run `lydite accept claude`: it accepts the built-in profile at once, then prints it. Accept it again when a \
+         new Lydite version changes it."
     );
     assert!(!dossier.exists(), "charger et garder n'écrivent rien : {}", dossier.display());
     // L'accord rend le texte intégré et son empreinte, crée `profils/` et y écrit l'empreinte, comme pour un fichier.

@@ -32,6 +32,7 @@ use std::time::Instant;
 
 use self::ligne::{Commande, options};
 use crate::branchements::dossier;
+use crate::branchements::git::{faire, geste};
 use crate::branchements::github;
 use crate::coeur::constats::{self, Rapport};
 use crate::coeur::empreinte::{hex, sha256};
@@ -41,6 +42,7 @@ use crate::coeur::lecons;
 use crate::coeur::plan;
 use crate::coeur::plan::Plan;
 use crate::coeur::remarques;
+use crate::coeur::texte::en_ligne;
 use crate::conduite::lancer::epreuve::{Epreuve, compilation_a_soi};
 use crate::conduite::lancer::{Liens, Posee, base_du_depot};
 use crate::conduite::mener::{Lieu, decouper_cmd, exiger_le_mur_du_rapport, mener_sur, preparer, preparer_sans_main};
@@ -125,6 +127,9 @@ fn executer() -> Result<ExitCode, Refus> {
         Commande::Skill => return skill_cmd(),
         Commande::Aide => return aide_cmd(),
     };
+    if let Some(ecart) = non_commites(&depot) {
+        eprintln!("{ecart}");
+    }
     let (gh, personnel) = (github::programme_gh(), env::home_dir());
     let lieu = Lieu {
         profil: &profil,
@@ -149,6 +154,31 @@ fn executer() -> Result<ExitCode, Refus> {
         eprintln!("{ecart}");
     }
     mener_sur(&lieu, &plan, &proposition.base, liens, Some(&proposition), Origine::Plan)
+}
+
+/// Ce que l'humain a changé dans le dépôt visé sans le commiter, tel que `git status` le liste, `None` s'il n'y a
+/// rien : les bacs partent d'un commit. Un mot, jamais un refus ; un git qui ne le dit pas se dit aussi, et le
+/// lancement continue. `--no-optional-locks` : sans lui, `git status` réécrit l'index de la personne et en prend le
+/// verrou.
+fn non_commites(depot: &Path) -> Option<String> {
+    let args = ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=normal"];
+    let statut = match faire(geste(depot, &args)) {
+        Ok(statut) => statut,
+        Err(vu) => return Some(format!("git does not say which changes are not committed: {}", en_ligne(vu.trim()))),
+    };
+    // Chaque entrée finit par NUL : deux lettres d'état, un blanc, puis le chemin.
+    let chemins: Vec<String> = statut.split('\0').filter_map(|entree| entree.get(3..)).map(en_ligne).collect();
+    let (nommes, reste) = chemins.split_at(chemins.len().min(3));
+    let (sujet, verbe) = if chemins.len() == 1 { ("path", "has") } else { ("paths", "have") };
+    let suite = if reste.is_empty() { String::new() } else { format!(" and {} more", reste.len()) };
+    (!chemins.is_empty()).then(|| {
+        format!(
+            "{} {sujet} of the target repository {verbe} changes that are not committed, and the hands start from a \
+             commit: {}{suite}",
+            chemins.len(),
+            nommes.join(", ")
+        )
+    })
 }
 
 /// `lydite rehearse` : le refus d'une compilation partagée (6040), avant toute lecture ; ceux de `launch --plan`, sauf
@@ -451,7 +481,8 @@ fn ecrire(texte: &str) -> Result<ExitCode, Refus> {
 
 /// `lydite lecons <dossier>` : lit chaque `.agents/skills/*/SKILL.md` du dépôt de ce dossier, dans l'ordre des noms, et
 /// ne dit rien si toutes sont justes. Sinon, le refus de la première fausse, avec son fichier et sa ligne. Un dépôt
-/// sans `.agents/skills`, ou un sous-dossier sans `SKILL.md`, n'a aucune leçon à lire.
+/// sans `.agents/skills`, ou un sous-dossier sans `SKILL.md`, n'a aucune leçon à lire ; un dossier qui n'existe pas
+/// est le refus 6006.
 fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
     use std::io::Read;
     let illisible = |chemin: &Path, e: std::io::Error| {
@@ -463,7 +494,7 @@ fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
     let skills = depot.join(".agents").join("skills");
     let entrees = match std::fs::read_dir(&skills) {
         Ok(entrees) => entrees,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(ExitCode::SUCCESS),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && depot.is_dir() => return Ok(ExitCode::SUCCESS),
         Err(e) => return Err(illisible(&skills, e)),
     };
     let mut dossiers = Vec::new();

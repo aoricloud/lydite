@@ -15,6 +15,46 @@ fn code(s: &[&str]) -> Code {
     options(&args(s)).unwrap_err().code
 }
 
+#[test]
+fn une_faute_de_frappe_sur_un_drapeau_ne_devient_ni_l_objectif_ni_la_preuve_d_une_main() {
+    for (mots, vu) in [
+        (&["launch", "p", "--plan=plan.txt"][..], "« --plan=plan.txt » is not an objective"),
+        (&["launch", "p", "--dryrun", "--split", "--verify", "make"], "« --dryrun » is not an objective"),
+        (&["launch", "p", "-dry-run"], "« -dry-run » is not an objective"),
+        // Une vraie phrase aussi : le refus ne coûte rien, et dit de commencer par un autre mot.
+        (&["launch", "p", "--json should print the plan"], "begin the objective with another word"),
+        (
+            &["launch", "p", "obj", "--verify", "--dryrun"],
+            "--verify wants a command, and « --dryrun » looks like a flag",
+        ),
+        (&["launch", "p", "obj", "--verify", "--split"], "flag without a value: --verify"),
+        (&["launch", "p", "obj", "--verifier", "--decouper"], "flag without a value: --verify"),
+        (&["launch", "p", "obj", "--repo", "--n", "2"], "flag without a value: --repo"),
+    ] {
+        let refus = options(&args(mots)).unwrap_err();
+        assert_eq!(refus.code, Code::CommandeMalFormee, "{mots:?}");
+        assert!(refus.preuve.contains(vu), "{mots:?} : {refus}");
+    }
+    // Un seul tiret reste un objectif : `- a` commence une liste.
+    assert!(matches!(options(&args(&["launch", "p", "- a"])), Ok(Commande::Lancer(o)) if o.objectif == "- a"));
+}
+
+#[test]
+fn une_preuve_de_plusieurs_lignes_est_refusee_avant_toute_main() {
+    // `sh -c` rend le code de la dernière ligne : `false` puis `true` seraient verts.
+    for preuve in ["false\ntrue", "false\r\ntrue"] {
+        for reste in [&[][..], &["--split"]] {
+            let refus = options(&args(&[&["launch", "p", "obj", "--verify", preuve], reste].concat())).unwrap_err();
+            assert_eq!(refus.code, Code::CommandeMalFormee, "{refus}");
+            assert!(refus.preuve.contains("--verify wants one line") && refus.preuve.contains("&&"), "{refus}");
+            assert!(refus.preuve.contains("stops at its first failure"), "un script de deux lignes a le même défaut");
+        }
+    }
+    // Un saut de ligne final, celui d'un texte lu dans un fichier, n'est pas une seconde ligne.
+    let lue = options(&args(&["launch", "p", "obj", "--verify", "cargo test\n"]));
+    assert!(matches!(lue, Ok(Commande::Lancer(o)) if o.verifier.as_deref() == Some("cargo test\n")));
+}
+
 /// Un argument qui n'est pas de l'UTF-8 : un substitut seul sous Windows, l'octet 0xFF ailleurs.
 fn non_utf8() -> OsString {
     #[cfg(windows)]
@@ -687,8 +727,8 @@ fn options_issue_refuse_ce_qui_ne_va_pas_avec_lui() {
         ("lancer claude --issue 3 --decouper", "--split requires --verify"),
         // Pas de profil.
         ("lancer --issue 3 --decouper --verifier x", "the profile is missing"),
-        // Le `--issue` que `--verifier` prend pour valeur n'en est pas un : il manque l'objectif.
-        ("lancer claude --verifier --issue --decouper", "the objective, or `--issue <n>`, is missing"),
+        // Un drapeau n'est jamais la valeur d'un autre.
+        ("lancer claude --verifier --issue --decouper", "flag without a value: --verify"),
     ];
     for (mots, vu) in cas {
         let refus = options(&ligne(mots)).unwrap_err();
@@ -733,8 +773,8 @@ fn options_decouper_refuse_ce_qui_ne_va_pas_avec_lui() {
         ("lancer claude obj --decouper --verifier x --pr ?", "the branch of --pr"),
         // Un drapeau inconnu l'est avec `--decouper` aussi.
         ("lancer claude obj --decouper --verifier x --x 1", "unknown flag: « --x »"),
-        // Le `--decouper` que `--verifier` prend pour valeur n'en est pas un : `--pr` n'a plus où aller.
-        ("lancer claude obj --verifier --decouper --pr main", "--pr goes only with --plan <file> or --split"),
+        // Un drapeau n'est jamais la valeur d'un autre.
+        ("lancer claude obj --verifier --decouper --pr main", "flag without a value: --verify"),
     ];
     for (mots, vu) in cas {
         let refus = options(&ligne(mots)).unwrap_err();
@@ -747,6 +787,8 @@ fn options_decouper_refuse_ce_qui_ne_va_pas_avec_lui() {
     for blanche in ["", " ", "\t"] {
         let refus = options(&args(&["lancer", "claude", "obj", "--decouper", "--verifier", blanche])).unwrap_err();
         assert_eq!(refus.code, Code::PreuveVide, "{blanche:?}");
+        // Retirer `--verify` n'est un remède que sans `--split`, qui le demande.
+        assert!(refus.correction.contains("Without --split, you can also drop --verify"), "{refus}");
     }
     // Le premier refus d'une lecture gauche à droite l'emporte sur ceux d'après la ligne entière.
     let refus = options(&args(&["lancer", "claude", "obj", "--decouper", "--verifier", " ", "--n", "2"])).unwrap_err();

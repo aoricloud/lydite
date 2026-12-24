@@ -119,8 +119,8 @@ fn tenir_en(dossier: &Path, reessais: u32, pause: &mut dyn FnMut()) -> Result<()
                 return Err(Refus::new(
                     Code::DossierPris,
                     format!("another launch holds the folder {} (lock {})", dossier.display(), chemin.display()),
-                    "Wait for the other launch to finish, or take another folder with LYDITE_DOSSIER, then run \
-                     again.",
+                    "Wait for the other launch to finish (lydite wait), then run again. Another folder \
+                     (LYDITE_DOSSIER) would not have this one's accepted profiles, quota and `garde` list.",
                 ));
             }
             Err(fs::TryLockError::Error(e)) => {

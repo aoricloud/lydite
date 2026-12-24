@@ -1,5 +1,5 @@
 use super::*;
-use crate::essais::racine;
+use crate::essais::{depot_neuf, git, racine};
 use std::fs;
 
 #[test]
@@ -59,6 +59,10 @@ fn kraken_lecons_lit_les_lecons_du_depot_et_sort_en_0_ou_2() {
     };
     // Sans `.agents/skills` : aucune leçon.
     assert_eq!(lecons_cmd(&depot), Ok(ExitCode::SUCCESS));
+    // Un dossier qui n'existe pas n'est pas un dépôt sans leçon : une faute de frappe ne sort pas en 0.
+    let refus = lecons_cmd(&depot.join("absent")).unwrap_err();
+    assert_eq!(refus.code, Code::EntreeSortie, "{refus}");
+    assert!(refus.preuve.contains("absent"), "{refus}");
     // Une leçon juste, et un sous-dossier sans `SKILL.md`, qui n'est pas une leçon.
     poser("bonne", &lecon_juste("bonne"));
     fs::create_dir_all(skills.join("vide")).unwrap();
@@ -74,6 +78,46 @@ fn kraken_lecons_lit_les_lecons_du_depot_et_sort_en_0_ou_2() {
     poser("accrochee", "pas une leçon\n");
     let refus = lecons_cmd(&depot).unwrap_err();
     assert!(refus.preuve.contains("accrochee"), "{refus}");
+    let _ = fs::remove_dir_all(&depot);
+}
+
+#[test]
+fn ce_que_l_humain_n_a_pas_commite_se_dit_en_une_ligne_avant_la_vague() {
+    let depot = depot_neuf("non-commites");
+    assert_eq!(non_commites(&depot), None);
+    // Un fichier suivi et changé, puis des fichiers neufs : les trois premiers se nomment.
+    fs::write(depot.join("a.txt"), "un\n").unwrap();
+    git(&depot, &["add", "a.txt"]);
+    git(&depot, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a"]);
+    fs::write(depot.join("a.txt"), "deux\n").unwrap();
+    assert_eq!(
+        non_commites(&depot).as_deref(),
+        Some(
+            "1 path of the target repository has changes that are not committed, and the hands start from a commit: \
+             a.txt"
+        )
+    );
+    for nom in ["b.txt", "c.txt", "d.txt", "e.txt"] {
+        fs::write(depot.join(nom), "").unwrap();
+    }
+    assert_eq!(
+        non_commites(&depot).as_deref(),
+        Some(
+            "5 paths of the target repository have changes that are not committed, and the hands start from a commit: \
+             a.txt, b.txt, c.txt and 2 more"
+        )
+    );
+    // Le réglage de la personne qui tait les fichiers neufs ne fausse pas le compte.
+    git(&depot, &["config", "status.showUntrackedFiles", "no"]);
+    assert!(non_commites(&depot).is_some_and(|dit| dit.starts_with("5 paths ")));
+    // Un fichier rendu à son contenu, sous une autre date : `git status` en réécrirait l'index de la personne.
+    fs::write(depot.join("a.txt"), "un\n").unwrap();
+    let index = fs::read(depot.join(".git").join("index")).unwrap();
+    assert!(non_commites(&depot).is_some_and(|dit| dit.starts_with("4 paths ")));
+    assert!(fs::read(depot.join(".git").join("index")).unwrap() == index, "l'index a été réécrit");
+    // Un git qui ne répond pas ne veut pas dire que tout est commité.
+    let muet = non_commites(&depot.join("absent")).unwrap();
+    assert!(muet.starts_with("git does not say which changes are not committed: "), "{muet}");
     let _ = fs::remove_dir_all(&depot);
 }
 

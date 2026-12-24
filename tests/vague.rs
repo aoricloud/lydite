@@ -536,6 +536,21 @@ fn une_vague_a_plan_dit_chaque_tache_puis_sa_branche() {
 }
 
 #[test]
+fn un_lancement_nomme_ce_que_l_humain_n_a_pas_commite_et_part_quand_meme() {
+    let racine = racine("non-commite");
+    fs::write(depot(&racine).join("brouillon.txt"), "").unwrap();
+    let sortie = lancer_le_plan(&racine, &plan_de_preuve(&racine, "plan.txt", "git status"));
+    let erreur = String::from_utf8_lossy(&sortie.stderr);
+    let mot = "1 path of the target repository has changes that are not committed, and the hands start from a commit: \
+               brouillon.txt\n";
+    assert!(erreur.starts_with(mot), "{erreur}");
+    // La vague est partie : sa tâche, sans claude, est classée.
+    assert_eq!(sortie.status.code(), Some(1), "{erreur}");
+    assert!(erreur.contains("branche de la vague : "), "{erreur}");
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
 fn un_git_dir_herite_ne_detourne_aucun_geste_de_la_vague() {
     let racine = racine("leurre");
     // Le leurre : un autre dépôt, que `GIT_DIR` nomme à Kraken sur l'enfant seul, comme le ferait un crochet ou un

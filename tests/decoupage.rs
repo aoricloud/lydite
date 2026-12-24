@@ -880,8 +880,16 @@ fn un_plan_faux_deux_fois_classe_le_decoupage_sans_vague() {
 fn observer_ecrit_le_plan_sur_stdout_sans_rien_construire() {
     let essai = Essai::nouveau("observe");
     essai.poser(1, &plan_juste());
+    fs::write(essai.depot.join("brouillon.txt"), "").unwrap();
     let sortie = essai.lancer(VERIFIER, &["--observer"]);
     assert_eq!(sortie.status.code(), Some(0), "{}", dit(&sortie));
+    // Avant le découpeur, ce que l'humain n'a pas commité se nomme : les mains n'en partiront pas.
+    let erreur = String::from_utf8_lossy(&sortie.stderr);
+    let [premiere, ..] = &erreur.lines().collect::<Vec<_>>()[..] else { panic!("{erreur}") };
+    assert!(
+        premiere.starts_with("1 path of the target repository") && premiere.ends_with(": brouillon.txt"),
+        "{erreur}"
+    );
     // Le plan pris, et lui seul, sur stdout.
     assert_eq!(String::from_utf8_lossy(&sortie.stdout).replace("\r\n", "\n"), plan_juste());
     // Au fil, le découpeur et son découpage, et aucune vague de plan ; ni branche de vague, ni bac du découpeur.

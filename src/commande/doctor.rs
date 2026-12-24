@@ -40,6 +40,11 @@ const SOCKET_MAX: usize = 107;
 /// hexadécimaux.
 const SOCKET: &str = "claude-http-0123456789abcdef.sock";
 
+/// Les versions de Claude Code dont Lydite a lu la sortie sans écart : celles que le README dit essayées.
+// raccourci : la version jugée est celle de `LYDITE_CLAUDE` ou du `PATH`, non du `programme` d'un profil ; monter si
+// un profil en nomme un
+const CLAUDE_ESSAYES: [&str; 3] = ["2.1.312", "2.1.316", "2.1.317"];
+
 /// Les programmes que `doctor` lance, et le temps de chacun.
 pub(crate) struct Programmes {
     pub(crate) git: OsString,
@@ -333,6 +338,13 @@ pub(crate) fn verifier(
         rouge: (None, installer_claude),
     }
     .jouer(programmes.delai_claude, &mut rapport);
+    // Une autre version que les essayées n'est pas un manque, car elle peut marcher : la ligne reste `ok`, et le dit.
+    if let Some(ligne) = rapport.lignes.last_mut().filter(|ligne| ligne.starts_with("ok claude: "))
+        && !CLAUDE_ESSAYES.iter().any(|essayee| ligne.split(' ').nth(2) == Some(essayee))
+    {
+        let essayees = CLAUDE_ESSAYES.join(", ");
+        ligne.push_str(&format!(", which is not a version Lydite was checked with ({essayees}): it may break Lydite"));
+    }
     let connexion = "run `claude auth login`. A profile whose hands all talk to another provider (`api`, without \
                      `api_relecteur`) needs no Claude account.";
     if profil.as_ref().is_some_and(|p| p.vu.as_ref().is_ok_and(|vu| vu.fournisseur)) {
