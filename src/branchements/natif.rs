@@ -26,7 +26,8 @@
 //!
 //! 1. Avant le bac, Lydite crée un dossier neuf en 0700 à côté du temporaire du bac et lance, hors du bac,
 //!    `lydite-reseau filtre --socket <dossier>/s --domaines <a,b,c> --journal <Lydite>/reseau.journal`, le dossier
-//!    s'appelant `<dix hexadécimaux>.net`. Un chemin de socket de plus de 107 octets est refusé avant de lancer. Son
+//!    s'appelant `<dix hexadécimaux>.net`. Un chemin de socket de plus de 107 octets est refusé avant de lancer.
+//!    Son environnement est vide : il n'en lit rien, et la clé du fournisseur n'a rien à y faire. Son
 //!    entrée est un tuyau que Lydite tient ouvert : le filtre s'arrête quand elle se ferme. Lydite attend sa ligne
 //!    `ready` jusqu'à une échéance ; un filtre qui meurt avant, ou qui se tait, est un refus : rien n'est lancé,
 //!    rien ne reste.
@@ -613,6 +614,7 @@ fn attendre_pret(lignes: &Receiver<String>, delai: Duration) -> Result<(), Silen
 fn lancer_le_filtre(reseau: &Reseau) -> Result<Filtre, String> {
     let nom = reseau.programme.display();
     let mut enfant = Command::new(&reseau.programme)
+        .env_clear()
         .arg("filtre")
         .arg("--socket")
         .arg(&reseau.socket)
