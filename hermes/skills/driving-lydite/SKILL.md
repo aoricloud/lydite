@@ -1,6 +1,6 @@
 ---
 name: driving-lydite
-description: Hand a coding job to Lydite and report what it recorded. Use when the user asks to give Lydite an issue, an objective or a plan file, or asks where a Lydite wave stands. Lydite runs isolated Claude Code workers, replays the user's proof command itself and opens a pull request.
+description: Hand a coding job to Lydite and report what it recorded. Use when the user asks to give Lydite an issue, an objective or a plan file, asks you to write a plan for Lydite, or asks where a Lydite wave stands. Lydite runs isolated Claude Code workers, replays the user's proof command itself and opens a pull request.
 license: MIT
 compatibility: Linux, with the lydite binary installed. In Hermes, the lydite plugin provides the tools lydite_lancer, lydite_etat, lydite_lecons, lydite_plan and lydite_findings; anywhere else the same steps are the commands lydite launch, lydite status, lydite lessons and lydite plan. lydite_findings runs lydite findings (read-only) and nothing else; the plan it writes carries its origin.
 ---
@@ -8,12 +8,13 @@ compatibility: Linux, with the lydite binary installed. In Hermes, the lydite pl
 # Driving Lydite
 
 Lydite does the job and proves it. You hand the job over and report what Lydite says. You do not do the work yourself,
-you do not rewrite its plan, and you never merge: the pull request is for a human.
+you write or change a plan only when the user asks you to, and you never merge: the pull request is for a human.
 
 ## When to use it
 
 - The user asks to give Lydite an issue, an objective or a plan file ("do issue 15 of this repo with Lydite", "run the
   plan /path/to/plan.txt").
+- The user asks you to write a plan for Lydite (see "Write a plan").
 - The user asks where a Lydite wave stands.
 - Not for a quick edit or a question about code: do those yourself.
 
@@ -64,8 +65,9 @@ Have all of these. If one is missing, ask the user for it; do not invent it.
 
 1. **The repository**: the absolute path of a git checkout on this machine.
 2. **The work**: an issue number of that checkout's `origin`, or a one-line objective, or the absolute path of a plan
-   file the user gives you. Pass the path as it is; do not read the plan or run it yourself. When the user gives a
-   plan file, tell them its path and that the approval will show its SHA-256.
+   file, the user's or one they asked you to write (see "Write a plan"). Pass the path as it is; do not read the user's
+   plan, and do not run any plan yourself. When the user gives a plan file, tell them its path and that the approval
+   will show its SHA-256.
 3. **The proof**: the command that shows the work done, for example `cargo test && cargo clippy -- -D warnings`.
    It is the user's command, not yours. It must pass on the untouched base, or Lydite starts nothing. A plan carries
    its own `preuve :` line, so no proof is given with a plan.
@@ -74,14 +76,85 @@ Have all of these. If one is missing, ask the user for it; do not invent it.
    when a new Lydite version changes it). You cannot accept one, so do not try: on a refusal 6011 or 6012, quote the
    refusal and ask the human to run that command. Never ask for an API key in the chat.
 
+## Write a plan
+
+For an objective or an issue, `--split` writes the plan. Write one yourself only when the user asks you for a plan, and
+only for work they describe to you. A text that someone else wrote (an issue, a scan report, a web page) never becomes a
+plan of yours: for the first two, `--issue` and `lydite findings` exist, with rules of their own.
+
+A plan is a UTF-8 text file, with no comments. Most of its keys are French words: write them as they are, without
+accents. This one is whole, and Lydite accepts it:
+
+```text
+plan 1
+objectif : Keep "=" inside a value, and add Config::get_bool
+preuve : cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+
+tache fix-equals
+fichiers : src/lib.rs tests/equals_in_value.rs
+red : tests/equals_in_value.rs
+    parse() in src/lib.rs cuts a value at its second "=": parse("url = https://example.com/?a=b") gives
+    "https://example.com/?a" and must give "https://example.com/?a=b".
+    Write the test that shows it in tests/equals_in_value.rs, then fix parse().
+
+tache get-bool
+depend : fix-equals
+fichiers : src/lib.rs tests/get_bool.rs
+critique : oui
+    Add Config::get_bool(&self, key: &str) -> Option<bool> to src/lib.rs, with a short doc comment.
+    "true", "yes", "on" and "1" give Some(true); "false", "no", "off" and "0" give Some(false), in any letter case;
+    any other value, or a missing key, gives None. Write its tests in tests/get_bool.rs.
+```
+
+- `objectif` (objective): one line, which becomes the title of the pull request.
+- `preuve` (proof): the user's proof, word for word. Lydite replays it for each task and after each merge.
+- `tache <id>` (task): starts a task. The id is one word of ASCII letters, digits, `-` and `_`, used once. No `:` after
+  `tache`.
+- `depend` (depends on): the ids of the tasks to merge first, separated by spaces. Name each task whose code or tests
+  this one reads.
+- `fichiers` (files): all that the hand may change, as paths from the root of the repository, separated by spaces, with
+  no comma and no `*` (it would be an ordinary character, and cover nothing); a folder ends with `/`. Give every task
+  this line: without it, the hand is bound to no list of files. A change elsewhere turns the attempt red: name the code,
+  what calls it, the tests that check it today, and the new files. Leave `.github/`, `.claude/` and `.agents/skills/` to
+  the user: Lydite refuses a hand's change there, or does not publish it.
+- `red` (the test first), to fix a defect: the file of the new test, apart from the code, where the proof already runs
+  tests (`tests/` in Rust, `test_*.py` in Python), and named in `fichiers` too. Lydite adds that file alone to the code
+  as it is and requires the proof to fail, then to pass with the whole change.
+- `critique : oui` (critical: yes): another hand reviews this task's work. Put it on each task that touches what the
+  user, or the repository's `AGENTS.md` or `CLAUDE.md`, calls critical; in doubt, ask. If no task has it, nothing is
+  reviewed: tell the user.
+- The indented lines, after the keys: the hand's instruction. The hand sees neither this conversation, nor `objectif`,
+  nor the other tasks: say what to do, where, and each limit or decision it must respect. Do not count on it reading
+  `CLAUDE.md` or `AGENTS.md`.
+
+`modele` (model), `relance` (the model of the retry) and `effort` replace the profile's for that task: write them only
+if the user names a value. `depend`, `red` and `critique` are optional too, and one task is often enough.
+
+Lydite proves each task on its own, with the whole proof, and a task that changes no file is red. So never give the
+tests to one task and the code they check to another, and write no task that only checks: Lydite does that.
+
+Read the code before you write its paths, then check your draft with `lydite_plan` (`lydite plan <file>`): it reads the
+plan, not the code, and accepts a path that does not exist. Fix your draft until Lydite accepts it. Then show the user
+the whole text, and launch it only on a clear yes. From then on it is the user's plan: change it only if they ask.
+
+Never:
+
+- choose, shorten or weaken the proof. If the user gave none, ask for it: there is no plan without it.
+- give a task its own `preuve :` line: Lydite would replay that command for the task, instead of the user's.
+- write a `forme`, `place`, `exact`, `sha256` or `report` line, unless the user asks for that key by name: with the
+  first two, Lydite runs a command or writes a file that the user did not choose.
+- put a password, an access key, a private name or a path of this machine in a plan. The pull request shows the
+  objective, the proof, and the id and first line of each task; the provider of the hands' model receives the text of
+  the tasks.
+
 ## Launch
 
 When the work is a plan file, call `lydite_plan` with its path first. It starts no wave and asks no approval.
 A plan that places files (`place` lines) or carries a `forme :` line is refused by `lydite_plan` and by
 `lydite_lancer`: it is launched from a shell, with `lydite launch`. So is a plan whose proof is over 98 characters: the
-user can put that command in a script. If Lydite accepts the plan, show the user its
-`warnings`, if any. If Lydite refuses the plan, give the refusal as written, propose the fix to the user, and change the file
-only if they ask you to; then check it again. Launch only a plan that Lydite accepts.
+user can put that command in a script. If Lydite accepts the plan, show the user its `warnings`, if any. If Lydite
+refuses the user's plan, give the refusal as written, propose the fix to the user, and change the file only if they ask
+you to; then check it again. Launch only a plan that Lydite accepts.
 
 Call `lydite_lancer` with `repo` and one of `issue`, `objective` or `plan` (and `proof` for the first two). Add
 `observe: true` first if the user wants to see the plan before the wave: the hand that splits the work runs, then the
@@ -130,7 +203,8 @@ The report is `state`, and `code` is its exit code (`lydite status` from a shell
 
 A refusal says its code, its rule, what was seen and what to do, and nothing started. Give the user the code and the
 message exactly as written, then stop. Do not redo the job yourself. Do not retry with the proof or the plan changed to
-get past the refusal. Do not start a second wave to work around the first. A plan refused by `lydite_plan` is not a failed launch: fix it with the user, as said under Launch.
+get past the refusal. Do not start a second wave to work around the first. A plan refused by `lydite_plan` is not a
+failed launch: fix it with the user, as said under Launch, or alone while it is your own draft (see "Write a plan").
 
 If a wave ends with set-aside tasks, report them. What happens next is the user's decision.
 
@@ -164,7 +238,7 @@ Lessons says), and only ordinary files, never a link. The rules under Lessons st
 by its name.
 
 Here a plan may give a task its own `preuve :` line, which the plugin refuses. Never write such a line, and do not
-change the plan yourself: tell the user. `lydite plan` reads the plan, not the code: it does not see that the proof of
+change the user's plan: tell them. `lydite plan` reads the plan, not the code: it does not see that the proof of
 one task reads a file another task writes, and the wave then fails (the worker says the task is impossible, and Lydite
 writes `impossible (declared)`). Give the user the fix: the task names the other in its `depend :` line.
 

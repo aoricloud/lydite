@@ -39,9 +39,9 @@ SCHEMA_LANCER = {
             "plan": {
                 "type": "string",
                 "description": (
-                    "Absolute path of a plan file written by hand (tasks, models, files, and its own `preuve :` line) "
-                    "instead of letting Lydite split an issue or objective. Use it when the user gives you the path "
-                    "of a plan file to run: pass the path, do not read or execute the plan yourself. Give one of "
+                    "Absolute path of a plan file (tasks, models, files, and its own `preuve :` line) instead of "
+                    "letting Lydite split an issue or objective: one the user gives you (pass its path, do not read "
+                    "it), or one they asked you to write and have read in full. Do not execute it. Give one of "
                     "`issue`, `objective`, `plan`; no `proof`, no `observe` with it. Before approving, the human is "
                     "shown the plan's file name, its SHA-256, its number of tasks and its proof line; Lydite runs "
                     "exactly those bytes. A plan that places files (`place` lines) or carries a `forme :` line is "
@@ -126,13 +126,14 @@ SCHEMA_PLAN = {
     "name": PLAN,
     "description": (
         "Check a plan file with Lydite without running it: no worker, no pull request, no cost, so no approval "
-        "is asked. Call it when the user writes or changes a plan file, and before calling " + LANCER + " "
+        "is asked. Call it when the user or you write or change a plan file, and before calling " + LANCER + " "
         "with `plan`. It returns whether Lydite accepts the plan as written, with the plan's SHA-256, its "
         "number of tasks, its proof line, the tasks Lydite will run one after the other because they share "
         "a file, and its `warnings`; or Lydite's refusal (its code, its rule, what was seen and the fix; the rule is "
         "in English, while `seen` and `fix` may still be in French). Fix a refused "
-        "plan with the user, then check it again. A plan that places files (`place` lines) or carries a `forme :` line "
-        "is refused here, and so is one whose proof is over 98 characters, as by "
+        "plan with the user (alone while it is your own draft), then check it again. A plan that places files "
+        "(`place` lines) or carries a `forme :` line is refused here, and so is one whose proof is over 98 "
+        "characters, as by "
         + LANCER
         + ": such a plan is launched from a shell, with `lydite launch`. Pass the path; do not run the plan yourself."
     ),

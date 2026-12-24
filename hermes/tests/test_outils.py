@@ -612,11 +612,11 @@ class Verrou(AvecOutils):
         for ligne in refusees:
             with self.subTest(ligne=ligne):
                 montree, _ = self.origine_montree(entete + ligne + "\n" + queue)
-                self.assertEqual(montree, "origin : none (written by hand)")
+                self.assertEqual(montree, "origin : none (no report line)")
 
     def test_l_approbation_d_un_plan_sans_ligne_report_dit_qu_il_est_ecrit_a_la_main(self):
         ligne, _ = self.origine_montree(PLAN)
-        self.assertEqual(ligne, "origin : none (written by hand)")
+        self.assertEqual(ligne, "origin : none (no report line)")
         for texte in (
             f"plan 1\nobjectif : o\npreuve : cargo test\n\ntache a\nreport : {SCAN} {ID_FINDING}\n    faire.\n",
             f"plan 1\nobjectif : o\npreuve : cargo test\n report : {SCAN} {ID_FINDING}\n\ntache a\n    faire.\n",
@@ -624,7 +624,7 @@ class Verrou(AvecOutils):
             f"plan 1\nobjectif : o\npreuve : cargo test\nreport : scan_x {ID_FINDING}\n\ntache a\n    faire.\n",
         ):
             ligne, _ = self.origine_montree(texte)
-            self.assertEqual(ligne, "origin : none (written by hand)", texte)
+            self.assertEqual(ligne, "origin : none (no report line)", texte)
 
     def test_une_ligne_report_en_crlf_se_montre_comme_en_lf(self):
         texte = f"plan 1\nobjectif : o\npreuve : cargo test\nreport : {SCAN} {ID_FINDING}\n\ntache a\n    faire.\n"

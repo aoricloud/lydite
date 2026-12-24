@@ -503,7 +503,7 @@ So that a copy never ages, give your agent a pointer, not the text. For Claude C
 ```markdown
 ---
 name: lydite
-description: Hand a coding job to Lydite and report what it recorded. Use when asked to give Lydite an issue, an objective or a plan file, or where a Lydite wave stands.
+description: Hand a coding job to Lydite and report what it recorded. Use when asked to give Lydite an issue, an objective or a plan file, to write a plan for Lydite, or where a Lydite wave stands.
 ---
 
 Run `lydite skill` and follow what it prints. Run it again after Lydite is upgraded.
