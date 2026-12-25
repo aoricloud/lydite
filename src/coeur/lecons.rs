@@ -28,7 +28,8 @@
 //!
 //! Un `SKILL.md` qui a l'en-tête `---` et aucun des trois titres propres à une leçon (`What happened`,
 //! `How it is checked`, `Falls when`) est un savoir-faire ordinaire, rangé là par un autre outil : [`est_une_lecon`]
-//! le dit faux, Lydite ne le lit pas, ne le juge pas et ne le donne à aucune main ; [`ordinaires_dits`] le nomme.
+//! le dit faux, Lydite ne le lit pas comme une leçon (elle en lit les octets, pour le classer), ne le juge pas et ne le
+//! donne à aucune main ; [`ordinaires_dits`] le nomme.
 
 use std::str;
 
@@ -38,6 +39,11 @@ use crate::coeur::texte::en_ligne;
 
 /// Ce que pèse une leçon au plus, en octets.
 pub(crate) const TAILLE_MAX: usize = 4096;
+
+/// Ce que Lydite lit au plus d'un `SKILL.md`, en octets : 1 Mio. Une leçon pèse 4096 octets au plus et [`lire`] refuse
+/// la trop lourde ; un savoir-faire ordinaire peut peser davantage, et [`est_une_lecon`] doit voir ses titres.
+// raccourci : un premier titre de leçon qui vient après 1 Mio passe encore pour un savoir-faire ordinaire.
+pub(crate) const LECTURE_MAX: usize = 1024 * 1024;
 
 /// Les sections, dans l'ordre où elles se suivent.
 const SECTIONS: [&str; 6] = ["What happened", "Why", "How it is checked", "Pitfall", "Files", "Falls when"];

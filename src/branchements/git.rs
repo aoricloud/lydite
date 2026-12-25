@@ -67,7 +67,7 @@ pub(crate) const IDENTITE: [(&str, &str); 4] = [
 /// configuration d'un git parent (`GIT_CONFIG_PARAMETERS` et `GIT_CONFIG_COUNT`, dont `GIT_CONFIG_KEY_<n>` et
 /// `GIT_CONFIG_VALUE_<n>` sont inertes sans le second) ou le dossier de ses programmes (`GIT_EXEC_PATH`) : `geste` les
 /// ôte de l'enfant, et `retire_de_l_env` (processus.rs) de la main et de sa preuve. Lancé d'un crochet, d'un alias `!`
-/// de git ou d'un shell qui les exporte, Kraken les hériterait, et chaque geste (`reset --hard`, `clean -fd`, `merge`,
+/// de git ou d'un shell qui les exporte, Kraken les hériterait, et chaque geste (`reset --hard`, `clean`, `merge`,
 /// `add -A`) jouerait dans le dépôt qu'elles visent, quel que soit son dossier, avec la configuration et les programmes
 /// qu'elles portent : la branche, l'index ou l'arbre d'un autre dépôt perdus. Les fichiers de l'humain,
 /// `GIT_CONFIG_GLOBAL` et `GIT_CONFIG_SYSTEM`, n'en sont pas : ils passent partout.
@@ -265,7 +265,7 @@ pub(crate) fn lecons_du_commit(depot: &Path, base: &str) -> Result<(Vec<Lecon>, 
     for (nom, chemin) in fichiers {
         let objet = format!("{base}:{chemin}");
         let (octets, _) =
-            faire_borne(geste(depot, &["cat-file", "blob", &objet]), lecons::TAILLE_MAX + 1).map_err(illisible)?;
+            faire_borne(geste(depot, &["cat-file", "blob", &objet]), lecons::LECTURE_MAX).map_err(illisible)?;
         if !lecons::est_une_lecon(&octets) {
             ordinaires.push(nom.to_string());
             continue;
