@@ -52,9 +52,16 @@ fn lydite(racine: &Path, args: &[&str]) -> Command {
 
 /// `lydite status <suite>` : sa sortie et son code. Il ne dit rien sur stderr.
 fn status(racine: &Path, suite: &[&str]) -> (String, Option<i32>) {
+    let (sortie, code, erreur) = tout_status(racine, suite);
+    assert_eq!(erreur, "");
+    (sortie, code)
+}
+
+/// `lydite status <suite>` : sa sortie, son code, et ce qu'il dit sur stderr.
+fn tout_status(racine: &Path, suite: &[&str]) -> (String, Option<i32>, String) {
     let sortie = lydite(racine, &[&["status"][..], suite].concat()).output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&sortie.stderr), "");
-    (String::from_utf8(sortie.stdout).unwrap(), sortie.status.code())
+    let erreur = String::from_utf8_lossy(&sortie.stderr).replace("\r\n", "\n");
+    (String::from_utf8(sortie.stdout).unwrap(), sortie.status.code(), erreur)
 }
 
 /// Écrit un script exécutable de ces lignes.
@@ -185,13 +192,35 @@ fn ecrire_un_fil_vert(racine: &Path, sorti: i32) {
 #[test]
 fn un_lancement_sorti_en_echec_n_est_pas_vert_meme_si_sa_derniere_vague_l_est() {
     let racine = racine("sorti");
-    for sorti in [0, 1] {
+    // Rien n'est rouge à l'écran : la ligne de stderr dit pourquoi le code est 1.
+    let pourquoi = |code: i32| match code {
+        0 => String::new(),
+        code => format!(
+            "nothing above is red, but the launch of the last wave ended with code {code}: what stopped it is on its \
+             own output\n"
+        ),
+    };
+    for sorti in [0, 1, 2] {
         ecrire_un_fil_vert(&racine, sorti);
         for forme in [&[][..], &["--json"]] {
-            let (dit, code) = status(&racine, forme);
-            assert_eq!(code, Some(sorti), "{dit}");
+            let (dit, code, erreur) = tout_status(&racine, forme);
+            assert_eq!(code, Some(sorti.min(1)), "{dit}");
+            assert_eq!(erreur, pourquoi(sorti), "{dit}");
         }
     }
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn une_vague_rouge_a_l_ecran_ne_se_redit_pas_sur_stderr() {
+    let racine = racine("rouge");
+    ecrire_un_fil_vert(&racine, 1);
+    let fil = racine.join("lydite").join("fil.jsonl");
+    let rouge = fs::read_to_string(&fil).unwrap().replace(r#""verdict":"prise""#, r#""verdict":"classee""#);
+    fs::write(&fil, rouge.replace(r#""couleur":"vert""#, r#""couleur":"rouge""#)).unwrap();
+    let (dit, code) = status(&racine, &[]);
+    assert_eq!(code, Some(1), "{dit}");
+    assert!(dit.contains("set aside"), "{dit}");
     let _ = fs::remove_dir_all(&racine);
 }
 
@@ -216,6 +245,10 @@ fn un_lancement_qui_n_a_pas_ouvert_sa_vague_se_dit_apres_la_vague_verte_d_avant(
     let (objet, code) = status(&racine, &["--json"]);
     assert!(objet.contains(r#""running":true"#), "{objet}");
     assert_eq!(code, Some(1));
+    // Le code de la vague d'avant ne se dit pas tant qu'un lancement tient le dossier : c'est lui qui rend 1.
+    ecrire_un_fil_vert(&racine, 1);
+    assert_eq!(status(&racine, &[]).1, Some(1));
+    ecrire_un_fil_vert(&racine, 0);
 
     finir(&racine, enfant);
     let (apres, _) = status(&racine, &[]);
