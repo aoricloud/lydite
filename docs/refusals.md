@@ -38,7 +38,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 6021 | `lancer.plan_blanc` | A plan has an objective, a proof and at least one task; each task has an objective, and a written `report`, `preuve`, `modele`, `relance` or `critique` is not blank (only `depend` may be). |
 | 6022 | `lancer.base_rouge` | The wave's proof passes on the base before any hand, so that a green assembly is owed only to the tasks, and leaves there no change that git sees, nor any in a `.claude/` folder. |
 | 6023 | `lancer.dossier_chemin_refuse` | A path that Lydite writes into a permission rule, its folder or a Claude connection folder, is absolute and is written as is: on Windows it starts with a drive letter, and its names carry no parenthesis, no `*`, `?`, `[`, `]`, `{`, `}`, no quote and no backslash. |
-| 6024 | `lancer.plan_chemin` | A `fichiers` path is relative to the repository root, written with `/`, without `..`, outside `.git/` and `.claude/`, without a comma; in a split plan, it has the case that git knows for it in the base. |
+| 6024 | `lancer.plan_chemin` | A `fichiers` path is relative to the repository root, written with `/`, without `..`, outside `.git/` and `.claude/`, without a comma; a folder of the base ends with `/`; in a split plan, it has the case that git knows for it in the base. |
 | 6025 | `lancer.plan_borne` | A plan weighs 1 MB at most; a split plan has 12 tasks at most, and each has `fichiers` and `modele`, with no `preuve` of its own (all play the wave's); a `fichiers` line has 100 paths at most. |
 | 6026 | `lancer.plan_entete` | A split plan carries the header that Lydite asked for: the human's objective and proof, as they are. |
 | 6027 | `lancer.fournisseur` | A profile that names a provider gives `api`, an https URL, and `cle`, the name of an environment variable that is set and not empty, never the key itself. |
@@ -82,7 +82,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 8002 | `forge.base_inconnue` | The base that `--pr` names is a branch of the remote, which Lydite fetches before the wave. |
 | 8003 | `forge.gh_injoignable` | `gh` starts and says it is logged in to the remote's host before the wave. |
 | 8004 | `forge.rien_a_pousser` | The wave's branch has at least one more commit than its base; otherwise nothing is pushed. |
-| 8005 | `forge.publication_refusee` | Lydite publishes no change under `.github/`, no path of the workstation, no commit it did not make, no word of the user's `garde` file, and no added line that has the shape of a known key; publishing those is for the human. |
+| 8005 | `forge.publication_refusee` | Lydite publishes no change under `.github/`, no path of the workstation, no commit it did not make, no word of the user's `garde` file, and no added line that has the shape of a known key; publishing those is for the human. With `--pr`, a plan is refused before any task starts when its `fichiers` list a path under `.github/`, or when what the pull request quotes from it has the path of the home folder, of Lydite's folder or of the target folder, or a word of the `garde` file. |
 | 8006 | `forge.poussee_refusee` | The wave is pushed without force, within its deadline; otherwise nothing is opened. |
 | 8007 | `forge.pr_impossible` | Once the branch is pushed, `gh` opens the PR against the base and reads it back on the pushed sha; otherwise the branch stays pushed, with no PR. |
 | 8008 | `forge.ci_muette` | The PR's CI gives its verdict within its deadline; a PR without CI is never taken. |

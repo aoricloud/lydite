@@ -50,11 +50,12 @@ use crate::coeur::fil::{Base, Couleur, Evenement, Foi, IssueVague, LancementVagu
 use crate::coeur::fil::{Heures, Jouee, PreuveVague};
 use crate::coeur::fil::{Role, instant, lot, maintenant, refus_en_clair};
 use crate::coeur::lecons::{self, Lecon};
-use crate::coeur::plan::{Plan, Rouge, Tache, couvre, hors_forme};
+use crate::coeur::plan::{Plan, Rouge, Tache, couvre, dossiers_sans_barre, hors_forme};
 use crate::coeur::profil::{Prix, Profil, empreinte};
 use crate::coeur::protocole::{Constat, Jetons, Usage, UsageModele};
 use crate::coeur::texte::en_ligne;
 use crate::conduite::assemblage::{self, Assemblage, Jouees};
+use crate::conduite::decoupage::chemins_de;
 use crate::conduite::heures::rejouer_a_l_heure;
 use crate::conduite::tentative::{Echec, IMPOSSIBLE, Juge, Pris, consigne_de, declare_rouge, tenter};
 
@@ -233,6 +234,19 @@ pub(crate) fn poses_posables(depot: &Path, base: &str, poses: &[Posee]) -> Resul
         return Err(refus(chemin, vu));
     }
     Ok(())
+}
+
+/// Le refus 6024 d'une entrée de `fichiers` qui nomme un dossier de la base `base` sans son `/` final, que les
+/// `fichiers` de la même tâche ne nomment pas aussi avec : `src` ne couvre aucun fichier de `src/`, et chaque
+/// tentative de la tâche rougirait. Les chemins de la base se lisent par [`chemins_de`], depuis la racine du dépôt ;
+/// un nom que la base n'a pas est neuf, et reste permis. Avant tout bac, à côté de [`poses_posables`] ; git ne se
+/// lance que si une entrée est écrite sans `/` final.
+pub(crate) fn dossiers_ecrits_en_entier(depot: &Path, base: &str, plan: &Plan) -> Result<(), Refus> {
+    let mut entrees = plan.taches.iter().flat_map(|tache| tache.fichiers.iter().flatten());
+    if entrees.all(|entree| entree.ends_with('/')) {
+        return Ok(());
+    }
+    dossiers_sans_barre(plan, &chemins_de(depot, base)?)
 }
 
 /// Pose `octets` au chemin `fichier` du bac, tels quels : d'abord dans le fichier temporaire `temporaire`, hors du

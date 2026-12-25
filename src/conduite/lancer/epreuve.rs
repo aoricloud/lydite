@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use super::main_qui_change_avant_la_preuve;
 use super::{Constatation, Posee, constater_le_rouge, dans_ses_fichiers, efforts_permis, en_clair, main_qui_change};
-use super::{poser_un_fichier, poses_posables, textes_exacts};
+use super::{dossiers_ecrits_en_entier, poser_un_fichier, poses_posables, textes_exacts};
 use crate::branchements::bac::{poser, retirer_de_force};
 use crate::branchements::git::{faire, geste, lecons_du_commit};
 use crate::branchements::srt::{FinDuRejeu, Jeu, rejouer, rejouer_et_finir};
@@ -56,6 +56,7 @@ impl<'a> Epreuve<'a> {
     pub(crate) fn jouer(&self, dire: &mut dyn FnMut(&str)) -> Result<bool, Refus> {
         // Les refus de `launch --plan` avant sa première main, dans son ordre, puis celui de la référence.
         poses_posables(self.depot, self.base, self.poses)?;
+        dossiers_ecrits_en_entier(self.depot, self.base, self.plan)?;
         efforts_permis(self.profil, self.plan)?;
         lecons_du_commit(self.depot, self.base)?;
         let reference = self.lire_la_reference()?;
