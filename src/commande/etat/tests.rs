@@ -2131,16 +2131,25 @@ fn etat_en_sonde_le_dossier_et_l_aide_d_essai_ne_le_sonde_pas() {
 fn un_lancement_sorti_en_echec_ne_rend_jamais_0_pour_status_ni_pour_wait() {
     for code in [0u8, 1, 2] {
         let attendu = if code == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+        // Rien n'est rouge à l'écran : sur un code autre que 0, la ligne de stderr dit pourquoi le code est 1.
+        let pourquoi = if code == 0 {
+            String::new()
+        } else {
+            format!(
+                "nothing above is red, but the launch of the last wave ended with code {code}: what stopped it is on \
+                 its own output\n"
+            )
+        };
         let dossier = dossier_d_attente(&format!("status-sorti-{code}"));
         ecrire_au_fil(&dossier, &vague_d_une_main(PRISE), true);
         noter_le_lancement(&dossier, V1);
         noter_la_fin(&dossier, V1, code);
         let (sortie, erreur, rendu) = status_de(&dossier);
-        assert_eq!((erreur.as_str(), rendu), ("", attendu), "status, sorti sur {code} : {sortie}");
+        assert_eq!((erreur.as_str(), rendu), (pourquoi.as_str(), attendu), "status, sorti sur {code} : {sortie}");
         let _ = fs::remove_dir_all(&dossier);
         // `wait` : la vague est scellée, son lancement sort pendant l'attente.
         let (sortie, erreur, rendu) = attendu_sorti_sur(&format!("wait-sorti-{code}"), true, code);
-        assert_eq!((erreur.as_str(), rendu), ("", Ok(attendu)), "wait, sorti sur {code} : {sortie}");
+        assert_eq!((erreur.as_str(), rendu), (pourquoi.as_str(), Ok(attendu)), "wait, sorti sur {code} : {sortie}");
     }
 }
 

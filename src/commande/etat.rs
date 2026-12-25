@@ -225,7 +225,10 @@ const LIGNE_INTERROMPUE: &str =
 ///
 /// Une dernière vague du fil qui a son `vague.fin` sur un code autre que 0 ne rend jamais 0, pour `status` comme pour
 /// `wait` : le lancement est sorti en échec, même si cette vague, elle, semble menée à bout. Sans `vague.fin` (un fil
-/// d'avant), la règle d'avant reste.
+/// d'avant), la règle d'avant reste. Quand aucun lancement ne tient le dossier et que tout ce qui se montre est mené à
+/// bout, une ligne va alors sur stderr (« nothing above is red, but the launch of the last wave ended with code <n>:
+/// what stopped it is on its own output »), en texte comme sous `--json`, et le code reste 1 : sans elle, une vague
+/// verte à l'écran et un code 1 ne disent pas pourquoi. Une vague rouge à l'écran n'ajoute rien.
 ///
 /// Deux limites, sans code : un lancement refusé avant d'ouvrir sa vague ne laisse rien au fil, et `status` ne le voit
 /// que tant qu'il tient le dossier ; `wait` peut suivre le lancement d'après s'il prend le dossier entre deux sondes.
@@ -301,8 +304,17 @@ fn rendre_avec(
     }
     // Un lancement sorti en échec n'est pas vert, même si sa dernière vague semble menée à bout ; et un lancement qui
     // tient le dossier n'a pas fini.
-    let echec = sortie_de_la_derniere.is_some_and(|code| code != 0);
-    let vert = !tenu && !echec && toutes_menees_a_bout(&montrees, &vagues);
+    let echec = sortie_de_la_derniere.filter(|&code| code != 0);
+    let menees = toutes_menees_a_bout(&montrees, &vagues);
+    // Rien n'est rouge à l'écran, et le code est pourtant 1 : la ligne dit pourquoi.
+    if let (false, true, Some(code)) = (tenu, menees, echec) {
+        let _ = writeln!(
+            erreur,
+            "nothing above is red, but the launch of the last wave ended with code {code}: what stopped it is on its \
+             own output"
+        );
+    }
+    let vert = !tenu && echec.is_none() && menees;
     Ok(if vert { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
