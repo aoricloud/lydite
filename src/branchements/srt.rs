@@ -11,7 +11,7 @@ use crate::branchements::bac::temporaire_de;
 use crate::branchements::claude::temporaire;
 use crate::branchements::natif::{self, Manque};
 use crate::branchements::processus::{
-    attendre, coquille, echeance, retire_de_la_preuve, sans_session, tuer_et_attendre,
+    attendre, coquille, echeance, retire_de_la_preuve, sans_session, tuer_et_attendre, tuer_les_restes,
 };
 use crate::coeur::erreur::{Code, Refus, entete_et_queue, nommee, queue};
 use crate::coeur::fil::lot;
@@ -403,6 +403,14 @@ fn sous_le_mur(profil: &Profil, bac: &Path) -> Result<Option<Srt>, String> {
 /// preuve ; le code de srt est celui de la preuve. Err si
 /// elle n'a pas pu partir (journal ou réglages impossibles à écrire, programme qui ne part pas), sinon son issue. Au
 /// délai, son arbre entier meurt.
+///
+/// Sans srt (sous un mur demandé), une fois la preuve finie, ou tuée à son délai, tout ce qu'elle a laissé en marche
+/// dans son bac (un serveur lancé en arrière-plan, qui garderait son port et répondrait à la preuve d'après, jouée sur
+/// un autre code) est tué ([`tuer_les_restes`], sous Linux). Si cela ne meurt pas, le rejeu est impossible : l'issue
+/// est une erreur qui le dit, jamais un vert. Sous srt et sous le mur natif, l'espace de processus meurt avec la
+/// preuve.
+// raccourci : sous Windows, un serveur laissé en marche par la preuve survit (`tuer_les_restes` n'y fait rien) ; monter
+// vers un Job Object avec le nœud
 fn executer(
     commande: &str,
     bac: &Path,
@@ -449,6 +457,13 @@ fn executer(
     {
         let secondes = delai.as_secs_f32();
         return Ok(Err(format!("vérification « {commande} » : temps dépassé ({secondes} s) ; mise à mort : {e}")));
+    }
+    // Sans srt, ce que la preuve a laissé en marche (un serveur lancé en arrière-plan) garde son port et parlerait à la
+    // preuve d'après : il meurt avec elle. Sous srt, l'espace de processus meurt avec la preuve.
+    if srt.is_none()
+        && let Err(e) = tuer_les_restes(bac)
+    {
+        return Ok(Err(format!("vérification « {commande} » : ce qu'elle a laissé en marche ne meurt pas : {e}")));
     }
     Ok(Ok(statut))
 }

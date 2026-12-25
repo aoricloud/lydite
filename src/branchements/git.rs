@@ -40,7 +40,10 @@ pub(crate) fn lieux() -> MutexGuard<'static, Vec<(PathBuf, PathBuf, PathBuf)>> {
 /// - `core.longpaths=true` : sous Windows, git refuse sans lui un chemin de plus de 260 caractères (« Filename too
 ///   long »), et un bac en porte vite, sous le `target` d'un projet par exemple, que `git worktree remove` efface avec
 ///   lui. Ailleurs, il ne change rien.
-const REGLAGES: [&str; 8] = [
+/// - `gc.auto=0` et `maintenance.auto=false` : une fusion de Kraken ne lance pas de `git gc` détaché, dont le dossier
+///   courant serait le worktree de la vague et que la mise à mort des restes de la preuve d'après tuerait en plein
+///   travail.
+const REGLAGES: [&str; 12] = [
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
@@ -49,6 +52,10 @@ const REGLAGES: [&str; 8] = [
     "commit.gpgsign=false",
     "-c",
     "core.longpaths=true",
+    "-c",
+    "gc.auto=0",
+    "-c",
+    "maintenance.auto=false",
 ];
 
 /// L'identité des commits et des fusions de Kraken, posée sur l'enfant git de chaque geste et sur le processus de
