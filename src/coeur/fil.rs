@@ -123,8 +123,10 @@
 //! - `main.fin {vague, main, tentative, couleur, foi, texte, verif}` : la tentative finit `vert` ou `rouge`. Vert et
 //!   `constate`, la vérification que Kraken a jouée a réussi ; vert et `declare`, sans vérification, la main a fini sur
 //!   `PREUVE: vert` ; rouge, Kraken l'a vu, et écrit `constate` ; rouge et `declare`, la main a fini sur
-//!   `IMPOSSIBLE: <raison>`, et `texte` est sa raison. `texte` est la sortie de la main (vert) ou l'erreur
-//!   (rouge). `verif` dit si la vérification a tourné :
+//!   `IMPOSSIBLE: <raison>`, et `texte` est sa raison ; la même fin, rouge et `declare`, note la main dont Lydite a
+//!   rejoué la preuve sur son travail, verte malgré cette ligne : son travail n'est pas pris, aucun `main.verdict` ne
+//!   suit, la tâche repart et sa tentative suivante reçoit la contradiction en contexte. `texte` est la sortie de la
+//!   main (vert) ou l'erreur (rouge). `verif` dit si la vérification a tourné :
 //!   - `null` : elle n'a pas tourné, faute de commande, après une main rouge, après une main qui n'a rien changé que
 //!     git voie (la mise en forme du plan n'a pas tourné non plus), ou parce qu'elle n'a pas pu partir (journal
 //!     impossible à créer, coquille qui ne part pas). Dans ce dernier cas, la fin est rouge, et son texte le dit ;
@@ -137,8 +139,12 @@
 //! - `main.verdict {vague, main, verdict, foi}` : la main est `prise`, `classee` ou `impossible`. Prise `constate`, sa
 //!   vérification a réussi ; prise `declare`, elle ne tient qu'à la ligne `PREUVE: vert` de la main ; classée, Kraken
 //!   l'a vu, et écrit `constate`. Impossible, la main de la tâche a fini sur `IMPOSSIBLE: <raison>` : le verdict est
-//!   toujours `declare`, rien n'a été rejoué ni relancé, et sa dernière fin est rouge et `declare`, son texte la
-//!   raison. Le texte de sa dernière fin est sa sortie si elle est prise, son erreur si elle est classée.
+//!   toujours `declare`, et sa dernière fin est rouge et `declare`, son texte la raison. Rien n'a été relancé après
+//!   cette fin, et rien n'a été rejoué sauf dans un seul cas : à la première tentative, d'un travail que git voit,
+//!   sous une preuve et sous une raison qui ne commence pas par `not proved:`, la mise en forme et la preuve se
+//!   jouent, et la main n'est classée impossible que si la preuve est rouge (`verif` en porte la fin) ; verte, elle
+//!   contredit la main, qui repart une fois (voir `main.fin`), et si elle écrit la ligne de nouveau, elle est crue
+//!   sur parole. Le texte de sa dernière fin est sa sortie si elle est prise, son erreur si elle est classée.
 //! - `vague.assemblage {vague, branche, base, preuve}` : la vague a un plan, et ses tâches s'assemblent dans la branche
 //!   `branche` (`lydite/vague-<vague>`). `base` est le sha complet du commit d'où elle part et où `preuve`, la commande
 //!   de la vague, a passé avant toute main. Une fois par vague, juste après `vague.ouverte` ; des copies n'en écrivent
