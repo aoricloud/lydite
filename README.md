@@ -123,7 +123,12 @@ Each refusal has a number, says what it saw, and says what to do.
   green on Linux and Windows. On Lydite itself, a pull request is merged by hand.)
 - **It never shows a hand's word as proof.** A hand ends its report with a `PREUVE:` line, its own word on its proof. Lydite
   replays your proof itself; without `--verify`, that word is all there is, and the work stays declared. A fact a hand
-  only declared is shown as declared, never as observed.
+  only declared is shown as declared, never as observed. When there is a proof to replay, a hand that changed nothing
+  that git sees is red, whatever that proof would say (the hand that corrects a review or a red CI is turned down just
+  after: 7017, 8011); up to 0.5.2, a launch with `--verify` and no plan called it proved if the proof was green. Some
+  files still pass for a change: one that the plan places, and one that the proof writes and git does not ignore, when
+  Lydite has not checked first that this proof leaves nothing there: in a launch with no plan, for a task's own proof,
+  or for a task that starts from the work of another. Up to 0.5.2, Lydite never checks it.
 - **It starts nothing if your proof is already red** on the base commit (6022), when there is a plan, written or split: a
   red proof proves nothing afterwards. Nor if this proof changes or leaves there a file that git sees, or anything in a
   `.claude/` folder, even an ignored one *(not in 0.5.2)*: it would pass for the work of a hand, or get its task
@@ -732,6 +737,15 @@ To turn it on, write `mur = natif` in the profile, then accept it again (`lydite
 Its limits: it covers the wall check and the replay of your proof only. The commands of a Claude Code hand still run under Claude Code's own sandbox, which needs bubblewrap and socat according to Claude Code's sandboxing page, as with `mur = exige`: neither the 6028 check nor `lydite doctor` tries it, and a hand that Claude Code reports outside it is stopped before its task. Its network filter decides by name: a domain in `reseau` is allowed on all its ports, even when it resolves to this machine's own public address, and an IPv4 address written in `reseau` is joined as written, private ones included. Its log, `reseau.journal` in the state folder, has no dates and no size bound. srt stays the default.
 
 ### Plans
+
+The task key `fichiers : <path> …`, optional in a plan you write, lists the paths a task may change, separated by spaces;
+a folder ends in `/` (`src/`). *(not in 0.5.2)* Two more kinds of plan are refused before any task starts:
+
+- one where a task names a folder of the base only without its `/`, which covers nothing of what it holds (6024);
+- with `--pr`, one that names what Lydite does not publish (8005): a task lists a path under `.github/` in its
+  `fichiers`, or what the pull request quotes from the plan (its objective, its proof, the `forme` command, the id of
+  each task and, in a plan you wrote, its first line) has a line of your `garde` file, or the path of your home folder,
+  of Lydite's folder or of the target folder (`--repo`, or the current one).
 
 The optional task key `preuve : <command>` gives a task its own proof, which Lydite plays in its sandbox in place of the
 wave's; a plan split by a hand never carries it. After each merge, Lydite replays the wave's proof, then *(not in 0.5.2)*
