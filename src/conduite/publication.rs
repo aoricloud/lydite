@@ -237,7 +237,11 @@ fn fichiers_epingles(plan: &Plan) -> Vec<&str> {
 /// par une main, et le corps, qui est la voix de Kraken, ne les reprend pas : une tâche assemblée s'y nomme par son
 /// id seul.
 ///
-/// Une PR d'issue (`issue`) porte en plus, en dernier, `Closes #<n>` : sa fusion ferme l'issue. Sans issue, rien ne
+/// Si la vague a un verdict de relecture, le paragraphe de la portée de la relecture suit celui de la relecture
+/// ([`portee_de_la_relecture`]).
+///
+/// Une PR d'issue (`issue`) porte en plus, en dernier, `Closes #<n>` si chaque tâche du plan est assemblée : sa fusion
+/// ferme l'issue ; sinon `Part of #<n>`, au même endroit, et la fusion la laisse ouverte. Sans issue, rien ne
 /// change. Hors les chemins des réglages, écrits en code (voir ci-dessus), le corps ne reprend jamais un texte écrit
 /// par une main.
 pub(crate) fn corps(
@@ -297,11 +301,41 @@ pub(crate) fn corps(
         }
         lignes.join("\n")
     };
+    let portee = portee_de_la_relecture(plan, vague, issue.is_some());
     let paragraphes =
-        [recu, plan.objectif.clone(), preuve, assemblees.join("\n"), dehors.join("\n"), a_justifier, relue];
+        [recu, plan.objectif.clone(), preuve, assemblees.join("\n"), dehors.join("\n"), a_justifier, relue, portee];
     let mut corps: Vec<String> = paragraphes.into_iter().filter(|paragraphe| !paragraphe.is_empty()).collect();
-    corps.extend(issue.map(|numero| format!("Closes #{numero}")));
+    // Elle ne ferme l'issue que si chaque tâche du plan est assemblée : sinon la fusion la laisserait fermée sur du
+    // travail qui manque.
+    let lien = if dehors.is_empty() { "Closes" } else { "Part of" };
+    corps.extend(issue.map(|numero| format!("{lien} #{numero}")));
     corps.join("\n\n") + "\n"
+}
+
+/// Le paragraphe du corps de la PR qui dit ce que la relecture a reçu, vide si la vague n'a pas de verdict de relecture
+/// (`Vague::jugement`) : `Review scope: the changes in the files of <n> of <m> merged tasks.`, où `<n>` est le nombre
+/// des tâches critiques assemblées et `<m>` celui de toutes les tâches assemblées ; ou `Review scope: every change of
+/// the merged tasks.` si l'une des critiques n'a pas de `fichiers` : rien ne borne alors le diff que le relecteur a
+/// reçu. Pour une PR d'issue (`issue`), une ligne de plus dit que le relecteur n'a pas reçu le texte de l'issue.
+/// Des nombres et des mots de Lydite : aucun texte d'une main ni du relecteur.
+fn portee_de_la_relecture(plan: &Plan, vague: &Vague, issue: bool) -> String {
+    if vague.jugement.is_none() {
+        return String::new();
+    }
+    let assemblee =
+        |k: usize| matches!(vague.mains.get(&k).and_then(|main| main.issue.as_ref()), Some(fil::Issue::Assemblee));
+    let assemblees: Vec<&Tache> =
+        (1..).zip(&plan.taches).filter(|(k, _)| assemblee(*k)).map(|(_, tache)| tache).collect();
+    let critiques: Vec<&&Tache> = assemblees.iter().filter(|tache| tache.critique).collect();
+    let mut lignes = vec![if critiques.iter().any(|tache| tache.fichiers.is_none()) {
+        "Review scope: every change of the merged tasks.".to_string()
+    } else {
+        format!("Review scope: the changes in the files of {} of {} merged tasks.", critiques.len(), assemblees.len())
+    }];
+    if issue {
+        lignes.push(SANS_ISSUE.to_string());
+    }
+    lignes.join("\n")
 }
 
 /// La première ligne de l'objectif d'une tâche, que le corps de la PR reprend d'une tâche assemblée d'un plan non
@@ -435,6 +469,15 @@ fn ligne_de_relecture(vagues: &[Vague], id: &str) -> Option<String> {
     Some(format!("Review: {}{corrigees}.{seconde}", dit(premiere)))
 }
 
+/// La ligne du reçu d'une PR dont une main est partie sous un mur seulement demandé (sans son `- `).
+const MUR_DEMANDE: &str = "Wall: only requested by the profile, not required: the proof ran outside it";
+
+/// Ce que dit la ligne du reçu des mains qui ont repris leur `IMPOSSIBLE`, après les ids de leurs tâches.
+const REPRISE: &str = "(the hand first said that its task was impossible, then finished without that word)";
+
+/// Le paragraphe de la PR d'une issue, sous la portée de la relecture : le relecteur n'a pas reçu le texte de l'issue.
+const SANS_ISSUE: &str = "The review did not receive the text of the issue: check the merged tasks against it.";
+
 /// Le nombre de lignes du bloc `non rejoue` que le corps de la PR montre, et leur longueur, en caractères.
 const NON_REJOUE_LIGNES: usize = 10;
 const NON_REJOUE_CARACTERES: usize = 200;
@@ -496,7 +539,8 @@ fn derniere_tete(evenements: &[Evenement], id: &str) -> Option<String> {
 /// et, s'il la laisse partir, la ligne du corps de la PR qui nomme le commit relu et rejoué.
 ///
 /// - Sans relecture (aucune tâche critique assemblée), la tête part comme elle est : « Replayed on commit <tête>, not
-///   reviewed: no critical task was assembled. »
+///   reviewed: no critical task was assembled. » « Replayed » se cherche aussi dans les vagues que la relance d'une CI
+///   rouge a ouvertes (`relance_de`), pour que le corps refait sur sa tête la nomme.
 /// - Relue sans remarque bloquante, seule part la tête que le verdict (`vague.verdict`) dit relue : « Reviewed and
 ///   replayed on commit <sha>. »
 /// - Relue avec des bloquantes, seule part la tête de la correction qui vise cette relecture (le dernier
@@ -513,7 +557,11 @@ fn derniere_tete(evenements: &[Evenement], id: &str) -> Option<String> {
 fn controler_la_tete(vagues: &[Vague], evenements: &[Evenement], id: &str, tete: &str) -> Result<String, Refus> {
     let refus = |preuve: String| Refus::new(Code::RelectureManquee, preuve, SANS_TETE_JUGEE);
     let Some(relecture) = relecture_de(vagues, id) else {
-        let rejoue = rejoue(rejouee_sur(evenements, &[id], tete));
+        // La relance d'une CI rouge rejoue la preuve sur la tête qu'elle pousse : « replayed » se cherche aussi dans
+        // les vagues qu'elle a ouvertes.
+        let relances = vagues.iter().filter(|vague| vague.relance_de.as_deref() == Some(id));
+        let ids: Vec<&str> = std::iter::once(id).chain(relances.map(|vague| vague.id.as_str())).collect();
+        let rejoue = rejoue(rejouee_sur(evenements, &ids, tete));
         return Ok(format!("{} on commit {tete}, not reviewed: no critical task was assembled.", capitaliser(rejoue)));
     };
     // Le verdict est celui du relecteur qui a rendu la dernière relecture de la vague.
@@ -779,22 +827,12 @@ impl Proposition<'_> {
             return Err(Arret::Net("the wave has no assembly, and nothing is pushed".into()));
         };
         a_pousser(&self.base, tete).map_err(Arret::Refus)?;
-        let (vague, relecture, mut recu, rouges) = self.rejouee(plan, menee, tete)?;
-        let reglages = self.reglages_changes(plan, tete).map_err(Arret::Net)?;
         let mut caracteres = plan.objectif.char_indices();
         let titre = match (caracteres.nth(255), caracteres.next()) {
             (Some((coupe, _)), Some(_)) => format!("{}…", &plan.objectif[..coupe]),
             _ => plan.objectif.clone(),
         };
-        let points = self.points_a_justifier(tete).map_err(Arret::Net)?;
-        // Le sceau du fil, noté juste avant le corps : le reçu le reprend.
-        let sceau = suite
-            .fil
-            .sceller(&menee.id)
-            .map_err(|e| Arret::Net(format!("the seal of the thread cannot be written: {e}")))?;
-        recu.sceau = Some(sceau);
-        recu.selon_le_plan(plan, &rouges);
-        let corps = corps(plan, &vague, relecture.as_deref(), self.issue, &recu, &reglages, &points);
+        let (corps, rouges) = self.corps_a_la_tete(suite, plan, menee, tete)?;
         let chemins = self.chemins_du_poste(personnel);
         self.forge.publiable(&self.base, tete, branche, &titre, &corps, &chemins).map_err(Arret::Refus)?;
         let poussee = Evenement::Poussee { vague: menee.id.clone(), branche: branche.clone(), sha: tete.clone() };
@@ -807,7 +845,32 @@ impl Proposition<'_> {
         self.noter_la_pr(&suite.fil, &menee.id, &publication, tete)?;
         eprintln!("PR {} · {}", publication.pr.numero, publication.pr.url);
         let Some(rouge) = self.lire_la_ci(suite, &menee.id, &publication, tete, None)? else { return Ok(()) };
-        self.relancer(suite, plan, &menee.issues, lancer, &publication, &rouge)
+        self.relancer(suite, plan, menee, lancer, &publication, &rouge)
+    }
+
+    /// Le corps de la PR de la vague `menee` à la tête `tete`, [`corps`] de ce que le fil dit d'elle, avec les rouges
+    /// de la vague qui tiennent à `tete` ([`rouges_tenus`]) : les réglages que le diff de la base à `tete` change, les
+    /// points à justifier, et, noté juste avant, le sceau du fil, que le reçu reprend. `publier` l'écrit à l'ouverture
+    /// de la PR, et la relance d'une CI rouge le refait sur sa nouvelle tête : c'est la même fonction.
+    fn corps_a_la_tete(
+        &self,
+        suite: &Suite,
+        plan: &Plan,
+        menee: &Menee,
+        tete: &str,
+    ) -> Result<(String, RougesTenus), Arret> {
+        let (vague, relecture, mut recu, rouges) = self.rejouee(plan, menee, tete)?;
+        let reglages = self.reglages_changes(plan, tete).map_err(Arret::Net)?;
+        let points = self.points_a_justifier(tete).map_err(Arret::Net)?;
+        // Le sceau du fil, noté juste avant le corps : le reçu le reprend.
+        let sceau = suite
+            .fil
+            .sceller(&menee.id)
+            .map_err(|e| Arret::Net(format!("the seal of the thread cannot be written: {e}")))?;
+        recu.sceau = Some(sceau);
+        recu.selon_le_plan(plan, &rouges);
+        let corps = corps(plan, &vague, relecture.as_deref(), self.issue, &recu, &reglages, &points);
+        Ok((corps, rouges))
     }
 
     /// Note `forge.pr` sous `vague` : la PR de `publication` porte `sha` dans sa branche.
@@ -866,12 +929,14 @@ impl Proposition<'_> {
     /// - la règle de publication sur toute la PR, jusqu'à la nouvelle tête (8005) ; `forge.poussee` ; le push de la
     ///   nouvelle tête dans la branche de la PR, en avance rapide et sans force (8006) ; la branche locale de la vague
     ///   avance de l'ancienne tête à la nouvelle ; `forge.pr`, la même PR, puis la CI relue et notée (`forge.ci`) ;
+    /// - une fois la CI relue, quelle que soit son issue sauf un arrêt net et un 8010, le corps de la PR se refait sur
+    ///   la nouvelle tête (`refaire_le_corps`) ;
     /// - rouge encore, 8011. Une seule relance.
     fn relancer(
         &self,
         suite: &mut Suite,
         plan: &Plan,
-        issues: &Issues,
+        menee: &Menee,
         lancer: &dyn Fn(&Plan, &str) -> Result<Menee, Refus>,
         publication: &Publication,
         rouge: &Rouge,
@@ -887,7 +952,7 @@ impl Proposition<'_> {
         }
         self.forge.base_a_bouge(&self.branche, tete).map_err(Arret::Refus)?;
         eprintln!("CI red: one retry, the wave restarts from {tete}");
-        let mut relance = plan_de_relance(plan, issues, numero, &rouge.contexte());
+        let mut relance = plan_de_relance(plan, &menee.issues, numero, &rouge.contexte());
         // Le test d'un rouge qui tient à la tête poussée ne bouge pas : la tâche `ci` en porte l'épingle.
         for tache in &mut relance.taches {
             avec_les_rouges(plan, &mut tache.empreintes, &publication.rouges);
@@ -907,8 +972,9 @@ impl Proposition<'_> {
         let Some(nouvelle) = nouvelle else {
             return Err(refus(format!("the retry wave {id} changed nothing in the pushed head {tete}")));
         };
-        // raccourci : la relance pousse une tête que personne n'a relue, et le corps de la PR garde sa ligne de commit
-        // relu et rejoué d'origine ; monter avec le contrôle de fusion de la CI
+        // raccourci : la relance pousse une tête que personne n'a relue ; son corps se refait après la CI relue (voir
+        // plus bas), non avant, qui relancerait les contrôles que ce push vient de lancer ; monter avec le contrôle de
+        // fusion de la CI
         self.forge
             .publiable(&self.base, &nouvelle, branche, &publication.titre, &publication.corps, &publication.chemins)
             .map_err(Arret::Refus)?;
@@ -922,9 +988,44 @@ impl Proposition<'_> {
         }
         self.noter_la_pr(&suite.fil, &id, publication, &nouvelle)?;
         eprintln!("PR {numero} · {}: {branche} advances to {nouvelle}", publication.pr.url);
-        let Some(encore) = self.lire_la_ci(suite, &id, publication, &nouvelle, Some(tete))? else { return Ok(()) };
+        let lue = self.lire_la_ci(suite, &id, publication, &nouvelle, Some(tete));
+        // Le corps se refait une fois la CI relue, quelle que soit son issue, sauf un arrêt net ou un 8010, où la PR
+        // n'est plus celle de Lydite. Pas juste après le push : changer la description annulerait, chez qui relance
+        // les contrôles à chaque changement, ceux que ce push vient de lancer.
+        let a_refaire = match &lue {
+            Err(Arret::Net(_)) => false,
+            Err(Arret::Refus(refus)) => refus.code != Code::PrChangee,
+            Ok(_) => true,
+        };
+        if a_refaire {
+            self.refaire_le_corps(suite, plan, menee, publication, &nouvelle);
+        }
+        let Some(encore) = lue? else { return Ok(()) };
         let echecs = encore.echecs.lines().collect::<Vec<_>>().join(" ; ");
         Err(refus(format!("the CI of PR {numero} is still red on the head of the retry {nouvelle}: {echecs}")))
+    }
+
+    /// Refait le corps de la PR de `publication` sur la tête `nouvelle` que la relance a poussée : le corps entier,
+    /// sceau compris, par la même fonction que `publier` ([`Proposition::corps_a_la_tete`]), jugé par
+    /// [`Forge::publiable`] comme tout ce que Lydite publie. Puis [`Forge::remplacer_le_corps`] le pose, si la PR porte
+    /// encore le corps que Lydite y a mis : ce qu'une personne y a écrit ne se perd pas. Ce qui échoue ou ne se
+    /// remplace pas se dit sur stderr et n'arrête rien.
+    fn refaire_le_corps(&self, suite: &Suite, plan: &Plan, menee: &Menee, publication: &Publication, nouvelle: &str) {
+        let numero = publication.pr.numero;
+        let dit = |pourquoi: String| eprintln!("the body of PR {numero} is not remade on {nouvelle}: {pourquoi}");
+        let corps = match self.corps_a_la_tete(suite, plan, menee, nouvelle) {
+            Ok((corps, _)) => corps,
+            Err(Arret::Refus(refus)) => return dit(refus.to_string()),
+            Err(Arret::Net(pourquoi)) => return dit(pourquoi),
+        };
+        let (titre, chemins) = (&publication.titre, &publication.chemins);
+        if let Err(refus) = self.forge.publiable(&self.base, nouvelle, publication.branche, titre, &corps, chemins) {
+            return dit(refus.to_string());
+        }
+        match self.forge.remplacer_le_corps(numero, nouvelle, &publication.corps, &corps) {
+            Ok(()) => eprintln!("the body of PR {numero} is remade on {nouvelle}"),
+            Err(vu) => dit(vu),
+        }
     }
 
     /// La vague `menee` telle que le fil la rejoue, avec la ligne de sa relecture s'il y en a une
@@ -1116,6 +1217,13 @@ pub(crate) struct Recu {
     /// L'effort déclaré (`main.lancement`) des tentatives de chaque rôle de ces vagues (`main.consigne`), sans doublon,
     /// dans l'ordre où le fil les note ; `EFFORT_PAR_DEFAUT` pour une tentative qui n'en déclare aucun.
     efforts: Vec<(Role, Vec<String>)>,
+    /// Une main de ces vagues est partie sous `mur = demande` (le `mur` de son `main.lancement`) : le profil ne
+    /// faisait que demander le mur, et la preuve a tourné hors de lui.
+    mur_demande: bool,
+    /// Les ids des tâches de mains prises dont une tentative a fini rouge et `declare` (`IMPOSSIBLE: …`) avant qu'une
+    /// autre ne finisse sans le redire, sans doublon, dans l'ordre des vagues. Les mots d'une main n'y sont pas : que
+    /// des ids.
+    reprises: Vec<String>,
     /// Les fichiers distincts que portent les `main.empreintes` des mains assemblées de ces vagues, dans l'ordre où le
     /// fil les note. Une main dont la dernière issue n'est pas l'assemblage (refusée après sa note, par un conflit ou
     /// une preuve rouge) n'y compte pas : son fichier n'est pas dans la branche.
@@ -1163,6 +1271,14 @@ pub(crate) fn recu_de(vagues: &[Vague], notes: &[Note], id: &str) -> Recu {
         recu.impossibles +=
             mains.clone().filter(|main| matches!(main.verdict, Some((fil::Verdict::Impossible, _)))).count();
         recu.refusees += mains.clone().filter(|main| matches!(main.issue, Some(fil::Issue::Refusee { .. }))).count();
+        recu.mur_demande |= mains.clone().any(sous_mur_demande);
+        for main in mains.clone().filter(|main| reprise(main)) {
+            if let Some((tache, _)) = &main.tache
+                && !recu.reprises.contains(tache)
+            {
+                recu.reprises.push(tache.clone());
+            }
+        }
         // Hors d'une vague à `vague.rapport`, `IMPOSSIBLE: not proved: …` n'a pas de sens à part : rien ne se compte.
         if vague.rapport.is_some() {
             recu.non_prouvees += mains.filter(|main| non_prouvee(main)).count();
@@ -1221,6 +1337,18 @@ pub(crate) fn recu_de(vagues: &[Vague], notes: &[Note], id: &str) -> Recu {
     }
     recu.duree = debut.zip(fin).map(|(debut, fin)| fin.saturating_sub(debut));
     recu
+}
+
+/// Une tentative de la main est partie sous `mur = demande` : le `mur` de son `main.lancement`.
+fn sous_mur_demande(main: &fil::Main) -> bool {
+    main.tentatives.values().any(|tentative| tentative.mur == Some(fil::Mur::Demande))
+}
+
+/// La main est prise, et l'une de ses tentatives a fini rouge et `declare` : elle s'est dite impossible
+/// (`IMPOSSIBLE: …`), puis a fini sans le redire. Ce que sa raison disait n'est pas lu.
+fn reprise(main: &fil::Main) -> bool {
+    let prise = matches!(main.verdict, Some((fil::Verdict::Prise, _)));
+    prise && main.tentatives.values().any(|tentative| tentative.couleur == Some((Couleur::Rouge, Foi::Declare)))
 }
 
 /// Ce que la main d'une vague à `vague.rapport` écrit pour dire qu'aucun test ne montre le défaut du rapport, après
@@ -1364,7 +1492,11 @@ impl Recu {
     }
 
     /// Les lignes du bloc « Receipt » du corps d'une PR, à la suite de son titre : le coût et les mains, jamais la
-    /// durée ; puis `- Effort: <efforts>` ; puis, si des réglages de mesure sont posés, `- Measurement: <réglages>.` ;
+    /// durée ; puis `- Effort: <efforts>` ; puis, si une main de ces vagues est partie sous `mur = demande`, `- Wall:
+    /// only requested by the profile, not required: the proof ran outside it` (rien pour un mur exigé, srt ou natif) ;
+    /// puis, si des mains prises ont une fin de tentative rouge et `declare`, `- Took back `IMPOSSIBLE`: <ids de
+    /// leurs tâches>` et ce que cela dit (sans leur raison : ce sont les mots d'une main) ; puis, si des réglages de
+    /// mesure sont posés, `- Measurement: <réglages>.` ;
     /// puis, si le plan épingle `epingles` fichiers (au moins un), `- Files verified by SHA-256: <n> of <epingles>` ;
     /// puis, si le plan a des tâches à `red`, `- Red first: <n> of <m> tasks (the proof failed on the base plus only
     /// their test files)` ; puis, si le plan a `report` et que `<n>` n'est pas nul, `- Not proved (declared): <n> of
@@ -1376,6 +1508,10 @@ impl Recu {
             format!("- {}", self.mains_de_pr()),
             format!("- {}", self.ligne_d_effort()),
         ];
+        lignes.extend(self.mur_demande.then(|| format!("- {MUR_DEMANDE}")));
+        // Les ids seuls, que Lydite a écrits : la raison de la main, ses mots, ne paraît pas.
+        let ids = self.reprises.join(", ");
+        lignes.extend((!ids.is_empty()).then(|| format!("- Took back `IMPOSSIBLE`: {ids} {REPRISE}")));
         lignes.extend(self.ligne_de_mesure().map(|ligne| format!("- {ligne}")));
         lignes.extend(self.ligne_des_empreintes(Some(epingles)).map(|ligne| format!("- {ligne}")));
         lignes.extend(self.rouge.map(|(n, m)| {

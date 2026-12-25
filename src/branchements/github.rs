@@ -709,7 +709,9 @@ impl Forge<'_> {
     /// l'entrée se cite sauf si une ligne de la garde y paraît, que le refus dit alors sans la citer. Les lieux se
     /// jugent donc avant les `fichiers`, et un refus de lieu nomme sa tâche par son rang, jamais par son id.
     /// `decoupe` : le plan est celui d'un découpeur, que la personne n'a pas écrit, et la correction dit ce qu'elle a
-    /// donné (`--split`). Rien n'est lancé, ni poussé : la correction le dit, et que sans `--pr` le plan peut partir.
+    /// donné (`--split`). Aucune tâche n'est lancée, ni rien poussé (après `--split`, le découpeur a tourné) : la
+    /// correction le dit, et que sans `--pr` le plan peut partir ; pour une entrée sous `.github/`, elle dit que Lydite
+    /// ne publie rien dessous, et que sans `--pr` elle peut partir.
     pub(crate) fn plan_publiable(
         &self,
         lieux: &[(String, String)],
@@ -731,7 +733,7 @@ impl Forge<'_> {
         };
         let fin = "or run it without --pr: the PR would publish it, and without --pr it can go.";
         if let Some(preuve) = garde.dans_les_lieux(lieux, chemins) {
-            let correction = format!("Nothing has started. {texte}, {fin}");
+            let correction = format!("No task has started. {texte}, {fin}");
             return Err(Refus::new(Code::PublicationRefusee, preuve, correction));
         }
         for tache in taches {
@@ -747,7 +749,10 @@ impl Forge<'_> {
                     format!("the `fichiers` of task {id} list {}, which is under `.github/`", nom_a_ecrire(&nom))
                 }
             };
-            let correction = format!("Nothing has started. {github}, {fin} Lydite publishes nothing under `.github/`.");
+            let correction = format!(
+                "No task has started. {github}, or run it without --pr: Lydite publishes nothing under `.github/`, and \
+                 without --pr it can go."
+            );
             return Err(Refus::new(Code::PublicationRefusee, preuve, correction));
         }
         Ok(())
@@ -823,6 +828,54 @@ impl Forge<'_> {
             (Ok(_), Err(relue)) => Err(refus(relue)),
             (Err(vu), Err(relue)) => Err(refus(format!("{vu}; the PR of the branch cannot be read back: {relue}"))),
         }
+    }
+
+    /// Remplace par `nouveau` le corps de la PR `numero`, que Lydite a écrit (`ancien`), si elle l'est encore : `gh pr
+    /// view <numero> --json state,headRefOid,body` doit dire une PR ouverte ou fusionnée, à `tete`, dont le corps est
+    /// `ancien` aux `\r` et aux blancs de la fin près. Alors `gh api --hostname <hôte> repos/<p>/<d>/pulls/<numero>
+    /// --method PATCH -F body=@- --silent` le remplace, `nouveau` sur son entrée, sous les réglages de `gh_seul`.
+    /// Pas `gh pr edit` : il lit d'abord les projets de la PR, que le jeton peut ne pas lire. Ce qui ne se remplace pas
+    /// est une erreur qui dit pourquoi, sans jamais citer le corps lu : une personne a pu l'écrire.
+    pub(crate) fn remplacer_le_corps(
+        &self,
+        numero: u64,
+        tete: &str,
+        ancien: &str,
+        nouveau: &str,
+    ) -> Result<(), String> {
+        let n = numero.to_string();
+        let json = self.faire(self.gh(&["pr", "view", &n, "--json", "state,headRefOid,body"]), None)?;
+        let Ok(Json::Objet(pr)) = json::document(&json) else {
+            return Err("gh does not return the PR as a JSON object".to_string());
+        };
+        let texte = |cle: &str| match pr.get(cle) {
+            Some(Json::Texte(texte)) => Some(texte.as_str()),
+            _ => None,
+        };
+        let (Some(etat), Some(oid), Some(corps)) = (texte("state"), texte("headRefOid"), texte("body")) else {
+            return Err("gh gives neither the state, the head nor the body of the PR".to_string());
+        };
+        if etat != "OPEN" && etat != "MERGED" {
+            return Err(format!("PR {numero} is {etat}"));
+        }
+        if oid != tete {
+            return Err(format!("PR {numero} carries {oid}, not {tete}"));
+        }
+        let net = |corps: &str| corps.replace('\r', "").trim_end().to_string();
+        if net(corps) != net(ancien) {
+            return Err(format!("the body of PR {numero} is no longer the one Lydite wrote"));
+        }
+        let fichier = self.dossier.join(format!("forge-{}.corps", lot()));
+        fs::create_dir_all(self.dossier)
+            .and_then(|()| fs::write(&fichier, nouveau))
+            .map_err(|e| format!("the new body cannot be written to {}: {e}", fichier.display()))?;
+        let (_, chemin) = self.distant.depot.split_once('/').unwrap_or_default();
+        let mut patch = self.gh_seul();
+        let route = format!("repos/{chemin}/pulls/{numero}");
+        patch.args(["api", "--hostname", &self.distant.hote, &route, "--method", "PATCH", "-F", "body=@-", "--silent"]);
+        let fait = self.faire(patch, Some(&fichier));
+        let _ = fs::remove_file(&fichier);
+        fait.map(drop)
     }
 
     /// La CI de la PR `numero` sur `tete`, tout de suite, puis toutes les `intervalle`, `delai` au plus (15 s et 30 min

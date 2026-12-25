@@ -223,7 +223,7 @@ fn liens_de_la_relance(lecons: &[Lecon]) -> Liens<'_> {
 /// le 8005 de ce que la PR reprendrait du plan ([`Proposition::plan_publiable`] : un chemin du poste ou une ligne de la
 /// garde dans ses textes, une entrée de `fichiers` sous `.github/`), puis, après le 6036 des fichiers posés, le 6024
 /// d'un dossier de la base écrit sans son `/` final ([`dossiers_ecrits_en_entier`]), que le rejeu d'un découpage a déjà
-/// jugé pour un plan découpé.
+/// jugé pour un plan découpé. Au 8005, aucune tâche n'est lancée (après `--split`, le découpeur a tourné).
 ///
 /// La vague du plan, partie de `base` avec ses liens de découpage, de relecture et de correction, dite comme toute
 /// vague (`dire`) ; puis la relecture du travail de ses tâches critiques (`relecture::relire`), dite sur stderr : une
@@ -247,7 +247,8 @@ pub(crate) fn mener_sur(
 ) -> Result<ExitCode, Refus> {
     // Avec `--pr`, ce que la PR reprendrait du plan ne revient pas à l'humain, jugé avant tout bac et tout fil (8005) :
     // d'abord, car `.github` écrit sans sa barre y serait refusé, et ses textes se jugent avant les `fichiers`. Une
-    // vague découpée ne porte à la PR que les ids de ses tâches : leur première ligne ne s'y juge pas.
+    // vague découpée ne porte à la PR que les ids de ses tâches : leur première ligne ne s'y juge pas. Un refus ici
+    // veut dire qu'aucune tâche n'est lancée, non que rien n'a tourné : le découpeur a pu le faire.
     if let Some(proposition) = proposition {
         proposition.plan_publiable(plan, liens.decoupage.is_some(), lieu.personnel)?;
     }

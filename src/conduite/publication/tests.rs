@@ -618,9 +618,10 @@ fn le_corps_dit_le_plan_sans_sortie_de_main_ni_chemin() {
     let texte = corps_sans_reglage(&plan, &vagues, v, None, None, &notes);
     assert_eq!(texte, attendu);
     assert!(!texte.contains("La fusion reste un geste humain"));
-    // Une PR d'issue ferme l'issue : `Closes #12`, en dernier paragraphe ; le reste ne change pas.
-    let fermante = format!("{}\n\nCloses #12\n", attendu.trim_end());
-    assert_eq!(corps_sans_reglage(&plan, &vagues, v, None, Some(12), &notes), fermante);
+    // Une PR d'issue dont des tâches sont dehors ne ferme pas l'issue : `Part of #12`, en dernier paragraphe ; le reste
+    // ne change pas.
+    let liante = format!("{}\n\nPart of #12\n", attendu.trim_end());
+    assert_eq!(corps_sans_reglage(&plan, &vagues, v, None, Some(12), &notes), liante);
     // Un `Cargo.toml` changé, comme un fichier sous `.cargo/`, est nommé par son chemin dans le reçu, en code.
     let reglages = ["Cargo.toml".to_string(), "sous/.cargo/config.toml".to_string()];
     let avec = corps(&plan, &vagues[0], None, None, &recu_de(&vagues, &notes, v), &reglages, &[]);
@@ -797,7 +798,7 @@ fn un_plan_qui_porte_a_la_pr_un_mot_de_la_garde_est_refuse_8005_a_chaque_endroit
         let refus = porte(plan, false).unwrap_err();
         assert_eq!(refus.code, Code::PublicationRefusee, "{ou}");
         assert_eq!(refus.preuve, format!("line 2 of the garde file appears in {ou}"));
-        assert!(refus.correction.starts_with("Nothing has started. Change that text of the plan"), "{refus}");
+        assert!(refus.correction.starts_with("No task has started. Change that text of the plan"), "{refus}");
         assert!(refus.correction.contains("without --pr"), "{refus}");
         assert!(!refus.to_string().contains(mot), "le mot gardé ne s'écrit pas : {refus}");
     }
@@ -875,12 +876,19 @@ fn une_entree_de_fichiers_sous_github_est_refusee_8005_apres_les_textes_du_plan(
         assert_eq!(refus.code, Code::PublicationRefusee, "{entree}");
         let nom = entree.split(' ').next_back().unwrap();
         assert_eq!(refus.preuve, format!("the `fichiers` of task a list {nom}, which is under `.github/`"), "{entree}");
-        assert!(refus.correction.starts_with("Nothing has started. Take the path out of the `fichiers` of the task"));
-        assert!(refus.correction.contains("without --pr"), "{refus}");
+        // La correction entière : aucune tâche n'est lancée, et Lydite ne publie rien sous `.github/`, qui peut partir
+        // sans `--pr`. Elle ne dit plus que la PR le publierait.
+        let attendue = "No task has started. Take the path out of the `fichiers` of the task, or run it without --pr: \
+                        Lydite publishes nothing under `.github/`, and without --pr it can go.";
+        assert_eq!(refus.correction, attendue, "{entree}");
     }
     // Un plan découpé que la personne n'a pas écrit : la correction dit ce qu'elle a donné.
     let refus = proposition.plan_publiable(&avec(".github/ci.yml"), true, Some(&lieu.racine)).unwrap_err();
-    assert!(refus.correction.contains("with --split the objective, the issue or the proof"), "{refus}");
+    let attendue = "No task has started. Change what you gave (with --split the objective, the issue or the proof) so \
+                    that the splitter keeps clear of `.github/`, or run it without --pr: Lydite publishes nothing \
+                    under `.github/`, and without --pr it can go.";
+    assert_eq!(refus.correction, attendue);
+    assert!(!refus.correction.contains("would publish"), "{refus}");
     // Ailleurs que sous `.github/` à la racine : rien à redire.
     for entree in ["src/", "src/.github/ci.yml", ".githubx/ci.yml", "github/ci.yml"] {
         assert_eq!(proposition.plan_publiable(&avec(entree), false, Some(&lieu.racine)), Ok(()), "{entree}");
@@ -1168,6 +1176,10 @@ fn mots(notes: &[Evenement]) -> Vec<String> {
     notes.iter().map(mot).collect()
 }
 
+/// L'appel du faux `gh` qui rend ce que la PR dit d'elle-même, et ce qu'il rend : du sha de la tête de la relance et du
+/// corps que Lydite a posé à l'ouverture.
+type VueDeLaPr<'a> = (usize, &'a dyn Fn(&str, &str) -> String);
+
 impl Lieu {
     /// La proposition de `--pr main`, lue comme avant une vague : `gh auth status`, l'appel 1 du faux `gh`, réussit
     /// faute d'autre consigne.
@@ -1205,11 +1217,27 @@ impl Lieu {
     /// assemble n'est connue qu'alors : le faux `gh` rend sa CI, à ses appels `n` à `n + 2`, pour ces `runs`, une
     /// fois la relance assemblée.
     fn relance(&self, main: Vec<String>, n: usize, runs: Vec<String>) -> impl Fn(&Plan, &str) -> Result<Menee, Refus> {
+        self.relance_et_sa_pr(main, n, runs, None)
+    }
+
+    /// [`Lieu::relance`], et le faux `gh` rend à son appel `vue` ce que la PR dit d'elle-même une fois la relance
+    /// assemblée (`gh pr view 12 --json state,headRefOid,body`) : `dit` en fait le texte, de la tête de la relance
+    /// et du corps que Lydite a posé à l'ouverture (l'entrée de l'appel 2).
+    fn relance_et_sa_pr(
+        &self,
+        main: Vec<String>,
+        n: usize,
+        runs: Vec<String>,
+        vue: Option<VueDeLaPr<'_>>,
+    ) -> impl Fn(&Plan, &str) -> Result<Menee, Refus> {
         let profil = Profil::faux(main, PREUVE);
         move |plan, base| {
             let menee = lancer_sur(&self.depot, &self.kraken, &profil, plan, BAIL, base)?;
             if let Some(tete) = &menee.tete {
                 rendre_ci(&self.gh, n, tete, &runs, &[]);
+                if let Some((appel, dit)) = vue {
+                    self.gh.rendre(appel, 0, &dit(tete, &self.gh.entree(2)), "");
+                }
             }
             Ok(menee)
         }
@@ -1470,6 +1498,26 @@ fn plan_de_a() -> Plan {
 /// Le contexte que la CI rouge de `vague_rouge` donne à la relance : son check en échec, puis la fin de son journal.
 const CONTEXTE: &str = "test (windows) : FAILURE\ntest b ... FAILED";
 
+/// Ce que `gh pr view 12 --json state,headRefOid,body` rend d'une PR : son état, sa tête et son corps, en JSON.
+fn vue_du_corps(oid: &str, etat: &str, corps: &str) -> String {
+    let texte = corps.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r");
+    format!(r#"{{"body":"{texte}","headRefOid":"{oid}","state":"{etat}"}}"#)
+}
+
+/// Les appels du faux `gh` qui remplacent un corps de PR : `gh api … --method PATCH …`.
+fn patchs(appels: &[String]) -> Vec<&String> {
+    appels.iter().filter(|appel| appel.contains("--method PATCH")).collect()
+}
+
+/// L'appel qui remplace le corps de la PR 12, tel que Lydite le lance.
+const PATCH_DE_LA_PR: &str = "api --hostname forge.test repos/p/d/pulls/12 --method PATCH -F body=@- --silent";
+
+/// Le nombre d'octets que dit la ligne `Thread sealed at <n> bytes: sha256 …` d'un corps de PR.
+fn octets_du_sceau(corps: &str) -> usize {
+    let ligne = corps.lines().find(|ligne| ligne.starts_with("- Thread sealed at ")).expect(corps);
+    ligne.trim_start_matches("- Thread sealed at ").split(' ').next().unwrap().parse().expect(ligne)
+}
+
 #[test]
 fn une_ci_rouge_vaut_une_relance_qui_avance_la_branche_de_la_pr() {
     let lieu = lieu("forge-relance");
@@ -1486,8 +1534,12 @@ fn une_ci_rouge_vaut_une_relance_qui_avance_la_branche_de_la_pr() {
     ]);
     let menee = lieu.vague_rouge(&proposition, &plan);
     let (tete, branche) = (menee.tete.clone().unwrap(), format!("lydite/vague-{}", menee.id));
-    // La relance rend la CI verte : le faux gh la rend à ses appels 9 à 11, sur la tête que la relance assemble.
-    let verte = lieu.relance(main_de_vague(&lieu.racine), 9, vec![run("test (windows)", "completed", "success")]);
+    // La relance rend la CI verte : le faux gh la rend à ses appels 9 à 11, sur la tête que la relance assemble. Puis
+    // la PR se relit (appel 12), ouverte à cette tête et portant le corps que Lydite a posé, et son corps se remplace
+    // (13).
+    let ouverte = |tete: &str, corps: &str| vue_du_corps(tete, "OPEN", corps);
+    let runs = vec![run("test (windows)", "completed", "success")];
+    let verte = lieu.relance_et_sa_pr(main_de_vague(&lieu.racine), 9, runs, Some((12, &ouverte)));
     assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &verte, Duration::from_secs(60)), ExitCode::SUCCESS);
     // Une seule relance : une vague neuve, partie de la tête poussée, d'une tâche ci dont l'objectif porte le
     // contexte, le check en échec puis la fin du journal, et non le check qui passe.
@@ -1523,12 +1575,31 @@ fn une_ci_rouge_vaut_une_relance_qui_avance_la_branche_de_la_pr() {
     assert!(consigne.starts_with(CORRIGER) && consigne.contains(CONTEXTE), "{consigne}");
     // Le faux gh : la CI rouge et son journal, puis la CI de la relance, sur la même PR, lue aux mêmes appels.
     let appels = lieu.gh.appels();
-    assert_eq!(appels.len(), 11, "{appels:?}");
+    assert_eq!(appels.len(), 13, "{appels:?}");
     assert_eq!(appels[3..6], tour_de_ci(&tete));
     assert_eq!(appels[6], format!("run list --commit {tete} --json databaseId,conclusion --repo forge.test/p/d"));
     assert_eq!(appels[7], "run view 8 --log-failed --repo forge.test/p/d");
-    assert_eq!(appels[8..], tour_de_ci(&t2));
-    assert_eq!(lieu.appels_bien_partis(), 11);
+    assert_eq!(appels[8..11], tour_de_ci(&t2));
+    // La CI relue, la PR se relit puis son corps se remplace : deux appels de plus, après le tour de CI.
+    assert_eq!(appels[11], "pr view 12 --json state,headRefOid,body --repo forge.test/p/d");
+    assert_eq!(appels[12], PATCH_DE_LA_PR);
+    assert_eq!(lieu.appels_bien_partis(), 13);
+    // Le corps neuf est entré dans le PATCH, et ne diffère de l'ancien, posé à l'ouverture, que par trois lignes : le
+    // commit rejoué, le nombre de mains (la relance en a une de plus) et le sceau du fil (plus d'octets).
+    let (ancien, neuf) = (lieu.gh.entree(2), lieu.gh.entree(13));
+    let (anciennes, neuves): (Vec<&str>, Vec<&str>) = (ancien.lines().collect(), neuf.lines().collect());
+    assert_eq!(anciennes.len(), neuves.len(), "{ancien}\n---\n{neuf}");
+    let differentes: Vec<(&str, &str)> =
+        anciennes.iter().zip(&neuves).filter(|(avant, apres)| avant != apres).map(|(a, n)| (*a, *n)).collect();
+    // Dans l'ordre du corps : les mains et le sceau, dans le reçu, puis le commit, dans la ligne de la relecture.
+    let [(main_avant, main_apres), (sceau_avant, sceau_apres), (commit_avant, commit_apres)] = &differentes[..] else {
+        panic!("trois lignes changent : {differentes:?}")
+    };
+    assert_eq!((*main_avant, *main_apres), ("- 2 hands, 0 retries, 0 set aside", "- 3 hands, 0 retries, 0 set aside"));
+    let rejoue = |sha: &str| format!("Replayed on commit {sha}, not reviewed: no critical task was assembled.");
+    assert_eq!((*commit_avant, *commit_apres), (rejoue(&tete).as_str(), rejoue(&t2).as_str()));
+    assert!(sceau_avant.starts_with("- Thread sealed at ") && sceau_apres.starts_with("- Thread sealed at "));
+    assert!(octets_du_sceau(&neuf) > octets_du_sceau(&ancien), "{sceau_avant} puis {sceau_apres}");
     // Au fil : la vague note sa poussée, sa PR et sa CI rouge ; la relance, la sienne sous son id, avec la branche et
     // le numéro de la PR qu'elle relance.
     let (de_la_vague, de_la_relance) = (lieu.forge_du_fil(&menee.id), lieu.forge_du_fil(relance));
@@ -1668,7 +1739,11 @@ fn une_ci_rouge_deux_fois_est_8011_et_la_pr_reste_ouverte_et_rouge() {
     // La CI de la relance est rouge encore (appels 9 à 11), avec un journal à elle (appels 12 et 13).
     lieu.gh.rendre(12, 0, r#"[{"conclusion":"failure","databaseId":9}]"#, "");
     lieu.gh.rendre(13, 0, "test a ... FAILED encore\n", "");
-    let rouge = lieu.relance(main_de_vague(&lieu.racine), 9, vec![run("test (windows)", "completed", "failure")]);
+    // Le corps se refait aussi quand la CI de la relance reste rouge : la PR se relit (appel 14), puis se remplace
+    // (15).
+    let ouverte = |tete: &str, corps: &str| vue_du_corps(tete, "OPEN", corps);
+    let runs = vec![run("test (windows)", "completed", "failure")];
+    let rouge = lieu.relance_et_sa_pr(main_de_vague(&lieu.racine), 9, runs, Some((14, &ouverte)));
     assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &rouge, Duration::from_secs(60)), ExitCode::FAILURE);
     // Une seule relance, dont le refus 8011 se note sous elle, après sa CI rouge, avec son journal à elle.
     let vagues = lieu.vagues();
@@ -1687,7 +1762,15 @@ fn une_ci_rouge_deux_fois_est_8011_et_la_pr_reste_ouverte_et_rouge() {
     // Ce que la relance a poussé reste poussé, la forge range, et il n'y a pas de troisième tour.
     assert_eq!(lieu.distante(&branche), lieu.tete_de(&vagues[1]));
     assert_eq!(fs::read_dir(lieu.kraken.join("bacs")).unwrap().count(), 0, "plus rien sous bacs");
-    assert_eq!(lieu.gh.appels().len(), 13);
+    let appels = lieu.gh.appels();
+    assert_eq!(appels.len(), 15, "{appels:?}");
+    assert_eq!(appels[13], "pr view 12 --json state,headRefOid,body --repo forge.test/p/d");
+    assert_eq!(appels[14], PATCH_DE_LA_PR);
+    // Le corps neuf nomme la tête de la relance, que le PATCH a reçu : le corps d'avant nommait celle de la vague.
+    let (ancien, neuf) = (lieu.gh.entree(2), lieu.gh.entree(15));
+    let (tete, t2) = (menee.tete.clone().unwrap(), lieu.tete_de(&vagues[1]));
+    assert!(ancien.contains(&format!("Replayed on commit {tete}, not reviewed")), "{ancien}");
+    assert!(neuf.contains(&format!("Replayed on commit {t2}, not reviewed")) && !neuf.contains(&tete), "{neuf}");
     // `lydite etat` montre la vague relancée, puis sa relance, rouge encore et refusée.
     let (dit, code) = lieu.etat();
     assert_eq!(code, ExitCode::FAILURE, "{dit}");
@@ -2772,7 +2855,7 @@ fn une_vague_relue_dont_la_tete_n_est_pas_jugee_ne_pousse_rien() {
 fn une_vague_relue_sur_sa_tete_pousse_et_le_corps_nomme_le_commit() {
     let lieu = lieu("forge-verdict-ok");
     let proposition = lieu.proposition();
-    let plan = plan(&["plan 1", "objectif : Ecrire a", "preuve : exit 0", "tache a", "    Ecrire a"]);
+    let plan = plan(&["plan 1", "objectif : Ecrire a", "preuve : exit 0", "tache a", "critique : oui", "    Ecrire a"]);
     let menee = lieu.vague(&proposition, &plan);
     let tete = menee.tete.clone().unwrap();
     let fil = Fil::seance(&lieu.kraken, "humain");
@@ -2800,10 +2883,13 @@ fn une_vague_relue_sur_sa_tete_pousse_et_le_corps_nomme_le_commit() {
     assert_eq!(lieu.apres(&proposition, &plan, &menee, Duration::from_secs(60)), ExitCode::SUCCESS);
     assert_eq!(lieu.distante(&format!("lydite/vague-{}", menee.id)), tete);
     let corps = lieu.gh.entree(2);
-    assert!(
-        corps.ends_with(&format!("Review: 0 remarks, 0 blocking.\nReviewed and replayed on commit {tete}.\n")),
-        "{corps}"
+    // La tâche critique n'a pas de `fichiers` : le relecteur a reçu tout le diff, et le corps le dit après la
+    // relecture.
+    let fin = format!(
+        "Review: 0 remarks, 0 blocking.\nReviewed and replayed on commit {tete}.\n\n\
+         Review scope: every change of the merged tasks.\n"
     );
+    assert!(corps.ends_with(&fin), "{corps}");
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 
@@ -3057,4 +3143,262 @@ fn la_tache_ci_porte_l_epingle_du_test_d_un_rouge_qui_tient_a_la_tete_poussee() 
     let ligne = "- Red first: 1 of 1 tasks (the proof failed on the base plus only their test files)\n";
     assert!(corps.contains(ligne) && !corps.contains("Files verified by SHA-256"), "{corps}");
     let _ = fs::remove_dir_all(&lieu.racine);
+}
+
+/// Ce que la vague `v` à trois tâches (a, b, c) dit au fil, pour les essais du corps : chacune prise et assemblée,
+/// `a` sous le mur `mur`. `declarees` sont les mains dont la première tentative a fini rouge et déclarée (`IMPOSSIBLE:
+/// …`) avant une seconde, verte ; `impossible`, la main qui a fini là sans seconde, classée impossible et dehors.
+/// Avec `juge`, la vague a un verdict de relecture.
+fn trois_taches(v: &str, mur: fil::Mur, declarees: &[usize], impossible: Option<usize>, juge: bool) -> Vec<Evenement> {
+    let ouverte = Evenement::Vague {
+        vague: v.into(),
+        n: 3,
+        depot: "depot".into(),
+        verifier: None,
+        objectif: "Trois fichiers".into(),
+    };
+    let lancement = Evenement::Lancement {
+        vague: v.into(),
+        main: 1,
+        tentative: 1,
+        profil: "essai".into(),
+        empreinte: "e".into(),
+        modele: "sonnet".into(),
+        effort: None,
+        mur,
+        reglages: "{}".into(),
+        reglages_depot: String::new(),
+    };
+    let fin = |main: usize, tentative: usize, couleur: Couleur, foi: Foi, texte: &str| Evenement::Fin {
+        vague: v.into(),
+        main,
+        tentative,
+        couleur,
+        foi,
+        texte: texte.into(),
+        verif: None,
+    };
+    let mut evenements = vec![ouverte];
+    for (main, id) in (1..).zip(["a", "b", "c"]) {
+        let objectif = format!("Ecrire {id}.txt");
+        let tache = Evenement::Tache {
+            vague: v.into(),
+            main,
+            id: id.into(),
+            depend: Vec::new(),
+            preuve: "cargo test".into(),
+            objectif,
+        };
+        evenements.push(tache);
+        // Le lancement suit le début de la tentative, qui sinon l'effacerait au rejeu.
+        let debut = |tentative| Evenement::Debut { vague: v.into(), main, tentative };
+        evenements.push(debut(1));
+        evenements.extend((main == 1).then(|| lancement.clone()));
+        let verdict = |verdict, foi| Evenement::Verdict { vague: v.into(), main, verdict, foi };
+        let fusion = Evenement::Fusion { vague: v.into(), main, sha: TETE.into(), verif: "vert".into() };
+        if impossible == Some(main) {
+            let raison = fin(main, 1, Couleur::Rouge, Foi::Declare, "IMPOSSIBLE: la raison secrete d'une main");
+            evenements.extend([raison, verdict(Verdict::Impossible, Foi::Declare)]);
+        } else if declarees.contains(&main) {
+            let (dite, reprise) = (
+                fin(main, 1, Couleur::Rouge, Foi::Declare, "IMPOSSIBLE: la raison secrete d'une main"),
+                fin(main, 2, Couleur::Vert, Foi::Constate, "fait"),
+            );
+            evenements.extend([dite, debut(2), reprise]);
+            evenements.extend([verdict(Verdict::Prise, Foi::Constate), fusion]);
+        } else {
+            evenements.push(fin(main, 1, Couleur::Vert, Foi::Constate, "fait"));
+            evenements.extend([verdict(Verdict::Prise, Foi::Constate), fusion]);
+        }
+    }
+    evenements.extend(juge.then(|| Evenement::VerdictRelecture {
+        vague: "relecteur-1".into(),
+        relue: v.into(),
+        sha: TETE.into(),
+        profil: None,
+        empreinte: None,
+        modele: None,
+    }));
+    evenements
+}
+
+/// Le corps de la vague `v` de [`trois_taches`] sous `plan`, relue (`Review: …`) quand `relue`, d'une issue 12 quand
+/// `issue`.
+fn corps_de_trois(plan: &Plan, evenements: &[Evenement], v: &str, relue: bool, issue: bool) -> String {
+    let relecture = relue.then_some("Review: 1 remark, 0 blocking.");
+    corps_sans_reglage(plan, &etat(evenements), v, relecture, issue.then_some(12), &notes_de(evenements))
+}
+
+#[test]
+fn le_corps_dit_la_portee_de_la_relecture_le_mur_demande_et_les_mains_reprises_et_ne_ferme_que_ce_qui_est_fini() {
+    let v = "1761901500000_11_0";
+    let plan_de = |critique: &str| {
+        let lignes = ["plan 1", "objectif : Trois fichiers", "preuve : cargo test", "", "tache a", critique];
+        let suite = ["    Ecrire a.txt", "tache b", "    Ecrire b.txt", "tache c", "    Ecrire c.txt"];
+        plan(&[&lignes[..], &suite[..]].concat())
+    };
+    let plan = plan_de("critique : oui\nfichiers : a.txt");
+    // Trois tâches assemblées dont une critique, qui a ses `fichiers`, une issue, une relecture et son verdict ; le
+    // mur de la main 1 est seulement demandé, et les mains 1 et 3 ont dit IMPOSSIBLE avant de finir.
+    let tout = trois_taches(v, fil::Mur::Demande, &[1, 3], None, true);
+    let corps = corps_de_trois(&plan, &tout, v, true, true);
+    let attendu = "Receipt\n- Cost: unknown\n- 5 hands, 2 retries, 0 set aside\n- Effort: Claude Code's default\n\
+                   - Wall: only requested by the profile, not required: the proof ran outside it\n\
+                   - Took back `IMPOSSIBLE`: a, c (the hand first said that its task was impossible, then finished \
+                   without that word)\n- Proof settings changed: none\n\n\
+                   Trois fichiers\n\nProof: cargo test → green\n\na: Ecrire a.txt\nb: Ecrire b.txt\nc: Ecrire c.txt\n\n\
+                   Review: 1 remark, 0 blocking.\n\n\
+                   Review scope: the changes in the files of 1 of 3 merged tasks.\n\
+                   The review did not receive the text of the issue: check the merged tasks against it.\n\n\
+                   Closes #12\n";
+    assert_eq!(corps, attendu);
+    assert!(!corps.contains("secrete"), "la raison d'une main ne paraît pas : {corps}");
+    // Sans issue, la portée n'a plus sa seconde ligne, et rien ne ferme ni ne lie.
+    let sans_issue = corps_de_trois(&plan, &tout, v, true, false);
+    let fin = "Review: 1 remark, 0 blocking.\n\nReview scope: the changes in the files of 1 of 3 merged tasks.\n";
+    assert!(sans_issue.ends_with(fin), "{sans_issue}");
+    assert!(!sans_issue.contains("#12") && !sans_issue.contains("text of the issue"), "{sans_issue}");
+    // Sans verdict de relecture, ni la portée ni sa ligne d'issue ; la fermeture de l'issue reste.
+    let sans_verdict = trois_taches(v, fil::Mur::Demande, &[1, 3], None, false);
+    let corps = corps_de_trois(&plan, &sans_verdict, v, false, true);
+    assert!(!corps.contains("Review scope") && !corps.contains("text of the issue"), "{corps}");
+    assert!(corps.ends_with("c: Ecrire c.txt\n\nCloses #12\n"), "{corps}");
+    // Un mur exigé, srt ou natif, ne se dit pas ; des mains qui n'ont rien dit d'impossible n'ont rien à reprendre.
+    for mur in [fil::Mur::Exige, fil::Mur::Natif] {
+        let corps = corps_de_trois(&plan, &trois_taches(v, mur, &[], None, true), v, true, true);
+        assert!(!corps.contains("Wall:") && !corps.contains("Took back"), "{corps}");
+        let recu = "- 3 hands, 0 retries, 0 set aside\n- Effort: Claude Code's default\n- Proof";
+        assert!(corps.contains(recu), "{corps}");
+    }
+    // Une main classée impossible est dehors : elle ne compte pas parmi les tâches assemblées, ne s'est rien reprise,
+    // et l'issue n'est que liée, jamais fermée.
+    let dehors = trois_taches(v, fil::Mur::Exige, &[1], Some(3), true);
+    let corps = corps_de_trois(&plan, &dehors, v, true, true);
+    assert!(corps.contains("- Took back `IMPOSSIBLE`: a (the hand first"), "{corps}");
+    assert!(corps.contains("\n\nc: impossible (declared)\n\n"), "{corps}");
+    assert!(corps.contains("Review scope: the changes in the files of 1 of 2 merged tasks.\n"), "{corps}");
+    assert!(corps.ends_with("text of the issue: check the merged tasks against it.\n\nPart of #12\n"), "{corps}");
+    assert!(!corps.contains("Closes"), "{corps}");
+    // Une tâche critique sans `fichiers` laisse le relecteur voir tout le diff.
+    let sans_fichiers = plan_de("critique : oui");
+    let corps = corps_de_trois(&sans_fichiers, &tout, v, true, false);
+    assert!(corps.ends_with("Review scope: every change of the merged tasks.\n"), "{corps}");
+    assert!(!corps.contains("the changes in the files"), "{corps}");
+}
+
+#[test]
+fn le_corps_refait_ne_remplace_que_celui_que_lydite_a_ecrit() {
+    type Vue = Box<dyn Fn(&str, &str) -> String>;
+    let ouverte = |tete: &str, corps: &str| vue_du_corps(tete, "OPEN", corps);
+    // Ce que gh dit de la PR une fois la relance poussée, et si son corps se remplace alors.
+    let cas: Vec<(&str, Vue, bool)> = vec![
+        ("ouverte, corps tel quel", Box::new(ouverte), true),
+        ("fusionnée, corps tel quel", Box::new(|t, c| vue_du_corps(t, "MERGED", c)), true),
+        (
+            "aux retours chariot et aux blancs de la fin près",
+            Box::new(|t, c| vue_du_corps(t, "OPEN", &format!("{}\r\n\r\n  \r\n", c.trim_end().replace('\n', "\r\n")))),
+            true,
+        ),
+        ("corps changé par une personne", Box::new(|t, c| vue_du_corps(t, "OPEN", &format!("{c}Merci !\n"))), false),
+        ("fermée", Box::new(|t, c| vue_du_corps(t, "CLOSED", c)), false),
+        ("tête changée par une personne", Box::new(|_, c| vue_du_corps(TETE, "OPEN", c)), false),
+        ("état que gh ne dit pas", Box::new(|t, _| format!(r#"{{"body":"x","headRefOid":"{t}"}}"#)), false),
+        ("corps que gh ne dit pas", Box::new(|t, _| format!(r#"{{"headRefOid":"{t}","state":"OPEN"}}"#)), false),
+        ("gh muet", Box::new(|_, _| String::new()), false),
+    ];
+    for (k, (nom, vue, patch)) in cas.iter().enumerate() {
+        let lieu = lieu(&format!("forge-corps-pose-{k}"));
+        let proposition = lieu.proposition();
+        let plan = plan_de_a();
+        let menee = lieu.vague_rouge(&proposition, &plan);
+        let runs = vec![run("test (windows)", "completed", "success")];
+        let verte = lieu.relance_et_sa_pr(main_de_vague(&lieu.racine), 9, runs, Some((12, &**vue)));
+        assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &verte, Duration::from_secs(60)), ExitCode::SUCCESS);
+        let appels = lieu.gh.appels();
+        // La PR se relit toujours, et le corps ne se remplace que si c'est encore celui de Lydite, sur sa tête.
+        assert_eq!(appels[11], "pr view 12 --json state,headRefOid,body --repo forge.test/p/d", "{nom}");
+        assert_eq!(patchs(&appels).len(), usize::from(*patch), "{nom} : {appels:?}");
+        assert_eq!(appels.len(), if *patch { 13 } else { 12 }, "{nom} : {appels:?}");
+        if *patch {
+            assert_eq!(appels[12], PATCH_DE_LA_PR, "{nom}");
+            assert!(lieu.gh.entree(13).contains(&lieu.tete_de(&lieu.vagues()[1])), "{nom}");
+        }
+        // Ce qui ne se remplace pas n'arrête rien : la CI verte est notée, et le rangement se fait.
+        let relance = lieu.vagues()[1].clone();
+        assert_eq!(mots(&lieu.forge_du_fil(&relance)), ["poussée", "pr 12", "ci Vert", "rangement"], "{nom}");
+        let _ = fs::remove_dir_all(&lieu.racine);
+    }
+}
+
+#[test]
+fn un_patch_refuse_du_corps_refait_n_arrete_rien() {
+    let lieu = lieu("forge-corps-patch-refuse");
+    let proposition = lieu.proposition();
+    let plan = plan_de_a();
+    let menee = lieu.vague_rouge(&proposition, &plan);
+    let ouverte = |tete: &str, corps: &str| vue_du_corps(tete, "OPEN", corps);
+    let runs = vec![run("test (windows)", "completed", "success")];
+    let verte = lieu.relance_et_sa_pr(main_de_vague(&lieu.racine), 9, runs, Some((12, &ouverte)));
+    // Le PATCH est refusé par la forge.
+    lieu.gh.rendre(13, 1, "", "HTTP 403: Resource not accessible by personal access token");
+    assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &verte, Duration::from_secs(60)), ExitCode::SUCCESS);
+    let appels = lieu.gh.appels();
+    assert_eq!((appels.len(), appels[12].as_str()), (13, PATCH_DE_LA_PR), "{appels:?}");
+    // La forge a fini comme sans lui : la CI verte de la relance est notée, et tout se range.
+    let relance = lieu.vagues()[1].clone();
+    assert_eq!(mots(&lieu.forge_du_fil(&relance)), ["poussée", "pr 12", "ci Vert", "rangement"]);
+    assert_eq!(fs::read_dir(lieu.kraken.join("bacs")).unwrap().count(), 0, "plus rien sous bacs");
+    let _ = fs::remove_dir_all(&lieu.racine);
+}
+
+#[test]
+fn une_relance_dont_la_ci_finit_en_8009_refait_le_corps_et_en_8010_ne_touche_pas_la_pr() {
+    // 8009 : la PR est en conflit avec sa base, mais c'est encore la PR de Lydite, à sa tête : son corps se refait.
+    let lieu = lieu("forge-corps-8009");
+    let proposition = lieu.proposition();
+    let plan = plan_de_a();
+    let menee = lieu.vague_rouge(&proposition, &plan);
+    let tete = menee.tete.clone().unwrap();
+    let profil = Profil::faux(main_de_vague(&lieu.racine), PREUVE);
+    let conflit = |plan: &Plan, base: &str| -> Result<Menee, Refus> {
+        let menee = lancer_sur(&lieu.depot, &lieu.kraken, &profil, plan, BAIL, base)?;
+        let t2 = menee.tete.clone().unwrap();
+        lieu.gh.rendre(9, 0, &vue_pr(&t2, "OPEN", "CONFLICTING"), "");
+        lieu.gh.rendre(10, 0, &vue_du_corps(&t2, "OPEN", &lieu.gh.entree(2)), "");
+        Ok(menee)
+    };
+    assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &conflit, Duration::from_secs(60)), ExitCode::FAILURE);
+    let relance = lieu.vagues()[1].clone();
+    assert_eq!(mots(&lieu.forge_du_fil(&relance)), ["poussée", "pr 12", "refus 8009", "rangement"]);
+    let appels = lieu.gh.appels();
+    assert_eq!(appels.len(), 11, "{appels:?}");
+    assert_eq!(appels[9], "pr view 12 --json state,headRefOid,body --repo forge.test/p/d");
+    assert_eq!(appels[10], PATCH_DE_LA_PR);
+    let t2 = lieu.tete_de(&relance);
+    let (ancien, neuf) = (lieu.gh.entree(2), lieu.gh.entree(11));
+    assert!(ancien.contains(&format!("Replayed on commit {tete}, ")), "{ancien}");
+    assert!(neuf.contains(&format!("Replayed on commit {t2}, ")), "{neuf}");
+    let _ = fs::remove_dir_all(&lieu.racine);
+
+    // 8010 : la PR a été fermée : ce n'est plus celle de Lydite, et rien ne la touche, pas même une lecture de plus.
+    let ferme = crate::essais::forge::lieu("forge-corps-8010");
+    let proposition = ferme.proposition();
+    let menee = ferme.vague_rouge(&proposition, &plan);
+    let profil = Profil::faux(main_de_vague(&ferme.racine), PREUVE);
+    let fermee = |plan: &Plan, base: &str| -> Result<Menee, Refus> {
+        let menee = lancer_sur(&ferme.depot, &ferme.kraken, &profil, plan, BAIL, base)?;
+        let t2 = menee.tete.clone().unwrap();
+        ferme.gh.rendre(9, 0, &vue_pr(&t2, "CLOSED", "MERGEABLE"), "");
+        // Si la forge lisait la PR, elle la trouverait telle que Lydite l'a écrite, et la remplacerait.
+        ferme.gh.rendre(10, 0, &vue_du_corps(&t2, "OPEN", &ferme.gh.entree(2)), "");
+        Ok(menee)
+    };
+    assert_eq!(ferme.apres_avec(&proposition, &plan, &menee, &fermee, Duration::from_secs(60)), ExitCode::FAILURE);
+    let relance = ferme.vagues()[1].clone();
+    assert_eq!(mots(&ferme.forge_du_fil(&relance)), ["poussée", "pr 12", "refus 8010", "rangement"]);
+    let appels = ferme.gh.appels();
+    assert_eq!(appels.len(), 9, "{appels:?}");
+    assert_eq!(appels[8], "pr view 12 --json headRefOid,state,mergeable --repo forge.test/p/d");
+    assert!(patchs(&appels).is_empty(), "{appels:?}");
+    let _ = fs::remove_dir_all(&ferme.racine);
 }
