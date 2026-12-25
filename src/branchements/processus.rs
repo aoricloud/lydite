@@ -138,12 +138,14 @@ pub(crate) fn tuer_et_attendre(enfant: &mut Child) -> Result<(), String> {
     }
 }
 
-/// Tue, une fois la main sortie, tout processus du compte de Lydite dont le dossier courant est dans `bac` : ce que la
-/// main a laissé derrière elle (un `cargo test` lancé en arrière-plan) survit à `tuer_arbre`, car un orphelin n'est
-/// plus un descendant. Le bac est à la main seule. Lydite lui-même n'est jamais visé, et les autres mains, qui
-/// travaillent dans d'autres bacs, non plus. Sous Windows, comme ailleurs que sous Linux, rien ne change : `Ok`.
-// raccourci : un orphelin qui a quitté le bac (`cd`) ou né entre le relevé et la mise à mort survit ; monter vers un
-// cgroup avec le nœud
+/// Tue, une fois la main ou sa preuve sortie ([`crate::branchements::claude`] pour la main, `executer` de srt.rs pour
+/// la preuve sans mur), tout processus du compte de Lydite dont le dossier courant est dans `bac` : ce qu'elle a laissé
+/// derrière elle (un `cargo test` ou un serveur lancé en arrière-plan) survit à `tuer_arbre`, car un orphelin n'est
+/// plus un descendant. Le bac est à elle seule. Lydite lui-même n'est jamais visé, et les autres mains, qui
+/// travaillent dans d'autres bacs, non plus. Un code non nul de `kill` ne vaut échec que si l'un des processus visés
+/// vit encore à `APRES_LE_COUP` (`coup_en_echec`). Sous Windows, comme ailleurs que sous Linux, rien ne change : `Ok`.
+// raccourci : un orphelin qui a quitté le bac (`cd`) ou né entre le relevé et la mise à mort survit ; sous Windows, un
+// serveur laissé en marche par la preuve survit aussi ; monter vers un cgroup ou un Job Object avec le nœud
 pub(crate) fn tuer_les_restes(bac: &Path) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
@@ -175,9 +177,9 @@ pub(crate) fn tuer_les_restes(bac: &Path) -> Result<(), String> {
             .args(&noms)
             .output()
             .map_err(|e| format!("cannot start kill -KILL {}: {e}", noms.join(" ")))?;
-        // Un processus mort entre le relevé et le coup n'est pas un échec ; un qui vit encore en est un.
-        let vivants: Vec<&String> = noms.iter().filter(|pid| vivant(pid)).collect();
-        if sortie.status.success() || vivants.is_empty() {
+        // Un processus mort entre le relevé et le coup n'est pas un échec ; un qui vit encore à `APRES_LE_COUP` en est
+        // un : un gros programme frappé se lit vivant quelques millisecondes.
+        if !coup_en_echec(sortie.status.success(), &noms, vivant, echeance(APRES_LE_COUP)) {
             return Ok(());
         }
         let (erreur, texte) = (String::from_utf8_lossy(&sortie.stderr), String::from_utf8_lossy(&sortie.stdout));
