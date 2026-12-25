@@ -166,6 +166,9 @@ const FAUSSE_WINDOWS: &[&str] = &[
     "goto lire",
     ":lu",
     "endlocal",
+    // Un travail que git voit : une copie sous `--verifier` dont la main ne change rien est rouge. Le dossier courant
+    // est le bac de la main.
+    "echo bonjour>bonjour.txt",
     r#"type "%ici%fin-%n%.jsonl""#,
     "exit /b 0",
 ];
@@ -185,6 +188,9 @@ const FAUSSE_UNIX: &[&str] = &[
     // La règle des leçons nomme le bac de la main : `@BAC@` y est remplacé par sa règle.
     r#"sed "s|@BAC@|/$(pwd)|g" "$ici/controle-$n.jsonl""#,
     r#"cat >> "$ici/entree.jsonl""#,
+    // Un travail que git voit : une copie sous `--verifier` dont la main ne change rien est rouge. Le dossier courant
+    // est le bac de la main.
+    "echo bonjour > bonjour.txt",
     r#"cat "$ici/fin-$n.jsonl""#,
     "exit 0",
 ];
