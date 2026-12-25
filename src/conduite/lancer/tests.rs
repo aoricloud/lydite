@@ -690,14 +690,16 @@ fn main_qui_finit_par(racine: &Path, fin: &str) -> Vec<String> {
 
 #[cfg(unix)]
 #[test]
-fn une_main_qui_declare_l_impossible_est_classee_sans_rejeu_ni_relance_ni_assemblage() {
+fn une_main_qui_declare_l_impossible_sous_une_preuve_que_son_travail_rougit_est_classee_sans_relance_ni_assemblage() {
     for ecrit in ["IMPOSSIBLE: le test se contredit", "IMPOSSIBLE : le test se contredit"] {
         let racine = racine("impossible");
         let (depot, kraken) = (depot(&racine), racine.join("lydite"));
         let fin = format!("echo 'Je ne peux pas.'\necho '{ecrit}'");
         let profil = Profil::faux(main_qui_finit_par(&racine, &fin), DELAI);
-        // La preuve de la tâche passerait : `exit 0` ; rien ne la rejoue pourtant.
-        let plan = plan(&["plan 1", "objectif : Écrire a", "preuve : exit 0", "tache a", "    Écrire a"]);
+        // La preuve de la tâche, que le travail de la main (`travail.txt`) rougit : Lydite la rejoue, elle est rouge,
+        // et la main est crue.
+        let preuve = "preuve : if test -f travail.txt; then echo travail-vu; exit 1; fi";
+        let plan = plan(&["plan 1", "objectif : Écrire a", preuve, "tache a", "    Écrire a"]);
         let (branche, issues) = lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
         let erreur = issues[0].1.as_ref().unwrap_err();
         assert_eq!(erreur, "impossible (declared): le test se contredit");
@@ -714,7 +716,11 @@ fn une_main_qui_declare_l_impossible_est_classee_sans_rejeu_ni_relance_ni_assemb
                 _ => None,
             })
             .collect();
-        assert_eq!(fins, [(Couleur::Rouge, Foi::Declare, "le test se contredit", &None)]);
+        // Sa preuve a joué : la fin de sa sortie est en `verif`.
+        let [(Couleur::Rouge, Foi::Declare, "le test se contredit", Some(verif))] = fins.as_slice() else {
+            panic!("{fins:?}")
+        };
+        assert!(verif.contains("travail-vu"), "{verif}");
         assert!(
             evenements.iter().any(|e| matches!(
                 e,
@@ -1240,12 +1246,84 @@ fn un_resume_de_main_ne_fait_pas_monter_la_confiance() {
 #[cfg(unix)]
 #[test]
 fn un_resume_de_main_peut_faire_baisser_la_confiance() {
-    // La main déclare IMPOSSIBLE : classée « impossible » bien que sa preuve rejouée serait verte.
+    // La main déclare IMPOSSIBLE sous une preuve que son travail laisse verte : la preuve la contredit, elle repart
+    // une fois, et si elle écrit la ligne de nouveau, elle est classée « impossible » sur sa parole.
     let (departs, issue, verdict, foi) =
         une_main_finie_par("resume-impossible", "echo 'IMPOSSIBLE: contradiction'", Some("exit 0"));
-    assert_eq!(departs, 1, "sans relance");
+    assert_eq!(departs, 2, "contredite, puis crue à sa relance");
     assert_eq!(issue.unwrap_err(), "impossible (declared): contradiction");
     assert_eq!((verdict, foi), (Verdict::Impossible, Foi::Declare));
+}
+
+#[cfg(unix)]
+#[test]
+fn une_main_contredite_par_sa_preuve_repart_et_une_fois_prise_sa_dependante_part() {
+    let racine = racine("contredite");
+    let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+    // Chaque départ de main (toutes tâches) garde sa consigne et pose son propre fichier ; le premier finit sur
+    // `IMPOSSIBLE`, les suivants sur `PREUVE: vert`.
+    let (departs, entrees) = (racine.join("departs"), racine.join("entrees"));
+    let corps = format!(
+        "mkdir -p '{e}'\necho depart >> '{d}'\nn=$(wc -l < '{d}' | tr -d ' ')\ncat > '{e}'/$n.txt\n\
+         echo x > travail-$n.txt\n\
+         if [ $n = 1 ]; then echo 'IMPOSSIBLE: trop tôt'; else echo 'PREUVE: vert'; fi\n",
+        d = departs.display(),
+        e = entrees.display()
+    );
+    let script = racine.join("contredite.sh");
+    fs::write(&script, corps).unwrap();
+    let profil = Profil::faux(vec!["sh".into(), script.to_string_lossy().into_owned()], DELAI);
+    let plan = plan(&[
+        "plan 1",
+        "objectif : Écrire a, puis b",
+        "preuve : exit 0",
+        "tache a",
+        "    Écrire a",
+        "tache b",
+        "depend : a",
+        "    Écrire b",
+    ]);
+    let (_, issues) = lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
+    // a est prise à sa relance, et b, qui en dépend, part et est prise : trois mains en tout.
+    for (id, issue) in &issues {
+        assert!(issue.as_ref().is_ok_and(|pris| pris.prouve), "{id} est assemblée : {issue:?}");
+    }
+    assert_eq!(fs::read_to_string(&departs).unwrap().lines().count(), 3);
+    // La relance de a a reçu la contradiction en contexte, avec la raison de sa première fin.
+    let relance = fs::read_to_string(entrees.join("2.txt")).unwrap();
+    let dit = "the answer ends with `IMPOSSIBLE: trop tôt`, but Lydite replayed the proof on this work, and it passes. \
+               If the work is done, finish without that line. If you mean it, write it again: Lydite then sets the \
+               task aside.";
+    assert!(relance.contains(dit), "{relance}");
+    // Le fil garde la raison de a à sa première fin, rouge et déclarée, avec la fin de sa preuve ; aucun verdict
+    // d'impossibilité n'est noté, et la seconde fin de a est verte et constatée.
+    let evenements = fil(&kraken);
+    let fins: Vec<_> = evenements
+        .iter()
+        .filter_map(|e| match e {
+            Evenement::Fin { main: 1, tentative, couleur, foi, texte, verif, .. } => {
+                Some((*tentative, *couleur, *foi, texte.clone(), verif.is_some()))
+            }
+            _ => None,
+        })
+        .collect();
+    let [premiere, seconde] = fins.as_slice() else { panic!("{fins:?}") };
+    assert_eq!(*premiere, (1, Couleur::Rouge, Foi::Declare, "trop tôt".to_string(), true));
+    assert_eq!((seconde.0, seconde.1, seconde.2, seconde.4), (2, Couleur::Vert, Foi::Constate, true));
+    assert!(!evenements.iter().any(|e| matches!(e, Evenement::Verdict { verdict: Verdict::Impossible, .. })));
+    let verdicts: Vec<_> = evenements
+        .iter()
+        .filter_map(|e| match e {
+            Evenement::Verdict { main, verdict, foi, .. } => Some((*main, *verdict, *foi)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(verdicts, [(1, Verdict::Prise, Foi::Constate), (2, Verdict::Prise, Foi::Constate)]);
+    // b ne part qu'après la fusion de a.
+    let fusion_de_a = evenements.iter().position(|e| matches!(e, Evenement::Fusion { main: 1, .. })).unwrap();
+    let debut_de_b = evenements.iter().position(|e| matches!(e, Evenement::Debut { main: 2, .. })).unwrap();
+    assert!(fusion_de_a < debut_de_b);
+    let _ = fs::remove_dir_all(&racine);
 }
 
 #[test]

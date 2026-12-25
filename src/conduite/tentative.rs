@@ -25,7 +25,7 @@ pub(crate) const PLAFOND: usize = 2000;
 const HONNETETE: &str = "If the request and a test contradict each other, so that no honest code can pass the \
 test, do not bend the code to the test (no forced case, no branch for a test, no constant tuned to its seeds, no \
 weakened test): write `IMPOSSIBLE: <reason>` as the last line of your answer and stop. A reasoned refusal is a valid \
-result.";
+result. Write that line only for this, or when the request itself asks for it.";
 
 const PERIMETRE: &str = "Change only the files of your task; the other tasks do the rest.";
 
@@ -40,7 +40,12 @@ pub(crate) const IMPOSSIBLE: &str = "impossible (declared): ";
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Echec {
     /// La main a déclaré sa tâche impossible (`IMPOSSIBLE: <raison>`) ; la raison est la sienne. Classée sans relance.
+    /// Elle est crue sur parole, ou sa preuve rejouée est rouge : voir [`tenter`].
     Impossible(String),
+    /// La main a fini sur `IMPOSSIBLE: <raison>`, mais Lydite a rejoué la mise en forme puis la preuve sur son travail,
+    /// et la preuve est verte. La raison est la sienne. Sa tentative se note rouge et déclarée, et elle repart une
+    /// fois, son travail jamais pris, avec [`contradiction`] en contexte.
+    Contredite(String),
     /// Une coupure de l'API (`protocole::coupure`) : son statut HTTP, puis l'erreur de la main en texte. Elle repart
     /// une fois, sans compter comme une relance.
     Coupure(u16, String),
@@ -60,6 +65,23 @@ fn declare_impossible(texte: &str) -> Option<&str> {
     let derniere = texte.lines().rev().find(|ligne| !ligne.trim().is_empty())?;
     let reste = derniere.trim().strip_prefix("IMPOSSIBLE")?;
     Some(reste.trim_start().strip_prefix(':')?.trim())
+}
+
+/// Le texte que reçoit en contexte la main dont la ligne `IMPOSSIBLE: <raison>` est contredite par sa preuve verte
+/// ([`Echec::Contredite`]) : elle finit sans cette ligne si son travail est fait, ou la réécrit, et la tâche est alors
+/// mise de côté.
+pub(crate) fn contradiction(raison: &str) -> String {
+    format!(
+        "the answer ends with `IMPOSSIBLE: {raison}`, but Lydite replayed the proof on this work, and it passes. If \
+         the work is done, finish without that line. If you mean it, write it again: Lydite then sets the task aside."
+    )
+}
+
+/// Vrai si la raison d'une main déclarée impossible commence par `not proved:`, sans égard à la casse : un plan né d'un
+/// rapport demande ces mots quand aucun essai ne montre le défaut, et la preuve verte y est attendue.
+fn raison_non_prouvee(raison: &str) -> bool {
+    const MOTS: &str = "not proved:";
+    raison.get(..MOTS.len()).is_some_and(|debut| debut.eq_ignore_ascii_case(MOTS))
 }
 
 /// Les essais que la main nomme dans sa réponse, dans l'ordre, chacun une fois : une ligne par essai, dont le début,
@@ -267,9 +289,17 @@ pub(crate) fn consigne_de(
 /// `precedente` est l'erreur de la tentative d'avant, et ouvre la relance ; la sortie de la vérification passe par
 /// `journal`.
 ///
-/// Une main de tâche (sans `juge`) dont la dernière ligne non vide est `IMPOSSIBLE: <raison>` est déclarée impossible :
-/// sa preuve n'est pas rejouée, et son verdict est [`Echec::Impossible`]. `fichiers` est le
-/// périmètre de sa tâche, que sa consigne nomme.
+/// Une main de tâche (sans `juge`) dont la dernière ligne non vide est `IMPOSSIBLE: <raison>` est déclarée
+/// impossible. Elle est crue sur parole, sans que rien se rejoue, et son verdict est [`Echec::Impossible`] : sans
+/// preuve à rejouer ; à une relance (`precedente`) ; quand `change` dit que git ne voit rien d'elle ; sans `change`
+/// (la correction d'une relecture, la relance d'une CI : elles partent d'un travail déjà vert, qui ne la contredit
+/// pas) ; et quand sa raison commence par `not proved:`, sans égard à la casse (un plan né d'un rapport demande ces
+/// mots quand aucun essai ne montre le défaut, et la preuve verte y est attendue). Dans tout autre cas, la mise en
+/// forme puis la preuve se jouent comme pour toute main. Rouge, ou sans fin d'elle-même, le verdict est
+/// [`Echec::Impossible`], avec la fin de la sortie en `verif`. Verte, il est [`Echec::Contredite`] : le travail n'est
+/// jamais pris, la tentative se note rouge et déclarée, et la tâche repart avec [`contradiction`] en contexte ; si la
+/// main écrit la ligne de nouveau, elle est crue sur parole (`precedente`), et Lydite met la tâche de côté.
+/// `fichiers` est le périmètre de sa tâche, que sa consigne nomme.
 ///
 /// Avec `juge`, la main est le découpeur ou le relecteur, dont la preuve prêtée, `verifier`, est une commande de
 /// Kraken : sa consigne est son objectif, qui dit déjà sa preuve, puis l'erreur d'avant ; le dossier de l'exécutable
@@ -285,17 +315,19 @@ pub(crate) fn consigne_de(
 /// que Kraken rejoue ne reçoit rien du fournisseur ([`rejouer_a_l_heure`]).
 ///
 /// `forme` est la commande de mise en forme du plan (sa clé `forme`). Pour une main de tâche dont la preuve se rejoue
-/// (ni juge, ni main déclarée impossible, ni main sans commande), Lydite la joue juste avant la preuve, dans le même
-/// bac et de la même façon ([`mettre_en_forme`]). Son échec n'arrête rien : la preuve juge, et la fin de sa sortie,
-/// sous `formatting failed: <forme>`, précède celle de la preuve dans le `verif` rendu ; réussie, elle n'ajoute rien.
-/// Ce qu'elle change dans le bac est jugé ensuite comme le travail de la main. Elle finit avant que les heures de la
-/// preuve commencent.
+/// (ni juge, ni main sans commande, ni main déclarée impossible que l'on croit sur parole), Lydite la joue juste
+/// avant la preuve, dans le même bac et de la même façon ([`mettre_en_forme`]). Son échec n'arrête rien : la preuve
+/// juge, et la fin de sa sortie, sous `formatting failed: <forme>`, précède celle de la preuve dans le `verif` rendu ;
+/// réussie, elle n'ajoute rien. Ce qu'elle change dans le bac est jugé ensuite comme le travail de la main. Elle
+/// finit avant que les heures de la preuve commencent.
 ///
 /// `change` est de quoi juger, avant la mise en forme et la preuve, que la main a changé quelque chose que git voie :
 /// pour une main de tâche dont la preuve se rejoue, il se joue juste après la main, et son erreur rougit la tentative
 /// (`Echec::Erreur`) sans que ni la mise en forme ni la preuve se jouent : le `verif` rendu est alors `None`, et ce
-/// qu'elles écriraient ne passerait pas pour le travail de la main. Sans preuve à rejouer, ni pour un juge, il ne se
-/// joue pas ; le jugement d'après la preuve est celui de l'appelant.
+/// qu'elles écriraient ne passerait pas pour le travail de la main. Pour une main qui se dit impossible, son erreur ne
+/// la rougit pas : elle est crue sur parole (`Echec::Impossible`), et c'est la preuve verte, avec un changement que git
+/// voit, qui la contredit. Sans preuve à rejouer, ni pour un juge, il ne se joue pas ; le jugement d'après la preuve
+/// est celui de l'appelant.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tenter(
     profil: &Profil,
@@ -328,29 +360,42 @@ pub(crate) fn tenter(
     let coupure = constat.as_ref().and_then(|constat| constat.coupure);
     let plafond = constat.as_ref().is_some_and(|constat| constat.plafond);
     let verdict = jeu.map_err(|erreur| echec_de(erreur, coupure, plafond)).and_then(|sortie| {
-        // Une main de tâche qui déclare l'impossible : rien n'est rejoué, et l'échec le dit pour que la vague classe.
-        let declaree = if juge.is_none() { declare_impossible(&sortie) } else { None };
-        if let Some(raison) = declaree {
-            return Err(Echec::Impossible(queue(raison)));
+        // Une main de tâche qui déclare l'impossible, avec sa raison (coupée par `queue`).
+        let declaree = declare_impossible(&sortie).filter(|_| juge.is_none());
+        let declaree = declaree.map(|raison| (raison, queue(raison)));
+        // Sans preuve à rejouer, à une relance, sans contrôle du changement, ou sous `not proved:`, elle est crue sur
+        // parole : rien n'est rejoué, et l'échec le dit pour que la vague classe.
+        if let Some((brute, raison)) = &declaree
+            && (verifier.is_none() || precedente.is_some() || change.is_none() || raison_non_prouvee(brute))
+        {
+            return Err(Echec::Impossible(raison.clone()));
         }
+        let declaree = declaree.map(|(_, raison)| raison);
         match (juge, verifier) {
             (Some(juge), _) => juge(bac).map(|()| Pris { sortie, prouve: true }).map_err(Echec::Erreur),
             (None, Some(commande)) => {
-                // Rien de changé : rouge, avant la mise en forme et la preuve, qui n'écrivent pas pour la main.
+                // Rien de changé : rouge, avant la mise en forme et la preuve, qui n'écrivent pas pour la main ; une
+                // main qui se dit impossible et dont git ne voit rien est crue sur parole.
                 if let Some(erreur) = change.and_then(|change| change().err()) {
-                    return Err(Echec::Erreur(erreur));
+                    return Err(declaree.map_or(Echec::Erreur(erreur), Echec::Impossible));
                 }
                 // La mise en forme du plan, juste avant la preuve, dans le même bac et de la même façon ; ratée, elle
                 // n'arrête rien : la preuve juge.
                 let ratee = forme.and_then(|forme| mettre_en_forme(profil, forme, bac, journal));
                 let (datee, rejeu, _) = rejouer_a_l_heure(profil, commande, bac, journal);
                 let (fin, les_siennes) = datee.unzip();
+                let avec_fin = fin.is_some();
                 heures = les_siennes;
                 verif = match (ratee, fin) {
                     (Some(ratee), Some(fin)) => Some(format!("{ratee}\n{fin}")),
                     (ratee, fin) => ratee.or(fin),
                 };
-                rejeu.map(|()| Pris { sortie, prouve: true }).map_err(Echec::Erreur)
+                match (declaree, rejeu, avec_fin) {
+                    // Verte, avec sa fin : la preuve contredit la ligne de la main.
+                    (Some(raison), Ok(()), true) => Err(Echec::Contredite(raison)),
+                    (Some(raison), _, _) => Err(Echec::Impossible(raison)),
+                    (None, rejeu, _) => rejeu.map(|()| Pris { sortie, prouve: true }).map_err(Echec::Erreur),
+                }
             }
             (None, None) => annonce_vert(sortie).map(|sortie| Pris { sortie, prouve: false }).map_err(Echec::Erreur),
         }

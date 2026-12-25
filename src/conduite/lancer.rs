@@ -8,6 +8,11 @@
 //! main, relance comprise, par ses baux (`bail.rs`) : un résultat périmé est refusé, une tâche n'a jamais deux mains
 //! actives, une main jamais conclue expire seule. Une main tuée à son délai n'est pas relancée.
 //!
+//! Une main de tâche qui finit sur `IMPOSSIBLE: <raison>` est classée impossible, sans relance, quand rien ne la
+//! contredit (voir [`tenter`]). Si Lydite rejoue sa preuve sur son travail et qu'elle passe (`Echec::Contredite`), la
+//! tentative se note rouge et déclarée, son travail n'est jamais pris, et la tâche repart une fois avec cette
+//! contradiction en contexte ; si la main écrit la ligne de nouveau, elle est crue sur parole.
+//!
 //! Une coupure de l'API (`Echec::Coupure`) n'est pas un échec de la main : la tâche repart une fois, après [`PAUSE`],
 //! sans que cette tentative compte comme une relance (la relance d'une main rouge lui reste). La pause se passe dans
 //! le fil d'exécution de la main qui repart, pas dans la vague, et le bail de cette tentative la couvre. Une seconde
@@ -58,7 +63,7 @@ use crate::coeur::texte::en_ligne;
 use crate::conduite::assemblage::{self, Assemblage, Jouees};
 use crate::conduite::decoupage::chemins_de;
 use crate::conduite::heures::rejouer_a_l_heure;
-use crate::conduite::tentative::{Echec, IMPOSSIBLE, Juge, Pris, consigne_de, declare_rouge, tenter};
+use crate::conduite::tentative::{Echec, IMPOSSIBLE, Juge, Pris, consigne_de, contradiction, declare_rouge, tenter};
 
 /// Ce que devient chaque tâche d'une vague, dans l'ordre du plan : l'id de sa main, `main-<vague>-<k>`, qui nomme aussi
 /// son bac, et son issue.
@@ -1259,7 +1264,10 @@ impl<'a> Vague<'a> {
             Ok(Pris { sortie, prouve: true }) => (Couleur::Vert, Foi::Constate, sortie.clone()),
             Ok(Pris { sortie, prouve: false }) => (Couleur::Vert, Foi::Declare, sortie.clone()),
             // La raison d'une main qui déclare l'impossible : rouge, et déclarée, car Kraken n'a rien vu.
-            Err(Echec::Impossible(raison)) => (Couleur::Rouge, Foi::Declare, raison.clone()),
+            // De même celle d'une main que sa preuve verte contredit : sa fin est rouge et déclarée, de même texte.
+            Err(Echec::Impossible(raison) | Echec::Contredite(raison)) => {
+                (Couleur::Rouge, Foi::Declare, raison.clone())
+            }
             Err(Echec::Erreur(erreur) | Echec::Coupure(_, erreur) | Echec::Tuee(erreur) | Echec::Plafond(erreur)) => {
                 (Couleur::Rouge, Foi::Constate, erreur.clone())
             }
@@ -1358,6 +1366,18 @@ impl<'a> Vague<'a> {
             }
             Err(Echec::Tuee(erreur)) if tentative - self.coupures[k - 1] == 1 => {
                 self.relancer(s, envoi, k, bac, erreur, true);
+            }
+            // Une main dont la ligne `IMPOSSIBLE` est contredite par sa preuve verte : son travail n'est jamais pris,
+            // et elle repart une fois, ce que dit [`contradiction`] en contexte. Si elle réécrit la ligne, elle est
+            // crue sur parole (`precedente`), et la tâche est classée impossible.
+            Err(Echec::Contredite(raison)) if tentative - self.coupures[k - 1] == 1 => {
+                self.relancer(s, envoi, k, bac, contradiction(&raison), false);
+            }
+            Err(Echec::Contredite(raison)) => {
+                let classee = Evenement::Verdict { vague, main: k, verdict: Verdict::Classee, foi: Foi::Constate };
+                let erreur = contradiction(&raison);
+                let issue = if self.noter(&classee) { erreur } else { self.hors_du_fil(&erreur) };
+                self.taches[k - 1] = Etat::Finie(Err(issue));
             }
             Err(Echec::Erreur(erreur) | Echec::Tuee(erreur)) => {
                 let classee = Evenement::Verdict { vague, main: k, verdict: Verdict::Classee, foi: Foi::Constate };
