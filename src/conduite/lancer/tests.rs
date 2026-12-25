@@ -5080,7 +5080,8 @@ mod rouge {
         let id = vague_du_fil(&kraken);
         assert_eq!(rejeux(&racine), [format!("main-{id}-1"), format!("main-{id}-1")]);
         let consigne = fs::read_to_string(racine.join("consigne-1.txt")).unwrap();
-        assert!(consigne.contains("Name each test file at the end of your answer, one line `RED: <file>` each."));
+        assert!(consigne.contains("Name each test file at the end of your answer, one line `RED: <file>` each, with"));
+        assert!(consigne.contains("Ten lines at most."), "{consigne}");
         let _ = fs::remove_dir_all(&racine);
     }
 
@@ -5160,6 +5161,249 @@ mod rouge {
         // Sa consigne ne dit rien du rouge.
         let consigne = fs::read_to_string(racine.join("consigne-1.txt")).unwrap();
         assert!(!consigne.contains("Red first") && !consigne.contains("RED:"), "{consigne}");
+        let _ = fs::remove_dir_all(&racine);
+    }
+
+    /// Les fichiers et le `verif` de chaque `main.rouge` du fil, dans l'ordre.
+    fn main_rouge(kraken: &Path) -> Vec<(Vec<String>, String)> {
+        let rouge = |e| if let Evenement::Rouge { fichiers, verif, .. } = e { Some((fichiers, verif)) } else { None };
+        fil(kraken).into_iter().filter_map(rouge).collect()
+    }
+
+    /// La condition d'une preuve qui dit les fichiers `test-*.txt` qu'elle voit, puis exige `fix.txt` : sa sortie dit
+    /// avec quels fichiers elle a joué.
+    const VOIT_LES_TESTS: &str = r#"echo "sees: $(ls test-*.txt | tr '\n' ',')"; [ -f fix.txt ]"#;
+
+    #[test]
+    fn deux_lignes_red_rejouent_chacune_seule_et_le_main_rouge_garde_le_rejeu_avec_tous_les_fichiers() {
+        let racine = racine("rouge-deux-lignes");
+        let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+        let ecrits = [("test-1.txt", "le premier"), ("test-2.txt", "le second"), ("fix.txt", "le correctif")];
+        let profil = Profil::faux(main_qui_ecrit(&racine, &ecrits, ""), DELAI);
+        let plan = plan_rouge(&preuve_notee(&racine, VOIT_LES_TESTS), &["red : test-1.txt", "red : test-2.txt"]);
+        let (_, issues) = lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
+        assemblee(&issues[0].0, &issues[0].1);
+        // Le rejeu de tous les fichiers d'abord, puis chaque ligne seule, chacun dans un bac neuf qui porte son rang.
+        let id = vague_du_fil(&kraken);
+        let bac = format!("main-{id}-1");
+        let attendus = [
+            bac.clone(),
+            format!("{bac}-rouge-1"),
+            format!("{bac}-rouge-1-1"),
+            format!("{bac}-rouge-1-2"),
+            format!("vague-{id}"),
+        ];
+        assert_eq!(rejeux(&racine), attendus);
+        let (premier, seul) = (sha_de("le premier\n"), sha_de("le second\n"));
+        // Un seul `main.rouge` : les fichiers des deux lignes, et le `verif` entier, la ligne de Lydite puis la sortie
+        // du rejeu avec tous les fichiers (qui voit les deux).
+        let verif = "each test fails alone too: test-1.txt; test-2.txt\nsees: test-1.txt,test-2.txt,\n";
+        assert_eq!(
+            main_rouge(&kraken),
+            [(vec![format!("test-1.txt {premier}"), format!("test-2.txt {seul}")], verif.to_string())]
+        );
+        assert_eq!(bacs_du_rouge(&kraken), Vec::<String>::new());
+        let _ = fs::remove_dir_all(&racine);
+    }
+
+    #[test]
+    fn une_ligne_red_qui_passe_seule_sur_la_base_rougit_la_tentative_et_la_nomme() {
+        let racine = racine("rouge-passe-seule");
+        let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+        let ecrits = [("test-1.txt", "le premier"), ("test-2.txt", "le second"), ("fix.txt", "le correctif")];
+        let profil = Profil::faux(main_qui_ecrit(&racine, &ecrits, ""), DELAI);
+        // Rouge sans le correctif si `test-1.txt` est là : `test-2.txt`, seul, ne rougit pas.
+        let preuve = preuve_notee(&racine, "[ -f fix.txt ] || [ ! -f test-1.txt ]");
+        let plan = plan_rouge(&preuve, &["red : test-1.txt", "red : test-2.txt"]);
+        let (_, issues) = lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
+        let attendu = "red first: the proof passes on the base plus only test-2.txt: this test does not fail there (a \
+                       test in the file of the fix, or in a file that the base does not compile or collect, cannot \
+                       fail on the base). Each test must fail there alone: name what it reads on its own line";
+        assert_eq!(issues[0].1.as_ref().unwrap_err(), attendu);
+        assert_eq!(fin_de(&fil(&kraken), 1), attendu);
+        assert!(main_rouge(&kraken).is_empty(), "rien n'a rougi : pas de note");
+        assert_eq!(bacs_du_rouge(&kraken), Vec::<String>::new());
+        let _ = fs::remove_dir_all(&racine);
+    }
+
+    #[test]
+    fn un_programme_introuvable_sur_la_base_n_est_pas_le_rouge_d_un_test_mais_un_autre_code_l_est() {
+        for (code, rouge) in [(127, false), (126, false), (125, true)] {
+            let racine = racine(&format!("rouge-code-{code}"));
+            let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+            let ecrits = [("test.txt", "le test"), ("fix.txt", "le correctif")];
+            let profil = Profil::faux(main_qui_ecrit(&racine, &ecrits, ""), DELAI);
+            let plan =
+                plan_rouge(&preuve_notee(&racine, &format!("[ -f fix.txt ] || exit {code}")), &["red : test.txt"]);
+            let (_, issues) = lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
+            assert_eq!(issues[0].1.is_ok(), rouge, "{code} : {issues:?}");
+            if !rouge {
+                let debut = format!(
+                    "red first: the proof replayed on the base plus only test.txt ended with code {code}, which a \
+                     shell gives when it cannot run a program (it is missing, or not executable), and that is not \
+                     the red of a test. If this program is what the task adds, make the test itself fail, with \
+                     `|| exit 1` for example: "
+                );
+                let erreur = issues[0].1.as_ref().unwrap_err();
+                assert!(erreur.starts_with(&debut) && erreur.contains(&format!("exit status: {code}")), "{erreur}");
+                assert!(main_rouge(&kraken).is_empty());
+            }
+            let _ = fs::remove_dir_all(&racine);
+        }
+    }
+
+    /// Une tâche `a` à `red : declared`, non bornée, dont la main écrit ces `fichiers` et répond par ces `lignes`.
+    /// Rend l'issue de la tâche, l'id de la vague et le dossier de Kraken.
+    fn declare(nom: &str, ecrits: &[(&str, &str)], lignes: &[String]) -> (PathBuf, Result<Pris, String>, String) {
+        let racine = racine(nom);
+        let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+        let fin: String = lignes.iter().map(|ligne| format!("echo '{ligne}'\n")).collect();
+        let profil = Profil::faux(main_qui_ecrit(&racine, ecrits, &fin), DELAI);
+        let plan = plan_rouge(&preuve_notee(&racine, &exige("fix.txt")), &["red : declared"]);
+        let (_, mut issues) = lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
+        let id = vague_du_fil(&kraken);
+        (racine, issues.remove(0).1, id)
+    }
+
+    #[test]
+    fn dix_lignes_red_d_une_main_se_prennent_et_onze_la_rougissent() {
+        for (n, prise) in [(10, true), (11, false)] {
+            let noms: Vec<String> = (1..=n).map(|i| format!("t{i}.txt")).collect();
+            let mut ecrits: Vec<(&str, &str)> = noms.iter().map(|nom| (nom.as_str(), "un test")).collect();
+            ecrits.push(("fix.txt", "le correctif"));
+            let lignes: Vec<String> = noms.iter().map(|nom| format!("RED: {nom}")).collect();
+            let (racine, issue, id) = declare(&format!("rouge-declared-{n}-lignes"), &ecrits, &lignes);
+            let kraken = racine.join("lydite");
+            let bac = format!("main-{id}-1");
+            if prise {
+                assemblee(&bac, &issue);
+                // Le rejeu avec tous les fichiers, puis un par ligne, dix fois : douze bacs de la main, puis la tête.
+                let alone = (1..=n).map(|rang| format!("{bac}-rouge-1-{rang}"));
+                let attendus =
+                    [vec![bac.clone(), format!("{bac}-rouge-1")], alone.collect(), vec![format!("vague-{id}")]];
+                assert_eq!(rejeux(&racine), attendus.concat());
+                let rouges = main_rouge(&kraken);
+                assert_eq!(rouges.len(), 1);
+                assert_eq!(rouges[0].0.len(), 10, "un fichier par ligne : {:?}", rouges[0].0);
+                let tous = noms.iter().map(String::as_str).collect::<Vec<_>>().join("; ");
+                assert!(rouges[0].1.starts_with(&format!("each test fails alone too: {tous}\n")), "{}", rouges[0].1);
+            } else {
+                let attendu = "the hand named 11 test lines (`RED: <file>`), and 10 is the most";
+                assert_eq!(issue.as_ref().unwrap_err(), attendu);
+                assert!(main_rouge(&kraken).is_empty());
+                // Rien ne s'est rejoué que dans le bac de la main, aux deux tentatives.
+                assert_eq!(rejeux(&racine), [bac.clone(), bac]);
+            }
+            assert_eq!(bacs_du_rouge(&kraken), Vec::<String>::new());
+            let _ = fs::remove_dir_all(&racine);
+        }
+    }
+
+    #[test]
+    fn une_ligne_red_d_une_main_nomme_le_test_et_ce_qu_il_lit_ou_un_fichier_changé_entier_a_blanc() {
+        // Une ligne à deux fichiers, puis une ligne que le seul fichier `un test.txt`, changé, porte tout entière.
+        let ecrits =
+            [("test.txt", "le test"), ("data.txt", "la donnée"), ("un test.txt", "à blanc"), ("fix.txt", "fix")];
+        let cas = [
+            ("RED: test.txt data.txt", vec![("test.txt", "le test"), ("data.txt", "la donnée")]),
+            ("RED:   un test.txt  ", vec![("un test.txt", "à blanc")]),
+        ];
+        for (rang, (ligne, attendus)) in cas.into_iter().enumerate() {
+            let (racine, issue, id) = declare(&format!("rouge-declared-ligne-{rang}"), &ecrits, &[ligne.to_string()]);
+            let kraken = racine.join("lydite");
+            assemblee(&format!("main-{id}-1"), &issue);
+            let fichiers: Vec<String> = attendus
+                .iter()
+                .map(|(fichier, contenu)| format!("{fichier} {}", sha_de(&format!("{contenu}\n"))))
+                .collect();
+            // Une seule ligne : un seul rejeu sur la base, sans ligne de Lydite devant la sortie.
+            assert_eq!(main_rouge(&kraken), [(fichiers, "fix.txt is missing\n".to_string())], "{ligne}");
+            let bac = format!("main-{id}-1");
+            assert_eq!(rejeux(&racine), [bac.clone(), format!("{bac}-rouge-1"), format!("vague-{id}")], "{ligne}");
+            let _ = fs::remove_dir_all(&racine);
+        }
+    }
+
+    #[test]
+    fn une_ligne_red_d_une_main_dont_un_fichier_est_hors_des_fichiers_rougit_la_tentative() {
+        let racine = racine("rouge-declared-dehors");
+        let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+        let main =
+            main_qui_ecrit(&racine, &[("test.txt", "le test"), ("fix.txt", "fix")], "echo 'RED: test.txt dehors.txt'");
+        let profil = Profil::faux(main, DELAI);
+        let preuve = preuve_notee(&racine, &exige("fix.txt"));
+        let plan = plan_rouge(&preuve, &["fichiers : test.txt fix.txt", "red : declared"]);
+        let (_, issues) = lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
+        let attendu =
+            "the test file dehors.txt that the hand names (`RED: <file>`) is outside the `fichiers` of the task";
+        assert_eq!(issues[0].1.as_ref().unwrap_err(), attendu);
+        assert!(main_rouge(&kraken).is_empty());
+        let _ = fs::remove_dir_all(&racine);
+    }
+
+    #[test]
+    fn une_epingle_sha256_sur_un_fichier_suivi_d_un_dossier_ignore_est_prise() {
+        let racine = racine("rouge-epingle-ignoree");
+        let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+        // La base suit `dist/donnee.txt` et ignore `dist/` : git met le fichier à l'index, mais sort en échec sans
+        // `--force`.
+        ecrire(&depot, "dist/donnee.txt", "avant\n");
+        ecrire(&depot, ".gitignore", "dist/\n");
+        git(&depot, &["add", "-f", "dist/donnee.txt", ".gitignore"]);
+        git(&depot, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "dist"]);
+        let profil = Profil::faux(main_qui_ecrit(&racine, &[("dist/donnee.txt", "apres")], ""), DELAI);
+        let epingle = format!("sha256 : dist/donnee.txt : {}", sha_de("apres\n"));
+        let lignes = ["plan 1", "objectif : o", "preuve : exit 0", "tache a", "fichiers : dist/donnee.txt", &epingle];
+        let plan = plan(&[&lignes[..], &["    Changer la donnée"]].concat());
+        let (_, issues) = lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
+        assemblee(&issues[0].0, &issues[0].1);
+        let _ = fs::remove_dir_all(&racine);
+    }
+
+    #[test]
+    fn le_bail_gagne_deux_delais_de_preuve_par_ligne_red_s_il_y_en_a_plusieurs_et_dix_lignes_sous_declared() {
+        let profil = Profil::faux(vec!["x".into()], Duration::from_secs(30));
+        let bail = |rouges: &[&str]| {
+            let preuve = "preuve : exit 0";
+            let mut lignes = vec!["plan 1", "objectif : o", preuve, "tache a"];
+            lignes.extend_from_slice(rouges);
+            lignes.push("    Écrire");
+            rejeux_du_rouge(&profil, &plan(&lignes).taches[0])
+        };
+        let secondes = Duration::from_secs;
+        assert_eq!(bail(&[]), secondes(0), "sans `red`");
+        assert_eq!(bail(&["red : a.txt"]), secondes(0), "une ligne ne se rejoue pas seule");
+        assert_eq!(bail(&["red : a.txt b.txt"]), secondes(0), "une ligne à deux fichiers non plus");
+        assert_eq!(bail(&["red : a.txt", "red : b.txt", "red : c.txt d.txt"]), secondes(3 * 2 * 30));
+        assert_eq!(bail(&["red : declared"]), secondes(10 * 2 * 30));
+    }
+
+    #[test]
+    fn dans_une_vague_l_echeance_d_une_tache_a_deux_lignes_red_passe_celle_d_une_tache_partie_apres_elle() {
+        let racine = racine("rouge-echeance");
+        let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+        let profil = Profil::faux(main_qui_ecrit(&racine, &[], ""), DELAI);
+        let plan = plan(&[
+            "plan 1",
+            "objectif : o",
+            "preuve : exit 0",
+            "tache a",
+            "red : a-1.txt",
+            "red : a-2.txt",
+            "    Deux essais",
+            "tache b",
+            "    Sans essai",
+        ]);
+        let _ = lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
+        let echeance = |rang: usize| {
+            let mut bails = fil(&kraken).into_iter().filter_map(|e| match e {
+                Evenement::Bail { main, tentative: 1, echeance, .. } if main == rang => Some(echeance),
+                _ => None,
+            });
+            bails.next().unwrap()
+        };
+        // b part après a et n'a que le bail de base : a, qui rejoue chaque ligne seule, a deux délais par ligne.
+        assert!(echeance(1) > echeance(2), "{} {}", echeance(1), echeance(2));
         let _ = fs::remove_dir_all(&racine);
     }
 }

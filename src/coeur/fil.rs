@@ -157,7 +157,8 @@
 //!   dit si elle l'est, par le plan, ou parce que Lydite a découpé le plan d'une issue ; la tâche d'une correction ne
 //!   l'est pas, même quand un second relecteur la relit. `rouge` vaut `null` si le plan ne demande pas le rouge
 //!   d'abord, `declared` si la main nomme elle-même son test (un plan ne peut pas nommer un fichier `declared`), sinon
-//!   la liste des fichiers du test. `empreintes` est une liste d'épingles, un élément `<fichier> <empreinte>` par ligne
+//!   la liste des essais, un élément par ligne `red` : ses fichiers (le test, puis ce qu'il lit) séparés par une
+//!   espace. `empreintes` est une liste d'épingles, un élément `<fichier> <empreinte>` par ligne
 //!   comme dans `main.rouge`, celles de `place` comprises (la chaîne vide sans épingle) ; `proteges`, une liste, les
 //!   chemins protégés du profil, `.agents/skills/` compris. `foi` vaut toujours `declare` : c'est ce que le plan et le
 //!   profil demandent, pas ce que la main fait. Type neuf, il ne change pas `v`. Au rejeu, elle garnit une main que son
@@ -184,7 +185,10 @@
 //!   la base, avant le correctif. `base` est le commit de la base (40 hexadécimaux minuscules, comme le `sha` de
 //!   `main.gel`). `fichiers` est une liste en chaîne, un élément `<fichier> <empreinte>` par ligne : l'empreinte est un
 //!   SHA-256 en 64 hexadécimaux minuscules, que le fichier, qui peut porter des blancs, précède ; l'élément se coupe à
-//!   son dernier blanc. `verif` est un texte, la fin de la sortie de la preuve, coupée comme les autres `verif`. Une
+//!   son dernier blanc : les fichiers de tous les essais, dans l'ordre des lignes `red`. `verif` est un texte, la fin
+//!   de la sortie de la preuve rejouée avec tous ces fichiers (le premier rejeu), coupée comme les autres `verif` ;
+//!   quand la tâche a plusieurs lignes `red`, une ligne de Lydite la précède : `each test fails alone too: a; b, c`
+//!   (« ; » entre les lignes, « , » entre les fichiers d'une ligne), car chaque ligne a aussi rougi seule. Une
 //!   note de Kraken, sans `foi`. Type neuf, il ne change pas `v`. Le rejeu n'en retient rien.
 //! - `vague.refus {vague, main, code, regle, preuve, correction, verif}` : Kraken a refusé la tâche. Une décision de
 //!   Kraken, sans `foi`. `code` est le numéro d'un code, un entier de 1000 à 9999 ; `regle`, `preuve` et `correction`
@@ -296,7 +300,9 @@
 //!   - `base`, sans `main` ni `tentative` : la preuve de la vague sur sa base, avant toute main ; celle qu'un découpage
 //!     joue avant son découpeur est dans la vague du découpeur. Une base rouge n'ouvre pas de vague (6022) ;
 //!   - `tache` : la preuve d'une tâche, ou le `verifier` de copies, dans le bac de la main, à cette tentative ;
-//!   - `rouge_dabord` : la même, sur le départ de ce bac plus les seuls fichiers du test de la tâche ;
+//!   - `rouge_dabord` : la même, sur le départ de ce bac plus les seuls fichiers du test de la tâche ; une ligne par
+//!     rejeu : celui avec les fichiers de toutes les lignes `red`, puis, s'il y en a plus d'une, un par ligne, avec
+//!     les fichiers de cette ligne seuls ;
 //!   - `fusion`, sans `tentative` : une preuve rejouée sur la fusion du travail de la main, avant que sa branche
 //!     avance : la preuve de la vague d'abord, puis, une ligne chacune, la preuve propre de chaque tâche entrée, celle
 //!     de la tâche qui entre comprise. Une fusion note donc une ou plusieurs lignes `fusion`, de la même sorte.

@@ -393,7 +393,8 @@ fn lancement_fini(nom: &str) -> Fil {
     let fiche = format!(
         concat!(
             r#""main":1,"modele":"haiku","relance":"sonnet","effort":"low","effort_relance":null,"#,
-            r#""fichiers":"src/a.rs\ntests/","critique":true,"rouge":"tests/a.rs","#,
+            // Deux lignes `red`, la première à deux fichiers : `red_files` les liste tous, dans l'ordre.
+            r#""fichiers":"src/a.rs\ntests/","critique":true,"rouge":"tests/a.rs src/a.rs\ntests/b.rs","#,
             r#""empreintes":"un nom.md {}","proteges":".agents/skills/","foi":"declare""#
         ),
         HACHE
@@ -489,7 +490,7 @@ fn une_vague_finie_se_dit_en_entier() {
     assert_eq!((carte["model"].mot(), carte["retry_model"].mot()), ("haiku", "sonnet"));
     assert_eq!((carte["effort"].mot(), &carte["retry_effort"]), ("low", &Json::Nul));
     assert_eq!((&carte["critical"], &carte["red_first"]), (&Json::Booleen(true), &Json::Booleen(true)));
-    assert_eq!(carte["red_files"], textes(&["tests/a.rs"]));
+    assert_eq!(carte["red_files"], textes(&["tests/a.rs", "src/a.rs", "tests/b.rs"]));
     assert_eq!((carte["pins"][0]["file"].mot(), carte["pins"][0]["sha256"].mot()), ("un nom.md", HACHE));
     let jouee = &a["attempts"][0];
     assert_eq!((&jouee["n"], jouee["model"].mot(), jouee["effort"].mot()), (&Json::Entier(1), "haiku", "high"));

@@ -232,6 +232,12 @@ fn le_rejeu_dit_sa_fin_par_un_type_et_rejouer_rend_ce_qu_il_rendait() {
     let cas = [
         ("fin-verte", "exit 0", DELAI, FinDuRejeu::Verte, 1),
         ("fin-rouge", "exit 3", DELAI, FinDuRejeu::Rouge, 1),
+        // Les deux codes qu'une coquille rend quand elle ne peut pas lancer un programme ; le voisin est un rouge.
+        ("fin-127", "exit 127", DELAI, FinDuRejeu::Introuvable(127), 1),
+        ("fin-126", "exit 126", DELAI, FinDuRejeu::Introuvable(126), 1),
+        ("fin-125", "exit 125", DELAI, FinDuRejeu::Rouge, 1),
+        ("fin-128", "exit 128", DELAI, FinDuRejeu::Rouge, 1),
+        ("fin-programme-absent", "lydite-programme-qui-n-existe-pas", DELAI, FinDuRejeu::Introuvable(127), 1),
         ("fin-longue", longue, DELAI, FinDuRejeu::Rouge, 1),
         ("fin-delai", "sleep 30", lent, FinDuRejeu::Delai, 1),
     ];

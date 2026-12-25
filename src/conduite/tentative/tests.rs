@@ -379,13 +379,26 @@ fn la_consigne_nomme_les_fichiers_poses_en_une_ligne_avant_les_epingles_et_sans_
 /// La dernière ligne du rouge d'abord, la même avec des fichiers nommés et avec `declared`.
 const OU_ECRIRE: &str = "Write the test in its own file, apart from the fix, in a file that the base already \
 compiles or collects (in Rust: a module that the base declares, or a file under `tests/`): a test in the file of the \
-fix, or in a file that the base does not run, cannot fail on the base.";
+fix, or in a file that the base does not run, cannot fail on the base. Make the test itself fail: a proof that ends \
+there with code 126 or 127, a program that is missing, does not count.";
+
+#[test]
+fn la_consigne_d_une_tache_a_une_ligne_red_ne_dit_rien_de_chaque_ligne_seule() {
+    let rouge = Rouge::Nommes(vec!["tests/a.rs data/a.json".to_string()]);
+    let avec = super::consigne("Écrire a", None, &[], &[], &[], Some(&rouge), None, None, false, "S", false, None);
+    let titre = "Red first: Lydite replays the proof on the base plus only these files, and it must fail there; then \
+                 it must pass with your whole change:";
+    let attendue = format!("S\n\nÉcrire a{FIXE}\n{titre}\ntests/a.rs data/a.json\n{OU_ECRIRE}{SUITE}{PREUVE}");
+    assert_eq!(avec, attendue);
+    assert!(!avec.contains("alone"), "{avec}");
+}
 
 #[test]
 fn la_consigne_d_une_tache_a_fichiers_nommes_dit_le_rouge_d_abord_apres_les_epingles() {
     let fichiers = ["src/".to_string(), "tests/".to_string()];
     let epingles = [("src/a.rs".to_string(), "1".repeat(64))];
-    let rouge = Rouge::Nommes(vec!["tests/a.rs".to_string(), "tests/b.rs".to_string()]);
+    // Deux lignes `red` : un essai chacune, et la consigne dit que chacune doit rougir seule.
+    let rouge = Rouge::Nommes(vec!["tests/a.rs".to_string(), "tests/b.rs tests/data.json".to_string()]);
     let avec = super::consigne(
         "Écrire a",
         Some(&fichiers),
@@ -404,7 +417,8 @@ fn la_consigne_d_une_tache_a_fichiers_nommes_dit_le_rouge_d_abord_apres_les_epin
         format!("These files must have exactly this SHA-256, as git stores them:\nsrc/a.rs: {}", "1".repeat(64));
     let titre = "Red first: Lydite replays the proof on the base plus only these files, and it must fail there; then \
                  it must pass with your whole change:";
-    let nommes = "tests/a.rs\ntests/b.rs";
+    let nommes = "tests/a.rs\ntests/b.rs tests/data.json\nIt must also fail there with the files of each of these \
+                  lines alone.";
     let attendue = format!(
         "S\n\nÉcrire a{FIXE} Your files: src/ tests/\n{epingle}\n{titre}\n{nommes}\n{OU_ECRIRE}{SUITE}{PREUVE}"
     );
@@ -417,7 +431,9 @@ fn la_consigne_d_une_tache_a_declared_dit_de_nommer_chaque_fichier_du_test_par_u
     let avec = super::consigne("Écrire a", None, &[], &[], &[], Some(&rouge), None, None, false, "S", false, None);
     let titre = "Red first: Lydite replays the proof on the base plus only the test files you name, and it must fail \
                  there; then it must pass with your whole change.";
-    let nommer = "Name each test file at the end of your answer, one line `RED: <file>` each.";
+    let nommer = "Name each test file at the end of your answer, one line `RED: <file>` each, with the changed files \
+                  that it reads on the same line, separated by blanks: the proof must fail there with each line \
+                  alone. Ten lines at most.";
     let attendue = format!("S\n\nÉcrire a{FIXE}\n{titre}\n{nommer}\n{OU_ECRIRE}{SUITE}{PREUVE}");
     assert_eq!(avec, attendue);
 }
@@ -456,7 +472,7 @@ fn les_lignes_red_de_la_reponse_se_lisent_ou_qu_elles_soient_et_une_ligne_qui_n_
 
 #[test]
 fn la_couche_fixe_d_une_tache_a_red_tient_sous_le_plafond_et_ne_cite_que_des_codes_connus() {
-    for rouge in [Rouge::Nommes(Vec::new()), Rouge::Declare] {
+    for rouge in [Rouge::Nommes(Vec::new()), Rouge::Nommes(vec![String::new(); 2]), Rouge::Declare] {
         for (verifier, pretee) in [(None, false), (Some(""), false), (Some(""), true)] {
             // Une tâche qui pose un fichier (sa ligne fixe est comptée, son nom vide) est la plus chargée.
             let poses = [String::new()];
