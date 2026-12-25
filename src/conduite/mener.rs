@@ -20,7 +20,8 @@ use crate::coeur::profil::Profil;
 use crate::coeur::texte;
 use crate::conduite::decoupage;
 use crate::conduite::decoupage::Decoupage;
-use crate::conduite::lancer::{Liens, Menee, base_du_depot, duree_du_bail, lancer_avec, poses_posables};
+use crate::conduite::lancer::{Liens, Menee, base_du_depot, dossiers_ecrits_en_entier, duree_du_bail};
+use crate::conduite::lancer::{lancer_avec, poses_posables};
 use crate::conduite::publication;
 use crate::conduite::publication::Proposition;
 use crate::conduite::relecture::{Origine, Prise, Relue, Seconde, relire, relire_issue};
@@ -218,6 +219,12 @@ fn liens_de_la_relance(lecons: &[Lecon]) -> Liens<'_> {
     Liens { relance_ci: true, lecons: Some(lecons), ..Liens::default() }
 }
 
+/// Avant tout bac et tout fil, deux refus d'un plan que la vague ne mènerait jamais bien : avec `proposition` (`--pr`),
+/// le 8005 de ce que la PR reprendrait du plan ([`Proposition::plan_publiable`] : un chemin du poste ou une ligne de la
+/// garde dans ses textes, une entrée de `fichiers` sous `.github/`), puis, après le 6036 des fichiers posés, le 6024
+/// d'un dossier de la base écrit sans son `/` final ([`dossiers_ecrits_en_entier`]), que le rejeu d'un découpage a déjà
+/// jugé pour un plan découpé.
+///
 /// La vague du plan, partie de `base` avec ses liens de découpage, de relecture et de correction, dite comme toute
 /// vague (`dire`) ; puis la relecture du travail de ses tâches critiques (`relecture::relire`), dite sur stderr : une
 /// relecture classée (7016), ou une correction qui ne s'assemble pas ou dont la seconde relecture a des bloquantes
@@ -238,8 +245,19 @@ pub(crate) fn mener_sur(
     proposition: Option<&Proposition<'_>>,
     origine: Origine,
 ) -> Result<ExitCode, Refus> {
+    // Avec `--pr`, ce que la PR reprendrait du plan ne revient pas à l'humain, jugé avant tout bac et tout fil (8005) :
+    // d'abord, car `.github` écrit sans sa barre y serait refusé, et ses textes se jugent avant les `fichiers`. Une
+    // vague découpée ne porte à la PR que les ids de ses tâches : leur première ligne ne s'y juge pas.
+    if let Some(proposition) = proposition {
+        proposition.plan_publiable(plan, liens.decoupage.is_some(), lieu.personnel)?;
+    }
     // La base est connue : ce qu'elle garde à chaque chemin que le plan pose se juge avant tout bac et tout fil (6036).
     poses_posables(lieu.depot, base, liens.poses)?;
+    // Un dossier de la base écrit sans sa barre dans `fichiers` (6024) : celui d'un plan découpé l'a été à son rejeu,
+    // où le découpeur pouvait encore se reprendre.
+    if liens.decoupage.is_none() {
+        dossiers_ecrits_en_entier(lieu.depot, base, plan)?;
+    }
     // Un plan à `report` se mène sous l'origine d'une issue, quelle que soit celle qu'on donne : son texte vient d'un
     // autre outil. Sous `report`, la relecture lit le diff en entier ou pas du tout (`relire_issue`), et chaque tâche
     // est critique (`Plan::lire` l'exige), donc relue : une vague née d'un rapport ne part jamais sans relecture.
@@ -304,7 +322,9 @@ pub(crate) fn mener_sur(
 
 /// `lancer --decouper`, après `preparer` : avec `--issue`, avant tout bac, un profil dont le mur n'est pas exigé est le
 /// refus 6029, puis l'issue se lit sur le distant `origin` du dépôt visé (`github::lire_issue`). Avec `--pr`, la forge
-/// lit ensuite ce qu'il lui faut et la base est la tête distante, sinon le `HEAD` du dépôt visé ; puis le découpage
+/// lit ensuite ce qu'il lui faut et la base est la tête distante, sinon le `HEAD` du dépôt visé ; avec `--pr` encore,
+/// l'objectif et la preuve que la PR portera se jugent avant le découpeur (8005, [`Proposition::entete_publiable`]) ;
+/// puis le découpage
 /// (`decoupage::decouper`, ou `decoupage::decouper_issue`), qui éprouve la base (6022) avant son découpeur. Dehors, la
 /// ligne de sa main va sur stderr, aucune vague ne part, et le code est 1. Pris, le découpage se dit sur stderr ; avec
 /// `--observer`, le plan va sur stdout, et le code est 0 (2 s'il ne s'écrit pas pour une autre cause qu'un tube fermé),
@@ -329,12 +349,18 @@ pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Ref
     if let Some(proposition) = proposition.as_mut() {
         proposition.proteger(lieu.profil.proteges());
     }
+    // `options` ne lit pas `--decouper` sans `--verifier`.
+    let preuve = o.verifier.as_deref().unwrap_or_default();
+    // Avec `--pr`, l'objectif et la preuve que la PR portera se jugent avant le découpeur (8005) ; le plan entier se
+    // juge après lui, dans `mener_sur`.
+    if let Some(proposition) = &proposition {
+        let objectif = issue.as_ref().map_or_else(|| o.objectif.clone(), |lue| format!("Issue #{}", lue.numero));
+        proposition.entete_publiable(&objectif, preuve, lieu.personnel)?;
+    }
     let base = match &proposition {
         Some(proposition) => proposition.base.clone(),
         None => base_du_depot(lieu.depot)?,
     };
-    // `options` ne lit pas `--decouper` sans `--verifier`.
-    let preuve = o.verifier.as_deref().unwrap_or_default();
     let bail = duree_du_bail(lieu.profil);
     let (depot, dossier, profil) = (lieu.depot, lieu.dossier, lieu.profil);
     let Decoupage { main, issue: sortie } = match &issue {

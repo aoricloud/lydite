@@ -121,10 +121,11 @@
 //! - un chemin de `fichiers` est relatif à la racine du dépôt et s'écrit comme git l'écrit : des noms séparés par `/`,
 //!   sans `/` ni lettre de lecteur en tête, sans barre inverse, sans nom vide, `.` ou `..`, et sans nom `.git` ou
 //!   `.claude` (en toute casse, et avec les points et les blancs de fin que Windows ôte). Un dossier finit par `/` et
-//!   couvre ce qu'il contient ([`couvre`]). Les chemins se comparent exactement, octet à octet, sensibles à la casse,
-//!   sous Windows comme ailleurs ; un chemin n'a pas de blanc, et son dossier le couvre. Sans `fichiers`, rien ne borne
-//!   la tâche. Dans un plan découpé, la ligne en nomme [`FICHIERS_MAX`] au plus : le passage en série qui suit compare
-//!   deux à deux les chemins de deux tâches ;
+//!   couvre ce qu'il contient ([`couvre`]) ; un dossier de la base écrit sans ce `/` ne couvre aucun fichier dessous,
+//!   et est refusé en 6024. Les chemins se comparent exactement, octet à octet, sensibles à la casse, sous Windows
+//!   comme ailleurs ; un chemin n'a pas de blanc, et son dossier le couvre. Sans `fichiers`, rien ne borne la tâche.
+//!   Dans un plan découpé, la ligne en nomme [`FICHIERS_MAX`] au plus : le passage en série qui suit compare deux à
+//!   deux les chemins de deux tâches ;
 //! - deux tâches qui pourraient tourner ensemble (aucune ne dépend de l'autre, même de loin) et qui partagent un chemin
 //!   (l'un des leurs couvre l'autre) passent en série, sans refus : Kraken ajoute au `depend` de l'une l'id de l'autre,
 //!   en suivant un ordre topologique du plan, les dépendances d'abord, puis l'ordre du fichier. Toutes les dépendances
@@ -151,7 +152,10 @@
 //! - 6021 : un objectif ou une preuve blancs ou absents, une autre clé blanche (hors `depend`), un plan sans tâche, une
 //!   tâche sans objectif ;
 //! - 6024 : un chemin de `fichiers` hors de cette forme, ou qui porte une virgule, ou, au rejeu d'un découpage, sous
-//!   une autre casse que dans la base, que la correction donne ;
+//!   une autre casse que dans la base, que la correction donne ; ou une entrée qui nomme un dossier de la base sans son
+//!   `/` final, que les `fichiers` de la même tâche ne nomment pas aussi avec (au rejeu d'un découpage, ligne à ligne ;
+//!   pour `--plan` et `lydite rehearse`, [`dossiers_sans_barre`], avant tout bac) : la correction donne l'écriture
+//!   juste, `src/`. Un nom que la base n'a pas reste permis : il est neuf ;
 //! - 6025 : un plan de plus de 1 Mo ; un plan découpé de plus de 12 tâches, ou dont une tâche n'a pas `fichiers` ou
 //!   `modele`, porte une `preuve`, ou nomme plus de 100 chemins dans `fichiers` ;
 //! - 6026 : au rejeu d'un découpage, un en-tête autre que celui que Kraken a demandé ;
@@ -362,7 +366,8 @@ pub(crate) struct Demande<'d> {
     /// L'objectif et la preuve de l'humain, tels quels : l'en-tête du plan doit les porter, aux blancs du bord près.
     pub(crate) objectif: &'d str,
     pub(crate) preuve: &'d str,
-    /// Les chemins de l'arbre de la base, tels que git les rend (`git ls-tree -r -z --name-only <base>`).
+    /// Les chemins de l'arbre de la base, tels que git les rend depuis la racine du dépôt, même lancé d'un sous-dossier
+    /// (`git ls-tree -r -z --name-only --full-tree <base>`).
     pub(crate) chemins: &'d [String],
 }
 
@@ -787,6 +792,14 @@ impl<'a, 'd> Lecteur<'a, 'd> {
                         return Err(refus(Code::PlanChemin, ligne, quoi, correction));
                     }
                 }
+                // Au rejeu d'un découpage, le découpeur peut encore se reprendre : un dossier de la base écrit sans sa
+                // barre, que la ligne ne nomme pas aussi avec, est refusé ici.
+                if let Some(base) = &self.base
+                    && let Some(entree) = base.dossier_sans_barre(&chemins)
+                {
+                    let (quoi, correction) = sans_barre(tache.id, entree);
+                    return Err(refus(Code::PlanChemin, ligne, quoi, correction));
+                }
                 tache.fichiers = Some(chemins);
             }
             "exact" => {
@@ -1188,8 +1201,7 @@ pub(crate) fn hors_forme(chemin: &str) -> Option<&'static str> {
 /// chemin sous `.github/` à la racine (en toute casse, avec les points et les blancs de fin que Windows ôte) ou sous
 /// `.agents/skills/` ; `hors_forme` écarte déjà `.git` et `.claude`, à tout niveau.
 fn lieu_refuse(chemin: &str) -> Option<&'static str> {
-    let premier = chemin.split('/').next().unwrap_or_default().trim_end_matches(['.', ' ']);
-    if premier.eq_ignore_ascii_case(".github") {
+    if sous_github(chemin) {
         return Some("under `.github/`");
     }
     chemin.starts_with(".agents/skills/").then_some("under `.agents/skills/`")
@@ -1238,6 +1250,53 @@ impl<'d> Base<'d> {
         }
         (juste != chemin).then_some(juste)
     }
+
+    /// La première entrée de `fichiers` qui nomme un dossier de la base sans son `/` final, quand `entrees` ne le nomme
+    /// pas aussi avec : un fichier peut prendre la place d'un dossier, et une tâche qui nomme `src` et `src/` le dit.
+    /// Un nom que la base n'a pas est neuf, et reste permis.
+    fn dossier_sans_barre<'e, S: AsRef<str>>(&self, entrees: &'e [S]) -> Option<&'e str> {
+        let est_aussi_avec =
+            |entree: &str| entrees.iter().any(|autre| autre.as_ref().strip_suffix('/') == Some(entree));
+        entrees
+            .iter()
+            .map(AsRef::as_ref)
+            .find(|entree| self.exacts.contains(format!("{entree}/").as_str()) && !est_aussi_avec(entree))
+    }
+}
+
+/// Le refus 6024 d'une entrée de `fichiers` qui nomme un dossier de la base sans son `/` final : ce qu'il voit (la
+/// tâche et l'entrée) et sa correction, qui donne l'écriture juste.
+fn sans_barre(id: &str, entree: &str) -> (String, String) {
+    let quoi = format!("the task {} names the folder {} of the base without its final `/`", cite(id), cite(entree));
+    let correction = format!(
+        "Write {} in the `fichiers` of the task: a folder of the base ends with `/` and covers what it holds, while \
+         the name without it covers no file under the folder, and every change there would be refused.",
+        cite(&format!("{entree}/"))
+    );
+    (quoi, correction)
+}
+
+/// Le refus 6024 de la première entrée de `fichiers` d'une tâche de `plan` qui nomme un dossier de la base sans son `/`
+/// final (et que les `fichiers` de la même tâche ne nomment pas aussi avec). `chemins` est l'arbre de la base, tel que
+/// [`Demande::chemins`] le dit : depuis la racine du dépôt. Un nom que la base n'a pas est neuf, et reste permis. Pour
+/// `--plan` et `lydite rehearse` ; un plan découpé est jugé à son rejeu, ligne à ligne.
+pub(crate) fn dossiers_sans_barre(plan: &Plan, chemins: &[String]) -> Result<(), Refus> {
+    let base = Base::new(chemins);
+    for tache in &plan.taches {
+        let Some(fichiers) = &tache.fichiers else { continue };
+        if let Some(entree) = base.dossier_sans_barre(fichiers) {
+            let (quoi, correction) = sans_barre(&tache.id, entree);
+            return Err(Refus::new(Code::PlanChemin, quoi, correction));
+        }
+    }
+    Ok(())
+}
+
+/// Un chemin est sous `.github/` à la racine : son premier nom est `.github`, en toute casse et sans les points et les
+/// blancs de fin que Windows ôte. Ce que la forge refuse à une main, et qu'un plan donné avec `--pr` ne peut nommer.
+pub(crate) fn sous_github(chemin: &str) -> bool {
+    let premier = chemin.split('/').next().unwrap_or_default().trim_end_matches(['.', ' ']);
+    premier.eq_ignore_ascii_case(".github")
 }
 
 /// La ligne qui précède, dans l'objectif d'une tâche bâtie par Lydite, les preuves qu'il rejouera après son travail.

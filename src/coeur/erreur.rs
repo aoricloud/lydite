@@ -179,7 +179,8 @@ codes! {
          parenthesis, no `*`, `?`, `[`, `]`, `{`, `}`, no quote and no backslash.";
     PlanChemin = 6024, "lancer.plan_chemin",
         "A `fichiers` path is relative to the repository root, written with `/`, without `..`, outside `.git/` \
-         and `.claude/`, without a comma; in a split plan, it has the case that git knows for it in the base.";
+         and `.claude/`, without a comma; a folder of the base ends with `/`; in a split plan, it has the case that \
+         git knows for it in the base.";
     PlanBorne = 6025, "lancer.plan_borne",
         "A plan weighs 1 MB at most; a split plan has 12 tasks at most, and each has `fichiers` and `modele`, \
          with no `preuve` of its own (all play the wave's); a `fichiers` line has 100 paths at most.";
@@ -317,7 +318,9 @@ codes! {
     PublicationRefusee = 8005, "forge.publication_refusee",
         "Lydite publishes no change under `.github/`, no path of the workstation, no commit it did not make, \
          no word of the user's `garde` file, and no added line that has the shape of a known key; publishing \
-         those is for the human.";
+         those is for the human. With `--pr`, a plan is refused before any task starts when its `fichiers` list a \
+         path under `.github/`, or when what the pull request quotes from it has the path of the home folder, of \
+         Lydite's folder or of the target folder, or a word of the `garde` file.";
     PousseeRefusee = 8006, "forge.poussee_refusee",
         "The wave is pushed without force, within its deadline; otherwise nothing is opened.";
     PrImpossible = 8007, "forge.pr_impossible",
