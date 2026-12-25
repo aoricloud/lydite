@@ -7,6 +7,7 @@
 use std::path::Path;
 use std::time::Instant;
 
+use super::main_qui_change_avant_la_preuve;
 use super::{Constatation, Posee, constater_le_rouge, dans_ses_fichiers, efforts_permis, en_clair, main_qui_change};
 use super::{poser_un_fichier, poses_posables, textes_exacts};
 use crate::branchements::bac::{poser, retirer_de_force};
@@ -207,17 +208,21 @@ impl<'a> Epreuve<'a> {
         if !apport {
             dire(&format!("{id}: the reference adds nothing beyond its placed files"));
         }
+        // Les jugements de la vague, dans l'ordre de `Vague::depart` : un jugement de plus là-bas s'ajoute ici.
+        let proteges = self.profil.proteges();
+        // Le changement se juge d'abord avant la mise en forme et la preuve, comme dans `tenter` : ce qu'elles
+        // écrivent ne passe pas pour la référence.
+        main_qui_change_avant_la_preuve(bac, jeu.depart, id, &epingles, proteges)?;
         // Une mise en forme ratée n'arrête rien, comme dans la vague : la preuve juge.
         if let Some(forme) = &self.plan.forme {
             let _ = rejouer(self.profil, forme, bac, jeu.journal);
         }
         rejouer(self.profil, jeu.commande, bac, jeu.journal).1?;
         dire(&format!("{id}: its proof is green ({} s)", debut.elapsed().as_secs()));
-        // Les jugements de la vague, dans l'ordre de `Vague::depart` : un jugement de plus là-bas s'ajoute ici.
-        let proteges = self.profil.proteges();
         let pris = dans_ses_fichiers(bac, jeu.depart, tache, proteges, Pris { sortie: String::new(), prouve: true })?;
         textes_exacts(bac, tache, pris)?;
         epingles_tenues(bac, jeu.depart, id, &epingles, proteges)?;
+        // Le second moment : sur ce qui reste dans le bac, une fois la mise en forme et la preuve passées.
         main_qui_change(bac, jeu.depart, proteges)?;
         if let Some(rouge @ Rouge::Nommes(noms)) = &tache.rouge {
             let (_, verif) = constater_le_rouge(jeu, rouge, "", &mut None)?;

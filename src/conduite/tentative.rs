@@ -251,9 +251,10 @@ pub(crate) fn consigne_de(
 /// La ligne de commande de la main et ce qu'elle déclare viennent du
 /// profil (`Profil::demande`, pure : la vague en tire déjà le `main.lancement`) ; la main joue sous `delai_main`. Rend
 /// le constat de la main (`None` pour une main brute, qui ne déclare rien), le `verif` de la tentative, la fin de la
-/// sortie de la vérification (`None` sans commande, après une main rouge, ou si elle n'a pas pu partir), le verdict, et
-/// les heures de la vérification (`None` si elle n'est pas partie). `precedente` est l'erreur de la tentative d'avant,
-/// et ouvre la relance ; la sortie de la vérification passe par `journal`.
+/// sortie de la vérification (`None` sans commande, après une main rouge, après une main qui n'a rien changé, ou si
+/// elle n'a pas pu partir), le verdict, et les heures de la vérification (`None` si elle n'est pas partie).
+/// `precedente` est l'erreur de la tentative d'avant, et ouvre la relance ; la sortie de la vérification passe par
+/// `journal`.
 ///
 /// Une main de tâche (sans `juge`) dont la dernière ligne non vide est `IMPOSSIBLE: <raison>` est déclarée impossible :
 /// sa preuve n'est pas rejouée, et son verdict est [`Echec::Impossible`]. `fichiers` est le
@@ -278,6 +279,12 @@ pub(crate) fn consigne_de(
 /// sous `formatting failed: <forme>`, précède celle de la preuve dans le `verif` rendu ; réussie, elle n'ajoute rien.
 /// Ce qu'elle change dans le bac est jugé ensuite comme le travail de la main. Elle finit avant que les heures de la
 /// preuve commencent.
+///
+/// `change` est de quoi juger, avant la mise en forme et la preuve, que la main a changé quelque chose que git voie :
+/// pour une main de tâche dont la preuve se rejoue, il se joue juste après la main, et son erreur rougit la tentative
+/// (`Echec::Erreur`) sans que ni la mise en forme ni la preuve se jouent : le `verif` rendu est alors `None`, et ce
+/// qu'elles écriraient ne passerait pas pour le travail de la main. Sans preuve à rejouer, ni pour un juge, il ne se
+/// joue pas ; le jugement d'après la preuve est celui de l'appelant.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tenter(
     profil: &Profil,
@@ -289,6 +296,7 @@ pub(crate) fn tenter(
     juge: Option<Juge<'_>>,
     lecons: Option<&Path>,
     forme: Option<&str>,
+    change: Option<&dyn Fn() -> Result<(), String>>,
 ) -> (Option<Constat>, Option<String>, Result<Pris, Echec>, Option<Heures>) {
     let (mut verif, mut heures) = (None, None);
     let Demande { argv, declaration } = profil.demande_avec(bac, verifier, precedente.is_some(), lecons);
@@ -317,6 +325,10 @@ pub(crate) fn tenter(
         match (juge, verifier) {
             (Some(juge), _) => juge(bac).map(|()| Pris { sortie, prouve: true }).map_err(Echec::Erreur),
             (None, Some(commande)) => {
+                // Rien de changé : rouge, avant la mise en forme et la preuve, qui n'écrivent pas pour la main.
+                if let Some(erreur) = change.and_then(|change| change().err()) {
+                    return Err(Echec::Erreur(erreur));
+                }
                 // La mise en forme du plan, juste avant la preuve, dans le même bac et de la même façon ; ratée, elle
                 // n'arrête rien : la preuve juge.
                 let ratee = forme.and_then(|forme| mettre_en_forme(profil, forme, bac, journal));

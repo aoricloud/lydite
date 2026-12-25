@@ -125,9 +125,9 @@
 //!   `PREUVE: vert` ; rouge, Kraken l'a vu, et écrit `constate` ; rouge et `declare`, la main a fini sur
 //!   `IMPOSSIBLE: <raison>`, et `texte` est sa raison. `texte` est la sortie de la main (vert) ou l'erreur
 //!   (rouge). `verif` dit si la vérification a tourné :
-//!   - `null` : elle n'a pas tourné, faute de commande, après une main rouge, ou parce qu'elle n'a pas pu partir
-//!     (journal impossible à créer, coquille qui ne part pas). Dans ce dernier cas, la fin est rouge, et son texte le
-//!     dit ;
+//!   - `null` : elle n'a pas tourné, faute de commande, après une main rouge, après une main qui n'a rien changé que
+//!     git voie (la mise en forme du plan n'a pas tourné non plus), ou parce qu'elle n'a pas pu partir (journal
+//!     impossible à créer, coquille qui ne part pas). Dans ce dernier cas, la fin est rouge, et son texte le dit ;
 //!   - une chaîne : elle a tourné, et c'est la fin de sa sortie, vide si elle n'a rien écrit. Un journal illisible y
 //!     met « journal illisible : <erreur> », jamais la chaîne vide. Une preuve tuée du dehors (signal 9 ou 15, code
 //!     137 ou 143 ; jamais sous Windows) est rejouée une seule fois : la première ligne de la chaîne est alors écrite
@@ -189,8 +189,9 @@
 //! - `vague.refus {vague, main, code, regle, preuve, correction, verif}` : Kraken a refusé la tâche. Une décision de
 //!   Kraken, sans `foi`. `code` est le numéro d'un code, un entier de 1000 à 9999 ; `regle`, `preuve` et `correction`
 //!   sont les trois textes de son refus (`erreur.rs`). `verif` est la fin de la sortie de la dernière preuve que Kraken
-//!   a jouée pour cette tâche : celle de la vague, ou, pour un refus 7008 dont la preuve rouge est la preuve propre
-//!   d'une tâche, la sienne ; `null` quand elle n'a pas tourné.
+//!   a jouée pour cette tâche : celle de la vague, ou la preuve propre d'une tâche quand il s'en est rejoué après
+//!   elle (un 7008 dont la preuve rouge est la sienne, un 7009 qui vient après des preuves propres vertes) ; `null`
+//!   quand elle n'a pas tourné.
 //! - `forge.poussee {vague, branche, sha}` : Kraken va pousser le commit `sha` dans la branche distante `branche`.
 //!   Notée avant le push : si la note rate, rien ne part.
 //! - `forge.pr {vague, branche, base, sha, numero, url, foi}` : la PR `numero`, d'adresse `url`, contre la branche
@@ -533,8 +534,8 @@ pub(crate) enum Evenement {
     /// `<fichier> <empreinte>` par élément, et `verif` est la fin de la sortie de la preuve.
     Rouge { vague: String, main: usize, tentative: usize, base: String, fichiers: Vec<String>, verif: String },
     /// `vague.refus` : Kraken refuse la tâche. `code` est le numéro d'un code (1000 à 9999), `verif` la fin de la
-    /// sortie de la dernière preuve que Kraken a jouée pour elle (celle de la vague, ou la preuve propre rouge d'un
-    /// refus 7008), `None` si elle n'a pas tourné.
+    /// sortie de la dernière preuve que Kraken a jouée pour elle (celle de la vague, ou la preuve propre d'une tâche
+    /// quand il s'en est rejoué après elle), `None` si elle n'a pas tourné.
     Refus {
         vague: String,
         main: usize,
