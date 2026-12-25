@@ -41,7 +41,8 @@ use std::time::{Duration, Instant};
 
 use crate::branchements::bac::{bac, poser, reglages_du_bac, retirer_de_force, sans_claude};
 use crate::branchements::dossier::{Fil, depense_du_jour, ecrire_consigne, lire_quota, retenir_la_vague, tenir};
-use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, empreinte_gardee, entree_de_l_index};
+use crate::branchements::git::octets_gardes;
+use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, OctetsGardes, empreinte_gardee, entree_de_l_index};
 use crate::branchements::git::{faire, geste, lecons_du_commit, racines};
 use crate::branchements::srt::FinDuRejeu;
 use crate::coeur::bail::Baux;
@@ -570,17 +571,44 @@ fn main_qui_change_avant_la_preuve(
         .map_err(|rien| assemblage::epingles_tenues(bac, depart, id, epingles, proteges).err().unwrap_or(rien))
 }
 
-/// Chaque texte que le plan exige (`exact`) paraît, octet pour octet, dans son fichier du bac ; sinon la tentative est
-/// rouge, et son erreur nomme le fichier et le texte, que la relance reçoit. Un fichier absent, ou illisible, ne le
-/// contient pas.
+/// Chaque texte que le plan exige (`exact`) paraît, octet pour octet, dans son fichier tel que git le garde : le
+/// fichier s'ajoute d'abord à l'index du bac, comme le gel le ferait (`assemblage::ajouter_a_l_index`), puis le texte
+/// se cherche dans les octets que l'index garde (`git::octets_gardes`, bornés par `BORNE_EMPREINTE`), jamais dans le
+/// fichier du bac. Sinon la tentative est rouge, et son erreur nomme le fichier et le texte, que la relance reçoit. Un
+/// fichier absent ne le contient pas. Un fichier du bac que git n'ajoute pas, ou n'en garde pas un fichier ordinaire,
+/// ou trop lourd, en dit la cause entre parenthèses après son nom ; un git qui échoue à le lire est une erreur de même.
 fn textes_exacts(bac: &Path, tache: &Tache, pris: Pris) -> Result<Pris, String> {
     for (fichier, texte) in &tache.exacts {
-        let present = std::fs::read(bac.join(fichier)).is_ok_and(|octets| {
-            let aiguille = texte.as_bytes();
-            octets.windows(aiguille.len().max(1)).any(|fenetre| fenetre == aiguille)
-        });
-        if !present {
-            return Err(format!("the text that the plan requires is missing from {fichier}: {texte}"));
+        let manque =
+            |cause: String| format!("the text that the plan requires is missing from {fichier}{cause}: {texte}");
+        if let Err(vu) = assemblage::ajouter_a_l_index(bac, fichier) {
+            // Un chemin que le bac n'a pas : git n'a rien à ajouter, et le fichier manque, sans autre cause.
+            let cause = if std::fs::symlink_metadata(bac.join(fichier)).is_ok() {
+                format!(" (git does not add it: {})", en_ligne(&vu))
+            } else {
+                String::new()
+            };
+            return Err(manque(cause));
+        }
+        let octets = match octets_gardes(bac, Arbre::Index, fichier, BORNE_EMPREINTE) {
+            Ok(OctetsGardes::Octets(octets)) => octets,
+            Ok(OctetsGardes::Absent) => return Err(manque(String::new())),
+            Ok(OctetsGardes::PasOrdinaire(mode)) => {
+                return Err(manque(format!(" (it is not an ordinary file for git (mode {mode}))")));
+            }
+            Ok(OctetsGardes::TropLourd) => {
+                return Err(manque(format!(" (git keeps a file of more than {BORNE_EMPREINTE} bytes)")));
+            }
+            Err(vu) => {
+                return Err(format!(
+                    "git does not say what it keeps of {fichier}, where the plan requires a text: {}",
+                    en_ligne(&vu)
+                ));
+            }
+        };
+        let aiguille = texte.as_bytes();
+        if !octets.windows(aiguille.len().max(1)).any(|fenetre| fenetre == aiguille) {
+            return Err(manque(String::new()));
         }
     }
     Ok(pris)
