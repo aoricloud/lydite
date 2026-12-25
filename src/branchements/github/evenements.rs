@@ -21,6 +21,11 @@ fn run(workflow: u64, evenement: &str, conclusion: &str, instant: &str) -> Strin
     )
 }
 
+/// Ce run, fini à `instant` : le `updatedAt` d'un run terminé.
+fn fini(run: String, instant: &str) -> String {
+    run.replacen('{', &format!(r#"{{"updatedAt":"{instant}","#), 1)
+}
+
 /// Ce run, avec ce `databaseId`.
 fn numerote(run: String, numero: u64) -> String {
     run.replacen('{', &format!(r#"{{"databaseId":{numero},"#), 1)
@@ -58,28 +63,36 @@ fn un_run_se_designe_par_son_workflow_et_son_evenement() {
         ),
         // Annulé puis suivi, par une règle `concurrency` commune aux deux événements : il ne compte pas, quel que soit
         // son rang dans la liste.
-        (vec![run(7, push, "cancelled", T1), run(7, pr, "success", T2)], vert, "test (pull_request) : SUCCESS"),
-        (vec![run(7, pr, "success", T2), run(7, push, "cancelled", T1)], vert, "test (pull_request) : SUCCESS"),
-        // À la même seconde, le numéro du run départage, quel que soit l'ordre de la liste.
         (
-            vec![numerote(run(7, pr, "success", T1), 9), numerote(run(7, push, "cancelled", T1), 8)],
+            vec![fini(run(7, push, "cancelled", T1), T2), run(7, pr, "success", T2)],
             vert,
             "test (pull_request) : SUCCESS",
         ),
         (
-            vec![numerote(run(7, push, "cancelled", T1), 9), numerote(run(7, pr, "success", T1), 8)],
+            vec![run(7, pr, "success", T2), fini(run(7, push, "cancelled", T1), T3)],
+            vert,
+            "test (pull_request) : SUCCESS",
+        ),
+        // À la même seconde, le numéro du run départage, quel que soit l'ordre de la liste.
+        (
+            vec![numerote(run(7, pr, "success", T1), 9), numerote(fini(run(7, push, "cancelled", T1), T1), 8)],
+            vert,
+            "test (pull_request) : SUCCESS",
+        ),
+        (
+            vec![numerote(fini(run(7, push, "cancelled", T1), T1), 9), numerote(run(7, pr, "success", T1), 8)],
             rouge,
             "test (push) : CANCELLED\ntest (pull_request) : SUCCESS",
         ),
         // Un run sauté n'est pas la suite d'un run annulé : rien n'y a tourné.
         (
-            vec![run(7, push, "cancelled", T1), run(7, pr, "skipped", T2)],
+            vec![fini(run(7, push, "cancelled", T1), T2), run(7, pr, "skipped", T2)],
             rouge,
             "test (push) : CANCELLED\ntest (pull_request) : SKIPPED",
         ),
         // Annulé puis suivi, il ne cache pas non plus le rouge d'avant lui.
         (
-            vec![run(7, pr, "failure", T1), run(7, pr, "cancelled", T2), run(7, push, "success", T3)],
+            vec![run(7, pr, "failure", T1), fini(run(7, pr, "cancelled", T2), T3), run(7, push, "success", T3)],
             rouge,
             "test (pull_request) : FAILURE\ntest (push) : SUCCESS",
         ),
@@ -91,7 +104,7 @@ fn un_run_se_designe_par_son_workflow_et_son_evenement() {
             "test (pull_request) : SUCCESS\ntest (push) : CANCELLED",
         ),
         (
-            vec![run(7, push, "cancelled", T1), run(8, push, "success", T2)],
+            vec![fini(run(7, push, "cancelled", T1), T2), run(8, push, "success", T2)],
             rouge,
             "test (push) : CANCELLED\ntest (push) : SUCCESS",
         ),
@@ -111,10 +124,60 @@ fn un_run_se_designe_par_son_workflow_et_son_evenement() {
         (vec![ancien("ci", "failure"), ancien("ci", "success")], vert, "test : SUCCESS"),
         (vec![ancien("ci", "failure"), ancien("doc", "success")], rouge, "test : FAILURE\ntest : SUCCESS"),
         // Sans workflow lisible, rien ne dit que l'un suit l'autre : l'annulé reste un échec.
-        (vec![ancien("", "cancelled"), ancien("", "success")], rouge, "test : CANCELLED\ntest : SUCCESS"),
+        (vec![fini(ancien("", "cancelled"), T1), ancien("", "success")], rouge, "test : CANCELLED\ntest : SUCCESS"),
     ];
     for (checks, couleur, texte) in cas {
         assert_eq!(classe(&checks), (couleur, texte.to_string()), "{checks:?}");
+    }
+}
+
+#[test]
+fn un_run_annule_ne_s_ote_que_s_il_finit_quand_le_suivant_part() {
+    // Le `push`, parti à 10:00, est annulé ; le `pull_request` du même workflow part à 10:05, et il est vert.
+    let suivant = || run(7, "pull_request", "success", T2);
+    let remplace = "test (pull_request) : SUCCESS";
+    let garde = "test (push) : CANCELLED\ntest (pull_request) : SUCCESS";
+    let cas = [
+        // Une règle `concurrency` l'annule quand le suivant part : il finit au même instant, ou six minutes après.
+        (Some(T2), true),
+        (Some("2026-11-02T10:11:00Z"), true),
+        // Son `timeout-minutes` l'a arrêté avant que l'autre parte, ou bien après : GitHub écrit `cancelled` aussi.
+        (Some("2026-11-02T10:04:59Z"), false),
+        (Some("2026-11-02T10:11:01Z"), false),
+        (Some("2026-11-02T10:35:00Z"), false),
+        // Le même jour une autre année, un autre mois, le lendemain : l'instant se lit en entier.
+        (Some("2027-11-02T10:05:00Z"), false),
+        (Some("2026-12-02T10:05:00Z"), false),
+        (Some("2026-11-03T10:05:00Z"), false),
+        // Rien ne dit quand il a fini.
+        (None, false),
+        (Some(""), false),
+        (Some("0001-01-01T00:00:00Z"), false),
+        (Some("hier"), false),
+    ];
+    for (fin, ote) in cas {
+        let annule = run(7, "push", "cancelled", T1);
+        let annule = fin.map_or(annule.clone(), |fin| fini(annule, fin));
+        let attendu = if ote { (Some(Couleur::Vert), remplace) } else { (Some(Couleur::Rouge), garde) };
+        assert_eq!(classe(&[annule, suivant()]), (attendu.0, attendu.1.to_string()), "{fin:?}");
+    }
+    // Le suivant relancé à 10:20 : son `startedAt` a changé, son `createdAt` dit encore quand il a remplacé l'autre.
+    let relance = suivant().replace(&format!(r#""startedAt":"{T2}""#), r#""startedAt":"2026-11-02T10:20:00Z""#);
+    let annule = fini(run(7, "push", "cancelled", T1), "2026-11-02T10:05:20Z");
+    assert_eq!(classe(&[annule.clone(), relance]), (Some(Couleur::Vert), remplace.to_string()));
+    // Sans `createdAt`, son `startedAt` le dit.
+    let sans_creation = suivant().replace(&format!(r#""createdAt":"{T2}""#), r#""createdAt":"""#);
+    assert_eq!(classe(&[annule, sans_creation]), (Some(Couleur::Vert), remplace.to_string()));
+    // D'un jour, d'un mois, d'une année à l'autre, un 29 février compris, la seconde qui suit reste la suivante.
+    for (depart, fin) in [
+        ("2026-12-31T23:59:59Z", "2027-01-01T00:00:00Z"),
+        ("2028-02-28T23:59:59Z", "2028-02-29T00:00:00Z"),
+        ("2028-02-29T23:59:59Z", "2028-03-01T00:00:00Z"),
+        ("2027-02-28T23:59:59Z", "2027-03-01T00:00:00Z"),
+    ] {
+        let annule = fini(run(7, "push", "cancelled", T1), fin);
+        let checks = [annule, run(7, "pull_request", "success", depart)];
+        assert_eq!(classe(&checks), (Some(Couleur::Vert), remplace.to_string()), "{depart} {fin}");
     }
 }
 
