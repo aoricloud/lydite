@@ -1786,6 +1786,40 @@ fn une_base_rouge_ne_lance_rien() {
 }
 
 #[test]
+fn une_preuve_qui_laisse_un_reste_refuse_une_vague_mais_pas_une_suite() {
+    let racine = racine("base-reste");
+    let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+    let base = git(&depot, &["rev-parse", "HEAD"]);
+    let profil = Profil::faux(main_de_vague(&racine), DELAI);
+    // Verte sur la base, et elle y laisse un fichier neuf que git n'ignore pas.
+    let plan = plan(&["plan 1", "objectif : o", "preuve : echo vu> rapport.txt", "tache a", "    Écrire a"]);
+    // Une vague, ou une vague qui n'en corrige ni n'en relance aucune : refusée avant toute main, sans rien ouvrir.
+    for liens in [Liens::default(), Liens { decoupage: Some("d"), ..Liens::default() }] {
+        let Err(refus) = lancer_avec(&depot, &kraken, &profil, &plan, BAIL, &base, liens) else {
+            panic!("un reste de la preuve refuse la vague")
+        };
+        assert_eq!(refus.code, Code::BaseRouge, "{refus}");
+        assert!(refus.preuve.ends_with("in its copy: \"rapport.txt\""), "{refus}");
+    }
+    assert!(!kraken.join("fil.jsonl").exists(), "ni fil");
+    let bacs = kraken.join("bacs");
+    assert!(!bacs.exists() || noms(&bacs).is_empty(), "ni bac");
+    assert_eq!(git(&depot, &["branch", "--list", "lydite/*"]), "", "ni branche");
+    assert_eq!(git(&depot, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1, "ni worktree");
+    // La correction d'une relecture et la relance d'une CI partent : elles viennent d'un travail déjà payé.
+    for (nom, liens) in [
+        ("correction", Liens { corrige: Some("v"), ..Liens::default() }),
+        ("relance", Liens { relance_ci: true, ..Liens::default() }),
+    ] {
+        let menee = lancer_avec(&depot, &kraken, &profil, &plan, BAIL, &base, liens).unwrap();
+        let notee = |e: &Evenement| matches!(e, Evenement::Assemblage { vague, .. } if *vague == menee.id);
+        let ouverte = fil(&kraken).iter().any(notee);
+        assert!(ouverte, "{nom} : la vague s'est ouverte, son assemblage est noté");
+    }
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
 fn une_main_jamais_conclue_expire_et_son_resultat_tardif_est_refuse() {
     let racine = racine("expire");
     let (depot, kraken) = (depot(&racine), racine.join("lydite"));
@@ -2979,31 +3013,167 @@ fn une_main_qui_ne_change_rien_est_rouge_relancee_puis_classee_et_rien_n_est_ass
     let (depot, kraken) = (depot(&racine), racine.join("lydite"));
     let base = git(&depot, &["rev-parse", "HEAD"]);
     let profil = Profil::faux(main_qui_ne_change_rien(&racine), DELAI);
-    let plan = plan(&["plan 1", "objectif : Rien", "preuve : exit 0", "tache a", "    Ne rien écrire"]);
-    let (branche, issues) = lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
+    // La mise en forme écrirait `forme.txt` : sans changement de la main, elle ne se joue pas.
+    let lignes = ["plan 1", "objectif : Rien", "preuve : exit 0", "forme : echo vu> forme.txt", "tache a", "    Rien"];
+    let (branche, issues) = lancer(&depot, &kraken, &profil, &plan(&lignes), BAIL).unwrap();
     let branche = branche.expect("la branche d'une vague à plan");
-    assert_eq!(issues[0].1.as_ref().unwrap_err(), "the hand changed nothing");
+    assert_eq!(issues[0].1.as_ref().unwrap_err(), RIEN_VU);
     let evenements = fil(&kraken);
-    let attendu = [
-        "tâche a",
-        "bail 1",
-        "début 1",
-        "fin 1 Rouge Constate",
-        "bail 2",
-        "début 2",
-        "fin 2 Rouge Constate",
-        "verdict Classee Constate",
-    ];
-    assert_eq!(histoire_de(&evenements, 1), attendu);
-    let lire = |n: usize| {
-        let octets = fs::read(racine.join(format!("consigne-{n}.txt"))).unwrap();
-        String::from_utf8_lossy(&octets).replace("\r\n", "\n")
-    };
-    assert!(!lire(1).contains("Tentative pr"));
-    assert!(lire(2).contains("Tentative précédente échouée :\nthe hand changed nothing"));
+    assert_eq!(histoire_de(&evenements, 1), DEUX_ROUGES);
+    assert!(!consigne_gardee(&racine, 1).contains("Tentative pr"));
+    assert!(consigne_gardee(&racine, 2).contains(&format!("Tentative précédente échouée :\n{RIEN_VU}")));
     assert!(fusions(&evenements).is_empty(), "rien n'est assemblé");
     assert_eq!(git(&depot, &["rev-parse", &branche]), base);
+    let bac = bac_de(&kraken, &vague_du_fil(&kraken), 1);
+    assert!(!bac.join("forme.txt").exists(), "la mise en forme ne se joue pas sans changement");
     let _ = fs::remove_dir_all(&racine);
+    temoin_de_la_mise_en_forme();
+}
+
+/// Le témoin de la recherche de `forme.txt` : la même mise en forme, sous une main qui change `dedans.txt`, l'écrit
+/// dans le bac, que la tentative rougisse (`forme.txt` est hors des `fichiers`) ou non.
+fn temoin_de_la_mise_en_forme() {
+    let racine = racine("main-vide-temoin");
+    let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+    let profil = Profil::faux(main_dedans(&racine, "dedans"), DELAI);
+    let plan = plan_dedans(&["forme : echo vu> forme.txt"], &[]);
+    lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
+    let bac = bac_de(&kraken, &vague_du_fil(&kraken), 1);
+    assert!(bac.join("forme.txt").exists(), "la mise en forme se joue sous une main qui change : {}", bac.display());
+    let _ = fs::remove_dir_all(&racine);
+}
+
+/// Le texte du rouge d'une main qui n'a rien changé que git voie.
+const RIEN_VU: &str = "the hand changed nothing that git sees (a file that git ignores does not count)";
+
+/// Ce que le fil raconte d'une tâche de plan dont les deux tentatives sont rouges et qui est classée.
+const DEUX_ROUGES: [&str; 8] = [
+    "tâche a",
+    "bail 1",
+    "début 1",
+    "fin 1 Rouge Constate",
+    "bail 2",
+    "début 2",
+    "fin 2 Rouge Constate",
+    "verdict Classee Constate",
+];
+
+/// Ce que le fil raconte d'une copie dont les deux tentatives sont rouges et qui est classée.
+const COPIE_DEUX_ROUGES: [&str; 8] = [
+    "vague 1",
+    "bail 1",
+    "début 1",
+    "fin 1 Rouge Constate",
+    "bail 2",
+    "début 2",
+    "fin 2 Rouge Constate",
+    "verdict Classee Constate",
+];
+
+/// Une copie sous `verifier`, que la main `main` mène dans un dépôt neuf, ou dont le `.gitignore` nomme `dedans.txt`.
+/// Rend la racine, le dossier de Kraken et ce que `lancer` rend des mains.
+fn une_copie(
+    nom: &str,
+    verifier: &str,
+    ignore: bool,
+    main: impl Fn(&Path) -> Vec<String>,
+) -> (PathBuf, PathBuf, Issues) {
+    let racine = racine(nom);
+    let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+    if ignore {
+        ecrire(&depot, ".gitignore", "dedans.txt\n");
+        git(&depot, &["add", ".gitignore"]);
+        git(&depot, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "ignore"]);
+    }
+    let profil = Profil::faux(main(&racine), DELAI);
+    let (_, issues) = lancer(&depot, &kraken, &profil, &Plan::copies("objectif", Some(verifier), 1), BAIL).unwrap();
+    (racine, kraken, issues)
+}
+
+#[test]
+fn une_copie_dont_la_main_ne_change_rien_est_rouge_deux_fois_meme_si_sa_preuve_ecrit_un_fichier() {
+    // La preuve est verte, et elle écrirait `rapport.txt`, que git n'ignore pas : ce n'est pas le travail de la main.
+    let (racine, kraken, issues) = une_copie("copie-vide", "echo vu> rapport.txt", false, main_qui_ne_change_rien);
+    assert_eq!(issues[0].1.as_ref().unwrap_err(), RIEN_VU);
+    let evenements = fil(&kraken);
+    assert_eq!(histoire(&evenements), COPIE_DEUX_ROUGES);
+    assert_eq!((fin_de(&evenements, 1), fin_de(&evenements, 2)), (RIEN_VU.to_string(), RIEN_VU.to_string()));
+    // La relance reçoit ce rouge.
+    assert!(consigne_gardee(&racine, 2).contains(&format!("Tentative précédente échouée :\n{RIEN_VU}")));
+    // La preuve n'a pas été jouée : ni sa fin au fil, ni son fichier dans le bac.
+    assert_eq!(fins_avec_verif(&evenements), 0, "{evenements:?}");
+    let bac = kraken.join("bacs").join(&issues[0].0);
+    assert!(!bac.join("rapport.txt").exists(), "la preuve ne se joue pas sans changement");
+    let _ = fs::remove_dir_all(&racine);
+    // Le témoin : la même preuve, sous une main qui change `dedans.txt`, écrit `rapport.txt` dans le bac, et la même
+    // recherche l'y trouve.
+    let (racine, kraken, issues) =
+        une_copie("copie-temoin", "echo vu> rapport.txt", false, |dir| main_dedans(dir, "dedans"));
+    assert!(issues[0].1.as_ref().unwrap().prouve);
+    assert!(kraken.join("bacs").join(&issues[0].0).join("rapport.txt").exists());
+    assert_eq!(fins_avec_verif(&fil(&kraken)), 1, "la même recherche trouve la fin de la preuve jouée");
+    let _ = fs::remove_dir_all(&racine);
+}
+
+/// Le nombre de fins de tentative qui portent la fin d'une preuve jouée (`verif`).
+fn fins_avec_verif(evenements: &[Evenement]) -> usize {
+    evenements.iter().filter(|evenement| matches!(evenement, Evenement::Fin { verif: Some(_), .. })).count()
+}
+
+#[test]
+fn une_copie_a_preuve_rouge_au_depart_que_sa_main_verdit_est_prise_et_prouvee_sauf_si_git_ignore_son_fichier() {
+    // La preuve lit `dedans.txt` même non suivi, même ignoré (`--no-index`, sans `--exclude-standard`) : rouge tant que
+    // la main n'a pas écrit `bonjour`.
+    let preuve = "git grep --no-index -q -e bonjour -- dedans.txt";
+    let (racine, kraken, issues) = une_copie("copie-verdie", preuve, false, |dir| main_dedans(dir, "bonjour"));
+    assert!(issues[0].1.as_ref().unwrap().prouve, "{:?}", issues[0]);
+    let attendu = ["vague 1", "bail 1", "début 1", "fin 1 Vert Constate", "verdict Prise Constate"];
+    assert_eq!(histoire(&fil(&kraken)), attendu);
+    let _ = fs::remove_dir_all(&racine);
+    // Le `.gitignore` de la base nomme le fichier : la preuve est verte, mais git ne voit rien du travail de la main.
+    let (racine, kraken, issues) = une_copie("copie-ignoree", preuve, true, |dir| main_dedans(dir, "bonjour"));
+    assert_eq!(issues[0].1.as_ref().unwrap_err(), RIEN_VU);
+    assert_eq!(histoire(&fil(&kraken)), COPIE_DEUX_ROUGES);
+    let ecrit = kraken.join("bacs").join(&issues[0].0).join("dedans.txt");
+    assert!(ecrit.exists(), "la main a écrit {} : git l'ignore", ecrit.display());
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn une_copie_sans_preuve_dont_la_main_ne_change_rien_reste_prise_et_declaree() {
+    let racine = racine("copie-sans-preuve");
+    let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+    let profil = Profil::faux(main_qui_ne_change_rien(&racine), DELAI);
+    let (_, issues) = lancer(&depot, &kraken, &profil, &Plan::copies("objectif", None, 1), BAIL).unwrap();
+    assert!(!issues[0].1.as_ref().unwrap().prouve);
+    let attendu = ["vague 1", "bail 1", "début 1", "fin 1 Vert Declare", "verdict Prise Declare"];
+    assert_eq!(histoire(&fil(&kraken)), attendu);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn une_tache_dont_la_mise_en_forme_ou_la_preuve_defait_tout_est_classee_sur_le_texte_du_rien_vu() {
+    // La main écrit `dedans.txt` : la tentative passe le contrôle d'avant, puis la mise en forme (ou la preuve)
+    // l'efface (`git clean` ne laisse rien de non suivi) : sur ce qui reste dans le bac, git ne voit rien.
+    let cas = [
+        ("forme-defait", ["preuve : exit 0", "forme : git clean -fdq"]),
+        ("preuve-defait", ["preuve : git clean -fdq", "forme : exit 0"]),
+    ];
+    for (nom, entete) in cas {
+        let racine = racine(nom);
+        let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+        let base = git(&depot, &["rev-parse", "HEAD"]);
+        let profil = Profil::faux(main_dedans(&racine, "dedans"), DELAI);
+        let tache = ["tache a", "fichiers : dedans.txt", "    Écrire dedans.txt"];
+        let plan = plan(&[&["plan 1", "objectif : Écrire dedans.txt"][..], &entete, &tache].concat());
+        let (branche, issues) = lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
+        assert_eq!(issues[0].1.as_ref().unwrap_err(), RIEN_VU, "{nom}");
+        let evenements = fil(&kraken);
+        assert_eq!(histoire_de(&evenements, 1), DEUX_ROUGES, "{nom}");
+        assert!(fusions(&evenements).is_empty(), "{nom} : rien n'est assemblé");
+        assert_eq!(git(&depot, &["rev-parse", &branche.expect("la branche d'une vague à plan")]), base, "{nom}");
+        let _ = fs::remove_dir_all(&racine);
+    }
 }
 
 /// Une fausse main qui écrit `texte` dans `dedans.txt`, et rien d'autre : elle garde sa consigne dans
@@ -4808,10 +4978,11 @@ mod rouge {
         assert_eq!(constatee, &base);
         assert_eq!(du_test, &[format!("test.txt {}", sha_de("le test\n"))]);
         assert!(verif.contains("fix.txt is missing"), "la fin de la sortie du rejeu rouge : {verif}");
-        // La preuve de la tâche a joué dans le bac de la main, puis dans le bac du rouge.
+        // La preuve de la tâche a joué dans le bac de la main, puis dans le bac du rouge, puis, preuve propre de la
+        // tâche entrée, sur la tête de la vague.
         let id = vague_du_fil(&kraken);
         let bac = format!("main-{id}-1");
-        assert_eq!(rejeux(&racine), [bac.clone(), format!("{bac}-rouge-1")]);
+        assert_eq!(rejeux(&racine), [bac.clone(), format!("{bac}-rouge-1"), format!("vague-{id}")]);
         // Le bac du rouge est retiré, son dossier temporaire avec lui, et la branche de la vague a les deux fichiers.
         assert_eq!(bacs_du_rouge(&kraken), Vec::<String>::new());
         assert!(!temporaire_de(&kraken.join("bacs").join(format!("{bac}-rouge-1"))).unwrap().exists());
@@ -4931,7 +5102,7 @@ mod rouge {
         };
         assert_eq!((constatee, du_test), (&base, &vec![format!("tests/test.txt {}", sha_de("le test\n"))]));
         let id = vague_du_fil(&kraken);
-        assert_eq!(rejeux(&racine), [format!("main-{id}-1"), format!("main-{id}-1-rouge-1")]);
+        assert_eq!(rejeux(&racine), [format!("main-{id}-1"), format!("main-{id}-1-rouge-1"), format!("vague-{id}")]);
         let _ = fs::remove_dir_all(&racine);
     }
 
@@ -4971,7 +5142,7 @@ mod rouge {
     }
 
     #[test]
-    fn une_tache_sans_red_ne_note_aucun_main_rouge_et_ne_rejoue_sa_preuve_qu_une_fois() {
+    fn une_tache_sans_red_ne_note_aucun_main_rouge_et_ne_rejoue_sa_preuve_que_dans_son_bac_puis_sur_la_tete() {
         let racine = racine("rouge-sans-red");
         let (depot, kraken) = (depot(&racine), racine.join("lydite"));
         let profil = Profil::faux(main_qui_ecrit(&racine, &[("fix.txt", "le correctif")], ""), DELAI);
@@ -4982,7 +5153,10 @@ mod rouge {
         let attendu =
             ["tâche a", "bail 1", "début 1", "fin 1 Vert Constate", "verdict Prise Constate", "gel", "fusion"];
         assert_eq!(histoire_de(&evenements, 1), attendu);
-        assert_eq!(rejeux(&racine), [format!("main-{}-1", vague_du_fil(&kraken))]);
+        // Une fois dans son bac, jamais dans un bac du rouge, et une fois sur la tête de la vague, où Lydite rejoue la
+        // preuve propre d'une tâche entrée.
+        let id = vague_du_fil(&kraken);
+        assert_eq!(rejeux(&racine), [format!("main-{id}-1"), format!("vague-{id}")]);
         // Sa consigne ne dit rien du rouge.
         let consigne = fs::read_to_string(racine.join("consigne-1.txt")).unwrap();
         assert!(!consigne.contains("Red first") && !consigne.contains("RED:"), "{consigne}");

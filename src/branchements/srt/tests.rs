@@ -164,11 +164,13 @@ fn une_preuve_tuee_deux_fois_est_rouge_jouee_deux_fois_et_pas_trois() {
 #[cfg(unix)]
 #[test]
 fn une_preuve_rouge_ou_plantee_ou_trop_lente_n_est_jouee_qu_une_fois() {
-    // `exit 3` : rouge, et la ligne n'y est pas. Le signal 11 : un plantage, rouge. Le délai : « temps dépassé ».
+    // `exit 3` : rouge, et la ligne n'y est pas. Le signal 11 : un plantage, rouge. Le délai : « temps dépassé », que
+    // plus de 5000 caractères écrits avant de dormir ne font pas perdre.
+    let bavarde = "i=0; while [ $i -lt 600 ]; do echo 0123456789; i=$((i+1)); done; sleep 30";
     let cas = [
         ("rouge-3", "exit 3", Duration::from_secs(30), "rouge (exit status: 3)"),
         ("rouge-11", "kill -11 $$", Duration::from_secs(30), "rouge (signal: 11"),
-        ("rouge-lente", "sleep 30", Duration::from_secs(3), "temps dépassé"),
+        ("rouge-lente", bavarde, Duration::from_secs(3), "temps dépassé"),
     ];
     for (nom, suite, delai, dit) in cas {
         let ((verif, rejeu), jeux, dir) = rejeu_compte(nom, &commande_comptee(suite, false), delai);
@@ -244,11 +246,14 @@ fn le_rejeu_dit_sa_fin_par_un_type_et_rejouer_rend_ce_qu_il_rendait() {
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&autre_dir);
     }
-    // Le rouge long : son texte est coupé aux 4000 derniers caractères, et sa fin reste `Rouge`.
+    // Le rouge long : l'en-tête reste devant, puis les 4000 derniers caractères de la sortie, et sa fin reste `Rouge`.
     let (rejeu, fin, _, dir) = fin_comptee("fin-longue-texte", longue, DELAI);
     let erreur = rejeu.1.unwrap_err();
-    assert_eq!(erreur.chars().count(), 4000, "le texte est coupé");
-    assert!(!erreur.starts_with("vérification"), "l'en-tête est coupé : {}", &erreur[..40]);
+    let (entete, sortie) = erreur.split_once('\n').unwrap();
+    assert_eq!(entete, format!("vérification « {longue} » rouge (exit status: 3) :"));
+    let complete = "0123456789\n".repeat(600);
+    let attendue: String = complete.chars().skip(complete.chars().count() - 4000).collect();
+    assert!(sortie == attendue, "les 4000 derniers caractères de la sortie : {} gardés", sortie.chars().count());
     assert_eq!(fin, FinDuRejeu::Rouge);
     let _ = fs::remove_dir_all(&dir);
     // Tuée deux fois : jouée deux fois, et la fin est celle du second jeu, `Tuee`, jamais `Rouge`.

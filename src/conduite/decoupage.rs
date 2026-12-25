@@ -3,8 +3,8 @@
 //! `--plan` (`main.rs`). Dans l'ordre, une fois la base connue (la tête distante avec `--pr`, sinon le `HEAD` du dépôt
 //! visé) :
 //!
-//! 1. la base s'éprouve par la preuve de la vague (`assemblage::eprouver_la_base`) : rouge, c'est le refus 6022, et
-//!    aucune main ne part ;
+//! 1. la base s'éprouve par la preuve de la vague (`assemblage::eprouver_la_base`) : rouge, ou verte en laissant un
+//!    changement que git voit ou un chemin sous un `.claude`, c'est le refus 6022, et aucune main ne part ;
 //! 2. le découpeur part : une vague de copies d'une main, dans un bac posé sur la base, sans preuve de vague, donc sans
 //!    rien qui s'y assemble. Son modèle est la clé `decoupeur` du profil, à ses deux tentatives. Sa consigne est un
 //!    texte fixe de Kraken ([`consigne`]) : l'objectif, l'en-tête exact du plan à écrire, sa grammaire et les règles
@@ -15,9 +15,9 @@
 //!    `PREUVE:` du découpeur ne compte pas. `PLAN.lydite` est le seul changement du bac, en fichier ordinaire que le
 //!    dépôt n'ignore pas (sinon 7014, `assemblage::seul_change`), et il se lit en plan découpé, 1 Mo au plus, sans
 //!    preuve de tâche (une commande de tâche se rejoue hors du mur : seul l'humain donne la preuve de la vague) et à
-//!    100 chemins au plus par `fichiers`, avec l'en-tête demandé et la casse de l'arbre de la base (6016 à 6021, 6024
-//!    à 6026, `Plan::lire_en`). Rouge, le découpeur a une relance, le refus en contexte, comme toute tentative ; rouge
-//!    encore, il est classé, et aucune vague ne part ;
+//!    100 chemins au plus par `fichiers`, avec l'en-tête demandé, la casse de l'arbre de la base et ses dossiers écrits
+//!    avec leur `/` final (6016 à 6021, 6024 à 6026, `Plan::lire_en`). Rouge, le découpeur a une relance, le refus en
+//!    contexte, comme toute tentative ; rouge encore, il est classé, et aucune vague ne part ;
 //! 4. pris, le découpage se note au fil (`vague.decoupage`) avec le texte du plan et son SHA-256, dans une séance à
 //!    lui ; le fil reste local. Puis le bac du découpeur et sa branche se retirent, son seul travail étant au fil.
 //!
@@ -309,10 +309,13 @@ fn juger(bac: &Path, depart: &str, proteges: &[String], demande: &Demande<'_>) -
     Ok((plan, octets))
 }
 
-/// Les chemins de l'arbre de la base, tels que git les rend (`git ls-tree -r -z --name-only`), contre lesquels se juge
-/// la casse d'un plan découpé. Un git qui ne les dit pas est le refus 6006.
-fn chemins_de(depot: &Path, base: &str) -> Result<Vec<String>, Refus> {
-    let sortie = faire(geste(depot, &["ls-tree", "-r", "-z", "--name-only", base])).map_err(|vu| {
+/// Les chemins de l'arbre de la base, tels que git les rend depuis la racine du dépôt (`git ls-tree -r -z --name-only
+/// --full-tree`), même lancé d'un sous-dossier : les chemins d'un plan lui sont relatifs. La casse et les dossiers
+/// écrits sans leur `/` d'un plan se jugent contre eux, celui d'un découpeur à son rejeu et celui de `--plan` avant
+/// tout bac. Un git qui ne les dit pas est le refus 6006.
+pub(crate) fn chemins_de(depot: &Path, base: &str) -> Result<Vec<String>, Refus> {
+    let args = ["ls-tree", "-r", "-z", "--name-only", "--full-tree", base];
+    let sortie = faire(geste(depot, &args)).map_err(|vu| {
         Refus::new(
             Code::EntreeSortie,
             vu,

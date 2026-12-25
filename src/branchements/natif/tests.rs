@@ -205,6 +205,17 @@ fn le_code_de_sortie_est_rendu_et_le_filtre_est_retire() {
     assert!(!Path::new(filtre).exists());
     assert!(Decor::contenu(&d.temporaire).is_empty());
     assert!(!d.dir.join("journal.tmp").exists());
+    // Plus de 4000 caractères de sortie : l'en-tête, avec la commande et le statut, reste devant ; seule la sortie se
+    // coupe, à ses 4000 derniers caractères.
+    let longue = "i=0; while [ $i -lt 600 ]; do echo 0123456789; i=$((i+1)); done; exit 3";
+    let (verif, rejeu) = d.rejouer(&faux, &d.profil(""), longue);
+    let erreur = rejeu.unwrap_err();
+    let (entete, sortie) = erreur.split_once('\n').unwrap();
+    assert_eq!(entete, format!("vérification « {longue} » rouge (exit status: 3) :"));
+    let complete = "0123456789\n".repeat(600);
+    let attendue: String = complete.chars().skip(complete.chars().count() - 4000).collect();
+    assert!(sortie == attendue, "les 4000 derniers caractères de la sortie : {} gardés", sortie.chars().count());
+    assert_eq!(verif, Some(attendue));
     let _ = fs::remove_dir_all(&d.dir);
 }
 

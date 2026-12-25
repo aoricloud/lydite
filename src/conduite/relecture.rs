@@ -7,7 +7,10 @@
 //! 2. sinon le relecteur part : une vague de copies d'une main, dans un bac posé sur `t`, la tête de l'assemblage.
 //!    Son modèle est la clé `relecteur` du profil, pour ses deux tentatives. Avant qu'il parte, Kraken écrit dans son
 //!    bac [`DIFF`], le diff de la base à `t` limité aux `fichiers` des tâches critiques assemblées, 1 Mo au plus :
-//!    sous Windows, la main ne peut lancer que sa preuve, et ne peut donc pas le lire de git. À côté, Kraken écrit
+//!    sous Windows, la main ne peut lancer que sa preuve, et ne peut donc pas le lire de git. Avant, ce que la tête
+//!    porte aux chemins de [`REMARQUES`], [`DIFF`] et [`FICHIER_PREUVE`] se retire (un lien, lui-même, jamais ce qu'il
+//!    vise) : un relecteur muet n'a aucun fichier de remarques, et Kraken ne crée [`DIFF`] et [`FICHIER_PREUVE`] que
+//!    neufs, sans écrire à travers un lien (un refus de retirer ou d'écrire est 6006). À côté, Kraken écrit
 //!    [`FICHIER_PREUVE`] : la commande de preuve de la vague, le commit `t` où Lydite l'a rejouée verte, et sa sortie
 //!    telle que le dernier `vague.fusion` de la vague la garde (4000 derniers caractères) ([`texte_de_la_preuve`]) ;
 //!    sans `vague.fusion` qui porte `t`, ou sans commande de preuve, le fichier le dit en une ligne. Le fichier du
@@ -77,7 +80,7 @@ use crate::branchements::git::{faire, faire_borne, geste, racines};
 use crate::coeur::cles::forme_de_cle;
 use crate::coeur::erreur::{Code, Refus, nommee, queue};
 use crate::coeur::fil::Evenement;
-use crate::coeur::plan::{Plan, TAILLE_MAX, Tache, couvre};
+use crate::coeur::plan::{Plan, TAILLE_MAX, Tache, couvre, objectif_avec_les_preuves};
 use crate::coeur::profil::Profil;
 use crate::coeur::remarques::{FORME, Remarque, lire_fichier};
 use crate::coeur::texte::{en_ligne, en_lignes};
@@ -420,8 +423,35 @@ fn hors_de_portee<'r>(
 /// sans le garder. Un git qui ne le dit pas est le refus 7009 ; une écriture ratée, le refus 6006.
 fn ecrire_le_diff(bac: &Path, base: &str, tete: &str, fichiers: Option<&[String]>) -> Result<(), Refus> {
     let (diff, total) = lire_le_diff(bac, base, tete, fichiers)?;
-    let chemin = bac.join(DIFF);
-    fs::write(&chemin, borner(diff, total)).map_err(|e| Refus::from(nommee(e, format!("writing {}", chemin.display()))))
+    ecrire_neuf(&bac.join(DIFF), borner(diff, total))
+}
+
+/// Écrit `texte` dans un fichier neuf : l'ouverture refuse un chemin déjà pris, un lien comprise (même pendant), et
+/// n'écrit donc jamais à travers lui. Une écriture ratée est le refus 6006.
+fn ecrire_neuf(chemin: &Path, texte: String) -> Result<(), Refus> {
+    let ecrit = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(chemin)
+        .and_then(|mut ouvert| io::Write::write_all(&mut ouvert, texte.as_bytes()));
+    ecrit.map_err(|e| Refus::from(nommee(e, format!("writing {}", chemin.display()))))
+}
+
+/// Retire ce qui est à `chemin` : un fichier, un lien (lui-même, jamais ce qu'il vise) ou un dossier. Rien à retirer
+/// n'est pas une faute ; toute autre erreur est le refus 6006.
+fn retirer(chemin: &Path) -> Result<(), Refus> {
+    let retire = match fs::symlink_metadata(chemin) {
+        Ok(lu) if lu.is_dir() => fs::remove_dir_all(chemin),
+        // Sous Windows, un lien vers un dossier se retire comme un dossier.
+        Ok(_) => fs::remove_file(chemin).or_else(|e| fs::remove_dir(chemin).map_err(|_| e)),
+        Err(e) => Err(e),
+    };
+    match retire {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            Err(Refus::from(nommee(e, format!("removing {}", chemin.display()))))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Le diff de [`ecrire_le_diff`], lu borné dans le worktree `dossier` : ce que Kraken en garde ([`TAILLE_MAX`] + 1
@@ -675,8 +705,9 @@ impl Relecture<'_> {
             Rendue::Lue(lue) => lue,
             Rendue::Classee(pourquoi) => {
                 eprintln!(
-                    "the second review of wave {id} is set aside, {pourquoi}: correction {} goes on {t2} without a \
-                     second review",
+                    "the second review of wave {id} is set aside, {}: correction {} goes on {t2} without a second \
+                     review",
+                    en_lignes(&pourquoi),
                     corrigee.id
                 );
                 return Ok(None);
@@ -799,8 +830,7 @@ impl Relecture<'_> {
         let lu = lire(self.dossier)?;
         let evenements: Vec<Evenement> = lu.notes.into_iter().map(|note| note.evenement).collect();
         let texte = texte_de_la_preuve(self.plan.preuve.as_deref(), &evenements, relue.rejouee_par, relue.sha);
-        let chemin = bac.join(FICHIER_PREUVE);
-        fs::write(&chemin, texte).map_err(|e| Refus::from(nommee(e, format!("writing {}", chemin.display()))))
+        ecrire_neuf(&bac.join(FICHIER_PREUVE), texte)
     }
 
     /// Le relecteur de la tête `relue` (la [`PREMIERE`] ou la [`SECONDE`] relecture, `quelle`) : sa vague de copies,
@@ -849,6 +879,11 @@ impl Relecture<'_> {
             Ok(())
         };
         let preparer = |bac: &Path| {
+            // La tête peut porter ces trois chemins : ce qui y est se retire, et DIFF et PREUVE se créent neufs. Un
+            // relecteur muet n'a ainsi aucun fichier de remarques (7014), et rien n'est écrit à travers un lien.
+            for nom in [REMARQUES, DIFF, FICHIER_PREUVE] {
+                retirer(&bac.join(nom))?;
+            }
             ecrire_le_diff(bac, base, tete, fichiers.as_deref())?;
             self.ecrire_la_preuve(bac, relue)
         };
@@ -893,7 +928,8 @@ impl Relecture<'_> {
             })?;
         let dehors = corrigee.issues.iter().find_map(|(_, issue)| issue.as_ref().err());
         if corrigee.arretee || dehors.is_some() {
-            let dehors = dehors.map(|erreur| queue(erreur)).unwrap_or_default();
+            // L'erreur en entier : sa coupe en ôterait le début, qui nomme la tâche et la commande d'une preuve rouge.
+            let dehors = dehors.cloned().unwrap_or_default();
             return Err(manque(format!("correction wave {} did not assemble its task: {dehors}", corrigee.id)));
         }
         let Some(nouvelle) = corrigee.tete.clone().filter(|nouvelle| nouvelle != tete) else {
@@ -942,9 +978,11 @@ fn plan_du_relecteur(profil: &Profil, plan: &Plan, critiques: &[&Tache], points:
 /// [`objectif_de_la_correction`], de `fichiers` l'union de ceux des tâches critiques, d'`exacts` et d'épingles ceux
 /// des tâches critiques et ceux de toute autre tâche `assemblees` (dans l'ordre du plan) dont le fichier est couvert
 /// par ces `fichiers`, ou de toute tâche assemblée si une tâche critique n'a pas de `fichiers`
-/// ([`portes_de_la_correction`]), et de modèle la clé `relance` du profil à ses deux tentatives. Elle n'est pas
-/// critique : sa seconde relecture est celle de [`Relecture::relire_la_correction`], et elle n'a pas d'autre
-/// correction.
+/// ([`portes_de_la_correction`]), de `tenues` les preuves propres de toutes les tâches `assemblees`, que leurs fichiers
+/// soient ou non à sa portée (`Plan::propres` : Lydite les rejoue après son travail, et une rouge à la fusion perdrait
+/// toute la vague), que son objectif dit à la main ([`objectif_avec_les_preuves`]), et de modèle la clé `relance` du
+/// profil à ses deux tentatives. Elle n'est pas critique : sa seconde relecture est celle de
+/// [`Relecture::relire_la_correction`], et elle n'a pas d'autre correction.
 fn plan_de_la_correction(
     profil: &Profil,
     plan: &Plan,
@@ -955,14 +993,18 @@ fn plan_de_la_correction(
     let relance = profil.relance().map(str::to_string);
     let objectif = objectif_de_la_correction(remarques);
     let Portes { fichiers, exacts, empreintes } = portes_de_la_correction(critiques, assemblees);
+    // Les preuves propres de toutes les tâches assemblées, que leurs fichiers soient ou non à portée de la correction :
+    // elle les rejoue après son travail, et sa main les sait.
+    let tenues = plan.propres(assemblees);
     let tache = Tache {
         id: "correction".into(),
-        objectif: objectif.clone(),
+        objectif: objectif_avec_les_preuves(objectif.clone(), &tenues),
         modele: relance.clone(),
         relance,
         fichiers,
         exacts,
         empreintes,
+        tenues,
         ..Tache::default()
     };
     // La correction est une main de tâche : elle reprend la mise en forme du plan, jouée avant chacune de ses preuves.

@@ -120,22 +120,21 @@ pub(crate) fn exclusions_de_l_etat() -> Vec<String> {
     ETAT_DE_CLAUDE.iter().flat_map(exclure).collect()
 }
 
-/// Vérifie que la main n'a touché aucun dossier `.claude` de son bac depuis `depart`, à toute profondeur et en toute
-/// casse, entrée comprise (un lien nommé `.claude`). Quatre gestes de git :
+/// Les chemins d'un dossier `.claude` du bac, à toute profondeur et en toute casse, entrée comprise (un lien nommé
+/// `.claude`), que la main ou une preuve y a touchés depuis `depart`. Quatre gestes de git :
 ///
 /// - `git diff` : le suivi, modifié, effacé ou commité et encore là ;
-/// - `git log` : tout commit de la main depuis `depart` qui y touche, même si un autre commit ou un effacement l'a ôté
-///   ensuite : l'arbre n'en dit plus rien, mais la fusion ferait entrer ce commit dans l'histoire de la branche de la
-///   vague ;
+/// - `git log` : tout commit depuis `depart` qui y touche, même si un autre commit ou un effacement l'a ôté ensuite :
+///   l'arbre n'en dit plus rien, mais la fusion ferait entrer ce commit dans l'histoire de la branche de la vague ;
 /// - `git ls-files --others` : le non-suivi, ignoré compris, hors de l'état que Claude Code y tient lui-même et des
 ///   butées du mur (fichiers ordinaires vides en lecture seule, entrées directes de `.claude/`). Cet état, suivi ou
 ///   commité, est refusé comme le reste ;
-/// - `git diff --cached` : l'index, que les trois autres taisent quand la main stage un `.claude` puis l'efface du
+/// - `git diff --cached` : l'index, que les trois autres taisent quand le bac stage un `.claude` puis l'efface du
 ///   worktree. Le gel le commiterait, car son exclusion empêche l'ajout mais ne retire pas une entrée déjà stagée.
 ///
-/// Un nom vu est le refus 7006, qui les nomme, une fois chacun ; un échec de git, qu'il ne parte pas ou qu'il refuse,
-/// est le refus 7009, jamais un bac propre : une sortie vide ne vaut « rien sous `.claude` » que si git a réussi.
-pub(crate) fn sans_claude(bac: &Path, depart: &str) -> Result<(), Refus> {
+/// Triés, chacun une fois. Un échec de git, qu'il ne parte pas ou qu'il refuse, est le refus 7009, jamais un bac
+/// propre : une sortie vide ne vaut « rien sous `.claude` » que si git a réussi.
+pub(crate) fn chemins_sous_claude(bac: &Path, depart: &str) -> Result<Vec<String>, Refus> {
     let suivi = geste(bac, &["diff", "--name-only", depart, "--"]);
     // `-m` : une fusion dit ses fichiers, que `--name-only` taît sans lui. `--full-history` : git n'élague aucun côté
     // d'une fusion (essai joué, git 2.54 : `-m` l'implique déjà ; on le dit pour n'en pas dépendre).
@@ -158,11 +157,18 @@ pub(crate) fn sans_claude(bac: &Path, depart: &str) -> Result<(), Refus> {
         let nom_vu = |nom: &&str| !nom.is_empty() && !(rang == 2 && est_une_butee(bac, nom));
         vus.extend(sortie.lines().filter(nom_vu).map(str::to_string));
     }
+    vus.sort();
+    vus.dedup();
+    Ok(vus)
+}
+
+/// Vérifie que la main n'a touché aucun dossier `.claude` de son bac depuis `depart` ([`chemins_sous_claude`]). Un nom
+/// vu est le refus 7006, qui les nomme, une fois chacun ; un échec de git, le refus 7009.
+pub(crate) fn sans_claude(bac: &Path, depart: &str) -> Result<(), Refus> {
+    let vus = chemins_sous_claude(bac, depart)?;
     if vus.is_empty() {
         return Ok(());
     }
-    vus.sort();
-    vus.dedup();
     Err(Refus::new(
         Code::ClaudeTouche,
         format!("the hand touched a .claude folder in its sandbox {}: {}", bac.display(), vus.join(", ")),

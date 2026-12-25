@@ -406,8 +406,8 @@ fn avec_pr_la_vague_d_un_plan_decoupe_va_jusqu_a_sa_pr() {
         format!("pr view {branche} --json number,url,headRefOid --repo forge.test/p/d"),
         "pr view 12 --json headRefOid,state,mergeable --repo forge.test/p/d".to_string(),
         format!(
-            "run list --commit {tete} --limit 100 --json workflowName,name,status,conclusion,startedAt,createdAt \
-             --repo forge.test/p/d"
+            "run list --commit {tete} --limit 100 --json workflowName,name,status,conclusion,startedAt,createdAt,event,\
+             workflowDatabaseId,databaseId --repo forge.test/p/d"
         ),
         format!("api --hostname forge.test repos/p/d/commits/{tete}/status?per_page=100"),
     ];
@@ -442,6 +442,102 @@ fn avec_pr_la_vague_d_un_plan_decoupe_va_jusqu_a_sa_pr() {
     assert!(dit.ends_with(&format!("PR 12 · {PR} · CI green (observed)")), "{dit}");
     assert_eq!(etat_dans(&essai.kraken), Ok(ExitCode::SUCCESS));
     decoupeur_retire(&essai, d);
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn avec_pr_le_rouge_du_push_ne_se_cache_pas_sous_le_vert_du_pull_request() {
+    let essai = Essai::nouveau("decoupe-pr-deux-evenements");
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    // Le même workflow, parti pour les deux événements : le faux gh rend un run rouge, puis un vert plus récent, à la
+    // place de son seul run vert.
+    let run = |champs: &str| {
+        format!(r#"{{"conclusion":{champs},"name":"ci","startedAt":"","status":"completed","workflowName":"ci"}}"#)
+    };
+    let de = |conclusion: &str, minute: u8, evenement: &str| {
+        run(&format!(r#""{conclusion}","createdAt":"2026-11-02T10:0{minute}:00Z","event":"{evenement}""#))
+    };
+    let deux = [de("failure", 0, "push"), de("success", 5, "pull_request")];
+    let (seul, script) = (run(r#""success","createdAt":"""#), fs::read_to_string(&gh).unwrap());
+    assert!(script.contains(&seul), "{script}");
+    fs::write(&gh, script.replace(&seul, &deux.join(","))).unwrap();
+    essai.poser(1, &plan_juste());
+    assert_eq!(essai.lancer(VERIFIER, false, Some(&gh)), Ok(ExitCode::FAILURE));
+    let ci = essai.fil().into_iter().find_map(|evenement| match evenement {
+        Evenement::Ci { couleur, texte, .. } => Some((couleur, texte)),
+        _ => None,
+    });
+    let Some((Couleur::Rouge, texte)) = ci else { panic!("la première lecture de la CI : {ci:?}") };
+    assert!(texte.starts_with("ci (push) : FAILURE\nci (pull_request) : SUCCESS"), "{texte}");
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn avec_pr_l_objectif_d_une_tache_decoupee_ne_se_juge_pas_avant_sa_vague() {
+    // La garde nomme des mots du second objectif, que la PR d'un plan découpé ne porte pas : la vague part. Son
+    // travail, où la fausse main recopie sa consigne, est refusé ensuite (8005).
+    let essai = Essai::nouveau("decoupe-pr-garde");
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    fs::create_dir_all(&essai.kraken).unwrap();
+    fs::write(essai.kraken.join("garde"), "un autre fichier\n").unwrap();
+    essai.poser(1, &plan_juste());
+    assert_eq!(essai.lancer(VERIFIER, false, Some(&gh)), Ok(ExitCode::FAILURE));
+    let evenements = essai.fil();
+    let ouvertes = ouvertes(&evenements);
+    let [_, (v, ..)] = &ouvertes[..] else { panic!("le découpeur, puis la vague : {ouvertes:?}") };
+    let refus = evenements.iter().find_map(|evenement| match evenement {
+        Evenement::RefusForge { vague, code, .. } if vague == v => Some(*code),
+        _ => None,
+    });
+    assert_eq!(refus, Some(8005), "{evenements:?}");
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn avec_pr_une_tache_decoupee_sous_github_est_refusee_en_8005_apres_le_decoupeur_et_avant_sa_vague() {
+    let essai = Essai::nouveau("decoupe-pr-github");
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    // Le plan se lit juste (le dossier `.github/` de la base s'écrit avec sa barre) : le découpeur est pris, et c'est
+    // le plan entier, jugé après lui, que la règle de publication refuse.
+    let mut lignes = entete();
+    lignes.extend(["", "tache a", "fichiers : .github/ci.yml", "modele : haiku", "    Ecrire la CI"].map(String::from));
+    essai.poser(1, &texte(&lignes));
+    let refus = essai.lancer(VERIFIER, false, Some(&gh)).unwrap_err();
+    assert_eq!(refus.code, Code::PublicationRefusee, "{refus}");
+    assert_eq!(refus.preuve, "the `fichiers` of task a list .github/ci.yml, which is under `.github/`");
+    assert!(refus.correction.contains("with --split the objective, the issue or the proof"), "{refus}");
+    // Le découpeur est parti et pris, son découpage noté ; sa vague est la seule du fil, et aucune autre ne s'ouvre.
+    let evenements = essai.fil();
+    let ouvertes = ouvertes(&evenements);
+    let [(d, 1, None, _)] = &ouvertes[..] else { panic!("la vague du découpeur seule : {ouvertes:?}") };
+    assert_eq!(decoupage(&evenements).map(|(vague, taches, ..)| (vague, taches)), Some((d.clone(), 1)));
+    assert!(!evenements.iter().any(|e| matches!(e, Evenement::Joue { .. })));
+    assert_eq!(git(&essai.depot, &["branch", "--list", "lydite/vague-*"]), "", "aucune vague de plan");
+    decoupeur_retire(&essai, d);
+    // Rien n'est poussé ni ouvert : le faux `gh` n'a lu que la connexion.
+    let appels = fs::read_to_string(essai.racine.join("gh").join("appels.txt")).unwrap();
+    assert_eq!(appels.lines().count(), 1, "{appels}");
+    assert!(appels.contains("auth status"), "{appels}");
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn avec_pr_un_mot_du_poste_dans_l_objectif_ou_la_preuve_est_refuse_en_8005_avant_tout_decoupeur() {
+    // Le dossier personnel (ici la racine de l'essai) dans la preuve que l'humain donne : la PR la porterait, et rien
+    // n'est parti.
+    let essai = Essai::nouveau("decoupe-pr-poste");
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    essai.poser(1, &plan_juste());
+    let verifier = format!("exit 0 && echo {}", essai.racine.display());
+    let refus = essai.lancer(&verifier, false, Some(&gh)).unwrap_err();
+    assert_eq!(refus.code, Code::PublicationRefusee, "{refus}");
+    assert_eq!(refus.preuve, format!("the workstation path {} appears in the proof", essai.racine.display()));
+    assert!(!essai.kraken.join("fil.jsonl").exists() && !essai.kraken.join("bacs").exists(), "ni fil, ni bac");
+    assert!(!essai.faux.join("decoupe-1").exists(), "aucun découpeur n'est parti");
     let _ = fs::remove_dir_all(&essai.racine);
 }
 

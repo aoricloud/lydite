@@ -31,12 +31,12 @@ use crate::branchements::bac::{butees_du_bac, retirer, temporaire_de};
 use crate::branchements::dossier::{self, Fil};
 use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, empreinte_gardee, faire_borne, racines};
 use crate::branchements::github::{Ci, Forge, GIT_FORGE, PrOuverte, a_pousser, distant, en_echec};
-use crate::coeur::erreur::{Code, Refus, queue};
+use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::fil::{
     self, Base, Couleur, Evenement, Foi, Note, Role, SceauVague, Vague, correction_de, etat, relecture_de,
     relectures_de,
 };
-use crate::coeur::plan::{Plan, TAILLE_MAX, Tache};
+use crate::coeur::plan::{Plan, TAILLE_MAX, Tache, objectif_avec_les_preuves};
 use crate::coeur::profil::{EFFORT_PAR_DEFAUT, SANS_A1, SANS_LECTURE};
 use crate::coeur::remarques::lire_fichier;
 use crate::coeur::texte::en_ligne;
@@ -58,7 +58,9 @@ const CORRIGER: &str = "Corrige au plus petit ce que le contexte nomme, et rien 
 /// `Ok`, lues comme la relecture lit les siennes), dans leur ordre et sans doublon, qu'elles aient ou non des
 /// `fichiers` : tout fichier d'une tâche assemblée est à sa portée. Une tâche mise de côté, impossible ou refusée n'a
 /// posé ni son texte ni son fichier : ni ses `exacts` ni ses épingles ne sont portés, et les exiger rendrait la
-/// relance rouge pour rien.
+/// relance rouge pour rien. Ses `tenues` sont les preuves propres de toutes les tâches assemblées (`Plan::propres`),
+/// que leurs fichiers soient ou non à portée : Lydite les rejoue après son travail, et son objectif les dit à sa main
+/// ([`objectif_avec_les_preuves`]), car une rouge à la fusion perdrait toute la vague.
 fn plan_de_relance(plan: &Plan, issues: &Issues, numero: u64, contexte: &str) -> Plan {
     let contexte = contexte.trim_end();
     let objectif = if contexte.is_empty() { CORRIGER.to_string() } else { format!("{CORRIGER}\n{contexte}") };
@@ -74,6 +76,10 @@ fn plan_de_relance(plan: &Plan, issues: &Issues, numero: u64, contexte: &str) ->
         plan.taches.iter().zip(issues).filter(|(_, (_, issue))| issue.is_ok()).map(|(tache, _)| tache).collect();
     let exacts = exacts_de(assemblees.iter().copied());
     let empreintes = empreintes_de(assemblees.iter().copied());
+    // Les preuves propres de toutes les tâches assemblées, que leurs fichiers soient ou non à portée de la tâche `ci` :
+    // la relance les rejoue après son travail, et sa main les sait.
+    let tenues = plan.propres(&assemblees);
+    let objectif = objectif_avec_les_preuves(objectif, &tenues);
     let tache = Tache {
         id: "ci".into(),
         depend: Vec::new(),
@@ -82,6 +88,7 @@ fn plan_de_relance(plan: &Plan, issues: &Issues, numero: u64, contexte: &str) ->
         fichiers,
         exacts,
         empreintes,
+        tenues,
         ..Tache::default()
     };
     Plan {
@@ -248,10 +255,7 @@ pub(crate) fn corps(
         let id = &tache.id;
         match vague.mains.get(&k).and_then(|main| main.issue.as_ref()) {
             Some(fil::Issue::Assemblee) if decoupee => assemblees.push(id.clone()),
-            Some(fil::Issue::Assemblee) => {
-                let premiere = tache.objectif.lines().map(str::trim).find(|ligne| !ligne.is_empty());
-                assemblees.push(format!("{id}: {}", premiere.unwrap_or_default()));
-            }
+            Some(fil::Issue::Assemblee) => assemblees.push(format!("{id}: {}", premiere_ligne(&tache.objectif))),
             Some(fil::Issue::Refusee { code, .. }) => dehors.push(match Code::de_numero(*code) {
                 Some(code) => format!("{id}: refused ({}): {}", code.numero(), code.regle()),
                 None => format!("{id}: refused ({code})"),
@@ -298,6 +302,38 @@ pub(crate) fn corps(
     let mut corps: Vec<String> = paragraphes.into_iter().filter(|paragraphe| !paragraphe.is_empty()).collect();
     corps.extend(issue.map(|numero| format!("Closes #{numero}")));
     corps.join("\n\n") + "\n"
+}
+
+/// La première ligne de l'objectif d'une tâche, que le corps de la PR reprend d'une tâche assemblée d'un plan non
+/// découpé : la première qui n'est pas blanche, sans ses blancs de bord ; vide si l'objectif n'en a pas.
+fn premiere_ligne(objectif: &str) -> &str {
+    objectif.lines().map(str::trim).find(|ligne| !ligne.is_empty()).unwrap_or_default()
+}
+
+/// Les textes du plan que la PR reprendrait (voir [`corps`], et le titre, qui est l'objectif), chacun avec son lieu,
+/// pour que la règle de publication les juge avant tout bac (8005, [`Proposition::plan_publiable`]) : l'objectif, la
+/// preuve, la commande de mise en forme, l'id de chaque tâche (`the id of task <k>`, où `k` est son rang : le refus ne
+/// cite jamais un texte qui porte un mot gardé) et, d'un plan qui n'est pas découpé, la première ligne de son objectif
+/// (`the first line of the objective of task <k>`). Dans un plan découpé, le corps nomme une tâche par son seul id :
+/// les objectifs des tâches sont écrits par une main, qu'il ne reprend pas, et leur première ligne ne se juge pas.
+fn textes_du_plan(
+    objectif: &str,
+    preuve: Option<&str>,
+    forme: Option<&str>,
+    taches: &[Tache],
+    decoupe: bool,
+) -> Vec<(String, String)> {
+    let mut lieux = vec![("the objective".to_string(), objectif.to_string())];
+    lieux.extend(preuve.map(|preuve| ("the proof".to_string(), preuve.to_string())));
+    lieux.extend(forme.map(|forme| ("the formatting command".to_string(), forme.to_string())));
+    for (k, tache) in (1..).zip(taches) {
+        lieux.push((format!("the id of task {k}"), tache.id.clone()));
+        if !decoupe {
+            let lieu = format!("the first line of the objective of task {k}");
+            lieux.push((lieu, premiere_ligne(&tache.objectif).to_string()));
+        }
+    }
+    lieux
 }
 
 /// Le nombre de fichiers de réglage que le corps nomme : au-delà, il compte les autres, pour que le corps reste sous la
@@ -628,6 +664,31 @@ impl Proposition<'_> {
         self.proteges = proteges.to_vec();
     }
 
+    /// Les chemins du poste que la règle de publication cherche (8005) : le dossier personnel s'il est connu, le
+    /// dossier de Kraken et le dépôt visé.
+    fn chemins_du_poste<'p>(&'p self, personnel: Option<&'p Path>) -> Vec<&'p Path> {
+        personnel.into_iter().chain([self.forge.dossier, self.forge.depot]).collect()
+    }
+
+    /// Avant tout bac, ce que la PR reprendrait du `plan` ne revient pas à l'humain (8005) : ni un chemin du poste ou
+    /// une ligne de la garde dans les textes que [`corps`] reprend du plan (l'objectif, la preuve, la mise en forme,
+    /// l'id et la première ligne de l'objectif de chaque tâche, voir [`textes_du_plan`]), ni une entrée de `fichiers`
+    /// sous `.github/`. Les textes se jugent d'abord, par la lecture de `Forge::publiable`. `decoupe` : le plan est
+    /// celui d'un découpage, dont la PR ne porte que les ids des tâches. `personnel` est le dossier personnel, s'il
+    /// est connu.
+    pub(crate) fn plan_publiable(&self, plan: &Plan, decoupe: bool, personnel: Option<&Path>) -> Result<(), Refus> {
+        let (preuve, forme) = (plan.preuve.as_deref(), plan.forme.as_deref());
+        let lieux = textes_du_plan(&plan.objectif, preuve, forme, &plan.taches, decoupe);
+        self.forge.plan_publiable(&lieux, &plan.taches, &self.chemins_du_poste(personnel), decoupe)
+    }
+
+    /// [`Proposition::plan_publiable`] de l'en-tête que l'humain donne à `--split` (l'objectif, ou `Issue #<n>`, et la
+    /// preuve), avant le découpeur : le plan entier se juge après lui, et la PR le porte tel quel.
+    pub(crate) fn entete_publiable(&self, objectif: &str, preuve: &str, personnel: Option<&Path>) -> Result<(), Refus> {
+        let lieux = textes_du_plan(objectif, Some(preuve), None, &[], true);
+        self.forge.plan_publiable(&lieux, &[], &self.chemins_du_poste(personnel), true)
+    }
+
     /// La ligne que stderr reçoit si le `HEAD` du dépôt visé n'est pas la base distante : la vague part de celle-ci, et
     /// les commits locaux non poussés n'entrent pas dans la PR. `None` s'il l'est.
     pub(crate) fn ecart_de_head(&self) -> Option<String> {
@@ -734,7 +795,7 @@ impl Proposition<'_> {
         recu.sceau = Some(sceau);
         recu.selon_le_plan(plan, &rouges);
         let corps = corps(plan, &vague, relecture.as_deref(), self.issue, &recu, &reglages, &points);
-        let chemins: Vec<&Path> = personnel.into_iter().chain([self.forge.dossier, self.forge.depot]).collect();
+        let chemins = self.chemins_du_poste(personnel);
         self.forge.publiable(&self.base, tete, branche, &titre, &corps, &chemins).map_err(Arret::Refus)?;
         let poussee = Evenement::Poussee { vague: menee.id.clone(), branche: branche.clone(), sha: tete.clone() };
         noter(&suite.fil, &poussee).map_err(Arret::Net)?;
@@ -836,7 +897,8 @@ impl Proposition<'_> {
         })?;
         let (id, nouvelle) = (ouverte.id.clone(), ouverte.tete.clone().filter(|nouvelle| nouvelle != tete));
         let assemblee = !ouverte.arretee && ouverte.issues.iter().all(|(_, issue)| issue.is_ok());
-        let dehors = ouverte.issues.iter().find_map(|(_, issue)| issue.as_ref().err()).map(|erreur| queue(erreur));
+        // L'erreur en entier : sa coupe en ôterait le début, qui nomme la tâche et la commande d'une preuve rouge.
+        let dehors = ouverte.issues.iter().find_map(|(_, issue)| issue.as_ref().err()).cloned();
         suite.relance = Some(ouverte);
         if !assemblee {
             let dehors = dehors.unwrap_or_default();

@@ -123,8 +123,16 @@ Each refusal has a number, says what it saw, and says what to do.
   green on Linux and Windows. On Lydite itself, a pull request is merged by hand.)
 - **It never shows a hand's word as proof.** A hand ends its report with a `PREUVE:` line, its own word on its proof. Lydite
   replays your proof itself; without `--verify`, that word is all there is, and the work stays declared. A fact a hand
-  only declared is shown as declared, never as observed.
-- **It starts nothing if your proof is already red** on the base commit (6022): a red proof proves nothing afterwards.
+  only declared is shown as declared, never as observed. When there is a proof to replay, a hand that changed nothing
+  that git sees is red, whatever that proof would say (the hand that corrects a review or a red CI is turned down just
+  after: 7017, 8011); up to 0.5.2, a launch with `--verify` and no plan called it proved if the proof was green. Some
+  files still pass for a change: one that the plan places, and one that the proof writes and git does not ignore, when
+  Lydite has not checked first that this proof leaves nothing there: in a launch with no plan, for a task's own proof,
+  or for a task that starts from the work of another. Up to 0.5.2, Lydite never checks it.
+- **It starts nothing if your proof is already red** on the base commit (6022), when there is a plan, written or split: a
+  red proof proves nothing afterwards. Nor if this proof changes or leaves there a file that git sees, or anything in a
+  `.claude/` folder, even an ignored one *(not in 0.5.2)*: it would pass for the work of a hand, or get its task
+  refused. With `--verify` and no plan, Lydite does not play the proof first: the work may be to make it green.
 - **It starts nothing if the wall does not start** (6028): before any hand, it runs a command under the wall that
   replays your proof (your `srt`, or the native wall under `mur = natif`). That check shows the wall starts, not what
   it closes, and it does not try the sandbox Claude Code starts for each hand: that one is required as each hand
@@ -245,14 +253,20 @@ rule.
 3. Each task goes to a hand in its own git worktree and branch; the hand's commands run behind the wall, with a
    filtered network exit.
 4. When a hand says it is done, Lydite replays your proof itself, behind the wall, unless the profile says
-   `mur = demande`. Green: the work is merged into the wave's branch, and the proof is replayed after every merge.
+   `mur = demande`. Green: the work is merged into the wave's branch, and the proof is replayed after every merge, then
+   the own proof of each task merged so far *(not in 0.5.2)*.
    Red: one retry, with the error given to the hand, then the task is set aside. A task is set aside without a retry when its hand declares it impossible,
-   reaches its spending ceiling or its timeout, or when its merge conflicts or turns the proof red.
+   reaches its spending ceiling or its timeout, or when its merge conflicts or turns one of these proofs red.
 5. The tasks a plan marks critical are reviewed by another hand, which gets the diff and the replayed proof, and must
-   say what was replayed and what was not.
-6. Lydite pushes the branch, opens the pull request with its receipt, and reads the CI. If the CI is red and no task
-   was marked critical, one hand corrects what the CI reported, once; otherwise the pull request stays open and red
-   (8011).
+   say what was replayed and what was not. A remarks file that the reviewed commit already holds does not count *(not in
+   0.5.2)*.
+6. Lydite pushes the branch, opens the pull request with its receipt, and reads the CI: the commit statuses, and the
+   latest GitHub Actions run of each workflow and event *(not in 0.5.2)*. A skipped run does not hide one that ran, and
+   a cancelled run does not count when a later run of its workflow, not a skipped one, follows it. Of the runs, 0.5.2
+   reads only the latest of each workflow name, skipped or not. A green with no Actions run, or only skipped ones, is
+   believed only when the next read says it again *(not in 0.5.2)*. Lydite reads no check run: neither those of another
+   application, nor one that a step adds by itself. If the CI is red and no task was marked critical, one hand corrects
+   what the CI reported, once; otherwise the pull request stays open and red (8011).
 
 Each step of a wave is noted in a journal outside the repository (the *thread*) before Lydite acts, and the journal
 is sealed by its SHA-256 before the pull request is written. What a hand does in its own session is not in it.
@@ -268,7 +282,7 @@ Claude Code sessions on your own account or provider key: even looking at a plan
 | `git`, and `gh` logged in | the pull request | `gh auth status`. To verify the download you need `gh` 2.67 or later; Debian 13's packaged 2.46 has no `gh attestation` (use the `.sha256` file instead) |
 | [Claude Code](https://claude.com/claude-code), signed in | the hands | Lydite reads Claude Code's output in a precise form, checked on 2.1.312, 2.1.316 and 2.1.317, not on later versions: two waves ran on 2.1.325 on 15 November 2026, and two small ones on 2.1.357 on 24 December 2026. Another version may break it. Since 2.1.324, according to its documentation, Claude Code may ask before it runs a sandboxed command, and nobody answers a hand: Lydite tells it not to ask *(not in 0.5.2)*. With 0.5.2, add `"sandbox": {"autoAllowBashIfSandboxed": true}` to `~/.claude/settings.json`; your own sandboxed sessions then follow it too |
 | Node and npm; `srt` | the wall | First Node and npm: `sudo apt install nodejs npm` (the command we checked, on Debian 13 only).<br>Then `sudo apt install bubblewrap socat ripgrep`.<br>Then `srt`: `sudo npm install -g @anthropic-ai/sandbox-runtime`. Its versions since 0.0.79 need Node 22.12 or later; with Debian 13's Node 20, install `@anthropic-ai/sandbox-runtime@0.0.78`, the version we run. Only 0.0.80 and later also refuse `AF_VSOCK` sockets, by which a virtual machine talks to its host; `mur = natif` refuses them too, in the replayed proof only *(not in 0.5.2)*. Install it outside your home folder: the wall closes your home, and an `srt` under it fails with 6028 unless a `lecture` line of the profile opens its folder. `LYDITE_SRT` names an `srt` that is not on your `PATH`. On Ubuntu 24.04 and later, see the sandbox runtime's note on AppArmor and user namespaces. With `mur = natif`, Lydite neither looks for nor runs `srt`, but the hands' commands still run in Claude Code's sandbox, which needs bubblewrap and socat according to its [sandboxing page](https://code.claude.com/docs/en/sandboxing): keep the `apt install` above, with which we ran it (Debian 13, Claude Code 2.1.317; see [Native wall](#native-wall-optional)) |
-| a target repository | the work | on GitHub, with a branch you may push to, a CI that runs on pull requests, and a proof command that is green today. None yet? See "No project yet?" below |
+| a target repository | the work | on GitHub, with a branch you may push to, a CI that runs on pull requests, and a proof command that passes today in a fresh clone and leaves nothing there for git to see. None yet? See "No project yet?" below |
 
 **Install.** Download the archive, verify it was built by this repository's GitHub Actions, and put the binary on your
 `PATH`:
@@ -371,8 +385,9 @@ lydite profile first      # read-only: what Lydite understood (models, efforts, 
 
 The built-in `claude` profile (Sonnet, the wall required) needs no file, but it is accepted like the others: run `lydite accept claude` once, and again when a new Lydite version changes the built-in profile. It is your gesture as the human: the hands of Lydite cannot reach the state folder to do it, but nothing stops another process of your account from running `lydite accept`, so do not leave it to an agent.
 
-**Look at a plan first.** Run this from your repository: it checks the wall, checks that your proof passes on the
-base, runs one hand that splits the objective into tasks, prints the plan, and stops. The base is a commit: your `HEAD`
+**Look at a plan first.** Run this from your repository: it checks the wall, checks that your proof passes on the base
+and *(not in 0.5.2)* leaves nothing there for git to see, runs one hand that splits the objective into tasks, prints
+the plan, and stops. The base is a commit: your `HEAD`
 here, the head of `main` on `origin` with `--pr main`. What the hands need must be in that commit. `launch` names the
 changes that are not committed, three paths at most, and goes on *(not in 0.5.2)*.
 
@@ -625,7 +640,7 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 |---|---|---|
 | `lydite new <folder> [--lang en\|fr] [--verify "<proof>"] [--keep]` *(not in 0.5.2)* | writes the first files of a project, and says what is left to you (see [docs/new-project.md](https://github.com/aoricloud/lydite/blob/main/docs/new-project.md)). If one of them is already there, it writes nothing (6041); with `--keep`, it leaves that one as it is and writes the others | 0 |
 | `lydite launch` | runs a wave from an objective, a plan file (`--plan <file>`) or an issue (`--issue <n>`, with `--split`); `lydite --help` prints every form (see [Try it](#try-it)) | 0 if every task was taken, its proof replayed green and, with `--pr`, the CI green; 1 otherwise. With `--split --dry-run`: 0 once the plan is printed |
-| `lydite status [--json]` | says the last wave, read from the thread; with `--json` *(not in 0.5.2)*, prints every wave as one JSON object, for a program | 0 if it was carried through and green, or there is none; 1 if it is running or red; 2 if the thread cannot be read or a seal is broken; 3 if the launch was interrupted (see [Waiting for a wave](#waiting-for-a-wave)): what it counted is partial. For a thread written by an earlier Lydite, it does not check that the wave was sealed (a killed launch can read green): `lydite wait` does |
+| `lydite status [--json]` | says the last wave, read from the thread; with `--json` *(not in 0.5.2)*, prints every wave as one JSON object, for a program | 0 if it was carried through and green, or there is none; 1 if it is running or red, and *(not in 0.5.2)* while a launch holds the state folder, or if the launch that led it ended with another code than 0; 2 if the thread cannot be read or a seal is broken; 3 if the launch was interrupted (see [Waiting for a wave](#waiting-for-a-wave)): what it counted is partial. For a thread written by an earlier Lydite, it does not check that the wave was sealed (a killed launch can read green): `lydite wait` does |
 | `lydite wait [--json]` | waits for a running launch, then says the last wave, or prints the object of `status --json` *(not in 0.5.2)* | see [Waiting for a wave](#waiting-for-a-wave) |
 | `lydite doctor [<profile>]` | checks this machine, and the wall when a profile is named | 0 if ready, 1 if something is missing |
 | `lydite memory` | prints an index of the thread, one line per line the reader took from it; read-only (see [Memory](#memory-read-only)) | 0; 2 if a seal is broken or the thread is refused |
@@ -650,12 +665,18 @@ one, and *(not in 0.5.2)* that another folder (`LYDITE_DOSSIER`) would not have 
 `garde` list. The waves of one launch do not refuse each other. The hold is an
 operating-system file lock on `lancer.verrou` in the folder, never on the thread: a process that dies or is killed
 loses it and leaves nothing to clean. `lydite status` and `lydite accept` do not take it; `lydite status` probes it
-for an instant, without keeping it, when the last wave of the thread has its `vague.lancement` and no `vague.fin`. A launch that meets the
+for an instant, without keeping it (0.5.2 does so only when the last wave of the thread has its `vague.lancement` and no
+`vague.fin`). A launch that meets the
 lock for an instant (the probe of `lydite status` and `lydite wait`, below) retries for about 200 ms before it refuses.
 
 ### Waiting for a wave
 
-`lydite status` returns 1 for a wave still running as well as for a red one. A launch that opens a wave writes a
+`lydite status` returns 1 for a wave still running as well as for a red one. *(not in 0.5.2)* As long as a launch holds
+the state folder, it returns 1, and its last line says that a launch is running: the wave above that line can be the one
+before. A launch takes the folder after its first checks and before it opens its first wave (the splitter's, with
+`--split`): in between, with a plan or `--split`, it plays your proof on the base. A launch refused before it opens a
+wave leaves nothing in the thread: `status` then says the wave before, with its code, so read the exit code of the launch
+itself. A launch that opens a wave writes a
 `vague.lancement` line, and one that exits writes a `vague.fin` line on the last wave it opened. When the last wave of
 the thread has its `vague.lancement` and no `vague.fin`, and no launch holds the state folder (`lydite status` probes
 the lock for an instant, and reads the thread again if it is free: a launch that wrote its end and exited in between
@@ -664,8 +685,8 @@ is not interrupted), the launch was interrupted: it was killed, or it died, afte
 the wave as it stands, with every hand that would read `running, attempt <n>` or `no news since <time> (inferred)`
 reading `interrupted, attempt <n>`, and a last line `Interrupted: the launch ended without its closing line
 (vague.fin); what is counted above is partial.`; it exits 3, with or without a seal, a PR or a CI in the thread. While
-a launch holds the folder, nothing is called interrupted: the wave is running. A broken seal or an unreadable thread
-(2) is judged first.
+a launch holds the folder, the last wave is not called interrupted: a launch is running. A broken seal or an
+unreadable thread (2) is judged first.
 
 `lydite wait` waits while a launch holds the state folder (it probes the lock for an instant, every 2
 seconds, and never keeps it), then, if the thread gained at least one note since it started, says the last wave like
@@ -677,10 +698,12 @@ exits 1 if the last wave carries no seal at all (a launch killed before its firs
 first seal, or a `--split` launch killed or refused between its split and its wave, is not caught, so `wait` exits as
 `lydite status` would, possibly 0. A launch killed after it opened its wave is caught by the 3, except in the instant
 between the opening of the wave and the writing of its `vague.lancement`; a `--split` launch refused between its split
-and its wave wrote its `vague.fin` and is not interrupted. If the folder was held and then freed with no new note (a
-launch refused before it opened its wave), it says so on stderr and exits 2; but if the last wave of the thread carries
-no seal and is not a split alone (an earlier launch killed before its first seal, in a thread without
-`vague.lancement`), it says that wave instead and exits 1. Run just before the launch takes the folder, it waits at most
+and its wave wrote its `vague.fin` and is not interrupted. *(not in 0.5.2)* When the `vague.fin` of the last wave has
+another code than 0, neither `status` nor `wait` exits 0. If the folder was held and then freed with no new note (a
+launch refused before it opened its wave), it says so on stderr and exits 2; but it says the last wave of the thread
+instead, and exits 3, if the launch of that wave was interrupted, or 1, if that wave carries no seal and is not a split
+whose plan was taken (such as an earlier launch killed before its first seal, in a thread without `vague.lancement`).
+Run just before the launch takes the folder, it waits at most
 60 seconds for a note; with no new note and no held folder it says so and exits 2, even if the last wave of the thread
 is interrupted: `lydite status` is the command that says so at any time.
 
@@ -715,6 +738,21 @@ Its limits: it covers the wall check and the replay of your proof only. The comm
 
 ### Plans
 
+The task key `fichiers : <path> …`, optional in a plan you write, lists the paths a task may change, separated by spaces;
+a folder ends in `/` (`src/`). *(not in 0.5.2)* Two more kinds of plan are refused before any task starts:
+
+- one where a task names a folder of the base only without its `/`, which covers nothing of what it holds (6024);
+- with `--pr`, one that names what Lydite does not publish (8005): a task lists a path under `.github/` in its
+  `fichiers`, or what the pull request quotes from the plan (its objective, its proof, the `forme` command, the id of
+  each task and, in a plan you wrote, its first line) has a line of your `garde` file, or the path of your home folder,
+  of Lydite's folder or of the target folder (`--repo`, or the current one).
+
+The optional task key `preuve : <command>` gives a task its own proof, which Lydite plays in its sandbox in place of the
+wave's; a plan split by a hand never carries it. After each merge, Lydite replays the wave's proof, then *(not in 0.5.2)*
+the own proof of each task merged so far, the new one included, each command once. A red one refuses the task that enters
+(7008), so an own proof must stay green on the finished work, and when it runs again in the same folder, where what git
+ignores stays from one proof to the next. It costs one more run of each, at every merge.
+
 The optional header key `forme : <command>` (for example `forme : cargo fmt`), given once, names a formatting command: Lydite runs it itself in the sandbox of each task's hand, once the hand is done and just before replaying the proof, the way it replays the proof (the same wall and the same `delai_preuve`), for the retry, the correction of a review and the retry of a red CI too, never for the hands that split or review. Your proof keeps its own format check and is the judge: a formatting command that fails stops nothing, and the end of its output, under `formatting failed: <command>`, comes before the proof's. What it changes counts as the hand's work (`fichiers` and `exact` hold for it). A plan split by a hand never carries it (6018); a blank value is refused (6021); a plan without this key does not change.
 
 In a plan, the repeatable task key `exact : <file> : <text>` makes Lydite check itself, byte for byte and without a
@@ -747,8 +785,9 @@ The header key `report : <scan id> <finding id>` says that a plan was born of a 
 plan without any hand, to check the plan before you spend on it. You give a commit that holds the finished work, the
 reference. In place of each hand, Lydite lays the files that this commit changes and that the task may write (a task
 without `fichiers` takes only those that no other task covers). The rest is what a wave plays: the placed files, the
-formatting command, the proof under the profile's wall and delay, the checks of the plan, the merge, and the plan's
-proof after each merge. A task's own proof is also played before its work is laid (under `red : <file>`, with that file
+formatting command, the proof under the profile's wall and delay, the checks of the plan, the merge, and after each merge
+the plan's proof, then the own proofs of the tasks merged so far. A task's own proof is also played before its work is
+laid (under `red : <file>`, with that file
 only): it should be red there. One that is already green is reported, and does not fail the rehearsal, except under
 `red : <file>`. `red : declared` is not played, because only a hand names its test file. No Claude Code starts, no
 provider key is read and nothing is written to the thread. The sandboxes and the branch are removed at the end; a
@@ -786,9 +825,14 @@ It starts with a header of exactly `name: <name>` (the folder's name: `a-z`, dig
 `description: <the rule>` (one line, 1 to 200 characters), between two `---` lines. Then six sections, each once and in
 this order, each with text: `## What happened`, `## Why`, `## How it is checked`, `## Pitfall`, `## Files` (zero or
 more `- <path>` lines, written like a plan's `fichiers`; none means a general lesson) and `## Falls when`. UTF-8, 4096
-bytes at most. `lydite lessons <repository folder>` reads every lesson of a repository: it says nothing and exits 0 if
-all are right, otherwise it refuses (6031) with the file and the line of the first wrong one. A lesson is written by the
-session or the pilot, in the pull request that fixes the mistake, never by a hand.
+bytes at most. `lydite lessons <repository folder>` reads every lesson of a repository: it exits 0 if all are right,
+otherwise it refuses (6031) with the file and the line of the first wrong one. A lesson is written by the session or the
+pilot, in the pull request that fixes the mistake, never by a hand.
+
+*(not in 0.5.2)* The same folder may hold ordinary skills, which other agents read there. A `SKILL.md` with a `---`
+header and none of the titles `What happened`, `How it is checked` and `Falls when` is one of them: Lydite does not
+check it and gives it to no hand, and no hand may change it (7018). One line on stderr names these skills, once per
+launch and in `lydite lessons`. Up to 0.5.2, such a file refuses the wave (6031).
 
 At the start of a wave Lydite reads the lessons of the base commit with git (a wrong one refuses the wave before any
 hand), and gives each task hand (a plan task, the correction, the CI retry) one to three of them: first those whose

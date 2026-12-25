@@ -87,6 +87,22 @@ _BRANCHE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,127}")
 _VARIABLE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 # Le nom d'une leçon est celui de son dossier sous `.agents/skills/`.
 _NOM_DE_LECON = re.compile(r"[a-z0-9-]{1,64}")
+# Les trois titres propres à une leçon : sans aucun d'eux, un `SKILL.md` à en-tête `---` est un savoir-faire ordinaire.
+_TITRES_DE_LECON = ("what happened", "how it is checked", "falls when")
+
+
+def _porte_un_titre_de_lecon(texte: str) -> bool:
+    """Vrai si une ligne est un des trois titres d'une leçon, quels que soient son niveau, sa casse et ses ':'."""
+    for ligne in texte.split("\n"):
+        ligne = ligne.lstrip()
+        titre = ligne.lstrip("#")
+        if not 1 <= len(ligne) - len(titre) <= 6:
+            continue
+        titre = titre.strip().rstrip(":").rstrip()
+        if titre.isascii() and titre.lower() in _TITRES_DE_LECON:
+            return True
+    return False
+
 
 # Combien de constats un appel de `findings` peut mettre en plan, et la taille d'un rapport (celle que Lydite tient).
 IDENTITES_MAXIMUM = 12
@@ -788,7 +804,9 @@ class Outils:
             rendu["state"] = fin.stdout.strip()
             rendu["code"] = fin.returncode
             rendu["note"] = (
-                "0: last wave finished (or none); 1: it is not (running or failed); 2: thread unreadable; "
+                "0: last wave finished (or none); "
+                "1: it is not (running or failed), or a launch is running; "
+                "2: thread unreadable; "
                 "3: the launch was interrupted, its counts are partial"
             )
             if fin.stderr.strip():
@@ -862,7 +880,7 @@ class Outils:
 
         dossier = self._dossier_des_lecons(depot)
         lecons = self._lire_les_lecons(dossier) if dossier is not None else []
-        if dossier is None:
+        if not lecons:
             lecture = (
                 "This repository has no lesson yet: Lydite has not learned any rule there, so there is nothing to "
                 "follow."
@@ -944,6 +962,9 @@ class Outils:
             try:
                 texte = octets.decode("utf-8")
             except UnicodeDecodeError:
+                continue
+            # Un `SKILL.md` sans aucun des trois titres d'une leçon est un savoir-faire ordinaire : il n'est pas servi.
+            if not _porte_un_titre_de_lecon(texte):
                 continue
             entete = Outils._entete_de_lecon(texte)
             if entete is None or entete[0] != entree.name:

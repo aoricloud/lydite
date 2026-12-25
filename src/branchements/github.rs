@@ -20,6 +20,8 @@ use crate::coeur::cles::forme_de_cle;
 use crate::coeur::erreur::{Code, Refus, nommee, queue};
 use crate::coeur::fil::{Couleur, lot};
 use crate::coeur::json::{self, Json};
+use crate::coeur::plan::{Tache, sous_github};
+use crate::coeur::texte::en_ligne;
 
 /// La lecture de la CI : un tour tout de suite, puis toutes les 15 s, 30 min au plus.
 pub(crate) const ATTENTE_DE_LA_CI: (Duration, Duration) = (Duration::from_secs(15), Duration::from_secs(30 * 60));
@@ -42,7 +44,8 @@ const ECHECS: [&str; 6] = ["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED
 const COUPEE: usize = 100;
 
 /// Les champs d'un run que `gh run list --json` rend, et que la CI lit.
-pub(crate) const CHAMPS_DES_RUNS: &str = "workflowName,name,status,conclusion,startedAt,createdAt";
+pub(crate) const CHAMPS_DES_RUNS: &str =
+    "workflowName,name,status,conclusion,startedAt,createdAt,event,workflowDatabaseId,databaseId";
 
 /// La correction du refus 8005.
 const PUBLIER: &str =
@@ -429,6 +432,9 @@ pub(crate) struct Ci {
 /// Ce qu'un tour de lecture de la CI a vu.
 enum Tour {
     Verdict(Ci),
+    /// Un vert dont la liste ne porte aucun run d'Actions, ou que des runs sautés : il ne se croit qu'au second tour de
+    /// suite.
+    SansRun(Ci),
     /// Pas encore de verdict : des checks en cours ou sans succès, aucun check, ou une lecture ratée, dit en clair.
     Attente(String),
     /// La PR a changé (8010) ou est en conflit (8009) : Kraken s'arrête.
@@ -674,7 +680,6 @@ impl Forge<'_> {
             let preuve = format!("commit {sha} is not Lydite's{qui}, between the base {base} and the head {tete}");
             return Err(refus(preuve));
         }
-        let casse = |texte: &str| if cfg!(windows) { texte.to_lowercase() } else { texte.to_string() };
         let mut lieux = ajoutees(&diff);
         lieux.extend(
             ajoutees(&historique).into_iter().map(|(lieu, texte)| (format!("{lieu} in the pushed history"), texte)),
@@ -683,22 +688,8 @@ impl Forge<'_> {
         lieux.push(("the title".into(), titre.into()));
         lieux.push(("the body".into(), corps.into()));
         lieux.push(("the name of the branch".into(), branche.into()));
-        let formes: Vec<Texte> = lieux.iter().map(|(_, texte)| Texte::new(texte)).collect();
-        for ligne in &garde.lignes {
-            if let Some(i) = formes.iter().position(|forme| ligne.dans(forme)) {
-                let (numero, lieu) = (ligne.numero, &lieux[i].0);
-                return Err(refus(format!("line {numero} of the garde file appears in {lieu}")));
-            }
-        }
-        let lieux: Vec<(String, String)> = lieux.into_iter().map(|(lieu, texte)| (lieu, casse(&texte))).collect();
-        for chemin in chemins.iter().filter(|chemin| chemin.file_name().is_some()) {
-            let ecrit = chemin.to_string_lossy();
-            for forme in [ecrit.replace('\\', "/"), ecrit.replace('/', "\\")] {
-                let cherche = casse(&forme);
-                if let Some((lieu, _)) = lieux.iter().find(|(_, texte)| texte.contains(&cherche)) {
-                    return Err(refus(format!("the workstation path {forme} appears in {lieu}")));
-                }
-            }
+        if let Some(preuve) = garde.dans_les_lieux(&lieux, chemins) {
+            return Err(refus(preuve));
         }
         for (texte, dans) in [(diff.as_str(), ""), (historique.as_str(), " in the pushed history")] {
             if let Some((nom, numero, forme)) = premiere_cle_ajoutee(texte) {
@@ -706,6 +697,58 @@ impl Forge<'_> {
                 let preuve = format!("{nom}, line {numero}{dans}: an added line has the shape of a key ({forme})");
                 return Err(Refus::new(Code::PublicationRefusee, preuve, CLE));
             }
+        }
+        Ok(())
+    }
+
+    /// Ce que la PR reprendrait du plan ne revient pas à l'humain (8005), jugé avant tout bac : d'abord les `lieux`
+    /// (chacun son nom et son texte : l'objectif, la preuve, la mise en forme, l'id et la première ligne de l'objectif
+    /// d'une tâche, que `publication::textes_du_plan` dit) par la lecture même de [`Forge::publiable`] : une ligne
+    /// de la garde, puis un des `chemins` du poste. Puis les `fichiers` des `taches` : une entrée sous `.github/`
+    /// (`sous_github`, en toute casse) est refusée, la tâche nommée par son id, que les `lieux` ont déjà jugé :
+    /// l'entrée se cite sauf si une ligne de la garde y paraît, que le refus dit alors sans la citer. Les lieux se
+    /// jugent donc avant les `fichiers`, et un refus de lieu nomme sa tâche par son rang, jamais par son id.
+    /// `decoupe` : le plan est celui d'un découpeur, que la personne n'a pas écrit, et la correction dit ce qu'elle a
+    /// donné (`--split`). Rien n'est lancé, ni poussé : la correction le dit, et que sans `--pr` le plan peut partir.
+    pub(crate) fn plan_publiable(
+        &self,
+        lieux: &[(String, String)],
+        taches: &[Tache],
+        chemins: &[&Path],
+        decoupe: bool,
+    ) -> Result<(), Refus> {
+        let garde = lire_la_garde(self.dossier)?;
+        let donne = "what you gave (with --split the objective, the issue or the proof)";
+        let (texte, github) = if decoupe {
+            let texte = format!(
+                "Change {donne} so that the plan quotes no path of the workstation and no word of the garde file"
+            );
+            (texte, format!("Change {donne} so that the splitter keeps clear of `.github/`"))
+        } else {
+            let texte = "Change that text of the plan so that it quotes no path of the workstation and no word of \
+                         the garde file";
+            (texte.to_string(), "Take the path out of the `fichiers` of the task".to_string())
+        };
+        let fin = "or run it without --pr: the PR would publish it, and without --pr it can go.";
+        if let Some(preuve) = garde.dans_les_lieux(lieux, chemins) {
+            let correction = format!("Nothing has started. {texte}, {fin}");
+            return Err(Refus::new(Code::PublicationRefusee, preuve, correction));
+        }
+        for tache in taches {
+            let id = &tache.id;
+            let Some(entree) = tache.fichiers.iter().flatten().find(|entree| sous_github(entree)) else { continue };
+            let preuve = match garde.trouve(&Texte::new(entree)) {
+                Some(numero) => {
+                    let ou = format!("an entry of the `fichiers` of task {id}, which is under `.github/`");
+                    format!("line {numero} of the garde file appears in {ou}")
+                }
+                None => {
+                    let nom = en_ligne(entree);
+                    format!("the `fichiers` of task {id} list {}, which is under `.github/`", nom_a_ecrire(&nom))
+                }
+            };
+            let correction = format!("Nothing has started. {github}, {fin} Lydite publishes nothing under `.github/`.");
+            return Err(Refus::new(Code::PublicationRefusee, preuve, correction));
         }
         Ok(())
     }
@@ -789,8 +832,14 @@ impl Forge<'_> {
     /// une ouverte (son `mergeable` n'a plus de sens et ne se lit pas), sauf qu'une CI rouge y est le refus 8010 (rien
     /// n'est à relancer) ; sinon les runs d'Actions de `tete` (`gh run list --commit`) et les statuts de son commit
     /// (`gh api repos/<p>/<d>/commits/<tete>/status`) se classent ensemble ([`classer`]), sans jamais de vert quand
-    /// l'une des deux listes a [`COUPEE`] éléments ou plus. Un tour sans verdict, ou que `gh` ne rend pas, attend le
-    /// suivant ; aucun verdict dans le délai est le refus 8008, qui dit pourquoi. `avant` est, après une relance, le
+    /// l'une des deux listes a [`COUPEE`] éléments ou plus. Un run se désigne par son workflow et son événement : le
+    /// rouge d'un `push` ne se cache pas sous le vert d'un `pull_request`, hors un run annulé que suit un autre du même
+    /// workflow ([`derniers`]). Un vert dont la liste ne porte aucun run
+    /// d'Actions, ou que des runs sautés, ne se croit qu'au second tour de suite : au premier, `lire_ci` attend le
+    /// suivant, et si le délai passe, le refus 8008 le dit, puis donne les contrôles vus ; un tour en attente entre les
+    /// deux remet le compte à zéro, et un dépôt dont la CI n'est faite que de statuts attend donc un intervalle de
+    /// plus. Un tour sans verdict, ou que `gh` ne rend pas, attend le suivant ; aucun verdict dans le délai est le
+    /// refus 8008, qui dit pourquoi. `avant` est, après une relance, le
     /// sha qu'elle remplace : la forge met quelques secondes à porter ce qu'on vient de pousser, et une PR ouverte qui
     /// porte encore `avant` n'a pas été changée par un autre, elle attend aussi le tour suivant.
     pub(crate) fn lire_ci(
@@ -802,11 +851,24 @@ impl Forge<'_> {
         delai: Duration,
     ) -> Result<Ci, Refus> {
         let fin = echeance(delai);
+        let mut sans_run = false;
         loop {
             let vu = match self.tour(numero, tete, avant) {
                 Tour::Verdict(ci) => return Ok(ci),
+                Tour::SansRun(ci) if sans_run => return Ok(ci),
+                Tour::SansRun(ci) => {
+                    sans_run = true;
+                    format!(
+                        "a green with no Actions run, or only skipped ones, is believed only when the next read says \
+                         it again: {}",
+                        ci.texte
+                    )
+                }
                 Tour::Arret(refus) => return Err(refus),
-                Tour::Attente(vu) => vu,
+                Tour::Attente(vu) => {
+                    sans_run = false;
+                    vu
+                }
             };
             if Instant::now().checked_add(intervalle).is_none_or(|prochain| prochain > fin) {
                 let secondes = delai.as_secs_f32();
@@ -863,6 +925,10 @@ impl Forge<'_> {
         // raccourci : seuls les runs d'Actions et les statuts du commit se lisent, pas les check runs d'une autre
         // application, qu'un jeton à grain fin ne lit pas ; monter vers `gh api …/commits/<sha>/check-runs` quand une
         // PR en attend un
+        // raccourci : un `workflow_dispatch` lancé à la main compte comme un autre run ; un run annulé que suit un
+        // autre s'ôte quelle que soit la main qui l'annule ; un vert qui porte un run se croit tout de suite, même si
+        // un autre workflow n'a pas encore paru ; monter vers les check runs de l'api quand l'un des trois se montre
+        // faux
         let limite = COUPEE.to_string();
         let runs = self.gh(&["run", "list", "--commit", tete, "--limit", &limite, "--json", CHAMPS_DES_RUNS]);
         let (_, chemin) = self.distant.depot.split_once('/').unwrap_or_default();
@@ -875,6 +941,7 @@ impl Forge<'_> {
             Err(vu) => return Tour::Attente(vu),
         };
         let (n_runs, n_statuts) = (runs.len(), statuts.len());
+        let sans_run = runs.iter().all(saute);
         let checks: Vec<Json> = runs.into_iter().chain(statuts).collect();
         match classer(&checks) {
             (Some(Couleur::Vert), texte) if n_runs >= COUPEE || n_statuts >= COUPEE => Tour::Attente(format!(
@@ -886,6 +953,7 @@ impl Forge<'_> {
                 format!("PR {numero} is merged and its CI is red, nothing is left to retry:\n{texte}"),
                 CHANGEE,
             ),
+            (Some(Couleur::Vert), texte) if sans_run => Tour::SansRun(Ci { couleur: Couleur::Vert, texte }),
             (Some(couleur), texte) => Tour::Verdict(Ci { couleur, texte }),
             (None, texte) if texte.is_empty() => Tour::Attente("the PR has no check".into()),
             (None, texte) => Tour::Attente(format!("checks still running, or none that succeeded:\n{texte}")),
@@ -984,11 +1052,12 @@ fn lire_pr(json: &str, tete: &str) -> Result<PrOuverte, String> {
 
 /// Classe les checks, runs de `gh run list` et statuts de l'api, chacun par lui-même : un statut porte `state`, un run
 /// `status` et `conclusion`, que `gh` écrit en minuscules et que Kraken lit en majuscules. Un workflow relancé laisse
-/// dans la liste le run d'avant : de deux checks de même désignation, seul le plus récent compte ([`derniers`]). Un
-/// check est en cours (un run pas `COMPLETED`, un statut `PENDING` ou `EXPECTED`), en échec (son issue dans
-/// [`ECHECS`]), réussi (`SUCCESS`), ou rien de cela (`NEUTRAL`, `SKIPPED`, `STALE`, une issue inconnue). La CI est
-/// rouge si un check a échoué, une fois plus aucun en cours ; verte si aucun n'est en cours ni en échec et qu'au moins
-/// un a réussi ; sans verdict sinon, ce que reste une PR sans check. Rend aussi une ligne par check, `<nom> : <issue>`.
+/// dans la liste le run d'avant : de deux checks de même désignation, un seul compte, d'ordinaire le plus récent
+/// ([`derniers`]). Un check est en cours (un run pas `COMPLETED`, un statut `PENDING` ou `EXPECTED`), en échec (son
+/// issue dans [`ECHECS`]), réussi (`SUCCESS`), ou rien de cela (`NEUTRAL`, `SKIPPED`, `STALE`, une issue inconnue). La
+/// CI est rouge si un check a échoué, une fois plus aucun en cours ; verte si aucun n'est en cours ni en échec et qu'au
+/// moins un a réussi ; sans verdict sinon, ce que reste une PR sans check. Rend aussi une ligne par check, `<nom> :
+/// <issue>`, où le nom d'un run est suivi de son événement quand `gh` le donne : `<nom> (<événement>) : <issue>`.
 fn classer(checks: &[Json]) -> (Option<Couleur>, String) {
     let (mut en_cours, mut en_echec, mut reussi) = (false, false, false);
     let mut lignes = Vec::new();
@@ -997,11 +1066,11 @@ fn classer(checks: &[Json]) -> (Option<Couleur>, String) {
         let (nom, issue, court) = if est_statut(check) {
             let etat = champ("state");
             let court = matches!(etat.as_str(), "PENDING" | "EXPECTED");
-            (champ_de(check, "context"), etat, court)
+            (champ_de(check, "context").to_string(), etat, court)
         } else if champ("status") == "COMPLETED" {
-            (champ_de(check, "name"), champ("conclusion"), false)
+            (nom_du_run(check), champ("conclusion"), false)
         } else {
-            (champ_de(check, "name"), champ("status"), true)
+            (nom_du_run(check), champ("status"), true)
         };
         en_cours |= court;
         en_echec |= !court && ECHECS.contains(&issue.as_str());
@@ -1015,6 +1084,14 @@ fn classer(checks: &[Json]) -> (Option<Couleur>, String) {
         (false, false, false) => None,
     };
     (couleur, lignes.join("\n"))
+}
+
+/// Le nom d'un run, suivi de son événement entre parenthèses quand `gh` le donne.
+fn nom_du_run(run: &Json) -> String {
+    match champ_de(run, "event") {
+        "" => champ_de(run, "name").to_string(),
+        evenement => format!("{} ({evenement})", champ_de(run, "name")),
+    }
 }
 
 fn champ_de<'a>(check: &'a Json, cle: &str) -> &'a str {
@@ -1032,10 +1109,39 @@ fn est_statut(check: &Json) -> bool {
     matches!(check, Json::Objet(check) if check.contains_key("state"))
 }
 
-/// Ce qui désigne un check : un statut, son contexte ; un run, son workflow. Le même nom dans un autre workflow est un
-/// autre run, dont le succès ne cache pas l'échec de l'un.
-fn designation(check: &Json) -> (bool, &str) {
-    if est_statut(check) { (true, champ_de(check, "context")) } else { (false, champ_de(check, "workflowName")) }
+/// Le workflow d'un run : son `workflowDatabaseId`, un nombre dans le JSON de `gh`, car deux fichiers de workflow
+/// peuvent porter le même nom ; sans lui, son `workflowName`. Le premier terme dit lequel des deux est lu, que les deux
+/// ne se confondent pas ; le second est vide sans workflow lisible.
+fn workflow(run: &Json) -> (u8, &str) {
+    if let Json::Objet(objet) = run
+        && let Some(Json::Nombre(id)) = objet.get("workflowDatabaseId")
+    {
+        return (1, id);
+    }
+    (2, champ_de(run, "workflowName"))
+}
+
+/// Ce qui désigne un check : un statut, son contexte ; un run, son workflow ([`workflow`]) et son événement. Le même
+/// nom dans un autre workflow est un autre run, dont le succès ne cache pas l'échec de l'un ; le même workflow lancé
+/// par un autre événement (`push`, `pull_request`) aussi. Un check sans désignation lisible (le second terme vide) ne
+/// remplace aucun autre.
+fn designation(check: &Json) -> (u8, &str, &str) {
+    if est_statut(check) {
+        (0, champ_de(check, "context"), "")
+    } else {
+        let (genre, workflow) = workflow(check);
+        (genre, workflow, champ_de(check, "event"))
+    }
+}
+
+/// Le check est un run dont la conclusion est `conclusion` (`CANCELLED`, `SKIPPED`), quelle qu'en soit la casse.
+fn conclu(check: &Json, conclusion: &str) -> bool {
+    !est_statut(check) && champ_de(check, "conclusion").eq_ignore_ascii_case(conclusion)
+}
+
+/// Le check est un run sauté : rien n'y a tourné.
+fn saute(check: &Json) -> bool {
+    conclu(check, "SKIPPED")
 }
 
 /// L'instant `cle` (`startedAt` ou `createdAt`) d'un check, tel que `gh` l'écrit ; `None` sans lui, vide, ou à
@@ -1045,7 +1151,8 @@ fn instant<'a>(check: &'a Json, cle: &str) -> Option<&'a str> {
 }
 
 /// Le check `b` est plus récent que `a`, chacun avec son rang dans la liste : par `startedAt` s'ils l'ont tous deux,
-/// sinon par `createdAt`, sinon `b` l'est s'il vient plus bas dans la liste.
+/// sinon par `createdAt` ; à instants égaux (deux runs partent souvent à la même seconde), celui dont le `databaseId`
+/// est le plus grand, s'ils l'ont tous deux ; sinon `b` l'est s'il vient plus bas dans la liste.
 // raccourci : les instants se comparent comme du texte (UTC et à la seconde, comme gh les écrit) ; monter vers des
 // instants lus si gh change leur forme
 fn plus_recent((a, rang_a): (&Json, usize), (b, rang_b): (&Json, usize)) -> bool {
@@ -1056,19 +1163,53 @@ fn plus_recent((a, rang_a): (&Json, usize), (b, rang_b): (&Json, usize)) -> bool
             return apres > avant;
         }
     }
+    let numero = |check: &Json| match check {
+        Json::Objet(objet) => match objet.get("databaseId") {
+            Some(Json::Nombre(id)) => id.parse::<u64>().ok(),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let (Some(avant), Some(apres)) = (numero(a), numero(b))
+        && avant != apres
+    {
+        return apres > avant;
+    }
     rang_b > rang_a
 }
 
 /// Les checks de la liste sans ceux qu'un autre de même désignation remplace : un workflow relancé laisse dans la liste
-/// le run d'avant, et seul le plus récent compte ([`plus_recent`]). La liste garde son ordre. Un check sans nom, que gh
-/// ne dirait plus par le champ qu'on lit, ne remplace aucun autre et n'est remplacé par aucun : sinon tous se
-/// réduiraient à un seul, et un succès cacherait un échec.
+/// le run d'avant, et seul le plus récent compte ([`plus_recent`]). La liste garde son ordre. D'abord s'ôte tout run
+/// annulé (`CANCELLED`) que suit un run plus récent du même workflow, quel que soit l'événement de celui-ci : c'est ce
+/// que laisse une règle `concurrency` commune à deux événements, et il ne prend la place d'aucun autre, sinon il
+/// cacherait le rouge d'avant lui. Un run sauté (`SKIPPED`) n'en est pas la suite, rien n'y a tourné ; annulé et sans
+/// suite, il reste un échec. Ensuite, à workflow et événement égaux, un run sauté ne remplace jamais un run qui a
+/// tourné ou qui tourne, et tout autre le remplace, même plus ancien : une étiquette posée par un robot relance souvent
+/// un workflow qui se saute. Un check sans désignation, que gh ne dirait plus par les champs qu'on lit, ne remplace
+/// aucun autre et n'est remplacé par aucun : sinon tous se réduiraient à un seul, et un succès cacherait un échec.
 fn derniers(checks: &[Json]) -> Vec<&Json> {
+    let suivi = |rang: usize| {
+        let check = &checks[rang];
+        let du_check = workflow(check);
+        conclu(check, "CANCELLED")
+            && !du_check.1.is_empty()
+            && checks.iter().enumerate().any(|(autre, suite)| {
+                !est_statut(suite)
+                    && !saute(suite)
+                    && workflow(suite) == du_check
+                    && plus_recent((check, rang), (suite, autre))
+            })
+    };
+    let remplace = |(a, rang_a): (&Json, usize), (b, rang_b): (&Json, usize)| match (saute(a), saute(b)) {
+        (false, true) => false,
+        (true, false) => true,
+        _ => plus_recent((a, rang_a), (b, rang_b)),
+    };
     let mut retenus: Vec<usize> = Vec::new();
-    for (rang, check) in checks.iter().enumerate() {
+    for (rang, check) in checks.iter().enumerate().filter(|&(rang, _)| !suivi(rang)) {
         let nomme = !designation(check).1.is_empty();
         match retenus.iter_mut().find(|retenu| nomme && designation(&checks[**retenu]) == designation(check)) {
-            Some(retenu) if plus_recent((&checks[*retenu], *retenu), (check, rang)) => *retenu = rang,
+            Some(retenu) if remplace((&checks[*retenu], *retenu), (check, rang)) => *retenu = rang,
             Some(_) => {}
             None => retenus.push(rang),
         }
@@ -1160,6 +1301,33 @@ impl Garde {
     /// Le numéro de la première ligne de la garde que `texte` porte.
     fn trouve(&self, texte: &Texte) -> Option<usize> {
         self.lignes.iter().find(|ligne| ligne.dans(texte)).map(|ligne| ligne.numero)
+    }
+
+    /// La preuve du refus 8005 que `lieux` (chacun son nom et son texte) méritent, ou `None` : d'abord une ligne de la
+    /// garde qui paraît dans l'un d'eux, puis un des `chemins` du poste, écrit avec `\` et avec `/`, sans casse sous
+    /// Windows. La preuve dit la ligne de la garde et le lieu, jamais le mot gardé ; pour un chemin, celui qu'elle a
+    /// trouvé, tel que le texte le porte. Un chemin sans nom, une racine, ne compte pas : il paraîtrait partout. La
+    /// lecture de `publiable` sur ce qu'il publie, et celle de `plan_publiable` sur ce que la PR reprendrait du plan :
+    /// une seule, pour qu'elles ne divergent pas.
+    fn dans_les_lieux(&self, lieux: &[(String, String)], chemins: &[&Path]) -> Option<String> {
+        let formes: Vec<Texte> = lieux.iter().map(|(_, texte)| Texte::new(texte)).collect();
+        for ligne in &self.lignes {
+            if let Some(i) = formes.iter().position(|forme| ligne.dans(forme)) {
+                return Some(format!("line {} of the garde file appears in {}", ligne.numero, lieux[i].0));
+            }
+        }
+        let casse = |texte: &str| if cfg!(windows) { texte.to_lowercase() } else { texte.to_string() };
+        let lieux: Vec<(&str, String)> = lieux.iter().map(|(lieu, texte)| (lieu.as_str(), casse(texte))).collect();
+        for chemin in chemins.iter().filter(|chemin| chemin.file_name().is_some()) {
+            let ecrit = chemin.to_string_lossy();
+            for forme in [ecrit.replace('\\', "/"), ecrit.replace('/', "\\")] {
+                let cherche = casse(&forme);
+                if let Some((lieu, _)) = lieux.iter().find(|(_, texte)| texte.contains(&cherche)) {
+                    return Some(format!("the workstation path {forme} appears in {lieu}"));
+                }
+            }
+        }
+        None
     }
 }
 
@@ -1279,5 +1447,7 @@ fn nom_sans_echappements(nom: &str) -> String {
     sortie
 }
 
+#[cfg(test)]
+mod evenements;
 #[cfg(test)]
 mod tests;

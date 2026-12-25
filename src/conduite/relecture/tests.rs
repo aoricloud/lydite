@@ -3,7 +3,7 @@ use crate::branchements::bac::bac;
 use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, empreinte_gardee};
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::fil::{Couleur, Lecture, Verdict, etat};
-use crate::coeur::plan::Rouge as RougeDuPlan;
+use crate::coeur::plan::{REJOUERA, Rouge as RougeDuPlan};
 use crate::coeur::remarques::lire_remarques;
 use crate::commande::etat::{etat_dans, rendu};
 use crate::conduite::lancer::base_du_depot;
@@ -11,7 +11,8 @@ use crate::conduite::mener::{Lieu, mener_sur};
 use crate::conduite::publication;
 use crate::conduite::tentative::Pris;
 use crate::essais::ecrire;
-use crate::essais::{PR, depot, distant_nu, faux_relecteur, gh_qui_suit, git, lancer_sur, path_garde, racine};
+use crate::essais::racine;
+use crate::essais::{PR, PREUVE_BAVARDE, depot, distant_nu, faux_relecteur, gh_qui_suit, git, lancer_sur, path_garde};
 use crate::essais::{remarque, texte};
 use std::env;
 use std::ffi::OsString;
@@ -258,6 +259,43 @@ fn un_plan_sans_exact_ni_epingle_rend_la_correction_d_avant() {
     };
     let preuve = Some("exit 0".into());
     assert_eq!(correction, Plan { objectif, preuve, rapport: None, forme: None, taches: vec![tache] });
+}
+
+#[test]
+fn la_correction_tient_les_preuves_propres_des_assemblees_et_son_objectif_les_dit() {
+    // a (critique, `sortie/`) et b (`autre/`, non critique, hors de la portée de la correction) ont une preuve
+    // propre ; c la redit ; la preuve de la vague, `exit 0`, que d porte aussi, n'est jamais rejouée une seconde fois.
+    let texte = PLAN
+        .replace("tache a\n", "tache a\npreuve : test -f sortie/a.txt\n")
+        .replace("tache b\n", "tache b\npreuve : test -f autre/b.txt\n")
+        .replace("tache c\n", "tache c\npreuve : test -f sortie/a.txt\n")
+        + "tache d\npreuve : exit 0\n    Ecrire d\n";
+    let plan = Plan::lire(texte.as_bytes()).unwrap();
+    let critiques: Vec<&Tache> = plan.taches.iter().filter(|tache| tache.critique).collect();
+    let remarques = [remarque("sortie/a.txt", None, true, "Perdu.")];
+    let profil = claude("sorte = claude\n");
+    let paire = |qui: &str, commande: &str| (qui.to_string(), commande.to_string());
+    // Toutes assemblées : celle de a, celle de b (hors de ses `fichiers`), la commande de c étant celle de a.
+    let toutes: Vec<&Tache> = plan.taches.iter().collect();
+    let correction = plan_de_la_correction(&profil, &plan, &critiques, &toutes, &remarques);
+    let [tache] = &correction.taches[..] else { panic!("{correction:?}") };
+    let attendues = [paire("a", "test -f sortie/a.txt"), paire("b", "test -f autre/b.txt")];
+    assert_eq!(tache.tenues, attendues);
+    assert_eq!(tache.preuve, None);
+    let dit = format!("{REJOUERA}\ntest -f sortie/a.txt\ntest -f autre/b.txt");
+    assert_eq!(tache.objectif, format!("{}\n{dit}", objectif_de_la_correction(&remarques)));
+    // L'objectif du plan, lui, ne dit rien de plus que celui de la correction.
+    assert_eq!(correction.objectif, objectif_de_la_correction(&remarques));
+    // b mise de côté : sa preuve n'est plus rejouée, et l'objectif ne la dit plus.
+    let sans_b: Vec<&Tache> = plan.taches.iter().filter(|tache| tache.id != "b").collect();
+    let correction = plan_de_la_correction(&profil, &plan, &critiques, &sans_b, &remarques);
+    assert_eq!(correction.taches[0].tenues, [paire("a", "test -f sortie/a.txt")]);
+    assert!(!correction.taches[0].objectif.contains("autre/b.txt"), "{correction:?}");
+    // Aucune assemblée à preuve propre : rien à rejouer, rien dans l'objectif.
+    let d: Vec<&Tache> = plan.taches.iter().filter(|tache| tache.id == "d").collect();
+    let correction = plan_de_la_correction(&profil, &plan, &critiques, &d, &remarques);
+    assert!(correction.taches[0].tenues.is_empty(), "{correction:?}");
+    assert_eq!(correction.taches[0].objectif, objectif_de_la_correction(&remarques));
 }
 
 #[test]
@@ -1260,6 +1298,39 @@ fn une_correction_non_assemblee_est_le_refus_7017_et_rien_ne_se_pousse() {
     let _ = fs::remove_dir_all(&essai.racine);
 }
 
+#[test]
+fn une_correction_qui_rougit_la_preuve_propre_d_une_autre_tache_est_le_refus_7017_qui_la_nomme() {
+    let essai = Essai::nouveau("relecture-7017-preuve-propre");
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    essai.remarques(1, &remarques_justes());
+    // La preuve propre de b est verte à sa fusion ; la correction écrit `sortie/correction.txt`, et elle rougit.
+    let preuve = PREUVE_BAVARDE;
+    let plan = Plan::lire(PLAN_DE_VAGUE.replace("tache b\n", &format!("tache b\npreuve : {preuve}\n")).as_bytes());
+    let plan = plan.unwrap();
+    assert_eq!(essai.mener(&plan, Some(&gh)), ExitCode::FAILURE);
+    let fil = essai.fil();
+    let ouvertes = ouvertes(&fil);
+    let [v, _, c] = &ouvertes[..] else { panic!("la vague, le relecteur, la correction : {ouvertes:?}") };
+    // Sa consigne disait cette preuve, après les remarques et leur réponse : la ligne qui annonce, puis la commande.
+    let consigne = essai.garde("consigne-correction.txt").expect("la main de la correction a gardé sa consigne");
+    assert!(consigne.contains(&format!("\n{REJOUERA}\n{preuve}\n")), "{consigne}");
+    let repondre = consigne.find(REPONDRE).unwrap_or_else(|| panic!("la consigne ne porte pas REPONDRE : {consigne}"));
+    assert!(repondre < consigne.find(REJOUERA).unwrap(), "{consigne}");
+    // Le refus 7017 nomme la tâche qui porte la preuve, celle qui entre, et son texte est entier : sa sortie passe
+    // 4 000 caractères, et la couper en ôterait ce début.
+    let refus = refus_de_forge(&fil, v);
+    let [(7017, preuve_du_refus)] = &refus[..] else { panic!("{refus:?}") };
+    assert!(preuve_du_refus.chars().count() > 4000, "{}", preuve_du_refus.chars().count());
+    let nomme = "the proof of task b, replayed after the merge of correction: ";
+    assert!(preuve_du_refus.contains(&format!("correction wave {c} did not assemble its task: refusée (7008)")));
+    assert!(preuve_du_refus.contains(nomme), "{preuve_du_refus}");
+    // La correction n'a pas été prise, la branche de la vague n'a pas avancé, et rien ne se pousse.
+    assert_eq!(git(&essai.depot, &["rev-parse", &format!("lydite/vague-{v}")]), tete_de(&fil, v));
+    rien_de_pousse(&essai);
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
 /// Les relectures que le fil note : le relecteur, la vague relue, le nombre de remarques et celui des bloquantes.
 fn relectures_de(fil: &[Evenement]) -> Vec<(String, String, usize, usize)> {
     let relecture = |e: &Evenement| match e {
@@ -1307,6 +1378,8 @@ fn des_bloquantes_a_la_seconde_relecture_sont_le_refus_7017_sans_seconde_correct
 #[test]
 fn un_second_relecteur_classe_laisse_pousser_t2_sans_seconde_relecture() {
     let essai = Essai::nouveau("relecture-seconde-classee");
+    // La base porte un fichier de remarques juste, commité : il ne tient pas lieu de relecture au second relecteur.
+    commiter(&essai.depot, &[(REMARQUES, SANS_REMARQUE)]);
     distant_nu(&essai.racine, &essai.depot);
     let gh = gh_qui_suit(&essai.racine, &essai.depot);
     essai.remarques(1, &remarques_justes());
@@ -1565,6 +1638,61 @@ fn un_fichier_illisible_deux_fois_est_7015_puis_7016_et_rien_ne_se_pousse() {
     // Le bac du relecteur reste, avec ce qu'il a écrit ; le travail critique n'est pas relu : le code est 1.
     assert!(essai.bacs().contains(&format!("main-{r}-1")), "{:?}", essai.bacs());
     assert_eq!(etat_dans(&essai.kraken), Ok(ExitCode::FAILURE));
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn une_tete_qui_porte_remarques_commite_ne_tient_pas_lieu_de_relecture_a_un_relecteur_muet() {
+    let essai = Essai::nouveau("relecture-remarques-commite");
+    // La base, donc la tête `t` de la vague, porte un fichier de remarques juste, commité ; le relecteur n'écrit rien.
+    commiter(&essai.depot, &[(REMARQUES, SANS_REMARQUE)]);
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    let plan = Plan::lire(PLAN_DE_VAGUE.as_bytes()).unwrap();
+    assert_eq!(essai.mener(&plan, Some(&gh)), ExitCode::FAILURE);
+    let fil = essai.fil();
+    let ouvertes = ouvertes(&fil);
+    let [v, r] = &ouvertes[..] else { panic!("la vague, le relecteur : {ouvertes:?}") };
+    // Le relecteur a eu ses deux tentatives, rouges au fil, faute de fichier (7014) : on les compte.
+    assert!(essai.garde("consigne-relecteur-2.txt").is_some(), "le relecteur a eu ses deux tentatives");
+    assert!(essai.garde("remarques-1.lydite").is_none(), "le relecteur n'a rien à écrire");
+    let fins = fins_de(&fil, r);
+    assert_eq!(fins.iter().map(|(couleur, _)| *couleur).collect::<Vec<_>>(), [Couleur::Rouge, Couleur::Rouge]);
+    for (_, texte) in &fins {
+        assert!(texte.starts_with("7014 vague.bac_touche : "), "{texte}");
+        assert!(texte.contains(&format!("{REMARQUES} is not at the root of the sandbox")), "{texte}");
+    }
+    // Aucune relecture ne se note : c'est le refus 7016, et rien ne se pousse.
+    assert!(!fil.iter().any(|e| matches!(e, Evenement::Relecture { .. } | Evenement::Correction { .. })));
+    let refus = refus_de_forge(&fil, v);
+    let [(7016, preuve)] = &refus[..] else { panic!("{refus:?}") };
+    assert!(preuve.contains(&format!("the review of wave {v} is set aside: main-{r}-1: 7014 ")), "{preuve}");
+    rien_de_pousse(&essai);
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[cfg(unix)]
+#[test]
+fn une_tete_dont_diff_et_preuve_sont_des_liens_ne_laisse_pas_ecrire_ce_qu_ils_visent() {
+    let essai = Essai::nouveau("relecture-liens");
+    let cible_du_diff = essai.racine.join("cible-diff.txt");
+    let cible_de_la_preuve = essai.racine.join("cible-preuve.txt");
+    fs::write(&cible_du_diff, "intact\n").unwrap();
+    fs::write(&cible_de_la_preuve, "intact\n").unwrap();
+    std::os::unix::fs::symlink(&cible_du_diff, essai.depot.join(DIFF)).unwrap();
+    std::os::unix::fs::symlink(&cible_de_la_preuve, essai.depot.join(FICHIER_PREUVE)).unwrap();
+    commiter(&essai.depot, &[]);
+    essai.remarques(1, SANS_REMARQUE);
+    let plan = Plan::lire(PLAN_DE_VAGUE.as_bytes()).unwrap();
+    assert_eq!(essai.mener(&plan, None), ExitCode::SUCCESS);
+    // Ce que les liens visent n'a pas bougé.
+    assert_eq!(fs::read_to_string(&cible_du_diff).unwrap(), "intact\n");
+    assert_eq!(fs::read_to_string(&cible_de_la_preuve).unwrap(), "intact\n");
+    // Le relecteur, lui, a vu le diff et la preuve de Kraken, en fichiers ordinaires à la place des liens.
+    let diff = essai.garde("diff-1.txt").expect("le relecteur a vu DIFF.lydite");
+    assert!(diff.contains("diff --git a/sortie/"), "{diff}");
+    let preuve = essai.garde("preuve-1.txt").expect("le relecteur a vu PREUVE.lydite");
+    assert!(preuve.starts_with("Proof command: exit 0\nReplayed green by Lydite on commit: "), "{preuve}");
     let _ = fs::remove_dir_all(&essai.racine);
 }
 

@@ -67,7 +67,7 @@ pub(crate) const IDENTITE: [(&str, &str); 4] = [
 /// configuration d'un git parent (`GIT_CONFIG_PARAMETERS` et `GIT_CONFIG_COUNT`, dont `GIT_CONFIG_KEY_<n>` et
 /// `GIT_CONFIG_VALUE_<n>` sont inertes sans le second) ou le dossier de ses programmes (`GIT_EXEC_PATH`) : `geste` les
 /// ôte de l'enfant, et `retire_de_l_env` (processus.rs) de la main et de sa preuve. Lancé d'un crochet, d'un alias `!`
-/// de git ou d'un shell qui les exporte, Kraken les hériterait, et chaque geste (`reset --hard`, `clean -fd`, `merge`,
+/// de git ou d'un shell qui les exporte, Kraken les hériterait, et chaque geste (`reset --hard`, `clean`, `merge`,
 /// `add -A`) jouerait dans le dépôt qu'elles visent, quel que soit son dossier, avec la configuration et les programmes
 /// qu'elles portent : la branche, l'index ou l'arbre d'un autre dépôt perdus. Les fichiers de l'humain,
 /// `GIT_CONFIG_GLOBAL` et `GIT_CONFIG_SYSTEM`, n'en sont pas : ils passent partout.
@@ -241,9 +241,9 @@ pub(crate) fn hors_du_depot(racine: &Path, dossier: &Path) -> Result<(), Refus> 
 }
 
 /// Les leçons du commit `base` du dépôt `depot`, lues par git (`.agents/skills/<nom>/SKILL.md`), jamais dans un bac,
-/// dans l'ordre des noms. Une leçon fausse est le refus 6031, qui nomme son chemin ; un git qui ne les dit pas, le
-/// refus 6006.
-pub(crate) fn lecons_du_commit(depot: &Path, base: &str) -> Result<Vec<Lecon>, Refus> {
+/// dans l'ordre des noms, puis le nom des savoir-faire ordinaires (`lecons::est_une_lecon`), qu'elle ne juge pas. Une
+/// leçon fausse est le refus 6031, qui nomme son chemin ; un git qui ne les dit pas, le refus 6006.
+pub(crate) fn lecons_du_commit(depot: &Path, base: &str) -> Result<(Vec<Lecon>, Vec<String>), Refus> {
     let illisible = |vu: String| {
         Refus::new(
             Code::EntreeSortie,
@@ -261,16 +261,20 @@ pub(crate) fn lecons_du_commit(depot: &Path, base: &str) -> Result<Vec<Lecon>, R
         })
         .collect();
     fichiers.sort();
-    let mut lecons = Vec::new();
+    let (mut lecons, mut ordinaires) = (Vec::new(), Vec::new());
     for (nom, chemin) in fichiers {
         let objet = format!("{base}:{chemin}");
         let (octets, _) =
-            faire_borne(geste(depot, &["cat-file", "blob", &objet]), lecons::TAILLE_MAX + 1).map_err(illisible)?;
+            faire_borne(geste(depot, &["cat-file", "blob", &objet]), lecons::LECTURE_MAX).map_err(illisible)?;
+        if !lecons::est_une_lecon(&octets) {
+            ordinaires.push(nom.to_string());
+            continue;
+        }
         let lecon = lecons::lire(nom, &octets)
             .map_err(|refus| Refus::new(refus.code, format!("{chemin}: {}", refus.preuve), refus.correction))?;
         lecons.push(lecon);
     }
-    Ok(lecons)
+    Ok((lecons, ordinaires))
 }
 
 /// La borne de la lecture d'un fichier épinglé (`sha256` du plan) : 64 Mio. Au-delà, le fichier est trop lourd, et

@@ -31,21 +31,26 @@ pub(crate) enum Forme {
 /// sceau (`vague.sceau`) qui ne tient plus se nomme sur stderr (sa vague, ses octets), et la sortie est 2, comme pour
 /// un fil qu'on ne lit pas, sans l'état. Le sceau montre une ligne changée ou retirée avant lui ; il ne montre ni une
 /// ligne ajoutée après lui, ni un fil réécrit avec des sceaux refaits.
+///
+/// Cette aide d'essai ne sonde pas le dossier ([`etat_en`] le fait) : un essai qui mène une vague dans son propre
+/// processus tient lui-même le dossier, et `status` le dirait en cours.
 #[cfg(test)]
 pub(crate) fn etat_dans(dossier: &Path) -> Result<ExitCode, Refus> {
-    etat_en(Forme::Texte, dossier)
+    rendre_avec(Forme::Texte, dossier, false, None, false, &mut std::io::stdout(), &mut std::io::stderr())
 }
 
 /// [`etat_dans`] sous cette forme : sous `Json`, même code, mêmes mots sur stderr, et rien sur stdout quand le code est
-/// 2.
+/// 2. Elle sonde toujours le dossier, avant de lire le fil, et passe à [`rendre_avec`] ce qu'elle a vu : un lancement
+/// qui le tient.
 pub(crate) fn etat_en(forme: Forme, dossier: &Path) -> Result<ExitCode, Refus> {
-    rendre_avec(forme, dossier, false, None, &mut std::io::stdout(), &mut std::io::stderr())
+    let tenu = sonder(dossier)?;
+    rendre_avec(forme, dossier, false, None, tenu, &mut std::io::stdout(), &mut std::io::stderr())
 }
 
 /// [`etat_dans`] avec la sortie et la sortie d'erreur en paramètres, pour que les tests lisent ce qu'elle dit.
 #[cfg(test)]
 pub(crate) fn etat_ecrivant(dossier: &Path, sortie: &mut dyn Write, erreur: &mut dyn Write) -> Result<ExitCode, Refus> {
-    rendre_avec(Forme::Texte, dossier, false, None, sortie, erreur)
+    rendre_avec(Forme::Texte, dossier, false, None, false, sortie, erreur)
 }
 
 /// Ce que `lydite attendre` dit sur stderr quand le dossier tenu s'est libéré sans qu'aucune note soit venue.
@@ -137,12 +142,12 @@ pub(crate) fn attendre_en(
         if taille_du_fil(dossier) != Some(lus) {
             let (notes, octets) = compter_les_notes(dossier)?;
             if notes > avant {
-                return rendre_avec(forme, dossier, true, None, sortie, erreur);
+                return rendre_avec(forme, dossier, true, None, false, sortie, erreur);
             }
             lus = octets;
         }
         if vu_tenu {
-            return rendre_avec(forme, dossier, true, Some(avant), sortie, erreur);
+            return rendre_avec(forme, dossier, true, Some(avant), false, sortie, erreur);
         }
         if restantes == 0 {
             let _ = writeln!(
@@ -187,7 +192,20 @@ impl Relu {
         let sorti = |lu: &LancementLu| matches!(lu, LancementLu::Sorti(sortie) if sortie.vague == derniere.id);
         self.lancements.iter().any(ouvert) && !self.lancements.iter().any(sorti)
     }
+
+    /// Le code que le lancement a noté (`vague.fin`) pour la dernière vague du fil ; `None` sans vague, ou sans fin.
+    fn sortie_de_la_derniere(&self) -> Option<u8> {
+        let derniere = self.vagues.last()?;
+        self.lancements.iter().find_map(|lu| match lu {
+            LancementLu::Sorti(sortie) if sortie.vague == derniere.id => Some(sortie.code),
+            _ => None,
+        })
+    }
 }
+
+/// Ce que `lydite status` écrit en dernier quand un lancement tient le dossier.
+const LIGNE_EN_COURS: &str = "A launch is running: what is above is the wave it leads, or the one before it if it has \
+                              not opened its own yet.";
 
 /// Ce que `lydite status` écrit après le dernier reçu quand le lancement de la dernière vague est mort sans sa fin.
 const LIGNE_INTERROMPUE: &str =
@@ -199,11 +217,24 @@ const LIGNE_INTERROMPUE: &str =
 /// Un sceau rompu se juge avant, puis l'interruption : la dernière vague du fil a son `vague.lancement` sans son
 /// `vague.fin`, et aucun lancement ne tient le dossier. Elle se dit même sans note de plus, l'emporte sur la règle du
 /// sceau de fin, et sort en 3.
+///
+/// `tenu` est ce que `status` a vu en sondant le dossier avant de lire (`etat_en`) : un lancement le tient. Alors le
+/// code est 1, jamais 0, et le texte finit par [`LIGNE_EN_COURS`] (après « no wave » sans aucune vague) ; sous
+/// `--json`, la clé `running` est vraie. `wait` passe faux : il a attendu la fin du lancement. Un lancement interrompu
+/// (3), un sceau rompu et un fil illisible (2) se jugent comme avant, sans cette ligne.
+///
+/// Une dernière vague du fil qui a son `vague.fin` sur un code autre que 0 ne rend jamais 0, pour `status` comme pour
+/// `wait` : le lancement est sorti en échec, même si cette vague, elle, semble menée à bout. Sans `vague.fin` (un fil
+/// d'avant), la règle d'avant reste.
+///
+/// Deux limites, sans code : un lancement refusé avant d'ouvrir sa vague ne laisse rien au fil, et `status` ne le voit
+/// que tant qu'il tient le dossier ; `wait` peut suivre le lancement d'après s'il prend le dossier entre deux sondes.
 fn rendre_avec(
     forme: Forme,
     dossier: &Path,
     sceau_exige: bool,
     avant: Option<usize>,
+    tenu: bool,
     sortie: &mut dyn Write,
     erreur: &mut dyn Write,
 ) -> Result<ExitCode, Refus> {
@@ -217,6 +248,9 @@ fn rendre_avec(
     }
     // Sans sa fin, et pas interrompu : un lancement tient le dossier.
     let court = relu.sans_fin() && !interrompue;
+    // Un lancement vu tenir le dossier, puis mort sans sa fin avant la seconde sonde : il est interrompu, non en cours.
+    let tenu = tenu && !interrompue;
+    let sortie_de_la_derniere = relu.sortie_de_la_derniere();
     let Relu { lecture: Lecture { notes, ecarts }, sceaux, rompu, vagues, lancements } = relu;
     for (_, refus) in &ecarts {
         let _ = writeln!(erreur, "{refus}");
@@ -230,12 +264,15 @@ fn rendre_avec(
     let ecrire = |sortie: &mut dyn Write| -> Result<(), Refus> {
         if forme == Forme::Json {
             let compte = (sceaux.len(), ecarts.len());
-            let objet = objet::dire(&vagues, &lancements, compte, &maintenant, court);
+            let objet = objet::dire(&vagues, &lancements, compte, &maintenant, court, tenu);
             return ecrire_d_un_bloc(sortie, (objet + "\n").as_bytes()).map(drop);
         }
         let vide = vagues.is_empty();
         let dit = if vide { aucune_vague(dossier) } else { rendu_selon(&vagues, &notes, &maintenant, interrompue) };
         let _ = writeln!(sortie, "{dit}");
+        if tenu {
+            let _ = writeln!(sortie, "{LIGNE_EN_COURS}");
+        }
         Ok(())
     };
     if interrompue {
@@ -249,13 +286,24 @@ fn rendre_avec(
     }
     ecrire(sortie)?;
     if tuee {
-        let _ = writeln!(
-            erreur,
-            "the last wave has no closing seal (vague.sceau): the launch ended without writing it, probably killed"
-        );
+        let _ = match sortie_de_la_derniere {
+            Some(code) => writeln!(
+                erreur,
+                "the last wave has no closing seal (vague.sceau): the launch ended with code {code} without sealing \
+                 it; what stopped it is on its own output"
+            ),
+            None => writeln!(
+                erreur,
+                "the last wave has no closing seal (vague.sceau): the launch ended without writing it, probably killed"
+            ),
+        };
         return Ok(ExitCode::FAILURE);
     }
-    Ok(if toutes_menees_a_bout(&montrees, &vagues) { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+    // Un lancement sorti en échec n'est pas vert, même si sa dernière vague semble menée à bout ; et un lancement qui
+    // tient le dossier n'a pas fini.
+    let echec = sortie_de_la_derniere.is_some_and(|code| code != 0);
+    let vert = !tenu && !echec && toutes_menees_a_bout(&montrees, &vagues);
+    Ok(if vert { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 /// Ce que `lydite status`, `lydite memory` et `lydite memory recall` disent sur la sortie d'erreur du premier sceau

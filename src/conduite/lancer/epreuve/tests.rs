@@ -193,7 +193,7 @@ fn l_epreuve_dit_chaque_pas_et_les_taches_qui_suivent_un_rouge_se_jouent() {
          six: its proof is red before the task:\n\
          {fin_de_six}\
          six: its proof is green (N s)\n\
-         six: merged, the plan's proof is green (N s)\n\
+         six: merged, the plan's proof is green and so is 1 other proof (N s)\n\
          vitrine: its proof is the plan's, already green before the task\n\
          vitrine: its proof is green (N s)\n\
          vitrine: red: the text that the plan requires is missing from vitrine.txt: six_pas\n\
@@ -201,11 +201,11 @@ fn l_epreuve_dit_chaque_pas_et_les_taches_qui_suivent_un_rouge_se_jouent() {
          gel: its proof is green (N s)\n\
          gel: red first, with only essai.txt:\n\
          {fin_de_gel}\
-         gel: merged, the plan's proof is green (N s)\n\
+         gel: merged, the plan's proof is green and so are 2 other proofs (N s)\n\
          page: its proof is the plan's, already green before the task\n\
          page: the reference adds nothing beyond its placed files\n\
          page: its proof is green (N s)\n\
-         page: merged, the plan's proof is green (N s)\n\
+         page: merged, the plan's proof is green and so are 2 other proofs (N s)\n\
          3 of 5 tasks pass; already green before the task: page; the reference adds nothing beyond \
          the placed files: page\n"
     );
@@ -228,7 +228,7 @@ fn une_preuve_deja_verte_avant_la_tache_se_dit_et_se_redit_sans_faire_echouer() 
          a: `red : declared` is not played: only a hand names its test file\n\
          a: its proof is already green before the task\n\
          a: its proof is green (N s)\n\
-         a: merged, the plan's proof is green (N s)\n\
+         a: merged, the plan's proof is green and so is 1 other proof (N s)\n\
          1 of 1 tasks pass; already green before the task: a\n"
     );
     assert_eq!(lignes, attendu);
@@ -244,7 +244,12 @@ fn une_dependante_part_de_la_tete_et_une_independante_de_la_base() {
     // `b`, écrite avant `a`, dont elle dépend, a besoin de son travail ; `c`, qui n'en dépend pas, ne le voit pas, même
     // si git lirait un de ses fichiers, `a[.]txt`, comme un motif qui prend `a.txt`.
     let preuve_de_b = format!("{} && {}", contient("neuf", "a.txt"), contient("neuf", "b.txt"));
-    let preuve_de_c = format!("{} && {}", contient("vieux", "a.txt"), contient("neuf", "c.txt"));
+    // La preuve de `c` est rejouée sur la tête, où `a.txt` est neuf : elle y tient par sa seconde branche, qui ne lit
+    // que le suivi, et `c.txt` n'est commité que sur la tête. Dans son bac (`a.txt` vieux, `c.txt` neuf, non suivi),
+    // elle tient par la première. Un bac de `c` posé par erreur sur la tête n'a pas `c.txt` suivi : elle y rougirait ;
+    // et un bac qui verrait le travail de `a` par le motif `a[.]txt` n'aurait pas `a.txt` vieux : de même.
+    let preuve_de_c =
+        format!("({} && {}) || (git grep -q -e neuf -- c.txt)", contient("vieux", "a.txt"), contient("neuf", "c.txt"));
     let plan = plan(
         &contient(".", "a.txt"),
         &[
@@ -417,6 +422,9 @@ fn les_fichiers_du_plan_se_posent_et_seuls_ceux_que_la_reference_change_les_suiv
     effacer(&banc.dir);
 }
 
+/// Le rouge d'une tâche que la référence ne change pas.
+const RIEN_VU: &str = "the hand changed nothing that git sees (a file that git ignores does not count)";
+
 #[test]
 fn une_tache_que_la_reference_ne_change_pas_rougit() {
     let banc = Banc::neuf("epreuve-rien", &[("a.txt", "vieux\n")]);
@@ -424,7 +432,41 @@ fn une_tache_que_la_reference_ne_change_pas_rougit() {
     let taches = [tache("a", "fichiers : a.txt\n"), tache("b", "fichiers : b.txt\n")];
     let (issue, lignes) = banc.jouer(&plan(&contient(".", "a.txt"), &taches), &[], &reference);
     assert!(!issue.unwrap(), "{lignes}");
-    assert!(lignes.contains("b: red: the hand changed nothing\n"), "{lignes}");
+    assert!(lignes.contains(&format!("b: red: {RIEN_VU}\n")), "{lignes}");
+    assert!(lignes.contains("a: merged, the plan's proof is green"), "{lignes}");
+    effacer(&banc.dir);
+    // Une mise en forme qui écrirait `forme.txt` ne fait pas passer `b` : elle ne se joue pas sans changement, et son
+    // fichier ne vaut pas le travail de la référence. `a`, que la référence change, la joue : le fichier est permis.
+    // `b` est sans `fichiers` : deux tâches qui partagent `forme.txt` s'enchaîneraient, et `b` partirait de la tête, où
+    // le fichier de `a` est déjà suivi.
+    let banc = Banc::neuf("epreuve-rien-forme", &[("a.txt", "vieux\n")]);
+    let reference = banc.commit("reference", &[("a.txt", "neuf\n")]);
+    let taches = [tache("a", "fichiers : a.txt forme.txt\n"), tache("b", "")];
+    let preuve = format!("{}\nforme : echo x> forme.txt", contient(".", "a.txt"));
+    let (issue, lignes) = banc.jouer(&plan(&preuve, &taches), &[], &reference);
+    assert!(!issue.unwrap(), "{lignes}");
+    assert!(lignes.contains(&format!("b: red: {RIEN_VU}\n")), "{lignes}");
+    assert!(lignes.contains("a: merged, the plan's proof is green"), "{lignes}");
+    effacer(&banc.dir);
+    // Une mise en forme qui défait tout ce que la référence a posé : sur ce qui reste dans le bac, git ne voit rien.
+    let banc = Banc::neuf("epreuve-rien-defait", &[("a.txt", "vieux\n")]);
+    let reference = banc.commit("reference", &[("a.txt", "neuf\n")]);
+    let preuve = format!("{}\nforme : git checkout -q -- .", contient(".", "a.txt"));
+    let (issue, lignes) = banc.jouer(&plan(&preuve, &[tache("a", "fichiers : a.txt\n")]), &[], &reference);
+    assert!(!issue.unwrap(), "{lignes}");
+    assert!(lignes.contains(&format!("a: red: {RIEN_VU}\n")), "{lignes}");
+    effacer(&banc.dir);
+    // Un fichier épinglé que git ignore : la référence le commite de force, le bac le reçoit, git ne voit rien. Le
+    // rouge dit la cause, l'épingle, avant le rien vu.
+    let banc = Banc::neuf("epreuve-rien-epingle", &[("a.txt", "vieux\n"), (".gitignore", "/x.txt\n")]);
+    let reference = banc.commit("reference", &[("a.txt", "neuf\n"), ("x.txt", "epingle\n")]);
+    let epingle = format!("sha256 : x.txt : {}\n", hex(&sha256(b"epingle\n")));
+    let taches = [tache("a", "fichiers : a.txt\n"), tache("b", &format!("fichiers : x.txt\n{epingle}"))];
+    let (issue, lignes) = banc.jouer(&plan(&contient(".", "a.txt"), &taches), &[], &reference);
+    assert!(!issue.unwrap(), "{lignes}");
+    let rouge = lignes.lines().find(|ligne| ligne.starts_with("b: red: ")).unwrap_or_default();
+    assert!(rouge.contains("x.txt") && rouge.contains("is not added by git"), "{lignes}");
+    assert!(!lignes.contains("changed nothing"), "{lignes}");
     effacer(&banc.dir);
 }
 

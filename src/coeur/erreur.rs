@@ -171,15 +171,17 @@ codes! {
         "A plan has an objective, a proof and at least one task; each task has an objective, and a written \
          `report`, `preuve`, `modele`, `relance` or `critique` is not blank (only `depend` may be).";
     BaseRouge = 6022, "lancer.base_rouge",
-        "The wave's proof passes on the base before any hand, so that a green assembly is owed only to the \
-         tasks.";
+        "With a plan, written or split, the wave's proof passes on the base before any hand, so that a green \
+         assembly is owed only to the tasks, and, except for the correction of a review or the retry of a red CI, \
+         leaves there no change that git sees, nor any in a `.claude/` folder.";
     DossierCheminRefuse = 6023, "lancer.dossier_chemin_refuse",
         "A path that Lydite writes into a permission rule, its folder or a Claude connection folder, is \
          absolute and is written as is: on Windows it starts with a drive letter, and its names carry no \
          parenthesis, no `*`, `?`, `[`, `]`, `{`, `}`, no quote and no backslash.";
     PlanChemin = 6024, "lancer.plan_chemin",
         "A `fichiers` path is relative to the repository root, written with `/`, without `..`, outside `.git/` \
-         and `.claude/`, without a comma; in a split plan, it has the case that git knows for it in the base.";
+         and `.claude/`, without a comma; a folder of the base ends with `/`; in a split plan, it has the case that \
+         git knows for it in the base.";
     PlanBorne = 6025, "lancer.plan_borne",
         "A plan weighs 1 MB at most; a split plan has 12 tasks at most, and each has `fichiers` and `modele`, \
          with no `preuve` of its own (all play the wave's); a `fichiers` line has 100 paths at most.";
@@ -203,7 +205,9 @@ codes! {
     LeconMalFormee = 6031, "lancer.lecon_mal_formee",
         "A lesson is a `.agents/skills/<name>/SKILL.md` of 4096 bytes at most, in UTF-8: a header `name` (the \
          folder) and `description` (one line), then `## What happened`, `## Why`, `## How it is checked`, \
-         `## Pitfall`, `## Files` (lines `- <path>`) and `## Falls when`, each once, in order, with text.";
+         `## Pitfall`, `## Files` (lines `- <path>`) and `## Falls when`, each once, in order, with text. A \
+         `SKILL.md` with a `---` header and none of the titles `What happened`, `How it is checked` and `Falls \
+         when` is an ordinary skill: Lydite does not check it and gives it to no hand.";
     DossierPris = 6032, "lancer.dossier_pris",
         "A launch holds Lydite's folder for itself until its process ends: a second launch on the same folder \
          is refused, because they would write the same thread and read the same quota.";
@@ -254,8 +258,8 @@ codes! {
         "A hand's work merges onto the wave's head without conflict; in conflict, it is refused without a \
          retry.";
     PreuveRouge = 7008, "vague.preuve_rouge",
-        "After each merge, the wave's proof passes on the head; red, the merge is undone and the task refused \
-         without a retry.";
+        "After each merge, the wave's proof passes on the head, and so does the own proof of each task merged \
+         there; red, the merge is undone and the task refused without a retry.";
     GitImpossible = 7009, "vague.git_impossible",
         "The wave's git steps succeed; any other git failure refuses the task without advancing the wave's \
          branch.";
@@ -315,7 +319,9 @@ codes! {
     PublicationRefusee = 8005, "forge.publication_refusee",
         "Lydite publishes no change under `.github/`, no path of the workstation, no commit it did not make, \
          no word of the user's `garde` file, and no added line that has the shape of a known key; publishing \
-         those is for the human.";
+         those is for the human. With `--pr`, a plan is refused before any task starts when its `fichiers` list a \
+         path under `.github/`, or when what the pull request quotes from it has the path of the home folder, of \
+         Lydite's folder or of the target folder, or a word of the `garde` file.";
     PousseeRefusee = 8006, "forge.poussee_refusee",
         "The wave is pushed without force, within its deadline; otherwise nothing is opened.";
     PrImpossible = 8007, "forge.pr_impossible",
@@ -414,6 +420,12 @@ pub(crate) fn nommee(erreur: io::Error, ce: impl fmt::Display) -> io::Error {
 pub(crate) fn queue(texte: &str) -> String {
     let n = texte.chars().count();
     texte.chars().skip(n.saturating_sub(4000)).collect()
+}
+
+/// `entete`, une ligne, puis `sortie` coupée par [`queue`] : seule la sortie perd son début, jamais l'en-tête, qui dit
+/// la commande et ce qu'elle a rendu (son statut, « temps dépassé »).
+pub(crate) fn entete_et_queue(entete: &str, sortie: &str) -> String {
+    format!("{entete}\n{}", queue(sortie))
 }
 
 #[cfg(test)]

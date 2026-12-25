@@ -163,6 +163,22 @@ fn la_main_d_un_fournisseur_recoit_son_url_et_sa_cle_et_perd_le_jeton_herite() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// `tenter` sans jugement du changement : les appels d'avant gardent leurs neuf arguments.
+#[allow(clippy::too_many_arguments)]
+fn tenter(
+    profil: &Profil,
+    bac: &Path,
+    consigne: &str,
+    verifier: Option<&str>,
+    precedente: Option<&str>,
+    journal: &Path,
+    juge: Option<Juge<'_>>,
+    lecons: Option<&Path>,
+    forme: Option<&str>,
+) -> (Option<Constat>, Option<String>, Result<Pris, Echec>, Option<Heures>) {
+    super::tenter(profil, bac, consigne, verifier, precedente, journal, juge, lecons, forme, None)
+}
+
 #[test]
 fn tenter_ne_rend_de_constat_que_d_une_main_declaree() {
     let (dir, bac) = bac_jetable("tenter");
@@ -671,6 +687,32 @@ fn une_mise_en_forme_ratee_n_arrete_pas_la_preuve_et_sa_fin_precede_celle_de_la_
     let (_, verif, verdict, _) = tenter(&main, &bac, "o", Some("exit 0"), None, &journal, None, None, Some("  "));
     assert!(verdict.is_ok(), "{verdict:?}");
     assert!(verif.unwrap().starts_with("formatting failed:   \n"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn une_main_qui_n_a_rien_change_est_rouge_avant_la_mise_en_forme_et_la_preuve() {
+    let (dir, bac) = bac_jetable("forme-rien");
+    let journal = dir.join("journal.tmp");
+    let main = main_qui_dit("fait");
+    let preuve = "echo vu> preuve.txt";
+    let rien = || Err("rien de changé".to_string());
+    let change = || Ok(());
+    // Rien de changé : l'erreur du contrôle, ni mise en forme ni preuve (ni leur fin, ni leurs heures).
+    let (_, verif, verdict, heures) =
+        super::tenter(&main, &bac, "o", Some(preuve), None, &journal, None, None, Some(POSE_FORME), Some(&rien));
+    assert_eq!(erreur(verdict), "rien de changé");
+    assert!(verif.is_none() && heures.is_none(), "{verif:?}");
+    assert!(!bac.join("forme.txt").exists() && !bac.join("preuve.txt").exists());
+    // Changé : la mise en forme et la preuve se jouent, et la recherche des deux fichiers les trouve.
+    let (_, verif, verdict, heures) =
+        super::tenter(&main, &bac, "o", Some(preuve), None, &journal, None, None, Some(POSE_FORME), Some(&change));
+    assert!(matches!(verdict, Ok(Pris { prouve: true, .. })), "{verdict:?}");
+    assert!(verif.is_some() && heures.is_some());
+    assert!(bac.join("forme.txt").is_file() && bac.join("preuve.txt").is_file());
+    // Sans preuve à rejouer, la main n'a que sa parole : le contrôle ne se joue pas.
+    let (_, _, verdict, _) = super::tenter(&main, &bac, "o", None, None, &journal, None, None, None, Some(&rien));
+    assert!(matches!(&verdict, Err(Echec::Erreur(texte)) if texte.contains("PREUVE: vert")), "{verdict:?}");
     let _ = fs::remove_dir_all(&dir);
 }
 

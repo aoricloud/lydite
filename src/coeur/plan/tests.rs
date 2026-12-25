@@ -1495,6 +1495,81 @@ fn au_rejeu_un_chemin_porte_la_casse_que_git_lui_connait() {
     assert!(Plan::lire_en(decoupe_d_une_tache(justes).as_bytes(), Mode::Decoupe(Some(&demande))).is_ok());
 }
 
+/// L'arbre d'une base qui a les dossiers `src/`, `docs/` et `docs/Guide/`, et les fichiers `README.md` et `Makefile`.
+fn base_des_dossiers() -> Vec<String> {
+    ["src/main.rs", "src/plan.rs", "docs/Guide/intro.md", "docs/index.md", "README.md", "Makefile"]
+        .map(String::from)
+        .into()
+}
+
+#[test]
+fn au_rejeu_un_dossier_de_la_base_sans_barre_est_refuse_en_6024_avec_l_ecriture_juste() {
+    let chemins = base_des_dossiers();
+    let demande = demande(&chemins);
+    // Le dossier, un dossier de second niveau, et le dossier au milieu d'autres chemins permis.
+    for (ecrit, entree) in [("src", "src"), ("docs/Guide", "docs/Guide"), ("README.md src docs/ neuf", "src")] {
+        let plan = decoupe_d_une_tache(ecrit);
+        let refus = Plan::lire_en(plan.as_bytes(), Mode::Decoupe(Some(&demande))).unwrap_err();
+        assert_eq!(refus.code, Code::PlanChemin, "{ecrit}");
+        let dit = format!("the task « a » names the folder {} of the base without its final `/`", cite(entree));
+        assert_eq!(refus.preuve, format!("ligne 5 {} : {dit}", cite(&format!("fichiers : {ecrit}"))), "{ecrit}");
+        assert!(refus.correction.starts_with(&format!("Write {} in the `fichiers`", cite(&format!("{entree}/")))));
+        // Sans le contexte de la base, au rejeu d'aucun découpage, rien ne se juge : à la main, le plan se lit.
+        for mode in [Mode::Main, Mode::Decoupe(None)] {
+            assert!(Plan::lire_en(plan.as_bytes(), mode).is_ok(), "{ecrit}");
+        }
+    }
+    // Avec sa barre, ou avec la barre aussi (un fichier peut prendre la place d'un dossier), ou un fichier, ou un nom
+    // neuf que la base n'a pas : rien à redire.
+    for juste in
+        ["src/", "src src/", "src/ src", "src/main.rs docs/Guide/", "README.md Makefile neuf src/neuf docs/neuf/"]
+    {
+        let lu = Plan::lire_en(decoupe_d_une_tache(juste).as_bytes(), Mode::Decoupe(Some(&demande)));
+        assert!(lu.is_ok(), "{juste} : {lu:?}");
+    }
+}
+
+#[test]
+fn les_fichiers_d_un_plan_a_la_main_sont_juges_contre_la_base_par_dossiers_sans_barre() {
+    let chemins = base_des_dossiers();
+    let plan = |fichiers: &[&str]| {
+        let taches: Vec<String> = ["a", "b"]
+            .iter()
+            .zip(fichiers)
+            .flat_map(|(id, fichiers)| [format!("tache {id}"), format!("fichiers : {fichiers}"), "    x".to_string()])
+            .collect();
+        let lignes: Vec<&str> = ENTETE.iter().copied().chain(taches.iter().map(String::as_str)).collect();
+        lire(&lignes).unwrap()
+    };
+    // La première entrée fautive, de la première tâche fautive : la tâche et l'entrée sont celles du refus.
+    let refus = dossiers_sans_barre(&plan(&["src/ docs/Guide", "src"]), &chemins).unwrap_err();
+    assert_eq!(refus.code, Code::PlanChemin);
+    assert_eq!(refus.preuve, "the task « a » names the folder « docs/Guide » of the base without its final `/`");
+    assert!(refus.correction.starts_with("Write « docs/Guide/ » in the `fichiers` of the task"), "{refus}");
+    let refus = dossiers_sans_barre(&plan(&["src/", "docs/index.md src"]), &chemins).unwrap_err();
+    assert_eq!(refus.preuve, "the task « b » names the folder « src » of the base without its final `/`");
+    // Une tâche sans `fichiers` ne nomme rien ; la barre aussi, un fichier, un nom neuf : permis.
+    let sans = lire(&[&ENTETE[..], &["tache a", "    x"]].concat()).unwrap();
+    assert!(dossiers_sans_barre(&sans, &chemins).is_ok());
+    for juste in ["src/ docs/", "src src/", "README.md neuf", "src/neuf docs/Guide/neuf.md"] {
+        assert!(dossiers_sans_barre(&plan(&[juste, juste]), &chemins).is_ok(), "{juste}");
+    }
+    // Sans arbre de base, rien n'est un dossier de la base.
+    assert!(dossiers_sans_barre(&plan(&["src", "docs"]), &[]).is_ok());
+}
+
+#[test]
+fn sous_github_se_lit_en_toute_casse_et_sans_les_points_ni_les_blancs_de_fin() {
+    for sous in
+        [".github", ".github/", ".github/ci.yml", ".GitHub/workflows/ci.yml", ".GITHUB/x", ".github./x", ".github /x"]
+    {
+        assert!(sous_github(sous), "{sous}");
+    }
+    for ailleurs in ["github/ci.yml", "src/.github/ci.yml", ".githubx/ci.yml", ".gith", "docs/.github", "x.github"] {
+        assert!(!sous_github(ailleurs), "{ailleurs}");
+    }
+}
+
 #[test]
 fn un_plan_pese_1_mo_au_plus() {
     // Une tâche dont l'objectif est une ligne immense, qui mène le plan à 1 Mo pile, puis à un octet de plus.
@@ -1955,4 +2030,92 @@ fn aucun_octet_ne_fait_paniquer_une_lecture_de_m5() {
             sans_panique(&octets, mode);
         }
     }
+}
+
+/// Une tâche qui porte cette preuve propre, et ces `tenues` (tâche, commande).
+fn tache_propre(id: &str, preuve: Option<&str>, tenues: &[(&str, &str)]) -> Tache {
+    let tenues = tenues.iter().map(|(qui, commande)| (qui.to_string(), commande.to_string())).collect();
+    Tache { tenues, ..tache(id, &[], preuve, "objectif") }
+}
+
+/// Un plan de preuve `cargo test`, de ces tâches.
+fn plan_de(taches: Vec<Tache>) -> Plan {
+    Plan { objectif: "o".into(), preuve: Some("cargo test".into()), rapport: None, forme: None, taches }
+}
+
+fn couple(qui: &str, commande: &str) -> (String, String) {
+    (qui.to_string(), commande.to_string())
+}
+
+#[test]
+fn aucune_lecture_de_plan_ne_remplit_les_tenues() {
+    let plan = lire(&[
+        "plan 1",
+        "objectif : Deux tâches",
+        "preuve : cargo test",
+        "tache a",
+        "preuve : cargo test a",
+        "    Écrire a.",
+        "tache b",
+        "depend : a",
+        "preuve : cargo test b",
+        "    Écrire b.",
+    ])
+    .unwrap();
+    assert!(plan.taches.iter().all(|tache| tache.tenues.is_empty()), "{plan:?}");
+    // Ce qu'elles portent est leur preuve propre, sous leur id.
+    let taches: Vec<&Tache> = plan.taches.iter().collect();
+    assert_eq!(plan.propres(&taches), [couple("a", "cargo test a"), couple("b", "cargo test b")]);
+}
+
+#[test]
+fn propres_rend_pour_chaque_tache_ses_tenues_puis_sa_preuve_et_chaque_commande_une_fois() {
+    let a = tache_propre("a", Some("test a"), &[("x", "test x"), ("y", "test y")]);
+    // `b` redit la commande de `a`, et une tenue de `a` ; `c` n'a qu'une tenue.
+    let b = tache_propre("b", Some("test a"), &[("y", "test y"), ("z", "test z")]);
+    let c = tache_propre("c", None, &[("w", "test w")]);
+    let plan = plan_de(vec![a.clone(), b.clone(), c.clone()]);
+    // Dans l'ordre : les tenues de a, puis sa preuve ; puis ce que b apporte de neuf ; puis c. Chaque commande sous la
+    // première tâche qui la porte.
+    assert_eq!(
+        plan.propres(&[&a, &b, &c]),
+        [
+            couple("x", "test x"),
+            couple("y", "test y"),
+            couple("a", "test a"),
+            couple("z", "test z"),
+            couple("w", "test w")
+        ]
+    );
+    // L'ordre des tâches donné est celui du résultat, et seules les tâches données comptent.
+    assert_eq!(
+        plan.propres(&[&c, &a]),
+        [couple("w", "test w"), couple("x", "test x"), couple("y", "test y"), couple("a", "test a")]
+    );
+    assert_eq!(plan.propres(&[&b]), [couple("y", "test y"), couple("z", "test z"), couple("b", "test a")]);
+    assert_eq!(plan.propres(&[]), Vec::<(String, String)>::new());
+}
+
+#[test]
+fn propres_ne_rend_jamais_la_commande_de_la_vague_ni_ne_la_confond_avec_une_voisine() {
+    // La preuve de la vague est `cargo test` : ni comme preuve d'une tâche, ni comme tenue.
+    let a = tache_propre("a", Some("cargo test"), &[("x", "cargo test"), ("y", "cargo test -p lydite")]);
+    let b = tache_propre("b", None, &[]);
+    let plan = plan_de(vec![a.clone(), b.clone()]);
+    assert_eq!(plan.propres(&[&a, &b]), [couple("y", "cargo test -p lydite")]);
+    // Sans preuve de vague (des copies), aucune commande n'est celle de la vague.
+    let copies = Plan { preuve: None, ..plan };
+    assert_eq!(copies.propres(&[&a]), [couple("x", "cargo test"), couple("y", "cargo test -p lydite")]);
+}
+
+#[test]
+fn l_objectif_dit_les_preuves_que_lydite_rejouera_et_rien_sans_elles() {
+    let tenues = vec![couple("a", "cargo test a"), couple("b", "cargo test b")];
+    assert_eq!(
+        objectif_avec_les_preuves("Corrige.".into(), &tenues),
+        format!("Corrige.\n{REJOUERA}\ncargo test a\ncargo test b")
+    );
+    assert_eq!(REJOUERA, "Lydite rejouera aussi ces preuves après ton travail, garde-les vertes :");
+    // Sans preuve à rejouer, l'objectif reste tel quel, sans la ligne ni blanc de plus.
+    assert_eq!(objectif_avec_les_preuves("Corrige.\n".into(), &[]), "Corrige.\n");
 }

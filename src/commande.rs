@@ -7,7 +7,11 @@
 //! porte son `vague.lancement` et aucun `vague.fin`, et aucun lancement ne tient plus le dossier (le verrou se sonde un
 //! instant) ; ce que le texte compte alors est partiel, et ses mains qui couraient se disent interrompues. Un fil
 //! illisible et un sceau rompu (2) se jugent avant ; une dernière vague sans `vague.lancement` (un fil d'avant) se
-//! lit comme avant. `lydite lancer` ne rend jamais 3.
+//! lit comme avant. `lydite lancer` ne rend jamais 3. Deux règles de plus : `lydite status` ne rend jamais 0 tant qu'un
+//! lancement tient le dossier (il le sonde avant de lire le fil, et finit son texte par « A launch is running: » ; le
+//! lancement n'a peut-être pas encore ouvert sa vague, et le texte est alors celui de la vague d'avant) ; et pour
+//! `status` comme pour `wait`, une dernière vague du fil qui a son `vague.fin` sur un code autre que 0 rend 1, même si
+//! elle semble menée à bout. Sans `vague.fin` (un fil d'avant), la règle d'avant reste.
 //!
 //! `lydite attendre` attend la fin du lancement qui tient le dossier, puis, si le fil a au moins une note de plus
 //! qu'à son départ, dit la dernière vague comme `lydite etat` et en rend le code : 0 si elle est menée à bout et
@@ -15,7 +19,8 @@
 //! ne se lit pas ou si un sceau est rompu, si le lancement attendu n'a ouvert aucune vague ni fait avancer aucune
 //! (aucune note de plus), et si, faute de dossier tenu comme de note neuve en 60 s, il n'y a rien à attendre ; 3 si le
 //! lancement attendu est mort sans son `vague.fin`, avec ou sans note de plus, ce qui l'emporte sur le 1 du sceau de
-//! fin.
+//! fin. Une dernière vague sans sceau mais avec son `vague.fin` n'est pas un lancement tué : `wait` le dit avec le code
+//! que le lancement a noté, et rend 1.
 //!
 //! Un déclaré ne s'affiche jamais comme un fait : il porte toujours son mot (« pris, déclaré : main-… » dans `lancer`,
 //! « prise déclarée, non prouvée » et « mur exigé (déclaré) » dans `lydite etat`), et ne donne jamais le code 0.
@@ -479,7 +484,9 @@ fn ecrire(texte: &str) -> Result<ExitCode, Refus> {
 }
 
 /// `lydite lecons <dossier>` : lit chaque `.agents/skills/*/SKILL.md` du dépôt de ce dossier, dans l'ordre des noms, et
-/// ne dit rien si toutes sont justes. Sinon, le refus de la première fausse, avec son fichier et sa ligne. Un dépôt
+/// n'écrit rien si toutes sont justes, hors une ligne sur stderr qui nomme les savoir-faire ordinaires
+/// (`lecons::est_une_lecon`), qu'elle ne juge pas. Sinon, le refus de la première fausse, avec son fichier et sa
+/// ligne. Un dépôt
 /// sans `.agents/skills`, ou un sous-dossier sans `SKILL.md`, n'a aucune leçon à lire ; un dossier qui n'existe pas
 /// est le refus 6006.
 fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
@@ -504,18 +511,27 @@ fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
         }
     }
     dossiers.sort();
+    let mut ordinaires = Vec::new();
     for nom in dossiers {
         let fichier = skills.join(&nom).join("SKILL.md");
         let mut octets = Vec::new();
-        let borne = lecons::TAILLE_MAX as u64 + 1;
+        let borne = lecons::LECTURE_MAX as u64;
         match std::fs::File::open(&fichier).and_then(|ouvert| ouvert.take(borne).read_to_end(&mut octets)) {
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(illisible(&fichier, e)),
         }
+        if !lecons::est_une_lecon(&octets) {
+            ordinaires.push(nom.to_string_lossy().into_owned());
+            continue;
+        }
         lecons::lire(&nom.to_string_lossy(), &octets).map_err(|refus| {
             Refus::new(refus.code, format!("{} : {}", fichier.display(), refus.preuve), refus.correction)
         })?;
+    }
+    // Les savoir-faire ordinaires se disent sur stderr, une fois toutes les leçons lues : le reste est juste.
+    if let Some(dits) = lecons::ordinaires_dits(&ordinaires) {
+        eprintln!("{dits}");
     }
     Ok(ExitCode::SUCCESS)
 }

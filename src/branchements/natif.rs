@@ -67,7 +67,7 @@ use crate::branchements::claude::temporaire;
 use crate::branchements::processus::{attendre, echeance, retire_de_la_preuve, sans_session, tuer_et_attendre};
 use crate::branchements::srt::{FinDuRejeu, Jeu, Rejeu, rejouer_si_tuee};
 use crate::coeur::empreinte::{hex, sha256};
-use crate::coeur::erreur::{nommee, queue};
+use crate::coeur::erreur::{entete_et_queue, nommee, queue};
 use crate::coeur::fil::lot;
 use crate::coeur::natif::{Disque, Regles, TOUJOURS_REFUSES, arguments};
 use crate::coeur::profil::Profil;
@@ -155,7 +155,7 @@ pub(crate) enum Manque {
 /// long, un filtre qui meurt (ou se tait) avant `ready`, `lydite-reseau` introuvable ou qui ne part pas. Les espaces
 /// d'utilisateur, eux, se lisent dans ce que `bwrap` écrit quand le système les ferme (`namespace`, `uid map`, `not
 /// permitted`), sa sortie après le statut rouge, et seulement si le mur n'a rien dit de lui-même. Une erreur qui ne
-/// commence pas par `impossible :` (`rouge`, `temps dépassé`, ou queue d'une sortie longue) est toute sortie.
+/// commence pas par `impossible :` (`rouge` ou `temps dépassé`, dont seule la sortie se coupe) est toute sortie.
 pub(crate) fn manque(erreur: &str) -> Manque {
     let du_mur = erreur.lines().next().is_some_and(|ligne| ligne.contains("» impossible : "));
     let (mur, sortie) = if du_mur { (erreur, "") } else { ("", erreur) };
@@ -340,9 +340,10 @@ fn jouer_sous_le_mur(
     let rejeu = match issue {
         Err(erreur) => Err(erreur),
         Ok(Some(statut)) if statut.success() => Ok(()),
-        Ok(Some(statut)) => Err(queue(&format!("vérification « {commande} » rouge ({statut}) :\n{sortie}"))),
+        Ok(Some(statut)) => Err(entete_et_queue(&format!("vérification « {commande} » rouge ({statut}) :"), &sortie)),
         Ok(None) => {
-            Err(queue(&format!("vérification « {commande} » : temps dépassé ({} s) :\n{sortie}", delai.as_secs_f32())))
+            let entete = format!("vérification « {commande} » : temps dépassé ({} s) :", delai.as_secs_f32());
+            Err(entete_et_queue(&entete, &sortie))
         }
     };
     // Un filtre qui ne s'arrête pas n'est jamais tu : même une preuve verte le dit.

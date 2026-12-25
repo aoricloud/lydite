@@ -1,8 +1,10 @@
 //! L'assemblage d'une vague à plan. Sa branche, `lydite/vague-<v>`, part de la base et seul Kraken l'avance ; son
 //! worktree, `<dossier>/bacs/vague-<v>`, détaché, reçoit les prises une à une, dans l'ordre d'arrivée, et y rejoue la
-//! preuve de la vague après chacune.
+//! preuve de la vague après chacune, puis la preuve propre de chaque tâche déjà entrée, celle de la tâche qui entre
+//! comprise : une preuve propre tient sur la tête de la vague, pas seulement dans le bac de sa tâche. Avant chacune, le
+//! worktree revient à la fusion, et il y revient après la dernière ; ce que git ignore y reste d'une preuve à l'autre.
 //!
-//! L'invariant : la branche vaut la base, ou un commit dont la preuve est verte et la fusion notée ; elle ne porte
+//! L'invariant : la branche vaut la base, ou un commit dont les preuves sont vertes et la fusion notée ; elle ne porte
 //! jamais l'état de Claude Code. Un retour à la tête raté ferme l'assemblage, pour qu'aucune fusion ne parte d'un état
 //! mêlé. Kraken n'écrit dans le dépôt visé que des branches et des worktrees sous `.git`, et aucun `verif-*.tmp` ne
 //! reste : les journaux de la preuve vivent dans le dossier de Kraken et s'effacent. Chaque geste git passe par
@@ -39,7 +41,10 @@
 //! soient `fichiers` et `proteges`, juste avant la fusion. Au gel, un écart est le refus 7022.
 //!
 //! La base s'éprouve par la preuve de la vague (6022) à l'ouverture de l'assemblage, et, pour un découpage, avant le
-//! découpeur (`eprouver_la_base`), par la même épreuve mise à part (`eprouver`).
+//! découpeur (`eprouver_la_base`), par la même épreuve mise à part (`eprouver`). Verte, la preuve ne doit rien laisser
+//! dans sa copie de la base que git voie, ni sous un dossier `.claude`, même ignoré (`reste_de_la_preuve`) : un tel
+//! reste paraîtrait dans chaque bac et rougirait une main innocente. Seule une suite de vague, correction ou relance de
+//! CI (`ouvrir_une_suite`), part malgré un reste : elle part d'un travail déjà payé.
 //!
 //! Ce module ne connaît pas les événements du fil : la note d'une fusion lui vient par une fermeture.
 
@@ -47,7 +52,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::branchements::bac::{CLAUDE, butees_du_bac, exclusions_de_l_etat, poser, sans_claude, temporaire_de};
+use crate::branchements::bac::{
+    CLAUDE, butees_du_bac, chemins_sous_claude, exclusions_de_l_etat, poser, sans_claude, temporaire_de,
+};
 use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, decrire, empreinte_gardee, faire, geste};
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{Heures, lot};
@@ -65,7 +72,9 @@ const CITES_MAX: usize = 20;
 /// La correction d'un chemin changé hors des `fichiers` de la tâche (7013), que la relance reçoit en contexte.
 const HORS_FICHIERS: &str = "Put each of these paths back as in the base, or remove it, in this same sandbox: work is \
                              taken only if it changes only the paths of `fichiers`, a folder (ending in `/`) covering \
-                             what it contains.";
+                             what it contains. If your proof writes one of them because of your change, make it write \
+                             elsewhere; if it would without your change, .gitignore must name it: do it if that file \
+                             is yours to change, otherwise say so and stop.";
 
 /// La correction d'un chemin changé hors des `fichiers` de la tâche, vu au gel (7013) : la fusion n'a pas eu lieu, et
 /// la tâche est refusée sans relance automatique.
@@ -117,12 +126,51 @@ const SEUL: &str = "Write your file, and nothing else, at the root of the sandbo
                     commit nothing.";
 
 /// La correction d'une base rouge (6022).
-const BASE_ROUGE: &str = "Give the wave a proof that passes on the base; to repair the base, give the repair task its \
-                          own proof, then run again.";
+const BASE_ROUGE: &str = "Give the wave a proof that passes where Lydite plays it: at the root of a fresh copy of the \
+                          base commit, without what is not committed (your changes, .venv, node_modules) or, with \
+                          `--pr`, not pushed to that branch. The proof must install what is missing, in folders \
+                          that .gitignore names. A required wall closes the network and your home folder: in the \
+                          profile, name the domains the proof may reach (`reseau`) and the folders it may read \
+                          (`lecture`), raise `delai_preuve` if it is too short, and accept the profile again. To \
+                          repair the base, write a plan (`--plan`) whose header proof passes on this base, and give \
+                          the repair task its own `preuve`. Then run again.";
+
+/// La correction d'une preuve verte sur la base qui y laisse un changement que git voit, ou un chemin sous un dossier
+/// `.claude` (6022).
+const RESTE_DE_LA_PREUVE: &str = "Make the proof leave nothing for git to see, then run again. Name in .gitignore what \
+                                  it creates, and commit once what it changes in a file that git tracks. Make it \
+                                  write elsewhere what changes at every run, and anything it puts in a `.claude/` \
+                                  folder, even one that git ignores. If `git status` shows these files as changed in \
+                                  a fresh clone, before any proof, run `git add --renormalize .` and commit. If \
+                                  git tracks one of these files and, after the proof, `git diff` shows nothing for \
+                                  it, the proof most likely rewrites it with other line endings: set `eol=lf` or \
+                                  `eol=crlf` for it in .gitattributes, as the proof writes it, and commit. With \
+                                  `--pr`, push these commits too. What a proof writes in a sandbox would pass for the \
+                                  work of its hand, or get its task refused.";
+
+/// La correction d'un git qui ne dit pas ce que la preuve de la vague a laissé sur la base (6006) : aucune main n'y est
+/// pour rien.
+const RESTE_ILLISIBLE: &str = "Check that git runs in the target repository and that the base is a commit of it, then \
+                               run again.";
 
 /// Tout dossier `.claude` d'un bac, à toute profondeur et en toute casse, ce qui est sous lui comme l'entrée elle-même,
 /// ôtés d'un geste de git : ce que la main y change est à 7006, qui ne fige ni ne relance ce bac.
 const SOUS_CLAUDE: [&str; 2] = [":(exclude,icase,glob)**/.claude/**", ":(exclude,icase,glob)**/.claude"];
+
+/// La correction d'une preuve rouge à la fusion (7008) qui est celle de la vague, ou la preuve propre de la tâche qui
+/// entre.
+const PREUVE_ROUGE: &str = "The task is refused without a retry, and the wave branch did not move. This proof ran in \
+                            the wave's folder, which does not get the files that git ignores in the hand's sandbox \
+                            (node_modules, .venv), and keeps those of earlier proofs: a proof that needs them must \
+                            install them each time. Read the end of its output, then run the task again on the head \
+                            of the wave.";
+
+/// La correction d'une preuve propre rouge à la fusion (7008), que porte une autre tâche que celle qui entre.
+const PREUVE_PROPRE_ROUGE: &str = "The task is refused without a retry, and the wave branch did not move: its work \
+                                   turns red a proof that was green, or that proof does not pass again in the wave's \
+                                   folder. If it must undo what that proof checks, remove that proof from the plan, or \
+                                   change it so that it stays green with this work. `lydite rehearse` plays these \
+                                   proofs without any hand.";
 
 /// La correction d'un assemblage fermé (7010).
 const FERME: &str = "Nothing more is merged in this wave, and its branch stays at its last head: look at the wave's \
@@ -149,6 +197,28 @@ pub(crate) struct Assemblage<'a> {
     fermeture: Option<String>,
     /// Les heures de l'épreuve de la base, que la vague note en s'ouvrant.
     epreuve: Option<Heures>,
+    /// Les preuves propres des tâches entrées, un couple (tâche qui la porte, commande) chacune, sans commande deux
+    /// fois : celles que Lydite rejoue après chaque fusion, à la suite de la preuve de la vague. Vide à l'ouverture.
+    tenues: Vec<(String, String)>,
+}
+
+/// Ce que les preuves d'une fusion ont rendu : la fin de la sortie de la dernière preuve jouée, et les heures de
+/// chaque preuve jouée, dans l'ordre, celle de la vague d'abord.
+#[derive(Debug, Default)]
+pub(crate) struct Jouees {
+    /// La fin de la sortie de la dernière preuve jouée ; `None` si elle n'a pas pu partir, ou si rien n'a été joué.
+    pub(crate) verif: Option<String>,
+    /// Les heures de chaque preuve jouée qui a pu partir, dans l'ordre où elles se sont jouées.
+    pub(crate) heures: Vec<Heures>,
+}
+
+impl Jouees {
+    /// Note une preuve qui vient d'être jouée : sa sortie devient la dernière, ses heures s'ajoutent.
+    fn noter(&mut self, datee: Option<(String, Heures)>) {
+        let (verif, heures) = datee.unzip();
+        self.verif = verif;
+        self.heures.extend(heures);
+    }
 }
 
 /// Ouvre l'assemblage de la vague `vague` sur la base (un sha) : la branche `lydite/vague-<v>` sur elle, puis le
@@ -157,6 +227,9 @@ pub(crate) struct Assemblage<'a> {
 /// 6022 : éprouver la base protège l'imputation, car un vert d'assemblage ne se doit alors qu'aux tâches. Un geste git
 /// raté avant la preuve est le refus 6006, qui porte la commande et la sortie de git ; ce que ce geste a posé se
 /// retire. Rien n'est noté ici : la vague note les heures de l'épreuve ([`Assemblage::epreuve`]).
+///
+/// Verte, la preuve ne doit rien laisser dans le worktree que git voie, ni sous un dossier `.claude` : sinon le refus
+/// 6022 et le même retrait, avant toute main ([`reste_de_la_preuve`]).
 pub(crate) fn ouvrir<'a>(
     depot: &Path,
     dossier: &Path,
@@ -164,6 +237,40 @@ pub(crate) fn ouvrir<'a>(
     vague: &str,
     base: &str,
     preuve: &str,
+) -> Result<Assemblage<'a>, Refus> {
+    ouvrir_selon(depot, dossier, profil, vague, base, preuve, Reste::Refuse)
+}
+
+/// [`ouvrir`] pour une suite de vague, la correction d'une relecture ou la relance d'une CI : un reste de la preuve
+/// ne la refuse pas, car elle part d'un travail déjà payé qu'il ne doit pas perdre.
+pub(crate) fn ouvrir_une_suite<'a>(
+    depot: &Path,
+    dossier: &Path,
+    profil: &'a Profil,
+    vague: &str,
+    base: &str,
+    preuve: &str,
+) -> Result<Assemblage<'a>, Refus> {
+    ouvrir_selon(depot, dossier, profil, vague, base, preuve, Reste::Permis)
+}
+
+/// Ce que l'épreuve de la base fait d'un reste de la preuve verte, changé ou neuf pour git, ou sous un `.claude`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reste {
+    /// Le refus 6022.
+    Refuse,
+    /// Rien n'est lu : une suite de vague.
+    Permis,
+}
+
+fn ouvrir_selon<'a>(
+    depot: &Path,
+    dossier: &Path,
+    profil: &'a Profil,
+    vague: &str,
+    base: &str,
+    preuve: &str,
+    reste: Reste,
 ) -> Result<Assemblage<'a>, Refus> {
     let assemblage = Assemblage {
         depot: depot.into(),
@@ -176,6 +283,7 @@ pub(crate) fn ouvrir<'a>(
         tete: base.into(),
         fermeture: None,
         epreuve: None,
+        tenues: Vec::new(),
     };
     let rate = |vu: String| {
         let correction = format!(
@@ -194,7 +302,7 @@ pub(crate) fn ouvrir<'a>(
         return Err(rate(format!("{vu}{retrait}")));
     }
     let journal = dossier.join(format!("verif-{vague}-base.tmp"));
-    match eprouver(profil, preuve, &assemblage.worktree, &journal, base) {
+    match eprouver(profil, preuve, &assemblage.worktree, &journal, base, reste) {
         Ok(epreuve) => Ok(Assemblage { epreuve, ..assemblage }),
         Err(mut refus) => {
             if let Err(echec) = assemblage.retirer() {
@@ -206,18 +314,50 @@ pub(crate) fn ouvrir<'a>(
 }
 
 /// L'épreuve de la base : la preuve de la vague, jouée dans `worktree`, posé sur `base`, sa sortie par `journal`,
-/// effacé. Verte, rend ses heures ; rouge, c'est le refus 6022.
+/// effacé. Rouge, c'est le refus 6022. Verte, et sauf si le `reste` est permis, elle ne doit rien avoir laissé dans
+/// `worktree` ([`reste_de_la_preuve`]) : un reste est le refus 6022, un git qui ne le dit pas le refus 6006. Rend ses
+/// heures.
 fn eprouver(
     profil: &Profil,
     preuve: &str,
     worktree: &Path,
     journal: &Path,
     base: &str,
+    reste: Reste,
 ) -> Result<Option<Heures>, Refus> {
     let (datee, rejeu, _) = rejouer_a_l_heure(profil, preuve, worktree, journal);
-    rejeu.map(|()| datee.map(|(_, heures)| heures)).map_err(|erreur| {
+    rejeu.map_err(|erreur| {
         Refus::new(Code::BaseRouge, format!("the wave's proof, played on the base {base}: {erreur}"), BASE_ROUGE)
-    })
+    })?;
+    if reste == Reste::Refuse {
+        let laisse = reste_de_la_preuve(profil, worktree, base)?;
+        if !laisse.is_empty() {
+            let preuve = format!(
+                "the wave's proof is green on the base {base}, but it leaves changed or new files in its copy: {}",
+                citer(&laisse)
+            );
+            return Err(Refus::new(Code::BaseRouge, preuve, RESTE_DE_LA_PREUVE));
+        }
+    }
+    Ok(datee.map(|(_, heures)| heures))
+}
+
+/// Ce que la preuve de la vague a laissé dans `worktree`, posé sur `base` : les chemins changés ou neufs que git ne
+/// ignore pas ([`chemins_changes`], de `base`), et ceux que `sans_claude` verrait ([`chemins_sous_claude`]), que
+/// `chemins_changes` taît : sous un dossier `.claude`, à toute profondeur, même dans un dossier que git ignore (un
+/// paquet installé peut porter son `.claude/`). Triés, chacun une fois. Une butée du mur n'est pas un reste. Un git qui
+/// ne dit pas ce reste est le refus 6006, dont la correction n'accuse aucune main.
+fn reste_de_la_preuve(profil: &Profil, worktree: &Path, base: &str) -> Result<Vec<String>, Refus> {
+    let illisible = |refus: Refus| {
+        let preuve =
+            format!("git does not say what the wave's proof leaves in its copy of the base {base}: {}", refus.preuve);
+        Refus::new(Code::EntreeSortie, preuve, RESTE_ILLISIBLE)
+    };
+    let mut chemins = chemins_changes(worktree, base, profil.proteges()).map_err(illisible)?;
+    chemins.extend(chemins_sous_claude(worktree, base).map_err(illisible)?);
+    chemins.sort();
+    chemins.dedup();
+    Ok(chemins)
 }
 
 /// Éprouve la base avant le découpeur, par la même épreuve que `ouvrir` ([`eprouver`]) : un worktree détaché sur elle,
@@ -246,7 +386,8 @@ pub(crate) fn eprouver_la_base(
         Refus::new(Code::EntreeSortie, vu, correction)
     };
     poser(depot, &worktree, &["--detach"], base).map_err(rate)?;
-    let epreuve = eprouver(profil, preuve, &worktree, &dossier.join(format!("verif-{lot}-base.tmp")), base);
+    let journal = dossier.join(format!("verif-{lot}-base.tmp"));
+    let epreuve = eprouver(profil, preuve, &worktree, &journal, base, Reste::Refuse);
     let mut retrait = geste(depot, &["worktree", "remove", "--force"]);
     retrait.arg(&worktree);
     let echecs: Vec<String> =
@@ -300,15 +441,24 @@ impl Assemblage<'_> {
     ///    assemblée avec ce qu'elle a laissé ; `--no-log` parce que `merge.log` ajouterait la liste des commits
     ///    fusionnés au message. En conflit, c'est le refus 7007, qui nomme les fichiers ;
     /// 7. la preuve de la vague, rejouée dans le worktree (journal `verif-<v>-fusion-<k>.tmp`, effacé) ; rouge, 7008 ;
-    /// 8. `noter(sha, verif)`, qui note la fusion au fil ; ratée, 7012 ; puis la branche avance par `update-ref` sur
-    ///    son ancienne tête ; raté après la note, 7009, dont le `vague.refus` suit la note.
+    ///    puis, verte, chaque preuve propre des tâches déjà entrées (`tenues`), puis celles que la prise apporte
+    ///    (`propres`) dont la commande n'y est pas déjà, la première rouge arrêtant : 7008, qui nomme la tâche qui la
+    ///    porte et celle qui entre. Avant chacune, et après la dernière, le worktree revient à la fusion ;
+    /// 8. `noter(sha, verif)`, qui note la fusion au fil, avec la sortie de la preuve de la vague ; ratée, 7012 ; puis
+    ///    la branche avance par `update-ref` sur son ancienne tête ; raté après la note, 7009, dont le `vague.refus`
+    ///    suit la note. Les preuves propres neuves rejoignent alors `tenues`.
     ///
     /// Sur un refus, le worktree revient à la tête, et la branche n'a pas bougé ; si ce retour rate, l'assemblage se
     /// ferme, et c'est le refus 7010. Fermé, il refuse toute prise en 7010. Un autre échec de git est le refus 7009.
-    /// Rend le `verif` de la preuve de la vague (`None` si elle n'a pas tourné), et le sha de la nouvelle tête ou le
+    /// Rend le `verif` de la dernière preuve jouée (`None` si elle n'a pas tourné), et le sha de la nouvelle tête ou le
     /// refus.
     // raccourci : une tâche en conflit (7007) ou à preuve rouge (7008) est refusée sans relance ; monter vers une
     // relance sur la tête de la vague, l'erreur en contexte, si le besoin s'en montre
+    // raccourci : la main d'une tâche qui dépend d'une autre n'apprend pas la preuve de celle-ci, et le refus vient
+    // donc après son travail ; monter vers un rejeu dans son bac si le refus coûte
+    // raccourci : ce que git ignore reste dans ce worktree d'une preuve à l'autre, celle de la vague comprise à la
+    // fusion d'après : un dossier que l'une construit peut en verdir une autre sur une tête qui ne l'a pas ; monter
+    // vers un worktree à part pour les preuves propres si une CI montre un tel vert
     #[cfg(test)]
     pub(crate) fn fusionner(
         &mut self,
@@ -319,9 +469,9 @@ impl Assemblage<'_> {
         k: usize,
         noter: impl FnOnce(&str, &str) -> io::Result<()>,
     ) -> (Option<String>, Result<String, Refus>) {
-        let (datee, issue) =
-            self.fusionner_et_noter_le_gel(bac, depart, id, fichiers, k, &[], |_| Ok(()), |_, _| Ok(()), noter);
-        (datee.map(|(verif, _)| verif), issue)
+        let (jouees, issue) =
+            self.fusionner_et_noter_le_gel(bac, depart, id, fichiers, k, &[], &[], |_| Ok(()), |_, _| Ok(()), noter);
+        (jouees.verif, issue)
     }
 
     /// `fusionner`, avec `noter_gel(gel)` appelé juste après le gel du bac (étape 3), avant tout jugement du gel et
@@ -329,8 +479,9 @@ impl Assemblage<'_> {
     /// de la fusion. `epingles` sont celles de tout le plan (voir [`epingles_du_plan`]) : celles de la tâche `id` et
     /// celles des autres, que le gel contrôle aussi (étape 5 bis). Tous les jugements passés, et seulement si la tâche
     /// a des épingles, `noter_empreintes(gel, fichiers)` se joue juste avant la fusion, `fichiers` étant un
-    /// `<fichier> <empreinte>` par épingle de la tâche ; raté, 7012. Rend de plus, avec le `verif` de la preuve de la
-    /// vague, ses heures.
+    /// `<fichier> <empreinte>` par épingle de la tâche ; raté, 7012. `propres` sont les preuves propres que cette prise
+    /// apporte, un couple (tâche, commande) chacune ([`Plan::propres`]) : rejouées après la preuve de la vague, avec
+    /// celles des tâches déjà entrées. Rend de plus ce que les preuves ont rendu ([`Jouees`]).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fusionner_et_noter_le_gel(
         &mut self,
@@ -340,22 +491,26 @@ impl Assemblage<'_> {
         fichiers: Option<&[String]>,
         k: usize,
         epingles: &[Epingle<'_>],
+        propres: &[(String, String)],
         noter_gel: impl FnOnce(&str) -> io::Result<()>,
         noter_empreintes: impl FnOnce(&str, Vec<String>) -> io::Result<()>,
         noter: impl FnOnce(&str, &str) -> io::Result<()>,
-    ) -> (Option<(String, Heures)>, Result<String, Refus>) {
+    ) -> (Jouees, Result<String, Refus>) {
         if let Some(fermeture) = &self.fermeture {
             let preuve =
                 format!("the assembly of wave {} is closed, and {id} does not enter it: {fermeture}", self.vague);
-            return (None, Err(Refus::new(Code::AssemblageFerme, preuve, FERME)));
+            return (Jouees::default(), Err(Refus::new(Code::AssemblageFerme, preuve, FERME)));
         }
         if let Err(refus) = sans_claude(bac, depart).and_then(|()| self.revenir(&format!("before the merge of {id}"))) {
-            return (None, Err(refus));
+            return (Jouees::default(), Err(refus));
         }
-        let (datee, issue) = self.assembler(bac, depart, id, fichiers, k, epingles, noter_gel, noter_empreintes, noter);
+        let (jouees, issue) =
+            self.assembler(bac, depart, id, fichiers, k, epingles, propres, noter_gel, noter_empreintes, noter);
         let issue = match issue {
             Ok(sha) => {
                 self.tete.clone_from(&sha);
+                let neuves: Vec<(String, String)> = self.neuves(propres).into_iter().cloned().collect();
+                self.tenues.extend(neuves);
                 Ok(sha)
             }
             Err(refus) => {
@@ -363,7 +518,12 @@ impl Assemblage<'_> {
                 Err(self.revenir(&pourquoi).err().unwrap_or(refus))
             }
         };
-        (datee, issue)
+        (jouees, issue)
+    }
+
+    /// Les preuves de `propres` dont la commande n'est pas déjà dans `tenues`.
+    fn neuves<'p>(&self, propres: &'p [(String, String)]) -> Vec<&'p (String, String)> {
+        propres.iter().filter(|(_, commande)| !self.tenues.iter().any(|(_, deja)| deja == commande)).collect()
     }
 
     /// Les étapes 3 à 8 de `fusionner`, depuis le worktree de la vague revenu à sa tête.
@@ -376,27 +536,28 @@ impl Assemblage<'_> {
         fichiers: Option<&[String]>,
         k: usize,
         epingles: &[Epingle<'_>],
+        propres: &[(String, String)],
         noter_gel: impl FnOnce(&str) -> io::Result<()>,
         noter_empreintes: impl FnOnce(&str, Vec<String>) -> io::Result<()>,
         noter: impl FnOnce(&str, &str) -> io::Result<()>,
-    ) -> (Option<(String, Heures)>, Result<String, Refus>) {
+    ) -> (Jouees, Result<String, Refus>) {
         let rate = |vu: String| Refus::new(Code::GitImpossible, vu, RATE);
         let proteges = self.profil.proteges();
         let gel = match geler(bac, depart, proteges, id) {
             Ok(gel) => gel,
-            Err(vu) => return (None, Err(rate(vu))),
+            Err(vu) => return (Jouees::default(), Err(rate(vu))),
         };
         if let Err(erreur) = noter_gel(&gel) {
             let preuve = format!("the freeze of {id} ({gel}) is not noted: {erreur}");
             let correction = "Nothing is merged and the wave stops: make the thread writable, then run the \
                               unassembled tasks again.";
-            return (None, Err(Refus::new(Code::FilInjoignable, preuve, correction)));
+            return (Jouees::default(), Err(Refus::new(Code::FilInjoignable, preuve, correction)));
         }
         // `sans_claude` a jugé le bac avant le gel : ce qu'un processus resté derrière la main y écrit ou y commite
         // après lui, sous un dossier `.claude`, entrerait dans la branche sans ce second jugement, que la tâche ait des
         // `fichiers` ou non (une vague sans plan reste ouverte à 7013).
         if let Err(refus) = claude_gele(bac, depart, id, &gel).and_then(|()| ouverture_gelee(bac, depart, id, &gel)) {
-            return (None, Err(refus));
+            return (Jouees::default(), Err(refus));
         }
         // Le gel est ce que la branche recevra : ses chemins sont jugés contre les `fichiers` de la tâche, même si le
         // contrôle de fin de tentative ne les a pas vus.
@@ -404,22 +565,22 @@ impl Assemblage<'_> {
         if fichiers.is_some() || !proteges.is_empty() {
             let changes = match chemins_geles(bac, depart, &gel) {
                 Ok(changes) => changes,
-                Err(refus) => return (None, Err(refus)),
+                Err(refus) => return (Jouees::default(), Err(refus)),
             };
             if let Err(refus) = protegees_changees(&changes, id, proteges, PROTEGE_GEL) {
-                return (None, Err(refus));
+                return (Jouees::default(), Err(refus));
             }
             if let Some(fichiers) = fichiers
                 && let Err(refus) = hors_des_fichiers(changes, id, fichiers, HORS_FICHIERS_GEL)
             {
-                return (None, Err(refus));
+                return (Jouees::default(), Err(refus));
             }
         }
         // Les épingles `sha256` se jugent sur le commit gelé, que la tâche ait des `fichiers` ou non : le dernier
         // jugement du gel, avant la fusion.
         let lues = match epingles_gelees(bac, depart, id, &gel, epingles) {
             Ok(lues) => lues,
-            Err(refus) => return (None, Err(refus)),
+            Err(refus) => return (Jouees::default(), Err(refus)),
         };
         if !lues.is_empty()
             && let Err(erreur) = noter_empreintes(&gel, lues)
@@ -427,49 +588,72 @@ impl Assemblage<'_> {
             let preuve = format!("the pins of {id} ({gel}) are not noted: {erreur}");
             let correction = "Nothing is merged and the wave stops: make the thread writable, then run the \
                               unassembled tasks again.";
-            return (None, Err(Refus::new(Code::FilInjoignable, preuve, correction)));
+            return (Jouees::default(), Err(Refus::new(Code::FilInjoignable, preuve, correction)));
         }
         if let Err(vu) = faire(geste(&self.worktree, &["merge", "-q", "--no-ff", "--no-log", "-m", id, &gel])) {
             let en_conflit = faire(geste(&self.worktree, &["diff", "--name-only", "--diff-filter=U"]));
             let fichiers: Vec<String> = en_conflit.unwrap_or_default().lines().map(str::to_string).collect();
             if fichiers.is_empty() {
-                return (None, Err(rate(vu)));
+                return (Jouees::default(), Err(rate(vu)));
             }
             let preuve = format!("the merge of {id} on head {} is in conflict: {}", self.tete, fichiers.join(", "));
             let correction = "The task is refused without a retry, and the wave branch did not move: run it again on \
                               the head of the wave, or make the tasks that touch these files depend on one another.";
-            return (None, Err(Refus::new(Code::Conflit, preuve, correction)));
+            return (Jouees::default(), Err(Refus::new(Code::Conflit, preuve, correction)));
         }
         let sha = match faire(geste(&self.worktree, &["rev-parse", "HEAD"])) {
             Ok(sha) => sha.trim().to_string(),
-            Err(vu) => return (None, Err(rate(vu))),
+            Err(vu) => return (Jouees::default(), Err(rate(vu))),
         };
         let journal = self.dossier.join(format!("verif-{}-fusion-{k}.tmp", self.vague));
+        let mut jouees = Jouees::default();
         let (datee, rejeu, _) = rejouer_a_l_heure(self.profil, &self.preuve, &self.worktree, &journal);
+        // La note de la fusion porte la sortie de la preuve de la vague, non celle de la dernière preuve jouée.
+        let de_la_vague = datee.as_ref().map_or_else(String::new, |(verif, _)| verif.clone());
+        jouees.noter(datee);
         if let Err(erreur) = rejeu {
             let preuve = format!("the wave's proof, replayed after the merge of {id}: {erreur}");
-            let correction = "The task is refused without a retry, and the wave branch did not move: read the end of \
-                              the proof's output, then run the task again on the head of the wave.";
-            return (datee, Err(Refus::new(Code::PreuveRouge, preuve, correction)));
+            return (jouees, Err(Refus::new(Code::PreuveRouge, preuve, PREUVE_ROUGE)));
         }
-        if let Err(erreur) = noter(&sha, datee.as_ref().map_or("", |(verif, _)| verif)) {
+        // Les preuves propres : celles des tâches déjà entrées, puis celles que cette prise apporte, la première rouge
+        // arrêtant. Le worktree revient à la fusion avant chacune, et après la dernière : `ranger` le retire sans
+        // forcer, et git refuse d'en retirer un qui a changé.
+        let a_rejouer: Vec<&(String, String)> = self.tenues.iter().chain(self.neuves(propres)).collect();
+        for (qui, commande) in &a_rejouer {
+            if let Err(vu) = remettre(&self.worktree, &sha) {
+                let vu = format!("before the proof of task {qui}, replayed after the merge of {id}: {vu}");
+                return (jouees, Err(rate(vu)));
+            }
+            let (datee, rejeu, _) = rejouer_a_l_heure(self.profil, commande, &self.worktree, &journal);
+            jouees.noter(datee);
+            if let Err(erreur) = rejeu {
+                let preuve = format!("the proof of task {qui}, replayed after the merge of {id}: {erreur}");
+                let correction = if qui == id { PREUVE_ROUGE } else { PREUVE_PROPRE_ROUGE };
+                return (jouees, Err(Refus::new(Code::PreuveRouge, preuve, correction)));
+            }
+        }
+        if !a_rejouer.is_empty()
+            && let Err(vu) = remettre(&self.worktree, &sha)
+        {
+            return (jouees, Err(rate(format!("after the proofs replayed after the merge of {id}: {vu}"))));
+        }
+        if let Err(erreur) = noter(&sha, &de_la_vague) {
             let preuve = format!("the merge of {id} ({sha}) is not noted: {erreur}");
             let correction = "The merge is undone and the wave stops: make the thread writable, then run the \
                               unassembled tasks again.";
-            return (datee, Err(Refus::new(Code::FilInjoignable, preuve, correction)));
+            return (jouees, Err(Refus::new(Code::FilInjoignable, preuve, correction)));
         }
         let reference = format!("refs/heads/{}", self.branche);
         if let Err(vu) = faire(geste(&self.depot, &["update-ref", &reference, &sha, &self.tete])) {
-            return (datee, Err(rate(format!("the merge of {id} is noted, but {vu}"))));
+            return (jouees, Err(rate(format!("the merge of {id} is noted, but {vu}"))));
         }
-        (datee, Ok(sha))
+        (jouees, Ok(sha))
     }
 
     /// Ramène le worktree de la vague à la tête de la branche, `pourquoi` disant à quel moment : `reset --hard`, puis
-    /// `clean -fd`. S'il ne le peut, l'assemblage se ferme, et c'est le refus 7010.
+    /// `clean -ffd`. S'il ne le peut, l'assemblage se ferme, et c'est le refus 7010.
     fn revenir(&mut self, pourquoi: &str) -> Result<(), Refus> {
-        let reset = faire(geste(&self.worktree, &["reset", "-q", "--hard", &self.tete]));
-        let Err(vu) = reset.and_then(|_| faire(geste(&self.worktree, &["clean", "-q", "-fd"]))) else {
+        let Err(vu) = remettre(&self.worktree, &self.tete) else {
             return Ok(());
         };
         let preuve = format!("the wave's worktree does not return to its head {}, {pourquoi}: {vu}", self.tete);
@@ -494,6 +678,14 @@ impl Assemblage<'_> {
     fn effacer_branche(&self) -> Result<String, String> {
         faire(geste(&self.depot, &["update-ref", "-d", &format!("refs/heads/{}", self.branche), &self.tete]))
     }
+}
+
+/// Ramène `worktree` au commit `tete`, par les deux gestes de [`Assemblage::revenir`] : `reset --hard`, puis `clean
+/// -ffd`, qui retire aussi un dépôt git imbriqué (un dossier non suivi avec son `.git`) et laisse ce que git ignore.
+/// Rend ce que git a refusé.
+fn remettre(worktree: &Path, tete: &str) -> Result<(), String> {
+    faire(geste(worktree, &["reset", "-q", "--hard", tete]))?;
+    faire(geste(worktree, &["clean", "-q", "-ffd"])).map(drop)
 }
 
 /// Le gel d'un bac : tout son travail, hors de l'état de Claude Code, dans un commit à Kraken s'il y en a ; sans ces

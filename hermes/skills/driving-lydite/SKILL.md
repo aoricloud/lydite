@@ -43,7 +43,10 @@ Without the Hermes plugin, the tools below are commands: `lydite_lancer` is `lyd
    same state folder: it is refused (6032).
 6. `lydite wait` is for a session that did not start the launch: it waits while another process holds the state folder,
    then says the last wave. Started before a launch has taken the folder, it gives up after 60 seconds if no launch has
-   taken it and no note has come (exit 2). `lydite status` is no end signal: it exits 0 when there is no wave yet.
+   taken it and no note has come (exit 2). `lydite status` is no end signal: it exits 0 when there is no wave yet and no
+   launch holds the folder, and 1 while a launch holds it, even before that launch opens a wave. A launch refused before
+   it opened one leaves nothing in the record: `lydite status` then says the wave before. Read that launch's own exit
+   code.
 7. Your environment goes to the hands, their commands and the proof, but for the `CLAUDE*` variables (not
    `CLAUDE_CONFIG_DIR`), GitHub tokens, SSH agent variables, git's repository variables, cargo's registry tokens and the
    variables that move cargo's build folder. Tell the user if your shell holds a key for another service.
@@ -69,8 +72,8 @@ Have all of these. If one is missing, ask the user for it; do not invent it.
    plan, and do not run any plan yourself. When the user gives a plan file, tell them its path and that the approval
    will show its SHA-256.
 3. **The proof**: the command that shows the work done, for example `cargo test && cargo clippy -- -D warnings`.
-   It is the user's command, not yours. It must pass on the untouched base, or Lydite starts nothing. A plan carries
-   its own `preuve :` line, so no proof is given with a plan.
+   It is the user's command, not yours. It must pass on the untouched base and leave nothing there for git to see, or
+   Lydite starts nothing. A plan carries its own `preuve :` line, so no proof is given with a plan.
 4. **The profile** is optional: the default is the plugin's setting. Any profile, the built-in `claude` included, works
    only after a human accepted it with `lydite accept <name>` (`lydite accept claude` for the built-in one, and again
    when a new Lydite version changes it). You cannot accept one, so do not try: on a refusal 6011 or 6012, quote the
@@ -192,9 +195,9 @@ quote a worker, after `set aside` or `declared`.
 
 The report is `state`, and `code` is its exit code (`lydite status` from a shell). Relay it as it is written:
 
-- `code`: 0, the last wave finished (or there is none); 1, it is not finished (running or failed); 2, the record
-  cannot be read or a seal is broken; 3, the launch was interrupted: what it counted is partial, and nothing more
-  will come from it.
+- `code`: 0, the last wave finished (or there is none); 1, it is not finished (running or failed), a launch holds the
+  folder, or the one that led it ended with another code than 0; 2, the record cannot be read or a seal is broken; 3, the
+  launch was interrupted: what it counted is partial, and nothing more will come from it.
 - `(observed)` means Lydite observed it. `(declared)` and `declared, not proven` mean a worker only said so: present
   it as a claim, never as a fact. An older version of Lydite writes these words in French: `constaté` or `constatée`
   for observed, `déclaré` or `déclarée` for declared.
@@ -211,10 +214,11 @@ The report is `state`, and `code` is its exit code (`lydite status` from a shell
 
 ## When Lydite refuses or fails
 
-A refusal says its code, its rule, what was seen and what to do, and nothing started. Give the user the code and the
-message exactly as written, then stop. Do not redo the job yourself. Do not retry with the proof or the plan changed to
-get past the refusal. Do not start a second wave to work around the first. A plan refused by `lydite_plan` is not a
-failed launch: fix it with the user, as said under Launch, or alone while it is your own draft (see "Write a plan").
+A refusal says its code, its rule, what was seen and what to do. A hand may already have run. Give the user the code
+and the message exactly as written, then stop. Do not redo the job yourself. Do not retry with the proof or the plan
+changed to get past the refusal. Do not start a second wave to work around the first. A plan refused by `lydite_plan`
+is not a failed launch: fix it with the user, as said under Launch, or alone while it is your own draft (see "Write a
+plan").
 
 If a wave ends with set-aside tasks, report them. What happens next is the user's decision.
 
@@ -240,17 +244,21 @@ lydite findings <report> --plan <id> --verify "<proof>"
 without running anything. `lydite rehearse` plays a plan without any hand: the files of a commit the user gives stand for
 their work. It starts no Claude Code, but it runs the plan's proofs, for minutes or more. Run it only when the user names
 that commit, and relay its last line and its exit code. `lydite lessons <repository folder>` checks the lessons of
-a repository and prints nothing when all are right. Accepting a profile, and merging, stay with the human.
+a repository. When all are right it prints nothing, or one line that names the skills of that folder that are not
+lessons. Accepting a profile, and merging, stay with the human.
 
 `lydite lessons` checks the lessons and does not show them. To read them, open the `.agents/skills/<name>/SKILL.md`
 files of the repository yourself, after that check and only if it passes (if Lydite refuses the lessons, read none, as
-Lessons says), and only ordinary files, never a link. The rules under Lessons still hold: read-only, and cite a lesson
-by its name.
+Lessons says), and only ordinary files, never a link. Leave out the skills that this check names as not lessons: Lydite
+did not check them, and its hands do not get them. The rules under Lessons still hold: read-only, and cite a lesson by
+its name.
 
 Here a plan may give a task its own `preuve :` line, which the plugin refuses. Never write such a line, and do not
 change the user's plan on your own: tell them. `lydite plan` reads the plan, not the code: it does not see that the
 proof of one task reads a file another task writes, and the wave then fails (the worker says the task is impossible, and
-Lydite writes `impossible (declared)`). Give the user the fix: the task names the other in its `depend :` line.
+Lydite writes `impossible (declared)`). Give the user the fix: the task names the other in its `depend :` line. An own
+proof is replayed after the merge of its task and after every later merge of its wave: a task that turns it red is
+refused (7008).
 
 Before a first launch, run `lydite doctor`: it launches nothing and says what is missing on this machine. To wait for a
 running wave, run `lydite wait`: it returns when the launch has finished and says the last wave like `lydite status`.
@@ -259,16 +267,17 @@ It exits 2 when, after 60 seconds, there is no launch to wait for.
 The exit codes, command by command:
 
 - `lydite launch`: 0 if every task was taken, its proof replayed green and, with `--pr`, the CI green; 1 otherwise; 2
-  if Lydite refused and nothing started.
+  if Lydite refused; a hand may already have run.
 - `lydite rehearse`: 0 if every task passes and the branch ends on the reference; 1 otherwise; 2 if Lydite refused.
-- `lydite status`: 0 if the last wave was carried through and green, or there is none; 1 if it is running or red; 2 if
-  the thread cannot be read or a seal is broken; 3 if the launch was interrupted (it was killed after it opened its
-  wave: its last wave has no closing line and no launch holds the folder), and what it counted is partial. For a
-  thread written by an earlier Lydite, it does not check that the wave was sealed (a killed launch can read green):
-  `lydite wait` does.
-- `lydite wait`: 0 if the last wave was carried through and green; 1 if it is red; 2 if the thread cannot be read or a
-  seal is broken; 3 if the launch it waited for was interrupted; if the folder was held and then freed with no new
-  note (a launch refused before it opened its wave), unless the last wave of the thread carries no seal and is not a
-  split alone in a thread written by an earlier Lydite, which is 1; or if, after 60 seconds, no note has come and no
-  launch holds the folder: there is nothing to wait for. For a thread written by an earlier Lydite, a wave that carries
-  no seal at all (a launch killed before its first seal) is also 1.
+- `lydite status`: 0 if the last wave was carried through and green, or there is none; 1 if it is running or red, while a
+  launch holds the folder, or if the launch that led it ended with another code than 0; 2 if the thread cannot be read or
+  a seal is broken; 3 if the launch was interrupted (it was killed after it opened its wave: its last wave has no closing
+  line and no launch holds the folder), and what it counted is partial. For a thread written by an earlier Lydite, it
+  does not check that the wave was sealed (a killed launch can read green): `lydite wait` does.
+- `lydite wait`: 0 if the last wave was carried through and green; 1 if it is red, or if the launch that led it ended
+  with another code than 0; 2 if the thread cannot be read or a seal is broken; if the folder was held and then freed
+  with no new note (a launch refused before it opened its wave), unless the launch of the last wave was interrupted,
+  which is 3, or that wave carries no seal and is not a split whose plan was taken, which is 1; or if, after 60 seconds,
+  no note has come and no launch holds the folder: there is nothing to wait for; 3 if the launch it waited for was
+  interrupted. For a thread written by an earlier Lydite, a wave that carries no seal at all (a launch killed before its
+  first seal) is also 1.
