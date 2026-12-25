@@ -117,7 +117,7 @@ pushes writes a `forge.pr` with the branch of the wave it retries; one that stop
 - **A launch was interrupted**: its last wave has a `vague.lancement` and no `vague.fin`, and nothing holds the folder, or a
   later launch has opened a wave.
 
-The thread does not say whether a launch holds the folder. `lydite status --json` does: read the `state` of a launch.
+The thread does not say whether a launch holds the folder. `lydite status --json` does: read `running`.
 
 The merge of the pull request is not in the thread: ask GitHub.
 
@@ -262,14 +262,15 @@ A splitter's plan was taken.
 
 ### `vague.fusion`
 
-A task was merged into the branch of the wave, and the proof of the wave is green there.
+A task was merged into the branch of the wave, and the proof of the wave is green there; from the first release after
+0.5.2, so are the own proofs of the tasks merged there.
 
 | Field | Value | Meaning |
 |---|---|---|
 | `vague` | text | the wave |
 | `main` | integer, 1 to 10,000 | the hand whose work was merged |
 | `sha` | text | the new head of the branch |
-| `verif` | text | the end of the output of the proof |
+| `verif` | text | the end of the output of the wave's proof |
 | `foi` | `constate` | always observed: only Lydite merges |
 
 ### `vague.refus`
@@ -284,7 +285,7 @@ Lydite refuses a task. The last of `vague.fusion` and `vague.refus` wins: a refu
 | `regle` | text | the rule |
 | `preuve` | text | what Lydite saw |
 | `correction` | text | what to do about it |
-| `verif` | text or `null` | the end of the output of the wave's proof; `null` if it did not run |
+| `verif` | text or `null` | the end of the output of the last proof played at the merge, the wave's or a task's own; `null` if it did not run |
 
 ### `vague.preuve`
 
@@ -312,11 +313,14 @@ open (6006); if it is another, Lydite says so on stderr and the wave goes on.
   the attempt: its `main.fin` and its `main.rouge`, or its `main.perimee`.
 - `rouge_dabord`: red first, the same proof on the commit that the sandbox of the hand started from, with only the test
   files added. Its line follows the one of `tache`.
-- `fusion`: the wave's proof on the merge of the work of the hand, before the branch of the wave moves. The line comes after
-  the `vague.fusion` or the `vague.refus`.
+- `fusion`: a proof on the merge of the work of the hand, before the branch of the wave moves. The first is the wave's proof;
+  if it is green, one follows for each own proof replayed there, of the tasks already merged, then of this one, until the
+  first red. The lines come after the `vague.fusion` or the `vague.refus`.
 
-The line does not say how the proof ended; other lines do. A `base` was green. A `fusion` was green if its `vague.fusion` is
-there, red if its `vague.refus` has the code 7008. A `main.rouge` says that the `rouge_dabord` failed, as it must. For a
+The line does not say how the proof ended; other lines do. A `base` was green. The `fusion` lines of a hand were all green
+if its `vague.fusion` is there; if its `vague.refus` has the code 7008, the last one was red and those before it green. But
+if the `verif` of that refusal is `null`, the red proof could not start, and has no line: they were all green.
+A `main.rouge` says that the `rouge_dabord` failed, as it must. For a
 `tache`, a green `main.fin` means a green proof; a red one does not mean a red proof, since another check may have turned
 the work down: its `texte` says why.
 
@@ -596,7 +600,7 @@ The verdict of the CI. Nothing is written while Lydite waits for it.
 | `numero` | integer, 1 or more | the number of the pull request |
 | `sha` | commit | the commit judged |
 | `couleur` | `vert` or `rouge` | green or red |
-| `texte` | text | one line per check, `<name> : <outcome>`; if red, the end of the log follows |
+| `texte` | text | one line per check, `<name> : <outcome>`, and from the first release after 0.5.2 `<name> (<event>) : <outcome>` for a run; if red, the end of the log follows |
 | `foi` | `constate` or `declare` | observed: Lydite read it from GitHub |
 
 ### `forge.refus`
