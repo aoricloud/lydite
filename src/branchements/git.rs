@@ -320,6 +320,32 @@ pub(crate) enum Gardee {
 /// remplacements que le dépôt déclare (`GIT_NO_REPLACE_OBJECTS`, comme les gestes de la forge). Un git qui échoue est
 /// une erreur, jamais un fichier absent.
 pub(crate) fn empreinte_gardee(bac: &Path, arbre: Arbre<'_>, chemin: &str, borne: u64) -> Result<Gardee, String> {
+    Ok(match octets_gardes(bac, arbre, chemin, borne)? {
+        OctetsGardes::Octets(octets) => Gardee::Empreinte(hex(&sha256(&octets))),
+        OctetsGardes::Absent => Gardee::Absent,
+        OctetsGardes::PasOrdinaire(mode) => Gardee::PasOrdinaire(mode),
+        OctetsGardes::TropLourd => Gardee::TropLourd,
+    })
+}
+
+/// Ce que git garde d'un fichier, en octets ([`octets_gardes`]) : [`Gardee`], avec les octets à la place de leur
+/// empreinte.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum OctetsGardes {
+    /// Un fichier ordinaire : les octets que git en garde.
+    Octets(Vec<u8>),
+    /// Git n'a aucune entrée à ce chemin.
+    Absent,
+    /// Une entrée qui n'est pas un fichier ordinaire : son mode.
+    PasOrdinaire(String),
+    /// Un fichier de plus que la borne : il n'est pas lu en entier.
+    TropLourd,
+}
+
+/// Les octets que git garde du fichier `chemin`, dans l'index du bac ou dans un commit : la lecture que
+/// [`empreinte_gardee`] fait, et dont elle prend l'empreinte. Mêmes gestes, même borne, mêmes erreurs : elle n'ouvre
+/// jamais un fichier du bac, et un git qui échoue est une erreur, jamais un fichier absent.
+pub(crate) fn octets_gardes(bac: &Path, arbre: Arbre<'_>, chemin: &str, borne: u64) -> Result<OctetsGardes, String> {
     let mut entrees = match arbre {
         Arbre::Index => geste(bac, &["ls-files", "-s", "-z", "--", chemin]),
         Arbre::Commit(commit) => geste(bac, &["ls-tree", "-z", commit, "--", chemin]),
@@ -327,18 +353,18 @@ pub(crate) fn empreinte_gardee(bac: &Path, arbre: Arbre<'_>, chemin: &str, borne
     entrees.envs(GIT_FORGE).env("GIT_LITERAL_PATHSPECS", "1");
     let sortie = faire(entrees)?;
     let mut trouvees = entrees_du_chemin(&sortie, chemin, matches!(arbre, Arbre::Index));
-    let Some((mode, objet)) = trouvees.next() else { return Ok(Gardee::Absent) };
+    let Some((mode, objet)) = trouvees.next() else { return Ok(OctetsGardes::Absent) };
     if trouvees.next().is_some() || (mode != "100644" && mode != "100755") {
-        return Ok(Gardee::PasOrdinaire(mode));
+        return Ok(OctetsGardes::PasOrdinaire(mode));
     }
     let mut lire = geste(bac, &["cat-file", "blob", &objet]);
     lire.envs(GIT_FORGE);
     let garde = usize::try_from(borne.saturating_add(1)).unwrap_or(usize::MAX);
     let (octets, total) = faire_borne(lire, garde)?;
     if total > borne {
-        return Ok(Gardee::TropLourd);
+        return Ok(OctetsGardes::TropLourd);
     }
-    Ok(Gardee::Empreinte(hex(&sha256(&octets))))
+    Ok(OctetsGardes::Octets(octets))
 }
 
 /// Les entrées que `ls-files -s -z` (`index` vrai : `<mode> <objet> <étape>\t<chemin>`) ou `ls-tree -z`
