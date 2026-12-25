@@ -241,8 +241,10 @@ pub(crate) fn hors_du_depot(racine: &Path, dossier: &Path) -> Result<(), Refus> 
 }
 
 /// Les leçons du commit `base` du dépôt `depot`, lues par git (`.agents/skills/<nom>/SKILL.md`), jamais dans un bac,
-/// dans l'ordre des noms, puis le nom des savoir-faire ordinaires (`lecons::est_une_lecon`), qu'elle ne juge pas. Une
-/// leçon fausse est le refus 6031, qui nomme son chemin ; un git qui ne les dit pas, le refus 6006.
+/// dans l'ordre des noms, puis le nom des savoir-faire ordinaires (`lecons::est_une_lecon`), qu'elle ne juge pas.
+/// L'arbre se lit depuis la racine du dépôt (`--full-tree`), même si `depot` est un sous-dossier : sans cela `ls-tree`
+/// y lirait depuis ce sous-dossier et ne trouverait aucune leçon. Une leçon fausse est le refus 6031, qui nomme son
+/// chemin ; un git qui ne les dit pas, le refus 6006.
 pub(crate) fn lecons_du_commit(depot: &Path, base: &str) -> Result<(Vec<Lecon>, Vec<String>), Refus> {
     let illisible = |vu: String| {
         Refus::new(
@@ -251,8 +253,8 @@ pub(crate) fn lecons_du_commit(depot: &Path, base: &str) -> Result<(Vec<Lecon>, 
             "Check that git starts in the target repository and reads the base there, then run again.",
         )
     };
-    let sortie = faire(geste(depot, &["ls-tree", "-r", "-z", "--name-only", base, "--", ".agents/skills"]))
-        .map_err(illisible)?;
+    let args = ["ls-tree", "-r", "-z", "--name-only", "--full-tree", base, "--", ".agents/skills"];
+    let sortie = faire(geste(depot, &args)).map_err(illisible)?;
     let mut fichiers: Vec<(&str, &str)> = sortie
         .split('\0')
         .filter_map(|chemin| {
