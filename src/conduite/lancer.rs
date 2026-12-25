@@ -50,11 +50,12 @@ use crate::coeur::fil::{Base, Couleur, Evenement, Foi, IssueVague, LancementVagu
 use crate::coeur::fil::{Heures, Jouee, PreuveVague};
 use crate::coeur::fil::{Role, instant, lot, maintenant, refus_en_clair};
 use crate::coeur::lecons::{self, Lecon};
-use crate::coeur::plan::{Plan, Rouge, Tache, couvre, hors_forme};
+use crate::coeur::plan::{Plan, Rouge, Tache, couvre, dossiers_sans_barre, hors_forme};
 use crate::coeur::profil::{Prix, Profil, empreinte};
 use crate::coeur::protocole::{Constat, Jetons, Usage, UsageModele};
 use crate::coeur::texte::en_ligne;
 use crate::conduite::assemblage::{self, Assemblage, Jouees};
+use crate::conduite::decoupage::chemins_de;
 use crate::conduite::heures::rejouer_a_l_heure;
 use crate::conduite::tentative::{Echec, IMPOSSIBLE, Juge, Pris, consigne_de, declare_rouge, tenter};
 
@@ -233,6 +234,19 @@ pub(crate) fn poses_posables(depot: &Path, base: &str, poses: &[Posee]) -> Resul
         return Err(refus(chemin, vu));
     }
     Ok(())
+}
+
+/// Le refus 6024 d'une entrée de `fichiers` qui nomme un dossier de la base `base` sans son `/` final, que les
+/// `fichiers` de la même tâche ne nomment pas aussi avec : `src` ne couvre aucun fichier de `src/`, et chaque
+/// tentative de la tâche rougirait. Les chemins de la base se lisent par [`chemins_de`], depuis la racine du dépôt ;
+/// un nom que la base n'a pas est neuf, et reste permis. Avant tout bac, à côté de [`poses_posables`] ; git ne se
+/// lance que si une entrée est écrite sans `/` final.
+pub(crate) fn dossiers_ecrits_en_entier(depot: &Path, base: &str, plan: &Plan) -> Result<(), Refus> {
+    let mut entrees = plan.taches.iter().flat_map(|tache| tache.fichiers.iter().flatten());
+    if entrees.all(|entree| entree.ends_with('/')) {
+        return Ok(());
+    }
+    dossiers_sans_barre(plan, &chemins_de(depot, base)?)
 }
 
 /// Pose `octets` au chemin `fichier` du bac, tels quels : d'abord dans le fichier temporaire `temporaire`, hors du
@@ -504,16 +518,43 @@ fn dans_ses_fichiers(bac: &Path, depart: &str, tache: &Tache, proteges: &[String
         .map_err(|refus| en_erreur(&refus))
 }
 
-/// Une main de plan verte qui n'a changé aucun chemin depuis `depart` n'a rien fait : sa tentative est rouge, et son
-/// erreur le dit, que la relance reçoit. Un git qui ne dit pas ce qu'elle a changé ne la rougit pas ici : son refus
-/// 7009 reste celui d'aujourd'hui.
+/// Le rouge d'une main qui n'a rien changé que git voie : ce que sa relance reçoit. Il dit que git ignore ce qu'il
+/// ignore, pour une main qui n'aurait écrit que dans `dist/`.
+const RIEN_VU_PAR_GIT: &str = "the hand changed nothing that git sees (a file that git ignores does not count)";
+
+/// Une main de tâche (de plan, ou de copie sous une preuve) qui n'a changé aucun chemin que git voie depuis `depart`
+/// n'a rien fait : sa tentative est rouge, et son erreur le dit, que la relance reçoit. Un git qui ne dit pas ce
+/// qu'elle a changé ne la rougit pas ici : son refus 7009 reste celui d'aujourd'hui. Une copie sans preuve n'est pas
+/// jugée ainsi : la main seule a parlé, et sa prise est dite déclarée.
+///
+/// Elle se juge deux fois : avant la mise en forme et la preuve (`main_qui_change_avant_la_preuve`, que `tenter`
+/// reçoit), et après elles, sur ce qui reste dans le bac.
+// raccourci : la main joue souvent sa preuve elle-même, et ce qu'elle écrit, si git ne l'ignore pas, compte comme
+// changé quand Lydite n'a pas vu d'abord cette preuve n'y rien laisser (6022) : des copies, la preuve propre d'une
+// tâche, ou une tâche qui part du travail d'une autre ; monter vers cette preuve jouée une fois sur son départ si un
+// vert faux s'en montre
 fn main_qui_change(bac: &Path, depart: &str, proteges: &[String]) -> Result<(), String> {
     match assemblage::chemins_changes(bac, depart, proteges) {
-        Ok(chemins) if chemins.is_empty() => Err("the hand changed nothing".to_string()),
+        Ok(chemins) if chemins.is_empty() => Err(RIEN_VU_PAR_GIT.to_string()),
         Ok(_) => Ok(()),
         // Le refus 7009 vient plus loin, à l'assemblage : ici, la main n'est pas jugée sur ce que git ne dit pas.
         Err(_) => Ok(()),
     }
+}
+
+/// [`main_qui_change`] au premier de ses deux moments, avant la mise en forme et la preuve. D'un bac où git ne voit
+/// rien, l'erreur d'une épingle (`epingles_tenues`) passe d'abord, s'il y en a une : elle en dit la cause, et la
+/// tentative rougit de la même erreur qu'après la preuve. Le même ordre que le jugement d'après : l'épingle, puis le
+/// changement.
+fn main_qui_change_avant_la_preuve(
+    bac: &Path,
+    depart: &str,
+    id: &str,
+    epingles: &[assemblage::Epingle<'_>],
+    proteges: &[String],
+) -> Result<(), String> {
+    main_qui_change(bac, depart, proteges)
+        .map_err(|rien| assemblage::epingles_tenues(bac, depart, id, epingles, proteges).err().unwrap_or(rien))
 }
 
 /// Chaque texte que le plan exige (`exact`) paraît, octet pour octet, dans son fichier du bac ; sinon la tentative est
@@ -970,8 +1011,10 @@ impl<'a> Vague<'a> {
         // raccourci : tué en pleine vérification, Kraken laisse le fichier ; monter avec le nœud, qui rangera.
         let journal = self.fil.dossier().join(format!("verif-{}-{k}-{tentative}.tmp", self.id));
         let juge = self.juge;
-        // Une tâche de plan sans juge : sa main doit avoir changé un chemin. Les mains qui jugent ont leur contrôle.
-        let plan_sans_juge = self.assemblage.is_some() && juge.is_none() && !self.corrige;
+        // Une main de tâche sous une preuve, sans juge : elle doit avoir changé un chemin que git voie, tâche de plan
+        // comme copie. Les mains qui jugent ont leur contrôle, une suite le sien ; une copie sans preuve n'a que la
+        // parole de sa main.
+        let doit_changer = juge.is_none() && !self.corrige && verifier.is_some();
         // Les épingles `sha256` de tout le plan : celles de la tâche, et celles d'une autre dont sa main change le
         // fichier.
         let epingles = assemblage::epingles_du_plan(plan);
@@ -990,6 +1033,9 @@ impl<'a> Vague<'a> {
                 thread::sleep(pause);
             }
             let rendu = en_message(|| {
+                // Le premier des deux moments où le changement se juge : `tenter` le joue avant la mise en forme et la
+                // preuve, pour que ce qu'elles écrivent ne passe pas pour le travail de la main.
+                let avant = || main_qui_change_avant_la_preuve(&bac, &depart, &tache.id, &epingles, profil.proteges());
                 let (constat, verif, verdict, heures) = tenter(
                     &profil,
                     &bac,
@@ -1000,6 +1046,7 @@ impl<'a> Vague<'a> {
                     juge,
                     gardees.fichier.as_deref(),
                     forme,
+                    doit_changer.then_some(&avant as &dyn Fn() -> Result<(), String>),
                 );
                 let mut preuves = Vec::from_iter(heures.map(|heures| (Jouee::Tache { main: k, tentative }, heures)));
                 let verdict = verdict.and_then(|pris| {
@@ -1011,7 +1058,8 @@ impl<'a> Vague<'a> {
                         .map(|()| pris)
                         .map_err(Echec::Erreur)
                 });
-                let verdict = match (plan_sans_juge, verdict) {
+                // Le second : sur ce qui reste dans le bac, une fois la mise en forme et la preuve passées.
+                let verdict = match (doit_changer, verdict) {
                     (true, Ok(pris)) => {
                         main_qui_change(&bac, &depart, profil.proteges()).map(|()| pris).map_err(Echec::Erreur)
                     }
@@ -1314,9 +1362,9 @@ impl<'a> Vague<'a> {
     }
 
     /// Refuse la tâche `k` : le refus se note au fil (`vague.refus`), avec `verif`, la fin de la sortie de la dernière
-    /// preuve que Kraken a jouée pour elle, si elle a tourné (la preuve de la vague, ou la preuve propre rouge d'une
-    /// fusion refusée en 7008), et l'issue est ce refus en clair. Si la note ne s'écrit pas, l'issue garde ce refus
-    /// après celui qui a arrêté la vague.
+    /// preuve que Kraken a jouée pour elle, si elle a tourné (celle de la vague, ou la preuve propre d'une tâche quand
+    /// il s'en est rejoué après elle), et l'issue est ce refus en clair. Si la note ne s'écrit pas, l'issue garde ce
+    /// refus après celui qui a arrêté la vague.
     fn refuser(&mut self, k: usize, refus: Refus, verif: Option<String>) {
         let clair = en_clair(&refus);
         let Refus { code, preuve, correction } = refus;

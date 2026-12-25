@@ -99,7 +99,8 @@ A wave is one launch of Lydite. We have not run one yet on a project started thi
    the commit the wave starts from (6022). With no test at all, `cargo test` is green: Lydite starts, and that green
    proves nothing.
 2. **A `.gitignore`, before the first commit.** List in it what the check creates (see the table): a file it leaves
-   behind counts as a change made by the agent, and can turn its task red (7013). If a key file has to be in the folder,
+   behind would count as a change made by the agent. With `--split` or a plan, Lydite then starts no agent (6022); 0.5.2
+   starts them, and can turn the task red (7013). If a key file has to be in the folder,
    such as `.env`, list it too. If the repository is to be public, add `STATE.md`, `DECISIONS.md` and `MEMORY.md`, which
    your agent may create later (in French, `ETAT.md`, `DECISIONS.md` and `MEMOIRE.md`): they hold your words, and once
    committed they stay in git's history.

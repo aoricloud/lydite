@@ -484,7 +484,9 @@ fn ecrire(texte: &str) -> Result<ExitCode, Refus> {
 }
 
 /// `lydite lecons <dossier>` : lit chaque `.agents/skills/*/SKILL.md` du dépôt de ce dossier, dans l'ordre des noms, et
-/// ne dit rien si toutes sont justes. Sinon, le refus de la première fausse, avec son fichier et sa ligne. Un dépôt
+/// n'écrit rien si toutes sont justes, hors une ligne sur stderr qui nomme les savoir-faire ordinaires
+/// (`lecons::est_une_lecon`), qu'elle ne juge pas. Sinon, le refus de la première fausse, avec son fichier et sa
+/// ligne. Un dépôt
 /// sans `.agents/skills`, ou un sous-dossier sans `SKILL.md`, n'a aucune leçon à lire ; un dossier qui n'existe pas
 /// est le refus 6006.
 fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
@@ -513,7 +515,7 @@ fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
     for nom in dossiers {
         let fichier = skills.join(&nom).join("SKILL.md");
         let mut octets = Vec::new();
-        let borne = lecons::TAILLE_MAX as u64 + 1;
+        let borne = lecons::LECTURE_MAX as u64;
         match std::fs::File::open(&fichier).and_then(|ouvert| ouvert.take(borne).read_to_end(&mut octets)) {
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,

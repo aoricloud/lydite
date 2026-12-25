@@ -496,6 +496,52 @@ fn avec_pr_l_objectif_d_une_tache_decoupee_ne_se_juge_pas_avant_sa_vague() {
 }
 
 #[test]
+fn avec_pr_une_tache_decoupee_sous_github_est_refusee_en_8005_apres_le_decoupeur_et_avant_sa_vague() {
+    let essai = Essai::nouveau("decoupe-pr-github");
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    // Le plan se lit juste (le dossier `.github/` de la base s'écrit avec sa barre) : le découpeur est pris, et c'est
+    // le plan entier, jugé après lui, que la règle de publication refuse.
+    let mut lignes = entete();
+    lignes.extend(["", "tache a", "fichiers : .github/ci.yml", "modele : haiku", "    Ecrire la CI"].map(String::from));
+    essai.poser(1, &texte(&lignes));
+    let refus = essai.lancer(VERIFIER, false, Some(&gh)).unwrap_err();
+    assert_eq!(refus.code, Code::PublicationRefusee, "{refus}");
+    assert_eq!(refus.preuve, "the `fichiers` of task a list .github/ci.yml, which is under `.github/`");
+    assert!(refus.correction.contains("with --split the objective, the issue or the proof"), "{refus}");
+    // Le découpeur est parti et pris, son découpage noté ; sa vague est la seule du fil, et aucune autre ne s'ouvre.
+    let evenements = essai.fil();
+    let ouvertes = ouvertes(&evenements);
+    let [(d, 1, None, _)] = &ouvertes[..] else { panic!("la vague du découpeur seule : {ouvertes:?}") };
+    assert_eq!(decoupage(&evenements).map(|(vague, taches, ..)| (vague, taches)), Some((d.clone(), 1)));
+    assert!(!evenements.iter().any(|e| matches!(e, Evenement::Joue { .. })));
+    assert_eq!(git(&essai.depot, &["branch", "--list", "lydite/vague-*"]), "", "aucune vague de plan");
+    decoupeur_retire(&essai, d);
+    // Rien n'est poussé ni ouvert : le faux `gh` n'a lu que la connexion.
+    let appels = fs::read_to_string(essai.racine.join("gh").join("appels.txt")).unwrap();
+    assert_eq!(appels.lines().count(), 1, "{appels}");
+    assert!(appels.contains("auth status"), "{appels}");
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn avec_pr_un_mot_du_poste_dans_l_objectif_ou_la_preuve_est_refuse_en_8005_avant_tout_decoupeur() {
+    // Le dossier personnel (ici la racine de l'essai) dans la preuve que l'humain donne : la PR la porterait, et rien
+    // n'est parti.
+    let essai = Essai::nouveau("decoupe-pr-poste");
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    essai.poser(1, &plan_juste());
+    let verifier = format!("exit 0 && echo {}", essai.racine.display());
+    let refus = essai.lancer(&verifier, false, Some(&gh)).unwrap_err();
+    assert_eq!(refus.code, Code::PublicationRefusee, "{refus}");
+    assert_eq!(refus.preuve, format!("the workstation path {} appears in the proof", essai.racine.display()));
+    assert!(!essai.kraken.join("fil.jsonl").exists() && !essai.kraken.join("bacs").exists(), "ni fil, ni bac");
+    assert!(!essai.faux.join("decoupe-1").exists(), "aucun découpeur n'est parti");
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
 fn avec_pr_un_distant_illisible_est_refuse_avant_tout_decoupeur() {
     // Sans `origin`, 8001, avant l'épreuve de la base et avant tout découpeur : rien n'est parti.
     let essai = Essai::nouveau("decoupe-pr-8001");

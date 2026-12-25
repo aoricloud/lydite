@@ -14,14 +14,15 @@ object. What goes to stderr is the same too.
 
 | Exit | stdout |
 |---|---|
-| 0: the last wave is carried through and green, or there is no wave (`"launches":[]`) | the object |
+| 0: the last wave is carried through and green; for `status`, also when there is no wave (`"launches":[]`), and only if no launch holds the state folder | the object |
 | 1: it is red, or not carried through, or its launch ended with another code than 0; for `status`, also while a launch holds the state folder; for `wait`, also when it has no seal | the object |
 | 2: a seal is broken, the thread cannot be read, or `wait` had nothing to wait for | nothing |
 | 3: the launch was interrupted | the object |
 
 `status` does not exit 0 while a launch holds the state folder (`"running":true`), even before that launch has opened its
-wave: the last launch of the list is then the one before. One exception to the table: an object that cannot be written,
-other than to a closed pipe, is refused with 6006 and exits 2.
+wave: the last launch of the list is then the one before. A launch takes the folder after its first checks: until then,
+`status` can still exit 0 on the wave before. One exception to the table: an object that cannot be written, other than to
+a closed pipe, is refused with 6006 and exits 2.
 
 A line of the thread that Lydite cannot read is skipped, said on stderr and counted in `faults`. If `faults` is not 0, the
 object may miss a fact.

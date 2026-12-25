@@ -1495,6 +1495,81 @@ fn au_rejeu_un_chemin_porte_la_casse_que_git_lui_connait() {
     assert!(Plan::lire_en(decoupe_d_une_tache(justes).as_bytes(), Mode::Decoupe(Some(&demande))).is_ok());
 }
 
+/// L'arbre d'une base qui a les dossiers `src/`, `docs/` et `docs/Guide/`, et les fichiers `README.md` et `Makefile`.
+fn base_des_dossiers() -> Vec<String> {
+    ["src/main.rs", "src/plan.rs", "docs/Guide/intro.md", "docs/index.md", "README.md", "Makefile"]
+        .map(String::from)
+        .into()
+}
+
+#[test]
+fn au_rejeu_un_dossier_de_la_base_sans_barre_est_refuse_en_6024_avec_l_ecriture_juste() {
+    let chemins = base_des_dossiers();
+    let demande = demande(&chemins);
+    // Le dossier, un dossier de second niveau, et le dossier au milieu d'autres chemins permis.
+    for (ecrit, entree) in [("src", "src"), ("docs/Guide", "docs/Guide"), ("README.md src docs/ neuf", "src")] {
+        let plan = decoupe_d_une_tache(ecrit);
+        let refus = Plan::lire_en(plan.as_bytes(), Mode::Decoupe(Some(&demande))).unwrap_err();
+        assert_eq!(refus.code, Code::PlanChemin, "{ecrit}");
+        let dit = format!("the task « a » names the folder {} of the base without its final `/`", cite(entree));
+        assert_eq!(refus.preuve, format!("ligne 5 {} : {dit}", cite(&format!("fichiers : {ecrit}"))), "{ecrit}");
+        assert!(refus.correction.starts_with(&format!("Write {} in the `fichiers`", cite(&format!("{entree}/")))));
+        // Sans le contexte de la base, au rejeu d'aucun découpage, rien ne se juge : à la main, le plan se lit.
+        for mode in [Mode::Main, Mode::Decoupe(None)] {
+            assert!(Plan::lire_en(plan.as_bytes(), mode).is_ok(), "{ecrit}");
+        }
+    }
+    // Avec sa barre, ou avec la barre aussi (un fichier peut prendre la place d'un dossier), ou un fichier, ou un nom
+    // neuf que la base n'a pas : rien à redire.
+    for juste in
+        ["src/", "src src/", "src/ src", "src/main.rs docs/Guide/", "README.md Makefile neuf src/neuf docs/neuf/"]
+    {
+        let lu = Plan::lire_en(decoupe_d_une_tache(juste).as_bytes(), Mode::Decoupe(Some(&demande)));
+        assert!(lu.is_ok(), "{juste} : {lu:?}");
+    }
+}
+
+#[test]
+fn les_fichiers_d_un_plan_a_la_main_sont_juges_contre_la_base_par_dossiers_sans_barre() {
+    let chemins = base_des_dossiers();
+    let plan = |fichiers: &[&str]| {
+        let taches: Vec<String> = ["a", "b"]
+            .iter()
+            .zip(fichiers)
+            .flat_map(|(id, fichiers)| [format!("tache {id}"), format!("fichiers : {fichiers}"), "    x".to_string()])
+            .collect();
+        let lignes: Vec<&str> = ENTETE.iter().copied().chain(taches.iter().map(String::as_str)).collect();
+        lire(&lignes).unwrap()
+    };
+    // La première entrée fautive, de la première tâche fautive : la tâche et l'entrée sont celles du refus.
+    let refus = dossiers_sans_barre(&plan(&["src/ docs/Guide", "src"]), &chemins).unwrap_err();
+    assert_eq!(refus.code, Code::PlanChemin);
+    assert_eq!(refus.preuve, "the task « a » names the folder « docs/Guide » of the base without its final `/`");
+    assert!(refus.correction.starts_with("Write « docs/Guide/ » in the `fichiers` of the task"), "{refus}");
+    let refus = dossiers_sans_barre(&plan(&["src/", "docs/index.md src"]), &chemins).unwrap_err();
+    assert_eq!(refus.preuve, "the task « b » names the folder « src » of the base without its final `/`");
+    // Une tâche sans `fichiers` ne nomme rien ; la barre aussi, un fichier, un nom neuf : permis.
+    let sans = lire(&[&ENTETE[..], &["tache a", "    x"]].concat()).unwrap();
+    assert!(dossiers_sans_barre(&sans, &chemins).is_ok());
+    for juste in ["src/ docs/", "src src/", "README.md neuf", "src/neuf docs/Guide/neuf.md"] {
+        assert!(dossiers_sans_barre(&plan(&[juste, juste]), &chemins).is_ok(), "{juste}");
+    }
+    // Sans arbre de base, rien n'est un dossier de la base.
+    assert!(dossiers_sans_barre(&plan(&["src", "docs"]), &[]).is_ok());
+}
+
+#[test]
+fn sous_github_se_lit_en_toute_casse_et_sans_les_points_ni_les_blancs_de_fin() {
+    for sous in
+        [".github", ".github/", ".github/ci.yml", ".GitHub/workflows/ci.yml", ".GITHUB/x", ".github./x", ".github /x"]
+    {
+        assert!(sous_github(sous), "{sous}");
+    }
+    for ailleurs in ["github/ci.yml", "src/.github/ci.yml", ".githubx/ci.yml", ".gith", "docs/.github", "x.github"] {
+        assert!(!sous_github(ailleurs), "{ailleurs}");
+    }
+}
+
 #[test]
 fn un_plan_pese_1_mo_au_plus() {
     // Une tâche dont l'objectif est une ligne immense, qui mène le plan à 1 Mo pile, puis à un octet de plus.

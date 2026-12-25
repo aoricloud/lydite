@@ -6,7 +6,8 @@ use crate::coeur::profil::Profil;
 use crate::conduite::lancer::Issues;
 use crate::conduite::tentative::Pris;
 use crate::essais::forge::{Lieu, PR, TETE, lieu, pr_vue, rendre_ci, run, statuts_du_commit, sur, tour_de_ci, vue_pr};
-use crate::essais::{depot, git, main_de_vague, main_qui_echoue, main_qui_ecrit_la_ci, ouverture, racine};
+use crate::essais::racine;
+use crate::essais::{PREUVE_BAVARDE, depot, git, main_de_vague, main_qui_echoue, main_qui_ecrit_la_ci, ouverture};
 use crate::essais::{ecrire, lancer_sur, pour_sh, script};
 use std::env;
 use std::fs::{self, File};
@@ -723,6 +724,186 @@ fn le_corps_d_une_vague_decoupee_nomme_ses_taches_par_leur_id_et_dit_la_relectur
     assert!(
         !corps_de(&[Evenement::Joue { vague: v.into(), decoupage: d.into() }, fusion(1)]).contains("SECRET-DE-LA-MAIN")
     );
+}
+
+/// Un plan d'une tâche, de ces textes : l'objectif, la preuve, la mise en forme, l'id de la tâche `a` et la première
+/// ligne de son objectif, qui en a une seconde.
+fn plan_de_textes(objectif: &str, preuve: &str, forme: &str, id: &str, premiere: &str) -> Plan {
+    let (o, p, f) = (format!("objectif : {objectif}"), format!("preuve : {preuve}"), format!("forme : {forme}"));
+    let (t, l) = (format!("tache {id}"), format!("    {premiere}"));
+    plan(&["plan 1", &o, &p, &f, "", &t, &l, "    Une seconde ligne que la PR ne reprend pas."])
+}
+
+#[test]
+fn le_corps_reprend_les_cinq_textes_du_plan_que_la_regle_de_publication_juge_avant_la_vague() {
+    let (v, d) = ("1761901500000_11_0", "1761901400000_11_0");
+    let plan = plan_de_textes("OBJECTIF-X", "PREUVE-X", "FORME-X", "ID-X", "PREMIERE-X");
+    let ouverte = Evenement::Vague {
+        vague: v.into(),
+        n: 1,
+        depot: "/srv/depot".into(),
+        verifier: None,
+        objectif: "OBJECTIF-X".into(),
+    };
+    let fusion = Evenement::Fusion { vague: v.into(), main: 1, sha: TETE.into(), verif: "vert".into() };
+    let joue = Evenement::Joue { vague: v.into(), decoupage: d.into() };
+    let corps_de = |notes: &[Evenement]| {
+        let vagues = etat(notes);
+        corps_sans_reglage(&plan, &vagues, v, None, None, &[])
+    };
+    let taches = &plan.taches;
+    let (objectif, preuve, forme) = (plan.objectif.as_str(), plan.preuve.as_deref(), plan.forme.as_deref());
+    // Une vague écrite à la main dont la tâche est entrée : les cinq textes sont dans le corps, que la règle juge.
+    let a_la_main = corps_de(&[ouverte.clone(), fusion.clone()]);
+    let lieux = textes_du_plan(objectif, preuve, forme, taches, false);
+    let noms: Vec<&str> = lieux.iter().map(|(lieu, _)| lieu.as_str()).collect();
+    let attendus = ["the objective", "the proof", "the formatting command", "the id of task 1"];
+    assert_eq!(noms, [&attendus[..], &["the first line of the objective of task 1"]].concat());
+    for (lieu, texte) in &lieux {
+        assert!(a_la_main.contains(texte.as_str()), "{lieu} : {texte} n'est pas dans le corps :\n{a_la_main}");
+    }
+    assert!(a_la_main.contains("\nID-X: PREMIERE-X\n"), "{a_la_main}");
+    assert!(!a_la_main.contains("seconde ligne"), "{a_la_main}");
+    // Découpée : le corps ne reprend plus que l'id de la tâche, et la règle ne juge pas sa première ligne.
+    let decoupee = corps_de(&[ouverte, joue, fusion]);
+    let lieux = textes_du_plan(objectif, preuve, forme, taches, true);
+    let noms: Vec<&str> = lieux.iter().map(|(lieu, _)| lieu.as_str()).collect();
+    assert_eq!(noms, attendus);
+    for (lieu, texte) in &lieux {
+        assert!(decoupee.contains(texte.as_str()), "{lieu} : {texte} n'est pas dans le corps :\n{decoupee}");
+    }
+    assert!(decoupee.contains("\nID-X\n") && !decoupee.contains("PREMIERE-X"), "{decoupee}");
+}
+
+#[test]
+fn un_plan_qui_porte_a_la_pr_un_mot_de_la_garde_est_refuse_8005_a_chaque_endroit_sans_dire_le_mot() {
+    let lieu = lieu("forge-plan-garde");
+    let proposition = lieu.proposition();
+    fs::write(lieu.kraken.join("garde"), "# un nom\nsecretissime\n").unwrap();
+    let mot = "secretissime";
+    let porte = |plan: &Plan, decoupe: bool| proposition.plan_publiable(plan, decoupe, Some(&lieu.racine));
+    // Chacun des cinq textes que la PR reprend, un à la fois, avec la ligne de la garde et le lieu.
+    let cas = [
+        (plan_de_textes("Un essai secretissime", "exit 0", "echo f", "a", "Change a."), "the objective"),
+        (plan_de_textes("Un essai", "exit 0 && echo secretissime", "echo f", "a", "Change a."), "the proof"),
+        (plan_de_textes("Un essai", "exit 0", "echo secretissime", "a", "Change a."), "the formatting command"),
+        (plan_de_textes("Un essai", "exit 0", "echo f", "secretissime", "Change a."), "the id of task 1"),
+        (
+            plan_de_textes("Un essai", "exit 0", "echo f", "a", "Change secretissime."),
+            "the first line of the objective of task 1",
+        ),
+    ];
+    for (plan, ou) in &cas {
+        let refus = porte(plan, false).unwrap_err();
+        assert_eq!(refus.code, Code::PublicationRefusee, "{ou}");
+        assert_eq!(refus.preuve, format!("line 2 of the garde file appears in {ou}"));
+        assert!(refus.correction.starts_with("Nothing has started. Change that text of the plan"), "{refus}");
+        assert!(refus.correction.contains("without --pr"), "{refus}");
+        assert!(!refus.to_string().contains(mot), "le mot gardé ne s'écrit pas : {refus}");
+    }
+    // Découpé, la PR ne porte que les ids : la première ligne d'une tâche ne se juge pas, le reste se juge, et la
+    // correction dit ce que la personne a donné.
+    assert_eq!(porte(&cas[4].0, true), Ok(()));
+    for (plan, ou) in cas.iter().take(4) {
+        let refus = porte(plan, true).unwrap_err();
+        assert_eq!(refus.preuve, format!("line 2 of the garde file appears in {ou}"));
+        assert!(refus.correction.contains("with --split the objective, the issue or the proof"), "{refus}");
+        assert!(refus.correction.contains("without --pr"), "{refus}");
+    }
+    // L'en-tête donné à `--split`, avant le découpeur : l'objectif et la preuve seuls.
+    let entete = |objectif: &str, preuve: &str| proposition.entete_publiable(objectif, preuve, Some(&lieu.racine));
+    assert_eq!(entete("Un essai", "exit 0"), Ok(()));
+    let (objectif, preuve) = (entete("Un essai secretissime", "exit 0"), entete("Un essai", "echo secretissime"));
+    assert_eq!(objectif.unwrap_err().preuve, "line 2 of the garde file appears in the objective");
+    assert_eq!(preuve.unwrap_err().preuve, "line 2 of the garde file appears in the proof");
+    // La seule ligne que le mot gardé ne touche pas : la seconde ligne de la tâche, que la PR ne reprend pas.
+    let juste = plan(&[
+        "plan 1",
+        "objectif : Un essai",
+        "preuve : exit 0",
+        "tache a",
+        "    Change a.",
+        "    Rien de secretissime.",
+    ]);
+    assert_eq!(porte(&juste, false), Ok(()));
+    let _ = fs::remove_dir_all(&lieu.racine);
+}
+
+#[test]
+fn un_plan_qui_cite_un_chemin_du_poste_est_refuse_8005_tel_que_le_texte_le_porte() {
+    let lieu = lieu("forge-plan-poste");
+    let proposition = lieu.proposition();
+    let porte = |plan: &Plan, personnel: Option<&Path>| proposition.plan_publiable(plan, false, personnel);
+    let ecrit = |chemin: &Path| chemin.display().to_string().replace('\\', "/");
+    // Le dépôt visé dans la preuve, puis le dossier de Lydite dans l'objectif, sans dossier personnel connu ; chacun
+    // écrit avec des `/`, puis avec des `\` : le refus le cite tel que le texte le porte.
+    for (chemin, ou) in [(&lieu.depot, "the proof"), (&lieu.kraken, "the objective")] {
+        for texte in [ecrit(chemin), ecrit(chemin).replace('/', "\\")] {
+            let plan = match ou {
+                "the proof" => {
+                    plan_de_textes("Un essai", &format!("exit 0 && echo {texte}"), "echo f", "a", "Change a.")
+                }
+                _ => plan_de_textes(&format!("Voir {texte}"), "exit 0", "echo f", "a", "Change a."),
+            };
+            let refus = porte(&plan, None).unwrap_err();
+            assert_eq!(refus.code, Code::PublicationRefusee);
+            assert_eq!(refus.preuve, format!("the workstation path {texte} appears in {ou}"));
+            assert!(refus.correction.contains("without --pr"), "{refus}");
+        }
+    }
+    // Le dossier personnel : refusé s'il est connu, permis sinon, et il n'est pas dans le dépôt ni dans le dossier de
+    // Lydite, qui sont plus bas dans la racine du test.
+    let personnel =
+        plan_de_textes("Un essai", &format!("exit 0 && echo {}", ecrit(&lieu.racine)), "echo f", "a", "Change a.");
+    let refus = porte(&personnel, Some(&lieu.racine)).unwrap_err();
+    assert_eq!(refus.preuve, format!("the workstation path {} appears in the proof", ecrit(&lieu.racine)));
+    assert_eq!(porte(&personnel, None), Ok(()));
+    let _ = fs::remove_dir_all(&lieu.racine);
+}
+
+#[test]
+fn une_entree_de_fichiers_sous_github_est_refusee_8005_apres_les_textes_du_plan() {
+    let lieu = lieu("forge-plan-github");
+    let proposition = lieu.proposition();
+    fs::write(lieu.kraken.join("garde"), "secretissime\n").unwrap();
+    let avec = |fichiers: &str| {
+        let f = format!("fichiers : {fichiers}");
+        plan(&["plan 1", "objectif : Un essai", "preuve : exit 0", "tache a", &f, "    Change a."])
+    };
+    for entree in [".github", ".github/workflows/ci.yml", ".GitHub/x.yml", "src/ .github./y"] {
+        let refus = proposition.plan_publiable(&avec(entree), false, Some(&lieu.racine)).unwrap_err();
+        assert_eq!(refus.code, Code::PublicationRefusee, "{entree}");
+        let nom = entree.split(' ').next_back().unwrap();
+        assert_eq!(refus.preuve, format!("the `fichiers` of task a list {nom}, which is under `.github/`"), "{entree}");
+        assert!(refus.correction.starts_with("Nothing has started. Take the path out of the `fichiers` of the task"));
+        assert!(refus.correction.contains("without --pr"), "{refus}");
+    }
+    // Un plan découpé que la personne n'a pas écrit : la correction dit ce qu'elle a donné.
+    let refus = proposition.plan_publiable(&avec(".github/ci.yml"), true, Some(&lieu.racine)).unwrap_err();
+    assert!(refus.correction.contains("with --split the objective, the issue or the proof"), "{refus}");
+    // Ailleurs que sous `.github/` à la racine : rien à redire.
+    for entree in ["src/", "src/.github/ci.yml", ".githubx/ci.yml", "github/ci.yml"] {
+        assert_eq!(proposition.plan_publiable(&avec(entree), false, Some(&lieu.racine)), Ok(()), "{entree}");
+    }
+    // Les textes se jugent avant les `fichiers` : l'id qui porte un mot gardé est refusé par son rang, sans l'id ; et
+    // une entrée qui en porte un ne se cite pas.
+    let mauvais_id = plan(&[
+        "plan 1",
+        "objectif : Un essai",
+        "preuve : exit 0",
+        "tache secretissime",
+        "fichiers : .github/x",
+        "    Change a.",
+    ]);
+    let refus = proposition.plan_publiable(&mauvais_id, false, Some(&lieu.racine)).unwrap_err();
+    assert_eq!(refus.preuve, "line 1 of the garde file appears in the id of task 1");
+    let refus = proposition.plan_publiable(&avec(".github/secretissime.yml"), false, Some(&lieu.racine)).unwrap_err();
+    assert_eq!(
+        refus.preuve,
+        "line 1 of the garde file appears in an entry of the `fichiers` of task a, which is under `.github/`"
+    );
+    assert!(!refus.to_string().contains("secretissime"), "{refus}");
+    let _ = fs::remove_dir_all(&lieu.racine);
 }
 
 #[test]
@@ -1691,6 +1872,54 @@ fn une_relance_non_assemblee_est_8011_sous_la_relance() {
     assert!(dit.starts_with("Make the CI of PR 12 green\n"), "{dit}");
     assert!(dit.contains(&format!("main-{relance}-1 ci : set aside")), "{dit}");
     assert!(dit.ends_with(&format!("\nrefusée (8011) : {}", Code::CiRouge.regle())), "{dit}");
+    let _ = fs::remove_dir_all(&lieu.racine);
+}
+
+/// Une fausse main de relance qui lit sa consigne, écrit `sortie/correction.txt` dans son bac (ce qui rougit
+/// [`PREUVE_BAVARDE`]) et finit sur `PREUVE: vert`.
+fn main_qui_ecrit_la_correction(dir: &Path) -> Vec<String> {
+    if cfg!(windows) {
+        let script = dir.join("correction.bat");
+        let corps = "@echo off\r\nfindstr \"^\" > nul\r\nif not exist sortie mkdir sortie\r\n\
+                     echo corrige> sortie\\correction.txt\r\necho PREUVE: vert\r\n";
+        fs::write(&script, corps).unwrap();
+        vec![script.to_string_lossy().into_owned()]
+    } else {
+        let script = dir.join("correction.sh");
+        let corps = "cat > /dev/null\nmkdir -p sortie\necho corrige > sortie/correction.txt\necho 'PREUVE: vert'\n";
+        fs::write(&script, corps).unwrap();
+        vec!["sh".into(), script.to_string_lossy().into_owned()]
+    }
+}
+
+#[test]
+fn une_relance_qui_rougit_la_preuve_propre_d_une_autre_tache_est_8011_qui_la_nomme() {
+    let lieu = lieu("forge-relance-preuve-propre");
+    let proposition = lieu.proposition();
+    // La preuve propre de b est verte à sa fusion dans la vague ; la relance écrit `sortie/correction.txt`, et elle
+    // rougit à la fusion de la relance, où la tâche ci, qui n'a pas de preuve à elle, la tient de b.
+    let preuve_de_b = format!("preuve : {PREUVE_BAVARDE}");
+    let lignes = ["plan 1", "objectif : Ecrire a et b", "preuve : exit 0", "tache a", "    Ecrire a", "tache b"];
+    let plan = plan(&[&lignes[..], &[preuve_de_b.as_str(), "    Ecrire b"]].concat());
+    let menee = lieu.vague_rouge(&proposition, &plan);
+    let (tete, branche) = (menee.tete.clone().unwrap(), format!("lydite/vague-{}", menee.id));
+    let rougit = lieu.relance(main_qui_ecrit_la_correction(&lieu.racine), 9, Vec::new());
+    assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &rougit, Duration::from_secs(60)), ExitCode::FAILURE);
+    let vagues = lieu.vagues();
+    assert_eq!(vagues.len(), 2, "{vagues:?}");
+    let (relance, notes) = (&vagues[1], lieu.forge_du_fil(&vagues[1]));
+    assert_eq!(mots(&notes), ["refus 8011", "rangement"]);
+    let Evenement::RefusForge { code, preuve, .. } = &notes[0] else { panic!("{notes:?}") };
+    assert_eq!(*code, 8011);
+    // Le refus 8011 nomme la tâche qui porte la preuve, et son texte est entier : la sortie passe 4 000 caractères, et
+    // la couper en ôterait ce début.
+    assert!(preuve.chars().count() > 4000, "{}", preuve.chars().count());
+    let refusee = format!("the retry wave {relance} did not assemble its task ci: refusée (7008)");
+    assert!(preuve.starts_with(&refusee), "{preuve}");
+    assert!(preuve.contains("the proof of task b, replayed after the merge of ci: "), "{preuve}");
+    // Rien ne se pousse : la branche distante est à la tête de la vague, et la CI de la relance n'est pas lue.
+    assert_eq!(lieu.distante(&branche), tete);
+    assert_eq!(lieu.gh.appels().len(), 8, "la CI de la relance n'est pas lue");
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 

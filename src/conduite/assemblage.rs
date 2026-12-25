@@ -141,7 +141,10 @@ const RESTE_DE_LA_PREUVE: &str = "Make the proof leave nothing for git to see, t
                                   it creates, and commit once what it changes in a file that git tracks. Make it \
                                   write elsewhere what changes at every run, and anything it puts in a `.claude/` \
                                   folder, even one that git ignores. If `git status` shows these files as changed in \
-                                  a fresh clone, before any proof, run `git add --renormalize .` and commit. With \
+                                  a fresh clone, before any proof, run `git add --renormalize .` and commit. If \
+                                  git tracks one of these files and, after the proof, `git diff` shows nothing for \
+                                  it, the proof most likely rewrites it with other line endings: set `eol=lf` or \
+                                  `eol=crlf` for it in .gitattributes, as the proof writes it, and commit. With \
                                   `--pr`, push these commits too. What a proof writes in a sandbox would pass for the \
                                   work of its hand, or get its task refused.";
 
@@ -156,14 +159,18 @@ const SOUS_CLAUDE: [&str; 2] = [":(exclude,icase,glob)**/.claude/**", ":(exclude
 
 /// La correction d'une preuve rouge à la fusion (7008) qui est celle de la vague, ou la preuve propre de la tâche qui
 /// entre.
-const PREUVE_ROUGE: &str = "The task is refused without a retry, and the wave branch did not move: read the end of the \
-                            proof's output, then run the task again on the head of the wave.";
+const PREUVE_ROUGE: &str = "The task is refused without a retry, and the wave branch did not move. This proof ran in \
+                            the wave's folder, which does not get the files that git ignores in the hand's sandbox \
+                            (node_modules, .venv), and keeps those of earlier proofs: a proof that needs them must \
+                            install them each time. Read the end of its output, then run the task again on the head \
+                            of the wave.";
 
 /// La correction d'une preuve propre rouge à la fusion (7008), que porte une autre tâche que celle qui entre.
 const PREUVE_PROPRE_ROUGE: &str = "The task is refused without a retry, and the wave branch did not move: its work \
                                    turns red a proof that was green, or that proof does not pass again in the wave's \
                                    folder. If it must undo what that proof checks, remove that proof from the plan, or \
-                                   move it into this task. `lydite rehearse` plays these proofs without any hand.";
+                                   change it so that it stays green with this work. `lydite rehearse` plays these \
+                                   proofs without any hand.";
 
 /// La correction d'un assemblage fermé (7010).
 const FERME: &str = "Nothing more is merged in this wave, and its branch stays at its last head: look at the wave's \
@@ -644,7 +651,7 @@ impl Assemblage<'_> {
     }
 
     /// Ramène le worktree de la vague à la tête de la branche, `pourquoi` disant à quel moment : `reset --hard`, puis
-    /// `clean -fd`. S'il ne le peut, l'assemblage se ferme, et c'est le refus 7010.
+    /// `clean -ffd`. S'il ne le peut, l'assemblage se ferme, et c'est le refus 7010.
     fn revenir(&mut self, pourquoi: &str) -> Result<(), Refus> {
         let Err(vu) = remettre(&self.worktree, &self.tete) else {
             return Ok(());
@@ -674,10 +681,11 @@ impl Assemblage<'_> {
 }
 
 /// Ramène `worktree` au commit `tete`, par les deux gestes de [`Assemblage::revenir`] : `reset --hard`, puis `clean
-/// -fd`, qui laisse ce que git ignore. Rend ce que git a refusé.
+/// -ffd`, qui retire aussi un dépôt git imbriqué (un dossier non suivi avec son `.git`) et laisse ce que git ignore.
+/// Rend ce que git a refusé.
 fn remettre(worktree: &Path, tete: &str) -> Result<(), String> {
     faire(geste(worktree, &["reset", "-q", "--hard", tete]))?;
-    faire(geste(worktree, &["clean", "-q", "-fd"])).map(drop)
+    faire(geste(worktree, &["clean", "-q", "-ffd"])).map(drop)
 }
 
 /// Le gel d'un bac : tout son travail, hors de l'état de Claude Code, dans un commit à Kraken s'il y en a ; sans ces

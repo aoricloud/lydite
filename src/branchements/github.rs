@@ -20,6 +20,8 @@ use crate::coeur::cles::forme_de_cle;
 use crate::coeur::erreur::{Code, Refus, nommee, queue};
 use crate::coeur::fil::{Couleur, lot};
 use crate::coeur::json::{self, Json};
+use crate::coeur::plan::{Tache, sous_github};
+use crate::coeur::texte::en_ligne;
 
 /// La lecture de la CI : un tour tout de suite, puis toutes les 15 s, 30 min au plus.
 pub(crate) const ATTENTE_DE_LA_CI: (Duration, Duration) = (Duration::from_secs(15), Duration::from_secs(30 * 60));
@@ -678,7 +680,6 @@ impl Forge<'_> {
             let preuve = format!("commit {sha} is not Lydite's{qui}, between the base {base} and the head {tete}");
             return Err(refus(preuve));
         }
-        let casse = |texte: &str| if cfg!(windows) { texte.to_lowercase() } else { texte.to_string() };
         let mut lieux = ajoutees(&diff);
         lieux.extend(
             ajoutees(&historique).into_iter().map(|(lieu, texte)| (format!("{lieu} in the pushed history"), texte)),
@@ -687,22 +688,8 @@ impl Forge<'_> {
         lieux.push(("the title".into(), titre.into()));
         lieux.push(("the body".into(), corps.into()));
         lieux.push(("the name of the branch".into(), branche.into()));
-        let formes: Vec<Texte> = lieux.iter().map(|(_, texte)| Texte::new(texte)).collect();
-        for ligne in &garde.lignes {
-            if let Some(i) = formes.iter().position(|forme| ligne.dans(forme)) {
-                let (numero, lieu) = (ligne.numero, &lieux[i].0);
-                return Err(refus(format!("line {numero} of the garde file appears in {lieu}")));
-            }
-        }
-        let lieux: Vec<(String, String)> = lieux.into_iter().map(|(lieu, texte)| (lieu, casse(&texte))).collect();
-        for chemin in chemins.iter().filter(|chemin| chemin.file_name().is_some()) {
-            let ecrit = chemin.to_string_lossy();
-            for forme in [ecrit.replace('\\', "/"), ecrit.replace('/', "\\")] {
-                let cherche = casse(&forme);
-                if let Some((lieu, _)) = lieux.iter().find(|(_, texte)| texte.contains(&cherche)) {
-                    return Err(refus(format!("the workstation path {forme} appears in {lieu}")));
-                }
-            }
+        if let Some(preuve) = garde.dans_les_lieux(&lieux, chemins) {
+            return Err(refus(preuve));
         }
         for (texte, dans) in [(diff.as_str(), ""), (historique.as_str(), " in the pushed history")] {
             if let Some((nom, numero, forme)) = premiere_cle_ajoutee(texte) {
@@ -710,6 +697,58 @@ impl Forge<'_> {
                 let preuve = format!("{nom}, line {numero}{dans}: an added line has the shape of a key ({forme})");
                 return Err(Refus::new(Code::PublicationRefusee, preuve, CLE));
             }
+        }
+        Ok(())
+    }
+
+    /// Ce que la PR reprendrait du plan ne revient pas à l'humain (8005), jugé avant tout bac : d'abord les `lieux`
+    /// (chacun son nom et son texte : l'objectif, la preuve, la mise en forme, l'id et la première ligne de l'objectif
+    /// d'une tâche, que `publication::textes_du_plan` dit) par la lecture même de [`Forge::publiable`] : une ligne
+    /// de la garde, puis un des `chemins` du poste. Puis les `fichiers` des `taches` : une entrée sous `.github/`
+    /// (`sous_github`, en toute casse) est refusée, la tâche nommée par son id, que les `lieux` ont déjà jugé :
+    /// l'entrée se cite sauf si une ligne de la garde y paraît, que le refus dit alors sans la citer. Les lieux se
+    /// jugent donc avant les `fichiers`, et un refus de lieu nomme sa tâche par son rang, jamais par son id.
+    /// `decoupe` : le plan est celui d'un découpeur, que la personne n'a pas écrit, et la correction dit ce qu'elle a
+    /// donné (`--split`). Rien n'est lancé, ni poussé : la correction le dit, et que sans `--pr` le plan peut partir.
+    pub(crate) fn plan_publiable(
+        &self,
+        lieux: &[(String, String)],
+        taches: &[Tache],
+        chemins: &[&Path],
+        decoupe: bool,
+    ) -> Result<(), Refus> {
+        let garde = lire_la_garde(self.dossier)?;
+        let donne = "what you gave (with --split the objective, the issue or the proof)";
+        let (texte, github) = if decoupe {
+            let texte = format!(
+                "Change {donne} so that the plan quotes no path of the workstation and no word of the garde file"
+            );
+            (texte, format!("Change {donne} so that the splitter keeps clear of `.github/`"))
+        } else {
+            let texte = "Change that text of the plan so that it quotes no path of the workstation and no word of \
+                         the garde file";
+            (texte.to_string(), "Take the path out of the `fichiers` of the task".to_string())
+        };
+        let fin = "or run it without --pr: the PR would publish it, and without --pr it can go.";
+        if let Some(preuve) = garde.dans_les_lieux(lieux, chemins) {
+            let correction = format!("Nothing has started. {texte}, {fin}");
+            return Err(Refus::new(Code::PublicationRefusee, preuve, correction));
+        }
+        for tache in taches {
+            let id = &tache.id;
+            let Some(entree) = tache.fichiers.iter().flatten().find(|entree| sous_github(entree)) else { continue };
+            let preuve = match garde.trouve(&Texte::new(entree)) {
+                Some(numero) => {
+                    let ou = format!("an entry of the `fichiers` of task {id}, which is under `.github/`");
+                    format!("line {numero} of the garde file appears in {ou}")
+                }
+                None => {
+                    let nom = en_ligne(entree);
+                    format!("the `fichiers` of task {id} list {}, which is under `.github/`", nom_a_ecrire(&nom))
+                }
+            };
+            let correction = format!("Nothing has started. {github}, {fin} Lydite publishes nothing under `.github/`.");
+            return Err(Refus::new(Code::PublicationRefusee, preuve, correction));
         }
         Ok(())
     }
@@ -794,7 +833,8 @@ impl Forge<'_> {
     /// n'est à relancer) ; sinon les runs d'Actions de `tete` (`gh run list --commit`) et les statuts de son commit
     /// (`gh api repos/<p>/<d>/commits/<tete>/status`) se classent ensemble ([`classer`]), sans jamais de vert quand
     /// l'une des deux listes a [`COUPEE`] éléments ou plus. Un run se désigne par son workflow et son événement : le
-    /// rouge d'un `push` ne se cache pas sous le vert d'un `pull_request`. Un vert dont la liste ne porte aucun run
+    /// rouge d'un `push` ne se cache pas sous le vert d'un `pull_request`, hors un run annulé que suit un autre du même
+    /// workflow ([`derniers`]). Un vert dont la liste ne porte aucun run
     /// d'Actions, ou que des runs sautés, ne se croit qu'au second tour de suite : au premier, `lire_ci` attend le
     /// suivant, et si le délai passe, le refus 8008 le dit, puis donne les contrôles vus ; un tour en attente entre les
     /// deux remet le compte à zéro, et un dépôt dont la CI n'est faite que de statuts attend donc un intervalle de
@@ -819,7 +859,8 @@ impl Forge<'_> {
                 Tour::SansRun(ci) => {
                     sans_run = true;
                     format!(
-                        "a green with no Actions run is believed only when the next read says it again: {}",
+                        "a green with no Actions run, or only skipped ones, is believed only when the next read says \
+                         it again: {}",
                         ci.texte
                     )
                 }
@@ -885,9 +926,9 @@ impl Forge<'_> {
         // application, qu'un jeton à grain fin ne lit pas ; monter vers `gh api …/commits/<sha>/check-runs` quand une
         // PR en attend un
         // raccourci : un `workflow_dispatch` lancé à la main compte comme un autre run ; un run annulé que suit un
-        // autre s'ôte quelle que soit la main qui l'annule ; un vert sans run se croit au second tour, et un premier
-        // run plus lent à paraître que cet intervalle ne se voit pas ; monter vers les check runs de l'api quand l'un
-        // des trois se montre faux
+        // autre s'ôte quelle que soit la main qui l'annule ; un vert qui porte un run se croit tout de suite, même si
+        // un autre workflow n'a pas encore paru ; monter vers les check runs de l'api quand l'un des trois se montre
+        // faux
         let limite = COUPEE.to_string();
         let runs = self.gh(&["run", "list", "--commit", tete, "--limit", &limite, "--json", CHAMPS_DES_RUNS]);
         let (_, chemin) = self.distant.depot.split_once('/').unwrap_or_default();
@@ -1011,12 +1052,12 @@ fn lire_pr(json: &str, tete: &str) -> Result<PrOuverte, String> {
 
 /// Classe les checks, runs de `gh run list` et statuts de l'api, chacun par lui-même : un statut porte `state`, un run
 /// `status` et `conclusion`, que `gh` écrit en minuscules et que Kraken lit en majuscules. Un workflow relancé laisse
-/// dans la liste le run d'avant : de deux checks de même désignation, seul le plus récent compte ([`derniers`]). Un
-/// check est en cours (un run pas `COMPLETED`, un statut `PENDING` ou `EXPECTED`), en échec (son issue dans
-/// [`ECHECS`]), réussi (`SUCCESS`), ou rien de cela (`NEUTRAL`, `SKIPPED`, `STALE`, une issue inconnue). La CI est
-/// rouge si un check a échoué, une fois plus aucun en cours ; verte si aucun n'est en cours ni en échec et qu'au moins
-/// un a réussi ; sans verdict sinon, ce que reste une PR sans check. Rend aussi une ligne par check, `<nom> : <issue>`,
-/// où le nom d'un run est suivi de son événement quand `gh` le donne : `<nom> (<événement>) : <issue>`.
+/// dans la liste le run d'avant : de deux checks de même désignation, un seul compte, d'ordinaire le plus récent
+/// ([`derniers`]). Un check est en cours (un run pas `COMPLETED`, un statut `PENDING` ou `EXPECTED`), en échec (son
+/// issue dans [`ECHECS`]), réussi (`SUCCESS`), ou rien de cela (`NEUTRAL`, `SKIPPED`, `STALE`, une issue inconnue). La
+/// CI est rouge si un check a échoué, une fois plus aucun en cours ; verte si aucun n'est en cours ni en échec et qu'au
+/// moins un a réussi ; sans verdict sinon, ce que reste une PR sans check. Rend aussi une ligne par check, `<nom> :
+/// <issue>`, où le nom d'un run est suivi de son événement quand `gh` le donne : `<nom> (<événement>) : <issue>`.
 fn classer(checks: &[Json]) -> (Option<Couleur>, String) {
     let (mut en_cours, mut en_echec, mut reussi) = (false, false, false);
     let mut lignes = Vec::new();
@@ -1260,6 +1301,33 @@ impl Garde {
     /// Le numéro de la première ligne de la garde que `texte` porte.
     fn trouve(&self, texte: &Texte) -> Option<usize> {
         self.lignes.iter().find(|ligne| ligne.dans(texte)).map(|ligne| ligne.numero)
+    }
+
+    /// La preuve du refus 8005 que `lieux` (chacun son nom et son texte) méritent, ou `None` : d'abord une ligne de la
+    /// garde qui paraît dans l'un d'eux, puis un des `chemins` du poste, écrit avec `\` et avec `/`, sans casse sous
+    /// Windows. La preuve dit la ligne de la garde et le lieu, jamais le mot gardé ; pour un chemin, celui qu'elle a
+    /// trouvé, tel que le texte le porte. Un chemin sans nom, une racine, ne compte pas : il paraîtrait partout. La
+    /// lecture de `publiable` sur ce qu'il publie, et celle de `plan_publiable` sur ce que la PR reprendrait du plan :
+    /// une seule, pour qu'elles ne divergent pas.
+    fn dans_les_lieux(&self, lieux: &[(String, String)], chemins: &[&Path]) -> Option<String> {
+        let formes: Vec<Texte> = lieux.iter().map(|(_, texte)| Texte::new(texte)).collect();
+        for ligne in &self.lignes {
+            if let Some(i) = formes.iter().position(|forme| ligne.dans(forme)) {
+                return Some(format!("line {} of the garde file appears in {}", ligne.numero, lieux[i].0));
+            }
+        }
+        let casse = |texte: &str| if cfg!(windows) { texte.to_lowercase() } else { texte.to_string() };
+        let lieux: Vec<(&str, String)> = lieux.iter().map(|(lieu, texte)| (lieu.as_str(), casse(texte))).collect();
+        for chemin in chemins.iter().filter(|chemin| chemin.file_name().is_some()) {
+            let ecrit = chemin.to_string_lossy();
+            for forme in [ecrit.replace('\\', "/"), ecrit.replace('/', "\\")] {
+                let cherche = casse(&forme);
+                if let Some((lieu, _)) = lieux.iter().find(|(_, texte)| texte.contains(&cherche)) {
+                    return Some(format!("the workstation path {forme} appears in {lieu}"));
+                }
+            }
+        }
+        None
     }
 }
 
