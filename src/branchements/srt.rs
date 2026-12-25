@@ -99,6 +99,12 @@ pub(crate) enum FinDuRejeu {
     /// La commande a fini d'elle-même, d'un statut non nul qui n'est pas une mise à mort ([`est_tuee`]), et, sous le
     /// mur natif, son filtre réseau s'est arrêté sans erreur.
     Rouge,
+    /// La commande a fini d'elle-même par le code 126 ou 127 (son code), que rend une coquille quand elle ne peut pas
+    /// lancer un programme : il manque, ou il n'est pas exécutable. Un rouge ordinaire, sauf pour le rouge d'abord,
+    /// où ce n'est pas le rouge d'un test. Mêmes conditions que `Rouge`.
+    // raccourci : sous Windows, `cmd /C` rend 1 pour un programme absent : il y reste un rouge ordinaire ; monter vers
+    // le texte « n'est pas reconnu » de cmd si un vert faux s'en montre
+    Introuvable(i32),
     /// La commande a fini tuée ([`est_tuee`]) : son statut. Prime sur un filtre réseau qui ne s'arrête pas.
     Tuee(ExitStatus),
     /// Le délai est passé. Prime sur un filtre réseau qui ne s'arrête pas.
@@ -118,7 +124,10 @@ impl FinDuRejeu {
             Some(statut) if est_tuee(&statut) => FinDuRejeu::Tuee(statut),
             Some(_) if !mur_sans_defaut => FinDuRejeu::Autre,
             Some(statut) if statut.success() => FinDuRejeu::Verte,
-            Some(_) => FinDuRejeu::Rouge,
+            Some(statut) => match statut.code() {
+                Some(code @ (126 | 127)) => FinDuRejeu::Introuvable(code),
+                _ => FinDuRejeu::Rouge,
+            },
         }
     }
 }

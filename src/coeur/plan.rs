@@ -17,7 +17,7 @@
 //! fichiers : <chemin> <dossier>/
 //! critique : oui
 //! sha256 : <fichier> : <empreinte>
-//! red : <fichier>
+//! red : <fichier> <fichier lu par le test>
 //! place : <fichier> : <empreinte>
 //!     <objectif de la tâche, en lignes indentées>
 //! ```
@@ -63,15 +63,18 @@
 //!   qui n'est pas de 64 hexadécimaux minuscules, un fichier épinglé deux fois dans la tâche, et un fichier épinglé
 //!   sous deux empreintes par deux tâches (refus à la fin de la lecture, sur la seconde ligne) ; en 6021, une valeur
 //!   blanche ;
-//! - `red : <fichier>` nomme le fichier du test que Lydite rejouera seul sur la base ; `red : declared` dit que le plan
-//!   ne le connaît pas, et que la main le nommera elle-même à la fin de sa réponse (une tâche suivante le vérifie). La
-//!   lecture ne calcule rien et n'ouvre aucun fichier. `red : <fichier>` se répète, une ligne par fichier : le fichier
-//!   est un chemin de fichier comme dans `fichiers` (sans blanc, sans virgule, sans caractère de contrôle, sans `/`
-//!   final : un dossier ne se nomme pas), que les `fichiers` de la tâche couvrent quand elle en a. `red : declared` est
-//!   seule dans sa tâche. Refusés : en 6024, un chemin hors de la forme, avec un blanc, une virgule ou un caractère de
-//!   contrôle, ou fini par `/`, et un fichier que les `fichiers` ne couvrent pas (refus à la fin de la lecture, sur la
-//!   ligne du fichier) ; en 6018, un fichier nommé deux fois dans la tâche, et `declared` avec une autre ligne `red`
-//!   (sur la seconde ligne) ; en 6021, une valeur blanche. Un fichier nommé `declared` ne se nomme donc pas ;
+//! - `red : <fichier> [<fichier>…]` est un essai : le fichier du test que Lydite rejouera seul sur la base, puis,
+//!   séparés par des blancs, les fichiers qu'il lit et que la tâche change (sa donnée, par exemple) ; `red : declared`
+//!   dit que le plan ne le connaît pas, et que la main le nommera elle-même à la fin de sa réponse (une tâche suivante
+//!   le vérifie). La lecture ne calcule rien et n'ouvre aucun fichier. `red` se répète, une ligne par essai : chaque
+//!   fichier est un chemin de fichier comme dans `fichiers` (sans virgule, sans caractère de contrôle, sans `/`
+//!   final : un dossier ne se nomme pas), que les `fichiers` de la tâche couvrent quand elle en a, et un fichier ne
+//!   paraît qu'une fois dans les lignes d'une tâche. `red : declared` est seule dans sa tâche, et seule sur sa
+//!   ligne. Refusés : en 6024, un chemin hors de la forme, avec une virgule ou un caractère de contrôle, ou fini par
+//!   `/`, et un fichier que les `fichiers` ne couvrent pas (refus à la fin de la lecture, sur la ligne du fichier) ;
+//!   en 6018, un fichier nommé deux fois dans la tâche, `declared` avec une autre ligne `red` (sur la seconde
+//!   ligne) ou avec un fichier sur sa ligne ; en 6021, une valeur blanche. Un fichier nommé `declared` ne se nomme
+//!   donc pas ;
 //! - `place : <fichier> : <empreinte>` dit un fichier que Lydite pose lui-même, sans main, dans le bac de la
 //!   tâche, avant chaque tentative et avant le bail (`Vague::poser_les_fichiers`, src/conduite/lancer.rs) : le plan le
 //!   fournit à l'octet, et la clé en garde l'empreinte. Le fichier est un chemin de fichier
@@ -225,8 +228,9 @@ const SHA256: &str = concat!(
 
 /// La correction d'une ligne `red` hors de sa forme.
 const ROUGE: &str = concat!(
-    "Write `red : <file>` for each test file Lydite replays alone on the base (a file as in `fichiers`, covered by ",
-    "them, not a folder), or one line `red : declared` if the hand names its test."
+    "Write one `red : <file>` line for each test that Lydite replays alone on the base, with what this test reads on ",
+    "the same line, separated by blanks (files as in `fichiers`, covered by them, not folders), or one line ",
+    "`red : declared` if the hand names its test."
 );
 
 /// La correction d'une ligne `place` refusée.
@@ -343,7 +347,8 @@ pub(crate) struct Tache {
 /// Ce que les lignes `red` d'une tâche disent du test qui rougit sur la base.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Rouge {
-    /// Les fichiers de test que Lydite rejouera seuls sur la base, dans l'ordre du plan.
+    /// Les essais que Lydite rejouera sur la base, dans l'ordre du plan : une chaîne par ligne `red`, ses fichiers
+    /// (le test, puis ce qu'il lit) séparés par une espace.
     Nommes(Vec<String>),
     /// Le plan ne connaît pas le fichier : la main le nommera elle-même à la fin de sa réponse.
     Declare,
@@ -896,26 +901,48 @@ impl<'a, 'd> Lecteur<'a, 'd> {
                 tache.rouges.push((ligne, valeur));
             }
             "red" => {
-                let (blanc, dossier) =
-                    (valeur.chars().any(|c| c.is_whitespace() || c.is_control()), valeur.ends_with('/'));
-                if blanc || dossier || valeur.contains(',') || hors_forme(valeur).is_some() {
-                    let quoi = format!(
-                        "the file {} is not a file path as `fichiers` writes it, or has a blank, a comma or a \
-                         control character, or is a folder",
-                        cite(valeur)
-                    );
-                    return Err(refus(Code::PlanChemin, ligne, quoi, ROUGE));
-                }
-                // Soit `declared` est déjà là (seule dans sa tâche), soit ce fichier l'est.
-                let vue = tache.rouges.iter().find(|&&(_, vu)| vu == DECLARE || vu == valeur);
-                if let Some(&(avant, vu)) = vue {
-                    let quoi = if vu == DECLARE {
-                        format!("the task already says `red : declared` on line {}, which stands alone", avant.numero)
-                    } else {
-                        let nom = cite(valeur);
-                        format!("the file {nom} is already named by the `red` line {} of this task", avant.numero)
-                    };
+                // Une ligne est un essai : son fichier, puis ceux qu'il lit, séparés par des blancs.
+                let fichiers: Vec<&str> = valeur.split_whitespace().collect();
+                // `declared` ne se dit qu'à lui seul : avec un fichier sur sa ligne, il est refusé.
+                if fichiers.contains(&DECLARE) {
+                    let quoi =
+                        format!("`declared` stands alone on its `red` line, and this one names {}", cite(valeur));
                     return Err(refus(Code::PlanLigne, ligne, quoi, ROUGE));
+                }
+                for fichier in &fichiers {
+                    let (controle, dossier) = (fichier.chars().any(char::is_control), fichier.ends_with('/'));
+                    if controle || dossier || fichier.contains(',') || hors_forme(fichier).is_some() {
+                        let quoi = format!(
+                            "the file {} is not a file path as `fichiers` writes it, or has a comma or a control \
+                             character, or is a folder",
+                            cite(fichier)
+                        );
+                        return Err(refus(Code::PlanChemin, ligne, quoi, ROUGE));
+                    }
+                }
+                for (rang, fichier) in fichiers.iter().enumerate() {
+                    // Soit `declared` est déjà là (seule dans sa tâche), soit ce fichier l'est, sur une ligne d'avant.
+                    let vue = tache
+                        .rouges
+                        .iter()
+                        .find(|&&(_, vu)| vu == DECLARE || vu.split_whitespace().any(|autre| autre == *fichier));
+                    if let Some(&(avant, vu)) = vue {
+                        let quoi = if vu == DECLARE {
+                            format!(
+                                "the task already says `red : declared` on line {}, which stands alone",
+                                avant.numero
+                            )
+                        } else {
+                            let nom = cite(fichier);
+                            format!("the file {nom} is already named by the `red` line {} of this task", avant.numero)
+                        };
+                        return Err(refus(Code::PlanLigne, ligne, quoi, ROUGE));
+                    }
+                    // Ou plus haut sur cette ligne même.
+                    if fichiers[..rang].contains(fichier) {
+                        let quoi = format!("the file {} is named twice on this `red` line", cite(fichier));
+                        return Err(refus(Code::PlanLigne, ligne, quoi, ROUGE));
+                    }
                 }
                 tache.rouges.push((ligne, valeur));
             }
@@ -1003,11 +1030,15 @@ impl<'a, 'd> Lecteur<'a, 'd> {
                         return Err(refus(Code::PlanChemin, ligne, quoi, brouillon.correction_de(ligne)));
                     }
                 }
-                for &(ligne, fichier) in &brouillon.rouges {
-                    if fichier != DECLARE && !fichiers.iter().any(|entree| couvre(entree, fichier)) {
-                        let quoi =
-                            format!("the file {} is not covered by any path of the task's `fichiers`", cite(fichier));
-                        return Err(refus(Code::PlanChemin, ligne, quoi, ROUGE));
+                for &(ligne, valeur) in &brouillon.rouges {
+                    for fichier in valeur.split_whitespace().filter(|&fichier| fichier != DECLARE) {
+                        if !fichiers.iter().any(|entree| couvre(entree, fichier)) {
+                            let quoi = format!(
+                                "the file {} is not covered by any path of the task's `fichiers`",
+                                cite(fichier)
+                            );
+                            return Err(refus(Code::PlanChemin, ligne, quoi, ROUGE));
+                        }
                     }
                 }
             }
@@ -1076,7 +1107,13 @@ impl<'a, 'd> Lecteur<'a, 'd> {
                 rouge: match brouillon.rouges.first() {
                     None => None,
                     Some(&(_, DECLARE)) => Some(Rouge::Declare),
-                    Some(_) => Some(Rouge::Nommes(brouillon.rouges.iter().map(|&(_, f)| f.to_string()).collect())),
+                    Some(_) => Some(Rouge::Nommes(
+                        brouillon
+                            .rouges
+                            .iter()
+                            .map(|&(_, essai)| essai.split_whitespace().collect::<Vec<_>>().join(" "))
+                            .collect(),
+                    )),
                 },
                 critique: brouillon.critique,
             });

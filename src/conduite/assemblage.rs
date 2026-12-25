@@ -55,7 +55,9 @@ use std::path::{Path, PathBuf};
 use crate::branchements::bac::{
     CLAUDE, butees_du_bac, chemins_sous_claude, exclusions_de_l_etat, poser, sans_claude, temporaire_de,
 };
-use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, decrire, empreinte_gardee, faire, geste};
+use crate::branchements::git::{
+    Arbre, BORNE_EMPREINTE, Gardee, decrire, empreinte_gardee, entree_de_l_index, faire, geste,
+};
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{Heures, lot};
 use crate::coeur::natif::TOUJOURS_REFUSES;
@@ -947,6 +949,22 @@ fn epingles_a_juger<'a>(epingles: &[Epingle<'a>], id: &str, changes: &[String]) 
     jugees
 }
 
+/// Ajoute le `fichier` du bac à son index, comme le gel le ferait : `git add` du chemin à la lettre, sous les
+/// exclusions de l'état ([`exclusions_de_l_etat`]). Un fichier que l'index a déjà (`entree_de_l_index`) s'ajoute avec
+/// `--force` : git met bien à l'index un fichier suivi d'un dossier ignoré, mais sort alors en échec. Un fichier
+/// ignoré que git ne suit pas reste une erreur. Seule fonction qui ajoute un fichier d'épingle ou d'essai à l'index,
+/// que `epingles_tenues` et le constat du rouge appellent.
+// raccourci : pas de repli par `git add -u` : il sort en 0 sans rien ajouter d'un fichier `skip-worktree`, et le
+// fichier serait pris pour ajouté ; monter si un fichier suivi échappe à `--force`
+pub(crate) fn ajouter_a_l_index(bac: &Path, fichier: &str) -> Result<(), String> {
+    let suivi = entree_de_l_index(bac, fichier)?.is_some();
+    let pose = format!(":(literal){fichier}");
+    let mut ajout =
+        if suivi { geste(bac, &["add", "--force", "--", &pose]) } else { geste(bac, &["add", "--", &pose]) };
+    ajout.args(exclusions_de_l_etat());
+    faire(ajout).map(|_| ())
+}
+
 /// À la fin d'une tentative de la tâche `id`, les épingles `sha256` du plan tiennent dans l'index du bac : chaque
 /// épingle de la tâche, puis chaque épingle d'une autre tâche dont la main a changé le fichier ([`chemins_changes`]).
 /// Le fichier s'ajoute d'abord à l'index (`git add`, comme le gel le ferait), puis git dit ce qu'il en garde
@@ -969,9 +987,7 @@ pub(crate) fn epingles_tenues(
     for epingle in epingles_a_juger(epingles, id, &changes) {
         let fichier = en_ligne(epingle.fichier);
         let qui = if epingle.tache == id { String::new() } else { format!(" (task {})", epingle.tache) };
-        let mut ajout = geste(bac, &["add", "--", &format!(":(literal){}", epingle.fichier)]);
-        ajout.args(exclusions_de_l_etat());
-        faire(ajout).map_err(|vu| {
+        ajouter_a_l_index(bac, epingle.fichier).map_err(|vu| {
             format!("the file {fichier} that the plan pins by sha256{qui} is not added by git: {}", en_ligne(&vu))
         })?;
         let ecart = ecart_d_epingle(bac, Arbre::Index, &epingle)

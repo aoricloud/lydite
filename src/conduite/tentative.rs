@@ -18,7 +18,7 @@ de ta réponse est exactement PREUVE: vert si le test passe, sinon PREUVE: rouge
 /// chaque variante de la preuve et du rouge d'abord (sans `red`, fichiers nommés, `declared`) : la plus grande,
 /// arrondie au 500 supérieur.
 #[cfg(test)]
-pub(crate) const PLAFOND: usize = 1500;
+pub(crate) const PLAFOND: usize = 2000;
 
 /// Les lignes fixes que la consigne d'une main de tâche porte après l'objectif : la sortie honnête, quand aucun code
 /// honnête ne passe le test, et le périmètre des fichiers.
@@ -62,10 +62,11 @@ fn declare_impossible(texte: &str) -> Option<&str> {
     Some(reste.trim_start().strip_prefix(':')?.trim())
 }
 
-/// Les fichiers de test que la main nomme dans sa réponse, dans l'ordre, chacun une fois : une ligne par fichier,
-/// dont le début, blancs ôtés, est `RED:` ; le chemin est le reste de la ligne, blancs ôtés. Une ligne `RED:` sans
-/// chemin nomme le chemin vide, que l'appelant refuse comme tout chemin hors de la forme de `fichiers`. Une ligne
-/// qui n'est pas ainsi, ou qui a `RED:` ailleurs que dans son début, ne compte pas.
+/// Les essais que la main nomme dans sa réponse, dans l'ordre, chacun une fois : une ligne par essai, dont le début,
+/// blancs ôtés, est `RED:` ; le reste de la ligne, blancs ôtés, est le fichier du test et ceux qu'il lit, que
+/// l'appelant coupe aux blancs (`fichiers_du_test`). Une ligne `RED:` sans rien nomme le texte vide, que l'appelant
+/// refuse comme tout chemin hors de la forme de `fichiers`. Une ligne qui n'est pas ainsi, ou qui a `RED:` ailleurs
+/// que dans son début, ne compte pas.
 pub(crate) fn declare_rouge(texte: &str) -> Vec<&str> {
     let mut fichiers: Vec<&str> = Vec::new();
     for fichier in texte.lines().filter_map(|ligne| ligne.trim().strip_prefix("RED:")).map(str::trim) {
@@ -81,16 +82,21 @@ pub(crate) fn declare_rouge(texte: &str) -> Vec<&str> {
 fn lignes_du_rouge(rouge: &Rouge) -> Vec<String> {
     let ou_ecrire = "Write the test in its own file, apart from the fix, in a file that the base already compiles or \
                      collects (in Rust: a module that the base declares, or a file under `tests/`): a test in the \
-                     file of the fix, or in a file that the base does not run, cannot fail on the base.";
+                     file of the fix, or in a file that the base does not run, cannot fail on the base. Make the test \
+                     itself fail: a proof that ends there with code 126 or 127, a program that is missing, does not \
+                     count.";
     let mut lignes = Vec::new();
     match rouge {
-        Rouge::Nommes(fichiers) => {
+        Rouge::Nommes(essais) => {
             lignes.push(
                 "Red first: Lydite replays the proof on the base plus only these files, and it must fail there; \
                  then it must pass with your whole change:"
                     .to_string(),
             );
-            lignes.extend(fichiers.iter().cloned());
+            lignes.extend(essais.iter().cloned());
+            if essais.len() > 1 {
+                lignes.push("It must also fail there with the files of each of these lines alone.".to_string());
+            }
         }
         Rouge::Declare => {
             lignes.push(
@@ -98,7 +104,12 @@ fn lignes_du_rouge(rouge: &Rouge) -> Vec<String> {
                  fail there; then it must pass with your whole change."
                     .to_string(),
             );
-            lignes.push("Name each test file at the end of your answer, one line `RED: <file>` each.".to_string());
+            lignes.push(
+                "Name each test file at the end of your answer, one line `RED: <file>` each, with the changed files \
+                 that it reads on the same line, separated by blanks: the proof must fail there with each line \
+                 alone. Ten lines at most."
+                    .to_string(),
+            );
         }
     }
     lignes.push(ou_ecrire.to_string());
