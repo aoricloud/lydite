@@ -922,7 +922,8 @@ fn une_relecture_sans_bloquante_laisse_la_forge_pousser_la_tete_de_la_vague() {
          - Proof settings changed: none\n\n\
          Ecrire deux fichiers\n\nProof: exit 0 → green\n\na: Ecrire le fichier critique\nb: Ecrire \
          l'autre fichier\n\nReview: 1 remark, 0 blocking.\nReviewed and replayed on commit {t}.\n\
-         Not replayed (from the review):\n- `Le réseau n'est pas joué.`\n- `Windows n'est pas joué.`\n"
+         Not replayed (from the review):\n- `Le réseau n'est pas joué.`\n- `Windows n'est pas joué.`\n\n\
+         Review scope: the changes in the files of 1 of 2 merged tasks.\n"
     );
     assert_eq!(essai.corps(), attendu);
     // Le relecteur a reçu sa consigne : l'objectif, la tâche critique seule avec ses fichiers, la preuve prêtée.
@@ -1130,7 +1131,8 @@ fn des_remarques_bloquantes_valent_une_correction_poussee_de_t2() {
     let corps = essai.corps();
     let ligne = format!(
         "Review: 2 remarks, 1 blocking, corrected. Second review: 0 remarks, 0 blocking.\nReviewed and replayed on \
-         commit {t2}.\nNot replayed (from the review):\n- `Rien.`\n"
+         commit {t2}.\nNot replayed (from the review):\n- `Rien.`\n\n\
+         Review scope: the changes in the files of 1 of 2 merged tasks.\n"
     );
     assert!(corps.ends_with(&format!("\n\n{ligne}")), "{corps}");
     let messages = git(&essai.depot, &["log", "--format=%B", &format!("{base}..{t2}")]);
@@ -1404,7 +1406,8 @@ fn un_second_relecteur_classe_laisse_pousser_t2_sans_seconde_relecture() {
     let corps = essai.corps();
     let ligne = format!(
         "Review: 2 remarks, 1 blocking, corrected.\nReviewed on commit {t}, corrected in {t2} without a \
-         second review, and replayed on commit {t2}.\nNot replayed (from the review):\n- `Le réseau n'est pas joué.`\n"
+         second review, and replayed on commit {t2}.\nNot replayed (from the review):\n\
+         - `Le réseau n'est pas joué.`\n\nReview scope: the changes in the files of 1 of 2 merged tasks.\n"
     );
     assert!(corps.ends_with(&format!("\n\n{ligne}")), "{corps}");
     let _ = fs::remove_dir_all(&essai.racine);
