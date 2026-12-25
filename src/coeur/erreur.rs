@@ -171,8 +171,9 @@ codes! {
         "A plan has an objective, a proof and at least one task; each task has an objective, and a written \
          `report`, `preuve`, `modele`, `relance` or `critique` is not blank (only `depend` may be).";
     BaseRouge = 6022, "lancer.base_rouge",
-        "The wave's proof passes on the base before any hand, so that a green assembly is owed only to the \
-         tasks, and leaves there no change that git sees, nor any in a `.claude/` folder.";
+        "With a plan, written or split, the wave's proof passes on the base before any hand, so that a green \
+         assembly is owed only to the tasks, and, except for the correction of a review or the retry of a red CI, \
+         leaves there no change that git sees, nor any in a `.claude/` folder.";
     DossierCheminRefuse = 6023, "lancer.dossier_chemin_refuse",
         "A path that Lydite writes into a permission rule, its folder or a Claude connection folder, is \
          absolute and is written as is: on Windows it starts with a drive letter, and its names carry no \

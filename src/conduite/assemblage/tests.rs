@@ -227,7 +227,7 @@ fn une_preuve_rouge_ne_fait_pas_avancer_la_branche() {
     assert_eq!(refus.code, Code::PreuveRouge);
     assert!(refus.preuve.starts_with("the wave's proof, replayed after the merge of r: "), "{refus}");
     assert_eq!(verif.as_deref().map(str::trim), Some("rouge vue"), "le verif de la preuve rouge");
-    assert!(!refus.correction.trim().is_empty());
+    assert_eq!(refus.correction, CORRECTION_DE_LA_PREUVE_ROUGE);
     assert_eq!((assemblage.tete(), git(&depot, &["rev-parse", "lydite/vague-v"])), (base.as_str(), base.clone()));
     a_sa_tete(&kraken, &base);
     let _ = fs::remove_dir_all(&racine);
@@ -615,6 +615,11 @@ fn une_preuve_verte_qui_laisse_un_reste_n_ouvre_rien_sauf_a_une_suite() {
     for mot in ["Make the proof leave nothing for git to see", ".gitignore", "git add --renormalize .", "`.claude/`"] {
         assert!(refus.correction.contains(mot), "{mot} : {refus}");
     }
+    // Un suivi que la preuve récrit en LF et que `git diff` ne montre pas : l'`eol` de .gitattributes.
+    let eol = "If git tracks one of these files and, after the proof, `git diff` shows nothing for it, the proof most \
+               likely rewrites it with other line endings: set `eol=lf` or `eol=crlf` for it in .gitattributes, as \
+               the proof writes it, and commit.";
+    assert!(refus.correction.contains(eol), "{refus}");
     // Ni worktree, ni branche, ni journal : le même retrait qu'une base rouge.
     assert!(!kraken.join("bacs").join("vague-v").exists());
     assert_eq!(git(&depot, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1);
@@ -806,6 +811,10 @@ fn un_chemin_hors_des_fichiers_est_le_refus_7013() {
     let preuve = r#"the hand of task t changed, outside its files ("src/b.txt"): "src/neuf/x.txt""#;
     assert_eq!(refus.preuve, preuve);
     assert!(refus.correction.contains("Put each of these paths back") && refus.correction.contains("`fichiers`"));
+    // La phrase sur la preuve de la main, que rien d'autre ne tient : son début et sa fin.
+    let phrase = "If your proof writes one of them because of your change, make it write elsewhere;";
+    assert!(refus.correction.contains(phrase), "{refus}");
+    assert!(refus.correction.ends_with("do it if that file is yours to change, otherwise say so and stop."), "{refus}");
     // Un dossier sans `/` final n'est que ce nom, qui ne couvre rien dessous ; un dossier n'en couvre pas un autre
     // dont le nom commence de même ; des `fichiers` vides ne couvrent rien.
     for faux in [&["src"][..], &["src/neuf", "src/b.txt"], &["sr/", "src/n/"], &[]] {
@@ -1724,8 +1733,15 @@ fn une_preuve_propre_cassee_par_la_prise_suivante_la_refuse_en_7008_et_la_vague_
 /// La correction d'une preuve propre rouge, que porte une autre tâche que celle qui entre (7008), mot pour mot.
 const CORRECTION_D_UNE_AUTRE: &str = "The task is refused without a retry, and the wave branch did not move: its work \
     turns red a proof that was green, or that proof does not pass again in the wave's folder. If it must undo what \
-    that proof checks, remove that proof from the plan, or move it into this task. `lydite rehearse` plays these \
-    proofs without any hand.";
+    that proof checks, remove that proof from the plan, or change it so that it stays green with this work. `lydite \
+    rehearse` plays these proofs without any hand.";
+
+/// La correction d'une preuve rouge à la fusion (7008) qui est celle de la vague, ou la preuve propre de la tâche qui
+/// entre, mot pour mot.
+const CORRECTION_DE_LA_PREUVE_ROUGE: &str = "The task is refused without a retry, and the wave branch did not \
+    move. This proof ran in the wave's folder, which does not get the files that git ignores in the hand's sandbox \
+    (node_modules, .venv), and keeps those of earlier proofs: a proof that needs them must install them each time. \
+    Read the end of its output, then run the task again on the head of the wave.";
 
 #[test]
 fn la_preuve_propre_de_la_tache_qui_entre_rouge_sur_la_tete_et_verte_dans_son_bac_est_refusee() {
@@ -1744,9 +1760,7 @@ fn la_preuve_propre_de_la_tache_qui_entre_rouge_sur_la_tete_et_verte_dans_son_ba
     assert_eq!(refus.code, Code::PreuveRouge);
     assert!(refus.preuve.starts_with("the proof of task a, replayed after the merge of a: "), "{refus}");
     // La preuve est celle de la tâche qui entre : la correction est celle de la preuve de la vague.
-    let debut = "The task is refused without a retry, and the wave branch did not move: read";
-    assert!(refus.correction.starts_with(debut), "{refus}");
-    assert!(refus.correction.ends_with("then run the task again on the head of the wave."), "{refus}");
+    assert_eq!(refus.correction, CORRECTION_DE_LA_PREUVE_ROUGE);
     assert_eq!((dit(&jouees), jouees.heures.len()), (Some("rouge-a"), 2));
     assert_eq!((notees.len(), assemblage.tenues.len()), (0, 0));
     assert_eq!((assemblage.tete(), git(&depot, &["rev-parse", "lydite/vague-v"])), (base.as_str(), base.clone()));
@@ -1776,6 +1790,29 @@ fn ce_qu_une_preuve_propre_a_ecrit_n_en_verdit_pas_une_autre() {
     assert_eq!((dit(&jouees), jouees.heures.len()), (Some("rouge-b"), 3));
     assert_eq!((assemblage.tete(), notees.len()), (tete.as_str(), 1));
     a_sa_tete(&kraken, &tete);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn un_depot_git_qu_une_preuve_propre_a_cree_n_en_verdit_pas_une_autre() {
+    let (racine, depot, kraken, base) = vise("propre-imbrique");
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE_DE_LA_VAGUE).unwrap();
+    let mut notees = Vec::new();
+    // La preuve de a crée un dépôt git dans un dossier non suivi, et finit verte ; celle de b exige son `.git/HEAD`,
+    // qu'elle trouverait derrière celle de a si `clean -fd` laissait ce dossier (git ne descend pas dans un dépôt).
+    let de_a = "git init -q imbrique";
+    let de_b = exige_le_fichier("b", "imbrique/.git/HEAD");
+    let bac = prise(&depot, &kraken, "a", &base, &[("a.txt", "a\n")]);
+    let propres = [propre("a", de_a), propre("b", &de_b)];
+    let (jouees, issue) = fusionner_avec(&mut assemblage, (&bac, &base, "a", 1), &propres, &mut notees);
+    let refus = issue.unwrap_err();
+    assert_eq!(refus.code, Code::PreuveRouge);
+    assert!(refus.preuve.starts_with("the proof of task b, replayed after the merge of a: "), "{refus}");
+    // Les trois jeux ont eu lieu : la vague, celle de a, puis celle de b, rouge.
+    assert_eq!((dit(&jouees), jouees.heures.len()), (Some("rouge-b"), 3));
+    assert_eq!((assemblage.tete(), notees.len()), (base.as_str(), 0));
+    a_sa_tete(&kraken, &base);
     let _ = fs::remove_dir_all(&racine);
 }
 

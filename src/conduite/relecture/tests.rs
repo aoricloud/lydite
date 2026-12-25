@@ -11,7 +11,8 @@ use crate::conduite::mener::{Lieu, mener_sur};
 use crate::conduite::publication;
 use crate::conduite::tentative::Pris;
 use crate::essais::ecrire;
-use crate::essais::{PR, depot, distant_nu, faux_relecteur, gh_qui_suit, git, lancer_sur, path_garde, racine};
+use crate::essais::racine;
+use crate::essais::{PR, PREUVE_BAVARDE, depot, distant_nu, faux_relecteur, gh_qui_suit, git, lancer_sur, path_garde};
 use crate::essais::{remarque, texte};
 use std::env;
 use std::ffi::OsString;
@@ -1297,29 +1298,6 @@ fn une_correction_non_assemblee_est_le_refus_7017_et_rien_ne_se_pousse() {
     let _ = fs::remove_dir_all(&essai.racine);
 }
 
-/// La preuve propre de la tâche `b` des essais : verte tant que la correction n'a pas écrit `sortie/correction.txt`,
-/// rouge ensuite, et si bavarde que sa sortie passe 4 000 caractères, ce que garde `queue` d'une erreur.
-fn preuve_que_la_correction_rougit(racine: &Path) -> String {
-    let remplissage = "ligne-de-remplissage-0000000000000000000000000000000000000000";
-    if cfg!(windows) {
-        let chemin = racine.join("bavarde.bat");
-        let texte = format!(
-            "@echo off\r\nif not exist sortie\\correction.txt exit /b 0\r\necho DEBUT-DE-LA-SORTIE\r\n\
-             for /l %%i in (1,1,100) do echo {remplissage}\r\nexit /b 1\r\n"
-        );
-        fs::write(&chemin, texte).unwrap();
-        chemin.display().to_string()
-    } else {
-        let chemin = racine.join("bavarde.sh");
-        let texte = format!(
-            "if [ ! -f sortie/correction.txt ]; then exit 0; fi\necho DEBUT-DE-LA-SORTIE\ni=0\n\
-             while [ $i -lt 100 ]; do echo {remplissage}; i=$((i+1)); done\nexit 1\n"
-        );
-        fs::write(&chemin, texte).unwrap();
-        format!("sh {}", chemin.display())
-    }
-}
-
 #[test]
 fn une_correction_qui_rougit_la_preuve_propre_d_une_autre_tache_est_le_refus_7017_qui_la_nomme() {
     let essai = Essai::nouveau("relecture-7017-preuve-propre");
@@ -1327,7 +1305,7 @@ fn une_correction_qui_rougit_la_preuve_propre_d_une_autre_tache_est_le_refus_701
     let gh = gh_qui_suit(&essai.racine, &essai.depot);
     essai.remarques(1, &remarques_justes());
     // La preuve propre de b est verte à sa fusion ; la correction écrit `sortie/correction.txt`, et elle rougit.
-    let preuve = preuve_que_la_correction_rougit(&essai.racine);
+    let preuve = PREUVE_BAVARDE;
     let plan = Plan::lire(PLAN_DE_VAGUE.replace("tache b\n", &format!("tache b\npreuve : {preuve}\n")).as_bytes());
     let plan = plan.unwrap();
     assert_eq!(essai.mener(&plan, Some(&gh)), ExitCode::FAILURE);
@@ -1337,7 +1315,8 @@ fn une_correction_qui_rougit_la_preuve_propre_d_une_autre_tache_est_le_refus_701
     // Sa consigne disait cette preuve, après les remarques et leur réponse : la ligne qui annonce, puis la commande.
     let consigne = essai.garde("consigne-correction.txt").expect("la main de la correction a gardé sa consigne");
     assert!(consigne.contains(&format!("\n{REJOUERA}\n{preuve}\n")), "{consigne}");
-    assert!(consigne.find(REPONDRE) < consigne.find(REJOUERA), "{consigne}");
+    let repondre = consigne.find(REPONDRE).unwrap_or_else(|| panic!("la consigne ne porte pas REPONDRE : {consigne}"));
+    assert!(repondre < consigne.find(REJOUERA).unwrap(), "{consigne}");
     // Le refus 7017 nomme la tâche qui porte la preuve, celle qui entre, et son texte est entier : sa sortie passe
     // 4 000 caractères, et la couper en ôterait ce début.
     let refus = refus_de_forge(&fil, v);

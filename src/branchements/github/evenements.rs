@@ -1,4 +1,5 @@
-//! La CI lue par workflow et par événement, et jamais verte sur un statut arrivé avant le premier run d'Actions.
+//! La CI lue par workflow et par événement ; un statut arrivé avant le premier run ne donne plus de vert au premier
+//! tour.
 use super::*;
 use crate::essais::forge::{Lieu, TETE, lieu, rendre_ci};
 
@@ -151,6 +152,7 @@ fn un_vert_sans_run_ne_se_croit_qu_au_second_tour_de_suite() {
     rendre_ci(&lieu.gh, 25, TETE, &[], &vert);
     let refus = lire(Duration::ZERO).unwrap_err();
     assert_eq!(refus.code, Code::CiMuette, "{refus}");
-    assert!(refus.preuve.contains("no Actions run"), "{refus}");
+    let dit = "a green with no Actions run, or only skipped ones, is believed only when the next read says it again: ";
+    assert!(refus.preuve.ends_with(&format!("{dit}ci/externe : SUCCESS")), "{refus}");
     let _ = fs::remove_dir_all(&lieu.racine);
 }

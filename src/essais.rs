@@ -721,6 +721,18 @@ pub(crate) fn pour_sh(chemin: &Path) -> String {
     chemin.to_string_lossy().replace('\\', "/")
 }
 
+/// Une preuve propre bavarde, d'une ligne pour `sh` comme pour `cmd`, et sans aucun chemin du poste (la règle de
+/// publication la refuserait, 8005, avant toute relance) : verte tant que `sortie/correction.txt` n'est pas dans le
+/// dossier où elle se joue, rouge ensuite, en disant `DEBUT-DE-LA-SORTIE` puis cent lignes de remplissage, si bien que
+/// sa sortie passe 4 000 caractères, ce que garde `queue` d'une erreur.
+pub(crate) const PREUVE_BAVARDE: &str = if cfg!(windows) {
+    "if not exist sortie\\correction.txt (exit /b 0) else ((echo DEBUT-DE-LA-SORTIE) & (for /l %i in (1,1,100) do \
+     @echo ligne-de-remplissage-0000000000000000000000000000000000000000) & exit /b 1)"
+} else {
+    "if [ ! -f sortie/correction.txt ]; then exit 0; fi; echo DEBUT-DE-LA-SORTIE; i=0; while [ $i -lt 100 ]; do echo \
+     ligne-de-remplissage-0000000000000000000000000000000000000000; i=$((i+1)); done; exit 1"
+};
+
 /// Efface le dossier d'un test qui tue un arbre de processus, à sa fin, après ses assertions. Sous Windows, un
 /// processus que Kraken vient de tuer peut tenir encore le bac, son dossier courant : un enfant né entre le relevé de
 /// `taskkill /T` et la mort de sa racine lui échappe, et vit jusqu'au bout de sa commande (30 s au plus dans ces
