@@ -62,13 +62,18 @@ fn kraken_lecons_nomme_les_savoir_faire_ordinaires_sur_une_ligne_et_refuse_toujo
     };
     poser("juste", &lecon_juste("juste"));
     // Le format ouvert des skills permet `license` et un corps libre : jusqu'à la 0.5.2, c'était le refus 6031.
-    poser("des", "---\nname: des\ndescription: Lancer un dé.\nlicense: MIT\n---\n\nLance un dé.\n");
+    // Ceux des autres outils passent souvent 4096 octets, que seule une leçon ne dépasse pas.
+    let corps = "Lance un dé.\n".repeat(500);
+    poser("des", &format!("---\nname: des\ndescription: Lancer un dé.\nlicense: MIT\n---\n\n{corps}"));
     let sortie = kraken().arg("lessons").arg(&depot).output().unwrap();
     let erreur = String::from_utf8_lossy(&sortie.stderr);
     assert_eq!((sortie.status.code(), sortie.stdout.is_empty()), (Some(0), true), "{erreur}");
     assert_eq!(erreur.lines().collect::<Vec<_>>(), [DITE]);
     // Une leçon mal formée à côté : le refus 6031, et ses quatre lignes seules.
     poser("fausse", "## What happened\nA.\n");
+    assert_eq!(refus(kraken().arg("lessons").arg(&depot)), "lydite : 6031 lancer.lecon_mal_formee");
+    // Une leçon trop lourde, dont le premier titre vient après le 4096e octet, n'est pas un savoir-faire ordinaire.
+    poser("fausse", &lecon_juste("fausse").replace("Une règle.", &"x".repeat(5000)));
     assert_eq!(refus(kraken().arg("lessons").arg(&depot)), "lydite : 6031 lancer.lecon_mal_formee");
     let _ = fs::remove_dir_all(&depot);
 }
@@ -388,5 +393,13 @@ fn un_savoir_faire_ordinaire_n_arrete_pas_la_vague_se_dit_une_fois_et_n_atteint_
         .collect();
     assert!(recu.contains("\nname: juste\n") && recu.contains("\n- juste: Une règle.\n"), "{recu}");
     assert!(!recu.contains("Lancer un dé.") && !recu.contains("Lance un dé."), "{recu}");
+    // Une leçon trop lourde, dont le premier titre vient après le 4096e octet, n'est pas ordinaire : elle refuse la
+    // vague.
+    let lourde = lecon.replace("Une règle.", &"x".repeat(5000));
+    fs::write(essai.depot.join(".agents/skills/juste/SKILL.md"), lourde).unwrap();
+    git(&essai.depot, &["commit", "-q", "-a", "-m", "lourde"]);
+    let mut lourd = essai.kraken();
+    lourd.args(["lancer", "essai", "--plan"]).arg(&plan).arg("--depot").arg(&essai.depot);
+    assert_eq!(refus(&mut lourd), "lydite : 6031 lancer.lecon_mal_formee");
     let _ = fs::remove_dir_all(&essai.racine);
 }
