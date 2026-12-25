@@ -833,7 +833,8 @@ impl Forge<'_> {
     /// n'est à relancer) ; sinon les runs d'Actions de `tete` (`gh run list --commit`) et les statuts de son commit
     /// (`gh api repos/<p>/<d>/commits/<tete>/status`) se classent ensemble ([`classer`]), sans jamais de vert quand
     /// l'une des deux listes a [`COUPEE`] éléments ou plus. Un run se désigne par son workflow et son événement : le
-    /// rouge d'un `push` ne se cache pas sous le vert d'un `pull_request`. Un vert dont la liste ne porte aucun run
+    /// rouge d'un `push` ne se cache pas sous le vert d'un `pull_request`, hors un run annulé que suit un autre du même
+    /// workflow ([`derniers`]). Un vert dont la liste ne porte aucun run
     /// d'Actions, ou que des runs sautés, ne se croit qu'au second tour de suite : au premier, `lire_ci` attend le
     /// suivant, et si le délai passe, le refus 8008 le dit, puis donne les contrôles vus ; un tour en attente entre les
     /// deux remet le compte à zéro, et un dépôt dont la CI n'est faite que de statuts attend donc un intervalle de
@@ -858,7 +859,8 @@ impl Forge<'_> {
                 Tour::SansRun(ci) => {
                     sans_run = true;
                     format!(
-                        "a green with no Actions run is believed only when the next read says it again: {}",
+                        "a green with no Actions run, or only skipped ones, is believed only when the next read says \
+                         it again: {}",
                         ci.texte
                     )
                 }
@@ -924,9 +926,9 @@ impl Forge<'_> {
         // application, qu'un jeton à grain fin ne lit pas ; monter vers `gh api …/commits/<sha>/check-runs` quand une
         // PR en attend un
         // raccourci : un `workflow_dispatch` lancé à la main compte comme un autre run ; un run annulé que suit un
-        // autre s'ôte quelle que soit la main qui l'annule ; un vert sans run se croit au second tour, et un premier
-        // run plus lent à paraître que cet intervalle ne se voit pas ; monter vers les check runs de l'api quand l'un
-        // des trois se montre faux
+        // autre s'ôte quelle que soit la main qui l'annule ; un vert qui porte un run se croit tout de suite, même si
+        // un autre workflow n'a pas encore paru ; monter vers les check runs de l'api quand l'un des trois se montre
+        // faux
         let limite = COUPEE.to_string();
         let runs = self.gh(&["run", "list", "--commit", tete, "--limit", &limite, "--json", CHAMPS_DES_RUNS]);
         let (_, chemin) = self.distant.depot.split_once('/').unwrap_or_default();
@@ -1050,12 +1052,12 @@ fn lire_pr(json: &str, tete: &str) -> Result<PrOuverte, String> {
 
 /// Classe les checks, runs de `gh run list` et statuts de l'api, chacun par lui-même : un statut porte `state`, un run
 /// `status` et `conclusion`, que `gh` écrit en minuscules et que Kraken lit en majuscules. Un workflow relancé laisse
-/// dans la liste le run d'avant : de deux checks de même désignation, seul le plus récent compte ([`derniers`]). Un
-/// check est en cours (un run pas `COMPLETED`, un statut `PENDING` ou `EXPECTED`), en échec (son issue dans
-/// [`ECHECS`]), réussi (`SUCCESS`), ou rien de cela (`NEUTRAL`, `SKIPPED`, `STALE`, une issue inconnue). La CI est
-/// rouge si un check a échoué, une fois plus aucun en cours ; verte si aucun n'est en cours ni en échec et qu'au moins
-/// un a réussi ; sans verdict sinon, ce que reste une PR sans check. Rend aussi une ligne par check, `<nom> : <issue>`,
-/// où le nom d'un run est suivi de son événement quand `gh` le donne : `<nom> (<événement>) : <issue>`.
+/// dans la liste le run d'avant : de deux checks de même désignation, un seul compte, d'ordinaire le plus récent
+/// ([`derniers`]). Un check est en cours (un run pas `COMPLETED`, un statut `PENDING` ou `EXPECTED`), en échec (son
+/// issue dans [`ECHECS`]), réussi (`SUCCESS`), ou rien de cela (`NEUTRAL`, `SKIPPED`, `STALE`, une issue inconnue). La
+/// CI est rouge si un check a échoué, une fois plus aucun en cours ; verte si aucun n'est en cours ni en échec et qu'au
+/// moins un a réussi ; sans verdict sinon, ce que reste une PR sans check. Rend aussi une ligne par check, `<nom> :
+/// <issue>`, où le nom d'un run est suivi de son événement quand `gh` le donne : `<nom> (<événement>) : <issue>`.
 fn classer(checks: &[Json]) -> (Option<Couleur>, String) {
     let (mut en_cours, mut en_echec, mut reussi) = (false, false, false);
     let mut lignes = Vec::new();

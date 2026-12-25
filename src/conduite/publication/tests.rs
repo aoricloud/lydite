@@ -6,7 +6,8 @@ use crate::coeur::profil::Profil;
 use crate::conduite::lancer::Issues;
 use crate::conduite::tentative::Pris;
 use crate::essais::forge::{Lieu, PR, TETE, lieu, pr_vue, rendre_ci, run, statuts_du_commit, sur, tour_de_ci, vue_pr};
-use crate::essais::{depot, git, main_de_vague, main_qui_echoue, main_qui_ecrit_la_ci, ouverture, racine};
+use crate::essais::racine;
+use crate::essais::{PREUVE_BAVARDE, depot, git, main_de_vague, main_qui_echoue, main_qui_ecrit_la_ci, ouverture};
 use crate::essais::{ecrire, lancer_sur, pour_sh, script};
 use std::env;
 use std::fs::{self, File};
@@ -1871,6 +1872,54 @@ fn une_relance_non_assemblee_est_8011_sous_la_relance() {
     assert!(dit.starts_with("Make the CI of PR 12 green\n"), "{dit}");
     assert!(dit.contains(&format!("main-{relance}-1 ci : set aside")), "{dit}");
     assert!(dit.ends_with(&format!("\nrefusée (8011) : {}", Code::CiRouge.regle())), "{dit}");
+    let _ = fs::remove_dir_all(&lieu.racine);
+}
+
+/// Une fausse main de relance qui lit sa consigne, écrit `sortie/correction.txt` dans son bac (ce qui rougit
+/// [`PREUVE_BAVARDE`]) et finit sur `PREUVE: vert`.
+fn main_qui_ecrit_la_correction(dir: &Path) -> Vec<String> {
+    if cfg!(windows) {
+        let script = dir.join("correction.bat");
+        let corps = "@echo off\r\nfindstr \"^\" > nul\r\nif not exist sortie mkdir sortie\r\n\
+                     echo corrige> sortie\\correction.txt\r\necho PREUVE: vert\r\n";
+        fs::write(&script, corps).unwrap();
+        vec![script.to_string_lossy().into_owned()]
+    } else {
+        let script = dir.join("correction.sh");
+        let corps = "cat > /dev/null\nmkdir -p sortie\necho corrige > sortie/correction.txt\necho 'PREUVE: vert'\n";
+        fs::write(&script, corps).unwrap();
+        vec!["sh".into(), script.to_string_lossy().into_owned()]
+    }
+}
+
+#[test]
+fn une_relance_qui_rougit_la_preuve_propre_d_une_autre_tache_est_8011_qui_la_nomme() {
+    let lieu = lieu("forge-relance-preuve-propre");
+    let proposition = lieu.proposition();
+    // La preuve propre de b est verte à sa fusion dans la vague ; la relance écrit `sortie/correction.txt`, et elle
+    // rougit à la fusion de la relance, où la tâche ci, qui n'a pas de preuve à elle, la tient de b.
+    let preuve_de_b = format!("preuve : {PREUVE_BAVARDE}");
+    let lignes = ["plan 1", "objectif : Ecrire a et b", "preuve : exit 0", "tache a", "    Ecrire a", "tache b"];
+    let plan = plan(&[&lignes[..], &[preuve_de_b.as_str(), "    Ecrire b"]].concat());
+    let menee = lieu.vague_rouge(&proposition, &plan);
+    let (tete, branche) = (menee.tete.clone().unwrap(), format!("lydite/vague-{}", menee.id));
+    let rougit = lieu.relance(main_qui_ecrit_la_correction(&lieu.racine), 9, Vec::new());
+    assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &rougit, Duration::from_secs(60)), ExitCode::FAILURE);
+    let vagues = lieu.vagues();
+    assert_eq!(vagues.len(), 2, "{vagues:?}");
+    let (relance, notes) = (&vagues[1], lieu.forge_du_fil(&vagues[1]));
+    assert_eq!(mots(&notes), ["refus 8011", "rangement"]);
+    let Evenement::RefusForge { code, preuve, .. } = &notes[0] else { panic!("{notes:?}") };
+    assert_eq!(*code, 8011);
+    // Le refus 8011 nomme la tâche qui porte la preuve, et son texte est entier : la sortie passe 4 000 caractères, et
+    // la couper en ôterait ce début.
+    assert!(preuve.chars().count() > 4000, "{}", preuve.chars().count());
+    let refusee = format!("the retry wave {relance} did not assemble its task ci: refusée (7008)");
+    assert!(preuve.starts_with(&refusee), "{preuve}");
+    assert!(preuve.contains("the proof of task b, replayed after the merge of ci: "), "{preuve}");
+    // Rien ne se pousse : la branche distante est à la tête de la vague, et la CI de la relance n'est pas lue.
+    assert_eq!(lieu.distante(&branche), tete);
+    assert_eq!(lieu.gh.appels().len(), 8, "la CI de la relance n'est pas lue");
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 
