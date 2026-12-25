@@ -45,7 +45,7 @@ const COUPEE: usize = 100;
 
 /// Les champs d'un run que `gh run list --json` rend, et que la CI lit.
 pub(crate) const CHAMPS_DES_RUNS: &str =
-    "workflowName,name,status,conclusion,startedAt,createdAt,event,workflowDatabaseId,databaseId";
+    "workflowName,name,status,conclusion,startedAt,createdAt,updatedAt,event,workflowDatabaseId,databaseId";
 
 /// La correction du refus 8005.
 const PUBLIER: &str =
@@ -833,8 +833,9 @@ impl Forge<'_> {
     /// n'est à relancer) ; sinon les runs d'Actions de `tete` (`gh run list --commit`) et les statuts de son commit
     /// (`gh api repos/<p>/<d>/commits/<tete>/status`) se classent ensemble ([`classer`]), sans jamais de vert quand
     /// l'une des deux listes a [`COUPEE`] éléments ou plus. Un run se désigne par son workflow et son événement : le
-    /// rouge d'un `push` ne se cache pas sous le vert d'un `pull_request`, hors un run annulé que suit un autre du même
-    /// workflow ([`derniers`]). Un vert dont la liste ne porte aucun run
+    /// rouge d'un `push` ne se cache pas sous le vert d'un `pull_request`, hors un run annulé que remplace
+    /// un autre du même workflow, parti avant qu'il finisse et 360 secondes au plus avant : un run annulé plus tard,
+    /// ou sans `updatedAt`, reste un échec ([`derniers`]). Un vert dont la liste ne porte aucun run
     /// d'Actions, ou que des runs sautés, ne se croit qu'au second tour de suite : au premier, `lire_ci` attend le
     /// suivant, et si le délai passe, le refus 8008 le dit, puis donne les contrôles vus ; un tour en attente entre les
     /// deux remet le compte à zéro, et un dépôt dont la CI n'est faite que de statuts attend donc un intervalle de
@@ -925,8 +926,9 @@ impl Forge<'_> {
         // raccourci : seuls les runs d'Actions et les statuts du commit se lisent, pas les check runs d'une autre
         // application, qu'un jeton à grain fin ne lit pas ; monter vers `gh api …/commits/<sha>/check-runs` quand une
         // PR en attend un
-        // raccourci : un `workflow_dispatch` lancé à la main compte comme un autre run ; un run annulé que suit un
-        // autre s'ôte quelle que soit la main qui l'annule ; un vert qui porte un run se croit tout de suite, même si
+        // raccourci : un `workflow_dispatch` lancé à la main compte comme un autre run ; un run arrêté dans les 360
+        // secondes du départ d'un autre s'ôte quelle qu'en soit la cause (une règle `concurrency`, un `timeout-minutes`
+        // tombé par hasard là, une main qui l'annule) ; un vert qui porte un run se croit tout de suite, même si
         // un autre workflow n'a pas encore paru ; monter vers les check runs de l'api quand l'un des trois se montre
         // faux
         let limite = COUPEE.to_string();
@@ -1144,7 +1146,8 @@ fn saute(check: &Json) -> bool {
     conclu(check, "SKIPPED")
 }
 
-/// L'instant `cle` (`startedAt` ou `createdAt`) d'un check, tel que `gh` l'écrit ; `None` sans lui, vide, ou à
+/// L'instant `cle` (`startedAt`, `createdAt` ou `updatedAt`) d'un check, tel que `gh` l'écrit ; `None` sans lui, vide,
+/// ou à
 /// l'instant nul `0001-01-01T00:00:00Z` que `gh` écrit pour ce qui n'a pas commencé.
 fn instant<'a>(check: &'a Json, cle: &str) -> Option<&'a str> {
     Some(champ_de(check, cle)).filter(|instant| !instant.is_empty() && !instant.starts_with("0001-01-01"))
@@ -1178,19 +1181,76 @@ fn plus_recent((a, rang_a): (&Json, usize), (b, rang_b): (&Json, usize)) -> bool
     rang_b > rang_a
 }
 
+/// Les secondes de l'époque Unix d'un instant `AAAA-MM-JJTHH:MM:SSZ`, tel que `gh` l'écrit, `None` s'il n'est pas de
+/// cette forme ou n'est pas un jour du calendrier (le 29 février des seules années bissextiles compris).
+// raccourci : `millisecondes` (src/conduite/publication.rs) lit de même les instants du fil, d'une couche que celle-ci
+// ne voit pas (tests/couches.rs) : les deux lectures se doublent ; les réunir si une couche commune les porte
+fn secondes(instant: &str) -> Option<i64> {
+    let octets = instant.as_bytes();
+    let forme = b"dddd-dd-ddTdd:dd:ddZ";
+    let colle = |(octet, modele): (&u8, &u8)| if *modele == b'd' { octet.is_ascii_digit() } else { octet == modele };
+    if octets.len() != forme.len() || !octets.iter().zip(forme).all(colle) {
+        return None;
+    }
+    let nombre = |de: usize, a: usize| instant.get(de..a)?.parse::<i64>().ok();
+    let (annee, mois, jour) = (nombre(0, 4)?, nombre(5, 7)?, nombre(8, 10)?);
+    let (heures, minutes, sec) = (nombre(11, 13)?, nombre(14, 16)?, nombre(17, 19)?);
+    let bissextile = annee % 4 == 0 && (annee % 100 != 0 || annee % 400 == 0);
+    let longueur = match mois {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if bissextile => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if !(1..=longueur).contains(&jour) || heures > 23 || minutes > 59 || sec > 59 {
+        return None;
+    }
+    // Les jours civils depuis 1970-01-01, par ères de 400 ans, l'année commençant en mars.
+    let annee = if mois <= 2 { annee - 1 } else { annee };
+    let (ere, annee_ere) = (annee.div_euclid(400), annee.rem_euclid(400));
+    let mois_mars = if mois > 2 { mois - 3 } else { mois + 9 };
+    let jour_annee = (153 * mois_mars + 2) / 5 + jour - 1;
+    let jour_ere = annee_ere * 365 + annee_ere / 4 - annee_ere / 100 + jour_annee;
+    let jours = ere * 146_097 + jour_ere - 719_468;
+    Some(((jours * 24 + heures) * 60 + minutes) * 60 + sec)
+}
+
+/// Les secondes que GitHub laisse aux étapes d'un run annulé avant de le tuer : cinq minutes, et une de marge. Mesuré
+/// sur 274 runs annulés puis remplacés de huit dépôts publics : 273 ont fini 323 s au plus après le départ de celui
+/// qui les remplaçait. Un run annulé qui finit plus tard a été arrêté par autre chose, son `timeout-minutes` par
+/// exemple ; GitHub écrit `cancelled` dans les deux cas.
+const SECONDES_DES_ETAPES_ANNULEES: i64 = 360;
+
+/// Le run `suite` est parti avant la fin `fin` (`updatedAt`, en secondes) d'un run annulé, et
+/// `SECONDES_DES_ETAPES_ANNULEES` au plus avant : une règle `concurrency` l'a annulé quand `suite`
+/// partait. Le départ est `startedAt` ou `createdAt` : un run relancé plus tard change le premier et garde le second.
+/// Sans fin, sans départ ou sans instant lisible, non.
+fn parti_pendant_l_arret(fin: Option<i64>, suite: &Json) -> bool {
+    let Some(fin) = fin else { return false };
+    ["startedAt", "createdAt"]
+        .into_iter()
+        .filter_map(|cle| secondes(instant(suite, cle)?))
+        .any(|depart| depart <= fin && fin - depart <= SECONDES_DES_ETAPES_ANNULEES)
+}
+
 /// Les checks de la liste sans ceux qu'un autre de même désignation remplace : un workflow relancé laisse dans la liste
 /// le run d'avant, et seul le plus récent compte ([`plus_recent`]). La liste garde son ordre. D'abord s'ôte tout run
-/// annulé (`CANCELLED`) que suit un run plus récent du même workflow, quel que soit l'événement de celui-ci : c'est ce
-/// que laisse une règle `concurrency` commune à deux événements, et il ne prend la place d'aucun autre, sinon il
-/// cacherait le rouge d'avant lui. Un run sauté (`SKIPPED`) n'en est pas la suite, rien n'y a tourné ; annulé et sans
-/// suite, il reste un échec. Ensuite, à workflow et événement égaux, un run sauté ne remplace jamais un run qui a
-/// tourné ou qui tourne, et tout autre le remplace, même plus ancien : une étiquette posée par un robot relance souvent
-/// un workflow qui se saute. Un check sans désignation, que gh ne dirait plus par les champs qu'on lit, ne remplace
-/// aucun autre et n'est remplacé par aucun : sinon tous se réduiraient à un seul, et un succès cacherait un échec.
+/// annulé (`CANCELLED`) que suit un run plus récent du même workflow, quel que soit l'événement de celui-ci, si ce
+/// run est parti avant que l'annulé finisse (`updatedAt`), et `SECONDES_DES_ETAPES_ANNULEES` au plus avant
+/// ([`parti_pendant_l_arret`]) : c'est ce que laisse une règle `concurrency` commune à deux événements, alors qu'un
+/// run arrêté à son `timeout-minutes` finit sans rapport avec le départ du suivant et reste un échec. Il ne prend la
+/// place d'aucun autre, sinon il cacherait le rouge d'avant lui. Un run sauté (`SKIPPED`) n'en est pas la suite, rien
+/// n'y a tourné ; annulé et sans suite, ou sans `updatedAt`, il reste un échec. Ensuite, à workflow et événement égaux,
+/// un run sauté ne remplace jamais un run qui a tourné ou qui tourne, et tout autre le remplace, même plus ancien : une
+/// étiquette posée par un robot relance souvent un workflow qui se saute. Un check sans désignation, que gh ne dirait
+/// plus par les champs qu'on lit, ne remplace aucun autre et n'est remplacé par aucun : sinon tous se réduiraient à un
+/// seul, et un succès cacherait un échec.
 fn derniers(checks: &[Json]) -> Vec<&Json> {
     let suivi = |rang: usize| {
         let check = &checks[rang];
         let du_check = workflow(check);
+        let fin = instant(check, "updatedAt").and_then(secondes);
         conclu(check, "CANCELLED")
             && !du_check.1.is_empty()
             && checks.iter().enumerate().any(|(autre, suite)| {
@@ -1198,6 +1258,7 @@ fn derniers(checks: &[Json]) -> Vec<&Json> {
                     && !saute(suite)
                     && workflow(suite) == du_check
                     && plus_recent((check, rang), (suite, autre))
+                    && parti_pendant_l_arret(fin, suite)
             })
     };
     let remplace = |(a, rang_a): (&Json, usize), (b, rang_b): (&Json, usize)| match (saute(a), saute(b)) {
