@@ -6,7 +6,9 @@
 //! 1. la base s'éprouve par la preuve de la vague (`assemblage::eprouver_la_base`) : rouge, ou verte en laissant un
 //!    changement que git voit ou un chemin sous un `.claude`, c'est le refus 6022, et aucune main ne part ;
 //! 2. le découpeur part : une vague de copies d'une main, dans un bac posé sur la base, sans preuve de vague, donc sans
-//!    rien qui s'y assemble. Son modèle est la clé `decoupeur` du profil, à ses deux tentatives. Sa consigne est un
+//!    rien qui s'y assemble. Ce que la base porte à [`PLAN`] se retire de son bac avant son départ : un `PLAN.lydite`
+//!    que le dépôt a commité n'est pas le plan du découpeur, et un découpeur muet finit en 7014, comme dans un dépôt
+//!    sans ce fichier. Son modèle est la clé `decoupeur` du profil, à ses deux tentatives. Sa consigne est un
 //!    texte fixe de Kraken ([`consigne`]) : l'objectif, l'en-tête exact du plan à écrire, sa grammaire et les règles
 //!    du plan découpé, le geste (écrire [`PLAN`] à la racine du bac, rien d'autre) et la preuve ([`PREUVE`]), que son
 //!    profil lui prête, avec le dossier de l'exécutable de Kraken en tête de son `PATH` (`tentative::Juge`). Les
@@ -45,6 +47,7 @@ use crate::coeur::plan::{Demande, FICHIERS_MAX, Mode, Plan, TAILLE_MAX, Tache};
 use crate::coeur::profil::Profil;
 use crate::conduite::assemblage::{eprouver_la_base, seul_change};
 use crate::conduite::lancer::{Liens, en_erreur, lancer_avec};
+use crate::conduite::relecture::retirer as retirer_le_chemin;
 
 /// Le fichier du découpeur, à la racine de son bac.
 pub(crate) const PLAN: &str = "PLAN.lydite";
@@ -187,7 +190,11 @@ fn decouper_de(
         *lu.lock().unwrap_or_else(PoisonError::into_inner) = Some(pris);
         Ok(())
     };
-    let liens = Liens { juge: Some(&juge), epreuve: epreuve.as_ref(), ..Liens::default() };
+    // La base peut porter un `PLAN.lydite` : ce qui est à ce chemin dans le bac se retire avant que le découpeur parte,
+    // et il ne se lit pas comme le plan qu'il n'a pas écrit.
+    let preparer = |bac: &Path| retirer_le_chemin(&bac.join(PLAN));
+    let liens =
+        Liens { juge: Some(&juge), epreuve: epreuve.as_ref(), preparation: Some(&preparer), ..Liens::default() };
     // Le découpeur part à l'effort `effort_decoupeur`, à ses deux tentatives : la vague joue ce profil-ci.
     let menee = lancer_avec(depot, dossier, &profil.pour_le_decoupeur(), &plan, bail, base, liens)?;
     let (main, issue) = menee
@@ -349,6 +356,8 @@ pub(crate) fn retirer_le_bac(
         _ => Ok(()),
     };
     let butees = butees_du_bac(&bac, base, proteges);
+    // raccourci : quand la base suit `PLAN.lydite`, l'effacer du bac d'un découpeur pris est un changement, et git
+    // refuse de retirer ce bac : il demeure, et l'avertissement plus bas le dit.
     let mut a_effacer = fichiers.iter().copied().chain(butees.iter().map(String::as_str));
     let retrait = a_effacer.try_for_each(efface).and_then(|()| retirer(depot, &bac, Some((&branche, base)), faire));
     if let Err(vu) = retrait {

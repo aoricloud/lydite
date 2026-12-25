@@ -439,7 +439,7 @@ fn ecrire_neuf(chemin: &Path, texte: String) -> Result<(), Refus> {
 
 /// Retire ce qui est à `chemin` : un fichier, un lien (lui-même, jamais ce qu'il vise) ou un dossier. Rien à retirer
 /// n'est pas une faute ; toute autre erreur est le refus 6006.
-fn retirer(chemin: &Path) -> Result<(), Refus> {
+pub(crate) fn retirer(chemin: &Path) -> Result<(), Refus> {
     let retire = match fs::symlink_metadata(chemin) {
         Ok(lu) if lu.is_dir() => fs::remove_dir_all(chemin),
         // Sous Windows, un lien vers un dossier se retire comme un dossier.
