@@ -63,8 +63,8 @@ TOY
 ```
 
 Now accept a profile, which says what agents and proofs are lent. The built-in one, `claude`, requires the wall, a
-sandbox (here `srt`): no network, and of your home folder only the copy of the work, the project's `.git` and Lydite
-itself. Then ask what is missing:
+sandbox around each command (here `srt`): the network is closed, and so is your home folder, except what the work needs:
+its own copy, the project's `.git` and Lydite itself. Then ask what is missing:
 
 ```bash
 lydite accept claude
@@ -79,8 +79,8 @@ ok profile: claude accepted, ready to launch here, wall checked
 […]
 ```
 
-The last line says `not ready`, as expected: `doctor` also counts `gh`, Claude Code and its login, which this page does
-not use. Here only the `git`, `srt` and `profile` lines matter.
+The last line says `not ready` when `gh`, Claude Code or its login is missing: `doctor` counts them, and this page does
+not use them. Here only the `git`, `srt` and `profile` lines matter.
 
 ## 3. The proof passes, then fails
 
@@ -168,18 +168,19 @@ The proof is worth what its inputs are worth: on `1e30`, not among the 46, the v
 
 ## When your proof fails
 
-- **Read** the lines under `set aside` (or `refused`, if it fails after the merge): the end of what your proof printed.
-  `lydite status` shows only the last one, so end your proof on a line that says what it wanted and what it got.
+- **Read** the lines under `set aside`: the end of what your proof printed. `lydite status` shows only the last one, so
+  end your proof on a line that says what it wanted and what it got. If it fails after the merge, the task is `refused`
+  instead (7008), and `launch` puts what it printed on one line.
 - **Replay it** where the work is: after a wave, `~/.local/state/lydite/bacs/main-<id>-<k>` keeps the files of a task
   set aside, `<k>` being its place in the plan. No wall holds what you run there yourself.
 - **If the work is wrong**, say in the task what was missed, and launch again. **If the proof is wrong**, correct it
   first: Lydite starts nothing when the plan's proof is already red before the work (6022).
 - **If it passes in your terminal and not in Lydite**, look first at what a fresh copy of your commit lacks (files not
-  committed, or ignored), then at the wall: in a [profile](../README.md#try-it) of your own, `lecture` names what your
-  proof may read in your home folder, and `reseau` the domains it may reach.
+  committed, or ignored; with `--pr`, commits not pushed), then at the wall: in a [profile](../README.md#try-it) of your
+  own, `lecture` names what your proof may read in your home folder, and `reseau` the domains it may reach.
 - **With `--pr`**, nothing is pushed if no task passed (8004); otherwise the pull request carries only the tasks that
-  passed, unless a review or a publishing rule stops it. If its CI is red, Lydite has it corrected once at most, and not
-  when a task is marked critical or the base has moved; still red, it stays open (8011).
+  passed, unless a review, a publishing rule or a failed push stops it. If its CI is red, Lydite has it corrected once
+  at most, and not when a task is marked critical or the base has moved; still red, it stays open (8011).
 
 ## What was checked
 

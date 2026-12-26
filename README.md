@@ -30,9 +30,9 @@ lydite doctor
 ```
 
 It stops at the first line that fails. `sha256sum` checks integrity only: the file is intact. With `gh` logged in,
-`gh release download --repo aoricloud/lydite --pattern 'lydite-*-linux-x86_64.tar.gz*' &&` replaces the two `curl` lines;
-with `gh` 2.67 or later, `gh attestation verify lydite-*-linux-x86_64.tar.gz --repo aoricloud/lydite &&` before `tar`
-also checks provenance. The `export` line puts `~/.local/bin` on your `PATH` for this terminal only.
+`gh release download --repo aoricloud/lydite --pattern 'lydite-*-linux-x86_64.tar.gz*' &&` replaces the two `curl` lines,
+and, from `gh` 2.67, `gh attestation verify lydite-*-linux-x86_64.tar.gz --repo aoricloud/lydite &&` before `tar` also
+checks provenance. The `export` line puts `~/.local/bin` on your `PATH` for this terminal only.
 
 A wave also needs `git`, `gh` logged in, Claude Code signed in (or another provider's key), the wall's `srt` and an
 accepted profile: [Try it](#try-it) goes on from there to your first pull request, and `lydite doctor <profile>` says
@@ -317,7 +317,7 @@ tar -xzf lydite-*-linux-x86_64.tar.gz &&
 mkdir -p ~/.local/bin && install -m 755 lydite-*-linux-x86_64/lydite lydite-*-linux-x86_64/lydite-reseau ~/.local/bin/
 ```
 
-It stops at the first line that fails. `gh attestation verify` needs `gh` 2.67 or later; without it,
+It stops at the first line that fails. `gh attestation verify` needs `gh` 2.67 or later, logged in; without it,
 `sha256sum -c lydite-*.tar.gz.sha256 &&` in its place checks integrity only.
 
 Or build it:
