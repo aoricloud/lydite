@@ -1,10 +1,10 @@
 //! `docs/try-it-yourself.md`, rejouée sur le binaire lui-même : la page ne montre que des lignes que Lydite écrit. Ses
 //! blocs `bash` se jouent dans l'ordre, dans un seul `sh`, comme chez qui la lit, et le bloc `text` qui suit un bloc
 //! `bash` est sa sortie. La vague rouge, dont le bloc porte ses propres commandes (`$ `), se joue à part, avec une
-//! fausse main. Sous Unix seulement : la page est écrite pour Linux, et ses commandes sont du `sh`. Sans cargo, sans
-//! vrai `claude` ni vrai `gh`, sans réseau et sans mur : un faux srt joue la preuve telle quelle.
+//! fausse main. Sous Linux seulement, comme la page. Sans cargo, sans vrai `claude` ni vrai `gh`, sans réseau et sans
+//! mur : un faux srt joue la preuve telle quelle.
 
-#![cfg(unix)]
+#![cfg(target_os = "linux")]
 
 use std::fs;
 use std::path::PathBuf;
@@ -51,15 +51,14 @@ FIN
 "#;
 
 /// Qui lit la page : un dossier personnel neuf, un dossier où taper, et `bin`, en tête de son `PATH`, où sont `lydite`
-/// et les faux programmes. Sans `gh` ni `claude` dans `bin`, Lydite ne trouve ni l'un ni l'autre.
+/// et les faux programmes. Lydite n'y cherche `gh` et `claude` que là : l'essai qui ne les pose pas joue sans eux.
 struct Lecteur {
     racine: PathBuf,
 }
 
 impl Lecteur {
     fn neuf(nom: &str) -> Lecteur {
-        // Un nom court : `doctor` refuse un dossier d'état de plus de 51 octets.
-        let racine = std::env::temp_dir().join(format!("p{}{nom}", std::process::id()));
+        let racine = std::env::temp_dir().join(format!("lydite-page-{nom}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&racine);
         for dossier in ["you", "ici", "bin"] {
             fs::create_dir_all(racine.join(dossier)).unwrap();
@@ -80,25 +79,26 @@ impl Lecteur {
     }
 
     /// Joue ces blocs dans l'ordre, dans un seul `sh`, depuis `ici`. Rend le code et la sortie de chacun, stderr
-    /// compris, ce qui change à chaque passage étant masqué.
+    /// compris. Ce qui change à chaque passage y est écrit comme dans la page : `<commit>`, `<id>` pour celui d'une
+    /// vague ou d'une répétition, `<n>` pour des secondes.
     fn jouer(&self, blocs: &[&str]) -> Vec<(String, String)> {
+        const MASQUER: &str =
+            "s/\\b[0-9a-f]{40}\\b/<commit>/g; s/[0-9]+_[0-9]+_[0-9]+/<id>/g; s/[0-9]+ s(\\)|$)/<n> s\\1/";
         let script: String = blocs.iter().map(|bloc| format!("{bloc}\necho \"@fin $?\"\n")).collect();
         let bin = self.racine.join("bin");
-        let mut commande = Command::new("sh");
-        for (nom, _) in std::env::vars_os() {
-            let lu = nom.to_string_lossy();
-            if ["LYDITE_", "CARGO_", "CLAUDE_", "GIT_", "XDG_", "GH_"].iter().any(|debut| lu.starts_with(debut)) {
-                commande.env_remove(&nom);
-            }
-        }
-        let chemins = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
-        commande.env("PATH", chemins).env("HOME", self.racine.join("you")).current_dir(self.racine.join("ici"));
-        commande.env("LYDITE_GH", bin.join("gh")).env("LYDITE_CLAUDE", bin.join("claude"));
-        let sortie = commande.args(["-c", &format!("exec 2>&1\n{script}")]).output().unwrap();
+        // Rien de l'environnement de qui lance l'essai, que son `PATH`.
+        let sortie = Command::new("sh")
+            .args(["-c", &format!("{{\n{script}}} 2>&1 | sed -E '{MASQUER}'")])
+            .current_dir(self.racine.join("ici"))
+            .env_clear()
+            .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()))
+            .env("HOME", self.racine.join("you"))
+            .env("LYDITE_GH", bin.join("gh"))
+            .env("LYDITE_CLAUDE", bin.join("claude"))
+            .output()
+            .unwrap();
         let sortie = String::from_utf8(sortie.stdout).unwrap();
-        let sortie = masquer(&sortie.replace(&*self.racine.to_string_lossy(), "/home"));
-        let mut jouees = Vec::new();
-        let mut lignes = String::new();
+        let (mut jouees, mut lignes) = (Vec::new(), String::new());
         for ligne in sortie.lines() {
             match ligne.strip_prefix("@fin ") {
                 Some(code) => jouees.push((code.to_string(), std::mem::take(&mut lignes))),
@@ -114,27 +114,6 @@ impl Drop for Lecteur {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.racine);
     }
-}
-
-/// Le texte, où `<commit>`, `<id>` (celui d'une vague ou d'une répétition) et `<n>` (des secondes) prennent la place de
-/// ce qui change à chaque passage, comme dans la page.
-fn masquer(texte: &str) -> String {
-    let du_mot = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    let (mut rendu, mut reste) = (String::new(), texte);
-    while let Some(debut) = reste.find(du_mot) {
-        rendu.push_str(&reste[..debut]);
-        let suite = reste[debut..].trim_start_matches(du_mot);
-        let mot = &reste[debut..reste.len() - suite.len()];
-        let chiffres = mot.bytes().all(|c| c.is_ascii_digit() || c == b'_');
-        rendu.push_str(match mot.matches('_').count() {
-            0 if mot.len() == 40 && mot.bytes().all(|c| c.is_ascii_hexdigit()) => "<commit>",
-            0 if chiffres && [" s)", " s\n"].iter().any(|secondes| suite.starts_with(secondes)) => "<n>",
-            2 if chiffres => "<id>",
-            _ => mot,
-        });
-        reste = suite;
-    }
-    rendu + reste
 }
 
 /// Les blocs de la page, dans l'ordre : la langue de chacun, et son texte.
@@ -156,24 +135,29 @@ fn compare(page: &str, sortie: &str) {
         assert!(vue, "la page dit « {ligne} », et Lydite :\n{sortie}");
         saute = false;
     }
-    assert_eq!(vues.next(), None, "la page s'arrête avant la fin de :\n{sortie}");
+    assert!(saute || vues.next().is_none(), "la page s'arrête avant la fin de :\n{sortie}");
 }
 
 #[test]
 fn les_commandes_de_la_page_rendent_les_lignes_qu_elle_montre() {
     let blocs = blocs();
-    // Le premier bloc installe des paquets : il ne se joue pas ici, et la page le dit.
-    assert!(blocs[0].1.starts_with("sudo apt install "), "{blocs:?}");
-    let rangs: Vec<usize> = (1..blocs.len()).filter(|&rang| blocs[rang].0 == "bash").collect();
+    // Tous les blocs de la page. Le premier installe des paquets et ne se joue pas ; puis le jouet, `doctor`, la bonne
+    // branche, la cassée, le ménage ; puis la vague, que joue l'autre essai ; le dernier vient d'un exemple que la page
+    // donne à lire, et qu'aucun essai ne joue.
+    let langues: Vec<&str> = blocs.iter().map(|(langue, _)| langue.as_str()).collect();
+    let attendues = ["bash", "bash", "bash", "text", "bash", "text", "bash", "text", "bash", "text", "text"];
+    assert_eq!(langues, attendues);
+    assert!(blocs[0].1.contains("sandbox-runtime@0.0.78"), "le srt que la page installe est celui que `doctor` dit");
+    let rangs: Vec<usize> = (1..blocs.len()).filter(|&rang| langues[rang] == "bash").collect();
     let commandes: Vec<&str> = rangs.iter().map(|&rang| blocs[rang].1.as_str()).collect();
-    let lecteur = Lecteur::neuf("c");
+    let lecteur = Lecteur::neuf("commandes");
     let jouees = lecteur.jouer(&commandes);
     for (&rang, (_, sortie)) in rangs.iter().zip(&jouees) {
-        // Un bloc que ne suit aucun bloc `text` n'écrit rien.
-        let montre = blocs.get(rang + 1).filter(|(langue, _)| langue == "text");
+        // Un bloc que ne suit pas sa sortie n'écrit rien.
+        let montre = blocs.get(rang + 1).filter(|(langue, texte)| langue == "text" && !texte.starts_with("$ "));
         compare(montre.map_or("", |(_, texte)| texte), sortie);
     }
-    // Le jouet, `doctor` à qui il manque `gh` et Claude Code, la bonne branche, la cassée, le ménage.
+    // `doctor` dit qu'il manque `gh` et Claude Code, et la preuve de la branche cassée est rouge.
     let codes: Vec<&str> = jouees.iter().map(|(code, _)| code.as_str()).collect();
     assert_eq!(codes, ["0", "1", "0", "1", "0"], "{jouees:?}");
     assert_eq!(fs::read_dir(lecteur.racine.join("ici")).unwrap().count(), 0, "le ménage de la page retire tout");
@@ -187,7 +171,7 @@ fn la_vague_rouge_de_la_page_est_celle_que_lydite_mene_et_rien_n_est_pousse() {
     let montree: Vec<(&str, &str)> =
         montree.split("\n$ ").skip(1).map(|commande| commande.split_once('\n').unwrap()).collect();
     let jouet = blocs.iter().find(|(_, texte)| texte.contains("git init")).expect("le jouet de la page");
-    let lecteur = Lecteur::neuf("v");
+    let lecteur = Lecteur::neuf("vague");
     lecteur.programme("gh", FAUX_GH);
     lecteur.programme("claude", FAUSSE_MAIN);
     let profils = lecteur.racine.join("you/.local/state/lydite/profils");
