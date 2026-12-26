@@ -216,9 +216,9 @@ fn kraken_etat_affiche_une_vague_a_plan() {
         "Dix tâches".to_string(),
         format!("branch: lydite/vague-{V2} · proof: cargo test"),
         format!("main-{V2}-1 a : assembled"),
-        format!("main-{V2}-2 b : refusée (7007) : {}", Code::Conflit.regle()),
+        format!("main-{V2}-2 b : refused (7007): {}", Code::Conflit.regle()),
         format!("main-{V2}-3 c : set aside: test salut ... FAILED"),
-        format!("main-{V2}-4 d : refusée (7011) : {}", Code::Sautee.regle()),
+        format!("main-{V2}-4 d : refused (7011): {}", Code::Sautee.regle()),
         format!("main-{V2}-5 e : taken, waiting to be assembled"),
         format!("main-{V2}-6 f : no news since 2026-10-31T21:59:00.000Z (inferred)"),
         format!("main-{V2}-7 g : running, attempt 2"),
@@ -231,7 +231,7 @@ fn kraken_etat_affiche_une_vague_a_plan() {
     assert_eq!(rendu(&etat(&evenements), MAINTENANT), attendu.join("\n"));
     // Une même tâche remplit parfois plusieurs états à la fois : le premier de la liste l'emporte, et de la
     // fusion et du refus, le dernier noté.
-    let refusee = |code: Code| format!("refusée ({}) : {}", code.numero(), code.regle());
+    let refusee = |code: Code| format!("refused ({}): {}", code.numero(), code.regle());
     let classee =
         vec![bail(V1, 1, 1, A_VENIR), debut(V1, 1, 1), fin(V1, 1, 1, ROUGE, "rouge"), verdict(V1, 1, CLASSEE)];
     let sans_fin_et_passee = vec![bail(V1, 1, 1, PASSEE), debut(V1, 1, 1)];
@@ -321,7 +321,7 @@ fn une_main_sans_nouvelles_n_est_jamais_dite_expiree() {
     assert_eq!(etat_de_t(&[debut(V1, 1, 1)]), "running, attempt 1");
     // Quand la vague a expiré la main elle-même, elle l'a noté : c'est son refus (7004), pas une déduction.
     let expiree = etat_de_t(&[bail(V1, 1, 1, PASSEE), debut(V1, 1, 1), refus(V1, 1, Code::MainExpiree)]);
-    assert_eq!(expiree, format!("refusée (7004) : {}", Code::MainExpiree.regle()));
+    assert_eq!(expiree, format!("refused (7004): {}", Code::MainExpiree.regle()));
 }
 
 #[test]
@@ -351,7 +351,7 @@ fn des_copies_refusees_ou_sans_nouvelles_le_disent() {
     let attendu = [
         "Écrire bonjour.txt".to_string(),
         format!("main-{V1}-1 : no news since 2026-10-31T21:59:00.000Z (inferred)"),
-        format!("main-{V1}-2 : refusée (7005) : {}", Code::MainTuee.regle()),
+        format!("main-{V1}-2 : refused (7005): {}", Code::MainTuee.regle()),
         format!("main-{V1}-3 : running, attempt 1"),
         format!("main-{V1}-4 : taken"),
         format!("main-{V1}-5 : taken"),
@@ -598,7 +598,7 @@ fn etat_du_fil(evenements: &[Evenement]) -> (String, ExitCode) {
 fn kraken_etat_dit_la_pr_et_sa_ci() {
     let branche = branche_de(V1);
     let ligne_pr = |ci: &str| format!("PR 12 · {URL_DE_LA_PR} · {ci}");
-    let refusee = |code: u16| format!("refusée ({code}) : Une règle de l'essai.");
+    let refusee = |code: u16| format!("refused ({code}): Une règle de l'essai.");
     let ouverte = || vec![poussee(V1, &branche), pr(V1, &branche, Foi::Constate)];
     let verte = || ci(V1, Couleur::Vert, Foi::Constate);
     // Chaque cas : les notes de forge qui suivent les deux tâches assemblées, les lignes que `lydite etat` ajoute à
@@ -685,7 +685,7 @@ fn kraken_etat_montre_la_vague_relancee_avant_sa_relance() {
     let (dit, code) = etat_du_fil(&fil);
     assert_eq!(code, ExitCode::FAILURE);
     let attendu =
-        format!("{texte_relancee}\n{rouge}\nrefusée (8011) : Une règle de l'essai.\n\n{texte_relance}\n{rouge}");
+        format!("{texte_relancee}\n{rouge}\nrefused (8011): Une règle de l'essai.\n\n{texte_relance}\n{rouge}");
     assert_eq!(dit, attendu);
     // La vague relancée a une tâche dehors (b, refusée à l'assemblage) : la CI de la relance est verte, et le code
     // reste 1.
@@ -695,7 +695,7 @@ fn kraken_etat_montre_la_vague_relancee_avant_sa_relance() {
     let suite = vec![poussee(V2, &v1), pr(V2, &v1, Foi::Constate), ci(V2, Couleur::Vert, Foi::Constate)];
     let (dit, code) = etat_du_fil(&[dehors, ouverte, relance, suite].concat());
     assert_eq!(code, ExitCode::FAILURE, "{dit}");
-    let b = format!("main-{V1}-2 b : refusée (7007) : {}", Code::Conflit.regle());
+    let b = format!("main-{V1}-2 b : refused (7007): {}", Code::Conflit.regle());
     assert!(dit.contains(&b) && dit.contains(&verte), "{dit}");
 }
 
@@ -818,7 +818,7 @@ fn kraken_etat_dit_la_chaine_d_une_vague_decoupee() {
     let refusee = [decoupee.clone(), relecture_rendue(V1, 3, 1), refusee].concat();
     let lignes = [
         "Review: 3 remarks, 1 blocking".to_string(),
-        format!("Correction: main-{CORRECTION}-1 correction : refusée (7008) : {}", Code::PreuveRouge.regle()),
+        format!("Correction: main-{CORRECTION}-1 correction : refused (7008): {}", Code::PreuveRouge.regle()),
     ];
     assert_eq!(etat_du_fil(&refusee), (dit(&lignes), ExitCode::FAILURE));
     // Des remarques bloquantes sans correction : le code est 1.
@@ -894,7 +894,7 @@ fn kraken_etat_dit_la_chaine_d_une_vague_decoupee_poussee_puis_relancee_en_ci() 
     let fil = [avant, vec![refus_de_forge(V1, 8011)], relance, rouge_encore].concat();
     let (dit, code) = etat_du_fil(&fil);
     assert_eq!(code, ExitCode::FAILURE, "{dit}");
-    assert!(dit.contains(&format!("{rouge}\nrefusée (8011) : ")) && dit.ends_with(&rouge), "{dit}");
+    assert!(dit.contains(&format!("{rouge}\nrefused (8011): ")) && dit.ends_with(&rouge), "{dit}");
 }
 
 #[test]
@@ -1196,9 +1196,9 @@ fn un_declare_ne_s_affiche_jamais_comme_un_fait() {
     assert_eq!(lignes, attendu);
     // `lancer` : une prise déclarée porte son mot, une constatée s'affiche seule.
     let pris = |prouve| -> Result<Pris, String> { Ok(Pris { sortie: "fait".into(), prouve }) };
-    assert_eq!(annonce("main-v-1", &pris(true)), "pris : main-v-1");
-    assert_eq!(annonce("main-v-1", &pris(false)), "pris, déclaré : main-v-1");
-    assert_eq!(annonce("main-v-1", &Err("rouge".into())), "échec classé : main-v-1\nrouge");
+    assert_eq!(annonce("main-v-1", &pris(true)), "taken: main-v-1");
+    assert_eq!(annonce("main-v-1", &pris(false)), "taken, declared, not proven: main-v-1");
+    assert_eq!(annonce("main-v-1", &Err("rouge".into())), "set aside: main-v-1\nrouge");
     // Le code de sortie : un déclaré ne donne jamais 0.
     assert!(!toutes_prises(&vague));
     assert!(!toutes_constatees(&[("main-v-1".into(), pris(false))]));

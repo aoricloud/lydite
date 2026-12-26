@@ -274,7 +274,7 @@ pub(crate) fn mener_sur(
         Ok(menee) => menee,
         Err(refus) => {
             if let Some(Err(e)) = sceller_apres_refus(lieu.dossier, &connues, &refus) {
-                eprintln!("le sceau de fin du fil ne s'écrit pas : {e}");
+                eprintln!("the closing seal is not written to the thread: {e}");
             }
             return Err(refus);
         }
@@ -284,7 +284,7 @@ pub(crate) fn mener_sur(
     let finir = |code: ExitCode| match dossier::Fil::seance(lieu.dossier, "humain").sceller(&id) {
         Ok(_) => code,
         Err(e) => {
-            eprintln!("le sceau de fin du fil ne s'écrit pas : {e}");
+            eprintln!("the closing seal is not written to the thread: {e}");
             ExitCode::FAILURE
         }
     };
@@ -292,11 +292,11 @@ pub(crate) fn mener_sur(
     let corrigee = match relire(lieu.depot, lieu.dossier, lieu.profil, plan, &menee, base, bail) {
         Relue::Aucune => None,
         Relue::Prise(Prise { main, n, bloquantes, correction, seconde }) => {
-            eprintln!("relecture prise : {main} · {n} remarques, dont {bloquantes} bloquantes");
+            eprintln!("review taken: {main} · {n} remarks, {bloquantes} blocking");
             if let Some(corrigee) = &correction {
                 let main = corrigee.issues.first().map_or("", |(main, _)| main.as_str());
                 let tete = corrigee.tete.as_deref().unwrap_or_default();
-                eprintln!("correction assemblée : {main} · la vague finit à {tete}");
+                eprintln!("correction assembled: {main} · the wave ends at {tete}");
             }
             if let Some(Seconde { main, n }) = &seconde {
                 eprintln!("second review taken: {main} · {n} remarks, none blocking");
@@ -374,11 +374,11 @@ pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Ref
     let decoupe = match sortie {
         Ok(decoupe) => decoupe,
         Err(dehors) => {
-            eprintln!("{}\nle découpage n'est pas pris : aucune vague ne part", annonce(&main, &Err(dehors)));
+            eprintln!("{}\nthe split is not taken: no wave starts", annonce(&main, &Err(dehors)));
             return Ok(ExitCode::FAILURE);
         }
     };
-    eprintln!("découpage pris : {main} · {} tâches", decoupe.plan.taches.len());
+    eprintln!("split taken: {main} · {} tasks", decoupe.plan.taches.len());
     if o.observer {
         // Le plan est tout le rendu : un tube que plus personne ne lit n'est pas une faute, un disque plein en est une.
         let plan = texte::en_lignes_du_plan(decoupe.texte.trim_end());
@@ -440,37 +440,37 @@ fn dire(plan: &Plan, branche: Option<&str>, mains: &[(String, Result<Pris, Strin
         eprintln!("{}", if branche.is_some() { annonce_tache(id, &tache.id, issue) } else { annonce(id, issue) });
     }
     if let Some(branche) = branche {
-        eprintln!("branche de la vague : {branche}");
+        eprintln!("wave branch: {branche}");
     }
 }
 
-/// Ce que `lancer` écrit sur stderr pour une main : « pris : <id> » si sa prise est constatée, « pris, déclaré : <id> »
-/// si elle n'est que déclarée, « refusée : <id> » et son refus en clair si son issue commence par `refusée (`, le début
-/// qu'écrit `refus_en_clair`, « échec classé : <id> » et son erreur sinon.
+/// Ce que `lancer` écrit sur stderr pour une main : « taken: <id> » si sa prise est constatée, « taken, declared, not
+/// proven: <id> » si elle n'est que déclarée, « refused: <id> » et son refus en clair si son issue commence par
+/// `refused (`, le début qu'écrit `refus_en_clair`, « set aside: <id> » et son erreur sinon.
 // raccourci : le même qu'`annonce_tache` : une erreur de main coupée à ses 4000 derniers caractères peut commencer
 // ainsi, et sa main s'afficher refusée ; le code reste 1, et le fil la dit classée ; monter avec lui
 pub(crate) fn annonce(id: &str, issue: &Result<Pris, String>) -> String {
     match issue {
-        Ok(Pris { prouve: true, .. }) => format!("pris : {id}"),
-        Ok(Pris { prouve: false, .. }) => format!("pris, déclaré : {id}"),
-        Err(refus) if refus.starts_with("refusée (") => format!("refusée : {id}\n{}", texte::en_lignes(refus)),
-        Err(erreur) => format!("échec classé : {id}\n{}", texte::en_lignes(erreur)),
+        Ok(Pris { prouve: true, .. }) => format!("taken: {id}"),
+        Ok(Pris { prouve: false, .. }) => format!("taken, declared, not proven: {id}"),
+        Err(refus) if refus.starts_with("refused (") => format!("refused: {id}\n{}", texte::en_lignes(refus)),
+        Err(erreur) => format!("set aside: {id}\n{}", texte::en_lignes(erreur)),
     }
 }
 
-/// Ce que `lancer --plan` écrit sur stderr pour une tâche : « assemblée : <main> (<id>) » si sa prise est dans la
-/// branche de la vague ; « refusée : <main> (<id>) » et son refus en clair ; « classée : <main> (<id>) » et sa dernière
-/// erreur. Une issue `Err` qui commence par `refusée (`, le début qu'écrit `refus_en_clair`, est une refusée, et toute
+/// Ce que `lancer --plan` écrit sur stderr pour une tâche : « assembled: <main> (<id>) » si sa prise est dans la
+/// branche de la vague ; « refused: <main> (<id>) » et son refus en clair ; « set aside: <main> (<id>) » et sa dernière
+/// erreur. Une issue `Err` qui commence par `refused (`, le début qu'écrit `refus_en_clair`, est une refusée, et toute
 /// autre une classée.
 // raccourci : une erreur de main coupée à ses 4000 derniers caractères peut commencer ainsi, et sa tâche s'afficher
 // refusée ; le code reste 1, et le fil la dit classée ; monter vers une issue qui dit son cas si le besoin s'en montre
 fn annonce_tache(main: &str, id: &str, issue: &Result<Pris, String>) -> String {
     match issue {
-        Ok(_) => format!("assemblée : {main} ({id})"),
-        Err(refus) if refus.starts_with("refusée (") => {
-            format!("refusée : {main} ({id})\n{}", texte::en_lignes(refus))
+        Ok(_) => format!("assembled: {main} ({id})"),
+        Err(refus) if refus.starts_with("refused (") => {
+            format!("refused: {main} ({id})\n{}", texte::en_lignes(refus))
         }
-        Err(erreur) => format!("classée : {main} ({id})\n{}", texte::en_lignes(erreur)),
+        Err(erreur) => format!("set aside: {main} ({id})\n{}", texte::en_lignes(erreur)),
     }
 }
 

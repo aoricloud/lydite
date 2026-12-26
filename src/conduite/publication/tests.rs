@@ -568,7 +568,7 @@ fn le_corps_dit_le_plan_sans_sortie_de_main_ni_chemin() {
     // La vague nomme son dépôt, sous le dossier temporaire du test. a assemblée ; b classée, sa sortie commence comme
     // un refus et nomme un chemin ; c sautée (7011) ; d refusée en conflit (7007) ; e refusée sous un code que Kraken
     // ne connaît pas.
-    let sortie = format!("refusée (7007) : une main qui le dit\n{cache}");
+    let sortie = format!("refused (7007): une main qui le dit\n{cache}");
     let depot = racine.join("depot").to_string_lossy().into_owned();
     let debut = |main, tentative| Evenement::Debut { vague: v.into(), main, tentative };
     let evenements = [
@@ -1776,7 +1776,7 @@ fn une_ci_rouge_deux_fois_est_8011_et_la_pr_reste_ouverte_et_rouge() {
     assert_eq!(code, ExitCode::FAILURE, "{dit}");
     let rouge = format!("PR 12 · {PR} · CI red (observed)");
     assert_eq!(dit.matches(&rouge).count(), 2, "{dit}");
-    assert!(dit.ends_with(&format!("{rouge}\nrefusée (8011) : {}", Code::CiRouge.regle())), "{dit}");
+    assert!(dit.ends_with(&format!("{rouge}\nrefused (8011): {}", Code::CiRouge.regle())), "{dit}");
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 
@@ -1807,7 +1807,7 @@ fn une_relance_qui_touche_github_n_est_pas_poussee_8005() {
     assert_ne!(git(&lieu.depot, &["branch", "--list", &format!("lydite/vague-{relance}")]), "");
     let (dit, code) = lieu.etat();
     assert_eq!(code, ExitCode::FAILURE, "{dit}");
-    assert!(dit.ends_with(&format!("\nrefusée (8005) : {}", Code::PublicationRefusee.regle())), "{dit}");
+    assert!(dit.ends_with(&format!("\nrefused (8005): {}", Code::PublicationRefusee.regle())), "{dit}");
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 
@@ -1856,7 +1856,7 @@ fn une_vague_critique_rouge_est_8011_sans_relance() {
     let (dit, code) = lieu.etat();
     assert_eq!(code, ExitCode::FAILURE, "{dit}");
     let rouge = format!("PR 12 · {PR} · CI red (observed)");
-    assert!(dit.ends_with(&format!("{rouge}\nrefusée (8011) : {}", Code::CiRouge.regle())), "{dit}");
+    assert!(dit.ends_with(&format!("{rouge}\nrefused (8011): {}", Code::CiRouge.regle())), "{dit}");
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 
@@ -1891,7 +1891,7 @@ fn lancer_qui_refuse_la_relance_est_8011_sous_la_vague() {
     let (dit, code) = lieu.etat();
     assert_eq!(code, ExitCode::FAILURE, "{dit}");
     let rouge = format!("PR 12 · {PR} · CI red (observed)");
-    assert!(dit.ends_with(&format!("{rouge}\nrefusée (8011) : {}", Code::CiRouge.regle())), "{dit}");
+    assert!(dit.ends_with(&format!("{rouge}\nrefused (8011): {}", Code::CiRouge.regle())), "{dit}");
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 
@@ -1954,7 +1954,7 @@ fn une_relance_non_assemblee_est_8011_sous_la_relance() {
     assert_eq!(code, ExitCode::FAILURE, "{dit}");
     assert!(dit.starts_with("Make the CI of PR 12 green\n"), "{dit}");
     assert!(dit.contains(&format!("main-{relance}-1 ci : set aside")), "{dit}");
-    assert!(dit.ends_with(&format!("\nrefusée (8011) : {}", Code::CiRouge.regle())), "{dit}");
+    assert!(dit.ends_with(&format!("\nrefused (8011): {}", Code::CiRouge.regle())), "{dit}");
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 
@@ -1997,7 +1997,7 @@ fn une_relance_qui_rougit_la_preuve_propre_d_une_autre_tache_est_8011_qui_la_nom
     // Le refus 8011 nomme la tâche qui porte la preuve, et son texte est entier : la sortie passe 4 000 caractères, et
     // la couper en ôterait ce début.
     assert!(preuve.chars().count() > 4000, "{}", preuve.chars().count());
-    let refusee = format!("the retry wave {relance} did not assemble its task ci: refusée (7008)");
+    let refusee = format!("the retry wave {relance} did not assemble its task ci: refused (7008)");
     assert!(preuve.starts_with(&refusee), "{preuve}");
     assert!(preuve.contains("the proof of task b, replayed after the merge of ci: "), "{preuve}");
     // Rien ne se pousse : la branche distante est à la tête de la vague, et la CI de la relance n'est pas lue.
@@ -2080,7 +2080,7 @@ fn la_tache_ci_prend_l_union_des_exacts_des_taches_assemblees() {
     assert_eq!(relance.taches[0].fichiers, None);
     // c est refusée : son texte `dehors`, qu'elle n'a pas posé, n'est pas exigé ; `gamma` reste, b l'a posé aussi.
     let mut issues = assemblees(&plan);
-    issues[2].1 = Err("refusée (6022)".into());
+    issues[2].1 = Err("refused (6022)".into());
     let relance = plan_de_relance(&plan, &issues, 12, "");
     let [ci] = &relance.taches[..] else { panic!("{relance:?}") };
     assert_eq!(ci.exacts, attendus[..4].to_vec());
@@ -2124,11 +2124,11 @@ fn la_tache_ci_tient_les_preuves_propres_des_taches_assemblees_et_son_objectif_l
     assert_eq!(ci.objectif, format!("{CORRIGER}\nctx\n{REJOUERA}\ntest -f a.txt\ntest -f c.txt"));
     // c est refusée : sa preuve n'est plus portée que par d, qui la redit, et celle de a reste.
     let mut issues = assemblees(&plan);
-    issues[2].1 = Err("refusée (6022)".into());
+    issues[2].1 = Err("refused (6022)".into());
     let [ci] = &plan_de_relance(&plan, &issues, 12, "").taches[..] else { panic!() };
     assert_eq!(ci.tenues, [paire("a", "test -f a.txt"), paire("d", "test -f c.txt")]);
     // d refusée aussi : il ne reste que a.
-    issues[3].1 = Err("refusée (6022)".into());
+    issues[3].1 = Err("refused (6022)".into());
     let [ci] = &plan_de_relance(&plan, &issues, 12, "").taches[..] else { panic!() };
     assert_eq!(ci.tenues, [paire("a", "test -f a.txt")]);
     // Aucune tâche assemblée : rien à rejouer, et l'objectif ne dit rien de tel.
@@ -2174,7 +2174,7 @@ fn la_tache_ci_prend_les_exacts_et_les_epingles_des_taches_assemblees_avec_ou_sa
         assert_eq!(relance.taches[0].fichiers.is_none(), libre);
         // c est refusée : ni ses épingles ni ses exacts ne sont portés, même pour un fichier qu'une autre tâche pose.
         let mut issues = assemblees(&plan);
-        issues[2].1 = Err("refusée (6022)".into());
+        issues[2].1 = Err("refused (6022)".into());
         let [ci] = &plan_de_relance(&plan, &issues, 12, "").taches[..] else { panic!() };
         assert_eq!(ci.empreintes, attendues[..2].to_vec(), "libre : {libre}");
         assert!(!ci.exacts.iter().any(|(fichier, _)| fichier == "c.txt"), "{:?}", ci.exacts);

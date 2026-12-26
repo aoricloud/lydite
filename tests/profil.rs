@@ -1376,7 +1376,7 @@ fn le_decoupeur_part_sur_la_cle_decoupeur_a_ses_deux_tentatives() {
         let sortie = essai.lancer("veille", &["--decouper", "--verifier", VERIFIER]);
         assert_eq!(sortie.status.code(), Some(1), "{}", dit(&sortie));
         let erreur = String::from_utf8_lossy(&sortie.stderr);
-        let classe = erreur.contains("7014 vague.bac_touche") && erreur.ends_with("aucune vague ne part\n");
+        let classe = erreur.contains("7014 vague.bac_touche") && erreur.ends_with("no wave starts\n");
         assert!(classe, "{}", dit(&sortie));
         // Ses deux tentatives partent sur le modèle du découpeur, avec sa preuve prêtée, et leurs lancements le notent.
         let recus = essai.argv_recus();
@@ -1404,7 +1404,7 @@ fn le_fil_inscrit_le_lancement_et_le_constat_de_chaque_tentative() {
     let sortie = essai.lancer_et_verifier("veille");
     assert_eq!(sortie.status.code(), Some(0), "{}", dit(&sortie));
     let stderr = String::from_utf8_lossy(&sortie.stderr);
-    assert!(stderr.contains(&format!("pris : main-{}-1", essai.vague())), "{}", dit(&sortie));
+    assert!(stderr.contains(&format!("taken: main-{}-1", essai.vague())), "{}", dit(&sortie));
     // Dans chaque tentative : le bail et le début, le lancement et la consigne avant que la main parte, le constat à
     // son retour, puis la fin.
     let fil = essai.fil();
@@ -1482,7 +1482,7 @@ fn une_main_dont_les_reglages_n_ont_pas_pris_est_tuee_avant_la_consigne() {
     // La vague est classée : le code 1, et l'erreur de chaque tentative dit que les réglages n'ont pas pris.
     assert_eq!(sortie.status.code(), Some(1), "{}", dit(&sortie));
     let stderr = String::from_utf8_lossy(&sortie.stderr);
-    assert!(stderr.contains(&format!("échec classé : main-{}-1", essai.vague())), "{}", dit(&sortie));
+    assert!(stderr.contains(&format!("set aside: main-{}-1", essai.vague())), "{}", dit(&sortie));
     assert!(stderr.contains("hand: settings not applied: get_settings : "), "{}", dit(&sortie));
     // La consigne n'est jamais partie : la fausse claude n'a lu que ses demandes, si elle en a lu.
     assert!(essai.entree().iter().all(|ligne| !ligne.contains(r#""type":"user""#)), "{:?}", essai.entree());
@@ -1578,7 +1578,7 @@ fn un_reglage_illisible_arrete_la_vague_avant_la_main() {
     assert_eq!(sortie.status.code(), Some(1), "{}", dit(&sortie));
     let stderr = String::from_utf8_lossy(&sortie.stderr);
     let reglages = essai.bac().join(".claude").join("settings.json");
-    assert!(stderr.contains(&format!("refusée : main-{}-1\nrefusée (7012) : ", essai.vague())), "{stderr}");
+    assert!(stderr.contains(&format!("refused: main-{}-1\nrefused (7012): ", essai.vague())), "{stderr}");
     let preuve = format!("reading the settings {}", reglages.display());
     assert!(stderr.contains(&preuve), "la preuve nomme le fichier : {stderr}");
     // La main n'est pas partie : la vague s'est arrêtée au début de sa tentative, avant son lancement, sans fin ni
@@ -2331,7 +2331,7 @@ fn sans_verification_la_prise_d_une_main_declaree_reste_declaree() {
     let (stdout, stderr) = (String::from_utf8_lossy(&sortie.stdout), String::from_utf8_lossy(&sortie.stderr));
     assert_eq!(stdout.trim_end(), "bonjour.txt ecrit\nPREUVE: vert");
     let vague = essai.vague();
-    assert!(stderr.contains(&format!("pris, déclaré : main-{vague}-1")), "{}", dit(&sortie));
+    assert!(stderr.contains(&format!("taken, declared, not proven: main-{vague}-1")), "{}", dit(&sortie));
     // Sans commande à jouer, rien n'est prêté, et la consigne demande à la main sa ligne de preuve.
     let (allow, deny) = regles(&essai, &RESEAU, &[], &[]);
     let reglages = essai.reglages_attendus(false, &[], &RESEAU, &allow, &deny);

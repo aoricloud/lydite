@@ -492,16 +492,16 @@ fn une_vague_a_plan_dit_chaque_tache_puis_sa_branche() {
     // La dernière ligne dit la branche de la vague, d'où se tire le lot `<v>` de ses mains.
     let lignes: Vec<&str> = erreur.lines().collect();
     let derniere = lignes.last().copied().unwrap_or_default();
-    let Some(v) = derniere.strip_prefix("branche de la vague : lydite/vague-") else { panic!("{erreur}") };
+    let Some(v) = derniere.strip_prefix("wave branch: lydite/vague-") else { panic!("{erreur}") };
     // a : classée, puis son erreur, celle d'un `claude` qui ne part pas ; b : refusée, puis son refus en clair (7011).
-    assert_eq!(lignes[0], format!("classée : main-{v}-1 (a)"), "{erreur}");
-    let Some(b) = lignes.iter().position(|ligne| *ligne == format!("refusée : main-{v}-2 (b)")) else {
+    assert_eq!(lignes[0], format!("set aside: main-{v}-1 (a)"), "{erreur}");
+    let Some(b) = lignes.iter().position(|ligne| *ligne == format!("refused: main-{v}-2 (b)")) else {
         panic!("{erreur}")
     };
     let de_a = lignes[1..b].join("\n");
     assert!(de_a.contains("claude-absent"), "l'erreur de a nomme la main qui ne part pas : {erreur}");
     assert_eq!(lignes.len(), b + 5, "b : sa ligne, son refus en trois lignes, puis la branche : {erreur}");
-    assert!(lignes[b + 1].starts_with("refusée (7011) : "), "{erreur}");
+    assert!(lignes[b + 1].starts_with("refused (7011): "), "{erreur}");
     assert!(lignes[b + 2].contains("it depends on a,"), "la preuve nomme la dépendance perdue : {erreur}");
 
     // Ce que Kraken a posé : la branche de la vague, restée à la base, le bac de a, et rien pour b ; rien ne bouge dans
@@ -530,7 +530,7 @@ fn une_vague_a_plan_dit_chaque_tache_puis_sa_branche() {
     let ligne = |tache: &str| dit.lines().find(|ligne| ligne.starts_with(&format!("main-{v}-{tache} "))).unwrap_or("");
     assert!(ligne("1 a").ends_with(" · wall required (declared)"), "{dit}");
     assert!(
-        ligne("2 b").starts_with(&format!("main-{v}-2 b : refusée (7011) : ")) && !ligne("2 b").contains("wall"),
+        ligne("2 b").starts_with(&format!("main-{v}-2 b : refused (7011): ")) && !ligne("2 b").contains("wall"),
         "{dit}"
     );
     let _ = fs::remove_dir_all(&racine);
@@ -547,7 +547,7 @@ fn un_lancement_nomme_ce_que_l_humain_n_a_pas_commite_et_part_quand_meme() {
     assert!(erreur.starts_with(mot), "{erreur}");
     // La vague est partie : sa tâche, sans claude, est classée.
     assert_eq!(sortie.status.code(), Some(1), "{erreur}");
-    assert!(erreur.contains("branche de la vague : "), "{erreur}");
+    assert!(erreur.contains("wave branch: "), "{erreur}");
     let _ = fs::remove_dir_all(&racine);
 }
 
@@ -565,7 +565,7 @@ fn un_git_dir_herite_ne_detourne_aucun_geste_de_la_vague() {
     // La vague va au bout (sa tâche est classée : le `claude` n'existe pas), et sa branche est dans le dépôt visé.
     let erreur = String::from_utf8_lossy(&sortie.stderr);
     assert_eq!(sortie.status.code(), Some(1), "{erreur}");
-    let Some(branche) = erreur.lines().last().and_then(|ligne| ligne.strip_prefix("branche de la vague : ")) else {
+    let Some(branche) = erreur.lines().last().and_then(|ligne| ligne.strip_prefix("wave branch: ")) else {
         panic!("{erreur}")
     };
     let branches = git(&depot, &["branch", "--list", "lydite/*"]);
@@ -778,7 +778,7 @@ fn une_main_qui_reecrit_le_git_de_son_bac_ne_detourne_aucun_geste_de_la_vague() 
     let sortie = kraken().args(["lancer", "essai", "--plan"]).arg(&chemin).arg("--depot").arg(&depot).output().unwrap();
     let erreur = String::from_utf8_lossy(&sortie.stderr);
     assert_eq!(sortie.status.code(), Some(0), "la tâche est assemblée : {erreur}");
-    let Some(branche) = erreur.lines().last().and_then(|ligne| ligne.strip_prefix("branche de la vague : ")) else {
+    let Some(branche) = erreur.lines().last().and_then(|ligne| ligne.strip_prefix("wave branch: ")) else {
         panic!("{erreur}")
     };
     // La main a bien réécrit le `.git` de son bac.
@@ -982,7 +982,7 @@ fn une_vague_sous_un_mur_natif_rejoue_la_preuve_par_le_mur_natif_et_ne_lance_jam
     let sortie = kraken(&["lancer", "essai", "--plan"]).arg(&chemin).arg("--depot").arg(&depot).output().unwrap();
     let erreur = String::from_utf8_lossy(&sortie.stderr);
     assert_eq!(sortie.status.code(), Some(0), "la tâche est assemblée : {erreur}");
-    let Some(branche) = erreur.lines().last().and_then(|ligne| ligne.strip_prefix("branche de la vague : ")) else {
+    let Some(branche) = erreur.lines().last().and_then(|ligne| ligne.strip_prefix("wave branch: ")) else {
         panic!("{erreur}")
     };
     assert_eq!(git(&depot, &["ls-tree", "-r", "--name-only", branche]), "a.txt", "{erreur}");
@@ -1388,7 +1388,7 @@ fn vague_formee(nom: &str, ecrit: &str, forme: bool) -> VagueFormee {
     let sortie = kraken().args(["lancer", "essai", "--plan"]).arg(&chemin).arg("--depot").arg(&depot).output().unwrap();
     let erreur = String::from_utf8_lossy(&sortie.stderr).replace("\r\n", "\n");
     let derniere = erreur.lines().last().unwrap_or_default();
-    let branche = derniere.strip_prefix("branche de la vague : ").unwrap_or_default().to_string();
+    let branche = derniere.strip_prefix("wave branch: ").unwrap_or_default().to_string();
     let fil = fs::read_to_string(dossier.join("fil.jsonl")).unwrap_or_default();
     VagueFormee { sortie, fil, depot, branche }
 }

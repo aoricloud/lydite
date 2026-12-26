@@ -517,7 +517,7 @@ fn en_clair(refus: &Refus) -> String {
 }
 
 /// Le refus dit comme l'erreur d'une tentative qu'il rougit : son code et sa règle, puis sa preuve, puis sa correction,
-/// chacune sur sa ligne. C'est ce que la relance reçoit en contexte. Elle ne commence pas par `refusée (`, le début du
+/// chacune sur sa ligne. C'est ce que la relance reçoit en contexte. Elle ne commence pas par `refused (`, le début du
 /// refus d'une tâche (`en_clair`) : une tâche classée sur cette erreur reste une classée, au fil comme à l'écran. Le
 /// juge du découpeur rend ainsi ses refus.
 pub(crate) fn en_erreur(refus: &Refus) -> String {

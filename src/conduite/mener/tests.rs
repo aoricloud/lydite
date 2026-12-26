@@ -7,21 +7,21 @@ use std::fs;
 #[test]
 fn chaque_tache_d_un_plan_se_dit_assemblee_classee_ou_refusee() {
     let pris = || -> Result<Pris, String> { Ok(Pris { sortie: "fait".into(), prouve: true }) };
-    assert_eq!(annonce_tache("main-v-1", "a", &pris()), "assemblée : main-v-1 (a)");
+    assert_eq!(annonce_tache("main-v-1", "a", &pris()), "assembled: main-v-1 (a)");
     let erreur = Err("vérification « git status » rouge (exit code: 1) :\nfatal".to_string());
     assert_eq!(
         annonce_tache("main-v-1", "a", &erreur),
-        "classée : main-v-1 (a)\nvérification « git status » rouge (exit code: 1) :\nfatal"
+        "set aside: main-v-1 (a)\nvérification « git status » rouge (exit code: 1) :\nfatal"
     );
     // Un refus se dit en clair, tel que `lancer` le rend : ses trois lignes suivent la première.
     let refus =
         crate::coeur::fil::refus_en_clair(7011, Code::Sautee.regle(), "main-v-2 (b) ne part pas", "Relance-la.");
-    let attendu = format!("refusée : main-v-2 (b)\n{refus}");
+    let attendu = format!("refused: main-v-2 (b)\n{refus}");
     assert_eq!(annonce_tache("main-v-2", "b", &Err(refus)), attendu);
-    assert!(attendu.lines().count() == 4 && attendu.lines().nth(1).unwrap().starts_with("refusée (7011) : "));
+    assert!(attendu.lines().count() == 4 && attendu.lines().nth(1).unwrap().starts_with("refused (7011): "));
     // Une erreur de main qui commence comme un refus s'affiche refusée : la limite connue du raccourci.
-    let limite = Err("refusée (1) : une main qui le dit".to_string());
-    assert!(annonce_tache("main-v-3", "c", &limite).starts_with("refusée : main-v-3 (c)\n"));
+    let limite = Err("refused (1): une main qui le dit".to_string());
+    assert!(annonce_tache("main-v-3", "c", &limite).starts_with("refused: main-v-3 (c)\n"));
 }
 
 #[test]
@@ -368,24 +368,24 @@ fn un_refus_6032_ne_scelle_rien_au_fil_d_un_autre_lancement() {
 #[test]
 fn chaque_copie_se_dit_prise_refusee_ou_classee() {
     let pris = |prouve| -> Result<Pris, String> { Ok(Pris { sortie: "fait".into(), prouve }) };
-    assert_eq!(annonce("main-v-1", &pris(true)), "pris : main-v-1");
-    assert_eq!(annonce("main-v-1", &pris(false)), "pris, déclaré : main-v-1");
+    assert_eq!(annonce("main-v-1", &pris(true)), "taken: main-v-1");
+    assert_eq!(annonce("main-v-1", &pris(false)), "taken, declared, not proven: main-v-1");
     // Une copie refusée (sa main tuée à son délai, un `.claude/` touché, un fil injoignable) se dit refusée, avec son
-    // refus en clair, tel que `lancer` le rend : ses trois lignes suivent la première. Elle n'est pas « classée ».
+    // refus en clair, tel que `lancer` le rend : ses trois lignes suivent la première. Elle n'est pas « set aside ».
     let preuve = "main-v-2 : main : temps dépassé (1 s)";
     let refus = crate::coeur::fil::refus_en_clair(7005, Code::MainTuee.regle(), preuve, "Relève le délai de la main.");
-    let attendu = format!("refusée : main-v-2\n{refus}");
+    let attendu = format!("refused: main-v-2\n{refus}");
     assert_eq!(annonce("main-v-2", &Err(refus)), attendu);
-    assert!(attendu.lines().count() == 4 && attendu.lines().nth(1).unwrap().starts_with("refusée (7005) : "));
-    assert!(!attendu.contains("classé"), "{attendu}");
-    // « échec classé » reste aux classées, deux fois rouges, dont l'erreur se lit telle quelle.
+    assert!(attendu.lines().count() == 4 && attendu.lines().nth(1).unwrap().starts_with("refused (7005): "));
+    assert!(!attendu.contains("set aside"), "{attendu}");
+    // « set aside » reste aux classées, deux fois rouges, dont l'erreur se lit telle quelle.
     let rouge = Err("vérification « exit 3 » rouge (exit code: 3) :\noups".to_string());
-    let attendu = "échec classé : main-v-3\nvérification « exit 3 » rouge (exit code: 3) :\noups";
+    let attendu = "set aside: main-v-3\nvérification « exit 3 » rouge (exit code: 3) :\noups";
     assert_eq!(annonce("main-v-3", &rouge), attendu);
     // Une erreur de main qui commence comme un refus s'affiche refusée : la limite connue du raccourci, la même que
     // celle d'`annonce_tache`.
-    let limite = Err("refusée (1) : une main qui le dit".to_string());
-    assert!(annonce("main-v-4", &limite).starts_with("refusée : main-v-4\n"));
+    let limite = Err("refused (1): une main qui le dit".to_string());
+    assert!(annonce("main-v-4", &limite).starts_with("refused: main-v-4\n"));
 }
 
 /// Le plan que cette ligne d'origine (`report : …`, ou rien) donne à une tâche critique.

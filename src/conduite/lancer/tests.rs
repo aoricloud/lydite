@@ -360,7 +360,7 @@ fn pendant_la_vague(
 /// L'issue de la tâche `id` est son refus en clair de ce code (voir `refus_en_clair`) : rend son texte.
 fn refusee<'a>(id: &str, issue: &'a Result<Pris, String>, code: u16) -> &'a str {
     let texte = issue.as_ref().err().unwrap_or_else(|| panic!("{id} est refusée en {code} : {issue:?}"));
-    assert!(texte.starts_with(&format!("refusée ({code}) : ")), "{id} est refusée en {code} : {texte}");
+    assert!(texte.starts_with(&format!("refused ({code}): ")), "{id} est refusée en {code} : {texte}");
     texte
 }
 
@@ -1399,7 +1399,7 @@ fn un_fil_injoignable_garde_la_sortie_de_chaque_main() {
     assert_eq!(mains.len(), 3);
     for (id, issue) in &mains {
         let texte = issue.as_ref().unwrap_err();
-        assert!(texte.starts_with("refusée (7012) : "), "le refus qui arrête la vague : {texte}");
+        assert!(texte.starts_with("refused (7012): "), "le refus qui arrête la vague : {texte}");
         assert!(texte.contains(&chemin.display().to_string()), "sa preuve nomme le fil : {texte}");
         assert!(texte.contains(&format!("sortie de {id}")), "la sortie de sa main : {texte}");
     }
@@ -1775,10 +1775,10 @@ fn les_dependantes_d_une_classee_sont_sautees() {
     let (_, issues) = lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
     let [(_, classee), (b, sautee_b), (c, sautee_c)] = issues.as_slice() else { panic!("{issues:?}") };
     let erreur = classee.as_ref().unwrap_err();
-    assert!(!erreur.starts_with("refusée (") && erreur.contains("exit 3"), "a est classée : {erreur}");
+    assert!(!erreur.starts_with("refused (") && erreur.contains("exit 3"), "a est classée : {erreur}");
     for (id, issue) in [(b, sautee_b), (c, sautee_c)] {
         let texte = issue.as_ref().unwrap_err();
-        assert!(texte.starts_with("refusée (7011) : "), "{id} est sautée : {texte}");
+        assert!(texte.starts_with("refused (7011): "), "{id} est sautée : {texte}");
         assert!(!kraken.join("bacs").join(id).exists(), "{id} n'a pas de bac");
         assert_eq!(git(&depot, &["branch", "--list", &format!("lydite/{id}")]), "", "{id} n'a pas de branche");
     }
@@ -1925,8 +1925,8 @@ fn une_main_jamais_conclue_expire_et_son_resultat_tardif_est_refuse() {
     })
     .unwrap();
     let [(a, expiree), (b, sautee)] = issues.as_slice() else { panic!("{issues:?}") };
-    assert!(expiree.as_ref().unwrap_err().starts_with("refusée (7004) : "), "{expiree:?}");
-    assert!(sautee.as_ref().unwrap_err().starts_with("refusée (7011) : "), "{sautee:?}");
+    assert!(expiree.as_ref().unwrap_err().starts_with("refused (7004): "), "{expiree:?}");
+    assert!(sautee.as_ref().unwrap_err().starts_with("refused (7011): "), "{sautee:?}");
     // Aucun second début ; son résultat tardif est noté périmé, après les refus, et rien d'autre.
     let attendu = [
         "vague 2",
@@ -1967,7 +1967,7 @@ fn une_main_qui_touche_claude_n_est_pas_relancee() {
     .unwrap();
     let (id, issue) = &issues[0];
     let texte = issue.as_ref().unwrap_err();
-    assert!(texte.starts_with("refusée (7006) : "), "{texte}");
+    assert!(texte.starts_with("refused (7006): "), "{texte}");
     assert!(texte.contains(".claude/settings.json"), "le refus nomme le fichier : {texte}");
     let attendu = ["vague 1", "bail 1", "début 1", "fin 1 Rouge Constate", "refus 7006"];
     assert_eq!(histoire(&fil(&kraken)), attendu, "pas de relance");
@@ -2111,7 +2111,7 @@ fn le_fil_rejoue_une_vague_a_plan() {
                 assert!(pris.prouve, "{id}");
                 assert_eq!((&main.issue, main.texte()), (&Some(Issue::Assemblee), pris.sortie.as_str()), "{id}");
             }
-            Err(texte) if texte.starts_with("refusée (") => {
+            Err(texte) if texte.starts_with("refused (") => {
                 let Some(Issue::Refusee { code, regle, preuve, correction }) = &main.issue else {
                     panic!("{id} : {:?}", main.issue)
                 };
@@ -2630,7 +2630,7 @@ fn une_vague_ne_laisse_rien_derriere() {
     assemblee(ids[0], &issues[0].1);
     assemblee(ids[1], &issues[1].1);
     let classee = issues[2].1.as_ref().unwrap_err();
-    assert!(!classee.starts_with("refusée (") && classee.contains("exit 3"), "c est classée : {classee}");
+    assert!(!classee.starts_with("refused (") && classee.contains("exit 3"), "c est classée : {classee}");
     refusee(ids[3], &issues[3].1, 7011);
     // Le dépôt visé et le dossier de Kraken ne gardent que ce que Kraken a posé : un bac et une branche par tâche
     // partie (pas pour d), le worktree et la branche de la vague, et pas un fichier de plus. La branche n'a que le
@@ -3041,7 +3041,7 @@ fn une_main_hors_de_ses_fichiers_est_rouge_se_corrige_a_la_relance_et_passe() {
     ];
     assert_eq!(histoire_de(&evenements, 1), attendu);
     // L'erreur de la première est le refus 7013 en trois lignes : son code et sa règle, les chemins fautifs et ceux de
-    // `fichiers`, ce qu'il faut faire. Ce n'est pas une tâche refusée : elle ne commence pas par `refusée (`.
+    // `fichiers`, ce qu'il faut faire. Ce n'est pas une tâche refusée : elle ne commence pas par `refused (`.
     let erreur = fin_de(&evenements, 1);
     let lignes: Vec<&str> = erreur.lines().collect();
     let [code, preuve, correction] = lignes[..] else { panic!("trois lignes : {erreur}") };
@@ -3910,7 +3910,7 @@ fn chaque_main_a_le_modele_de_sa_tache_puis_celui_de_sa_relance() {
     // Le programme ne répond pas : chaque main est rouge deux fois, puis classée. Seul compte le modèle qu'elle a reçu.
     for (id, issue) in &issues {
         let erreur = issue.as_ref().unwrap_err();
-        assert!(!erreur.starts_with("refusée ("), "{id} est classée : {erreur}");
+        assert!(!erreur.starts_with("refused ("), "{id} est classée : {erreur}");
     }
     let v = vague_du_fil(&kraken);
     let recus = |k: usize| -> Vec<String> {
@@ -4003,7 +4003,7 @@ fn la_preparation_pose_son_fichier_dans_le_bac_avant_la_main_et_son_refus_la_ret
     let [(_, premiere), (_, deuxieme), (_, troisieme)] = &menee.issues[..] else { panic!("{:?}", menee.issues) };
     assert!(premiere.is_ok() && troisieme.is_ok(), "{:?}", menee.issues);
     let refus = deuxieme.as_ref().unwrap_err();
-    assert!(refus.starts_with("refusée (7009) : "), "{refus}");
+    assert!(refus.starts_with("refused (7009): "), "{refus}");
     assert!(refus.contains("la préparation de la main 2 est ratée"), "{refus}");
     // Son refus est noté, et rien de plus de sa tâche : ni bail ni début. Son bac demeure, avec ce que git y a posé.
     let evenements = fil(&kraken);
@@ -4911,7 +4911,7 @@ mod coupure {
         // Un `Echec::Tuee` à la première tentative est refusé en 7005, sans relance : une seule main.
         let joue = jouer("tuee-refusee", vec![Some(Echec::Tuee(TEMPS.into()))]);
         let texte = joue.issue.as_ref().err().unwrap_or_else(|| panic!("refusée : {:?}", joue.issue));
-        assert!(texte.starts_with("refusée (7005) : "), "{texte}");
+        assert!(texte.starts_with("refused (7005): "), "{texte}");
         assert!(texte.contains(TEMPS), "la preuve dit le temps dépassé : {texte}");
         assert_eq!(histoire(&joue.evenements), ["bail 1", "début 1", "fin 1 Rouge Constate", "refus 7005"]);
         // Le texte ne décide pas : une erreur ordinaire qui commence par le même texte est relancée.
@@ -4929,7 +4929,7 @@ mod coupure {
         // Un `Echec::Plafond` à la première tentative est refusé en 7019, sans relance : une seule main.
         let joue = jouer("plafond-refuse", vec![Some(Echec::Plafond(DEPENSE.into()))]);
         let texte = joue.issue.as_ref().err().unwrap_or_else(|| panic!("refusée : {:?}", joue.issue));
-        assert!(texte.starts_with("refusée (7019) : "), "{texte}");
+        assert!(texte.starts_with("refused (7019): "), "{texte}");
         assert!(texte.contains(DEPENSE), "la preuve dit l'erreur de la main : {texte}");
         assert!(texte.contains("spending ceiling, 20 dollars"), "la preuve nomme le plafond : {texte}");
         assert!(texte.contains("main-") && texte.contains("(1)"), "la preuve nomme la main et sa tâche : {texte}");
@@ -4945,7 +4945,7 @@ mod coupure {
     fn une_main_au_plafond_de_depense_a_la_relance_est_refusee_aussi() {
         let joue = jouer("plafond-relance", vec![rouge(), Some(Echec::Plafond(DEPENSE.into()))]);
         let texte = joue.issue.as_ref().err().unwrap_or_else(|| panic!("refusée : {:?}", joue.issue));
-        assert!(texte.starts_with("refusée (7019) : "), "{texte}");
+        assert!(texte.starts_with("refused (7019): "), "{texte}");
         let attendu = ["bail 1", "début 1", "fin 1 Rouge Constate", "bail 2", "début 2", "fin 2 Rouge Constate"];
         assert_eq!(histoire(&joue.evenements), [&attendu[..], &["refus 7019"]].concat());
     }
@@ -5811,7 +5811,7 @@ mod pose {
         let liens = Liens { poses: &posees(octets), pause: Some(Duration::ZERO), ..Liens::default() };
         let menee = lancer_avec(&depot, &kraken, &profil, &plan_posant(octets), BAIL, &base, liens).unwrap();
         let refus = menee.issues[0].1.as_ref().unwrap_err();
-        assert!(refus.starts_with("refusée (7009) : "), "{refus}");
+        assert!(refus.starts_with("refused (7009): "), "{refus}");
         assert!(refus.contains(FICHIER) && refus.contains("is not placed in its sandbox"), "{refus}");
         // Ni bail ni début : la main n'est pas partie. Son bac demeure, et le temporaire de Lydite est effacé.
         assert_eq!(histoire_de(&fil(&kraken), 1), ["tâche a", "refus 7009"]);

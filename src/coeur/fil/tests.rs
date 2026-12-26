@@ -3504,7 +3504,7 @@ fn une_perimee_declaree_porte_l_origine_de_sa_main() {
 #[test]
 fn le_refus_en_clair_ecrit_les_controles_de_sa_preuve() {
     let clair = refus_en_clair(7007, "r", "a\u{1b}[31m\u{202e}\nb", "c");
-    assert_eq!(clair, "refusée (7007) : r\na\\u{1b}[31m\\u{202e} ; b\nc");
+    assert_eq!(clair, "refused (7007): r\na\\u{1b}[31m\\u{202e} ; b\nc");
 }
 
 #[test]
@@ -3513,10 +3513,7 @@ fn le_refus_en_clair_tient_en_trois_lignes() {
     let refus = Refus::new(code, "a.txt\nb.txt en conflit\r\n", "Reprends la tâche.\n\nPuis relance.");
     let clair = refus_en_clair(code.numero(), code.regle(), &refus.preuve, &refus.correction);
     let regle = code.regle();
-    assert_eq!(
-        clair,
-        format!("refusée (7007) : {regle}\na.txt ; b.txt en conflit\nReprends la tâche. ; Puis relance.")
-    );
+    assert_eq!(clair, format!("refused (7007): {regle}\na.txt ; b.txt en conflit\nReprends la tâche. ; Puis relance."));
     assert_eq!(clair.lines().count(), 3, "{clair}");
     // La même mise bout à bout que le refus de `main`, dont il reprend la preuve et la correction.
     let affiche = refus.to_string();
@@ -3525,7 +3522,7 @@ fn le_refus_en_clair_tient_en_trois_lignes() {
     assert_eq!(lignes[3].strip_prefix("  fix: "), clair.lines().nth(2));
     // Une preuve ou une correction blanche laisse sa ligne vide : toujours trois lignes.
     assert_eq!(refus_en_clair(7001, "r", " \n", "c").lines().count(), 3);
-    // Le rejeu tire du fil le texte même que `lancer` a dit : c'est son début, `refusée (`, qui marque une refusée.
+    // Le rejeu tire du fil le texte même que `lancer` a dit : c'est son début, `refused (`, qui marque une refusée.
     let dir = dossier("en-clair");
     let evenement = Evenement::Refus {
         vague: "v".into(),
@@ -3544,7 +3541,7 @@ fn le_refus_en_clair_tient_en_trois_lignes() {
         panic!("un refus : {vagues:?}")
     };
     assert_eq!(refus_en_clair(*lu, regle, preuve, correction), clair);
-    assert!(clair.starts_with("refusée ("));
+    assert!(clair.starts_with("refused ("));
     let _ = fs::remove_dir_all(&dir);
 }
 
