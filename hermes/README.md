@@ -116,7 +116,7 @@ human run `lydite accept <name>`; or use another profile.
 
 The tools' own messages are in English, and their arguments have English names. What Lydite prints and the tools relay
 is partly in French: the line that says how a proof failed, the `seen` and `fix` of some refusals, and the
-`added_dependencies` lines of `lydite_plan`. The progress lines of a launch are in English *(not in 0.5.2)*. A few
+`added_dependencies` lines of `lydite_plan`. The progress lines of a launch are in English. A few
 names are still French in this version: the tools `lydite_lancer`, `lydite_etat` and `lydite_lecons`, and the settings
 `binaire`, `profil`, `cle_nom` and `cle` keep their French names.
 
@@ -207,7 +207,7 @@ hermes config set tools.tool_search.enabled off
 - Nothing comes back into the chat by itself: the plugin does not notify Hermes when a wave ends. Ask for the state
   with `lydite_etat`.
 - The pull request body opens with a receipt written when the pull request is opened, and again after the retry of a red
-  CI *(not in 0.5.2)*: the cost so far, the hands, the retries, the set-aside tasks and the proof-setting files the diff
+  CI: the cost so far, the hands, the retries, the set-aside tasks and the proof-setting files the diff
   changed; then the proof result and the review outcome. `lydite_etat` returns what `lydite etat` prints, which has the same cost and hands line plus the wave's
   duration. The cost is an estimate, a flat-rate approximation or `unknown`, never an invoice.
 
