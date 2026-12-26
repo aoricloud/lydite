@@ -8,6 +8,11 @@
 //! main, relance comprise, par ses baux (`bail.rs`) : un résultat périmé est refusé, une tâche n'a jamais deux mains
 //! actives, une main jamais conclue expire seule. Une main tuée à son délai n'est pas relancée.
 //!
+//! Une main de tâche qui finit sur `IMPOSSIBLE: <raison>` est classée impossible, sans relance, quand rien ne la
+//! contredit (voir [`tenter`]). Si Lydite rejoue sa preuve sur son travail et qu'elle passe (`Echec::Contredite`), la
+//! tentative se note rouge et déclarée, son travail n'est jamais pris, et la tâche repart une fois avec cette
+//! contradiction en contexte ; si la main écrit la ligne de nouveau, elle est crue sur parole.
+//!
 //! Une coupure de l'API (`Echec::Coupure`) n'est pas un échec de la main : la tâche repart une fois, après [`PAUSE`],
 //! sans que cette tentative compte comme une relance (la relance d'une main rouge lui reste). La pause se passe dans
 //! le fil d'exécution de la main qui repart, pas dans la vague, et le bail de cette tentative la couvre. Une seconde
@@ -39,9 +44,10 @@ use std::sync::mpsc::{self, Sender};
 use std::thread::{self, Scope};
 use std::time::{Duration, Instant};
 
-use crate::branchements::bac::{bac, exclusions_de_l_etat, poser, reglages_du_bac, retirer_de_force, sans_claude};
+use crate::branchements::bac::{bac, poser, reglages_du_bac, retirer_de_force, sans_claude};
 use crate::branchements::dossier::{Fil, depense_du_jour, ecrire_consigne, lire_quota, retenir_la_vague, tenir};
-use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, empreinte_gardee, entree_de_l_index};
+use crate::branchements::git::octets_gardes;
+use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, OctetsGardes, empreinte_gardee, entree_de_l_index};
 use crate::branchements::git::{faire, geste, lecons_du_commit, racines};
 use crate::branchements::srt::FinDuRejeu;
 use crate::coeur::bail::Baux;
@@ -57,7 +63,7 @@ use crate::coeur::texte::en_ligne;
 use crate::conduite::assemblage::{self, Assemblage, Jouees};
 use crate::conduite::decoupage::chemins_de;
 use crate::conduite::heures::rejouer_a_l_heure;
-use crate::conduite::tentative::{Echec, IMPOSSIBLE, Juge, Pris, consigne_de, declare_rouge, tenter};
+use crate::conduite::tentative::{Echec, IMPOSSIBLE, Juge, Pris, consigne_de, contradiction, declare_rouge, tenter};
 
 /// Ce que devient chaque tâche d'une vague, dans l'ordre du plan : l'id de sa main, `main-<vague>-<k>`, qui nomme aussi
 /// son bac, et son issue.
@@ -158,11 +164,24 @@ const ARRET: &str = "The wave stops: no more notes, starts or merges, and its ru
 
 /// La durée du bail de chaque main de la vague : le délai de la main, quatre délais de preuve (la preuve et le rouge,
 /// chacun rejoué une fois s'il est tué), et une minute de marge. Une tentative conclut donc avant son échéance, qui ne
-/// tombe que sur une main qui n'a rien rendu.
+/// tombe que sur une main qui n'a rien rendu. Une tâche à plusieurs lignes `red` y ajoute ses rejeux seuls
+/// ([`rejeux_du_rouge`]).
 // raccourci : toute tâche reçoit le bail du rouge, même sans clé red ; monter (un bail par tâche) si une vague longue
 // en souffre
 pub(crate) fn duree_du_bail(profil: &Profil) -> Duration {
     profil.delai_main() + 4 * profil.delai_preuve() + MARGE
+}
+
+/// Ce que le bail d'une tâche gagne pour les rejeux du rouge, une ligne `red` à la fois : deux délais de preuve (le
+/// rejeu, tué, se joue une fois de plus) par ligne, s'il y en a plusieurs ; sous `red : declared`, pour [`ESSAIS_MAX`]
+/// lignes, le plus qu'une main peut en écrire. Une ligne seule ne se rejoue pas de plus : le bail de base la couvre.
+fn rejeux_du_rouge(profil: &Profil, tache: &Tache) -> Duration {
+    let lignes = match &tache.rouge {
+        Some(Rouge::Nommes(essais)) if essais.len() > 1 => essais.len(),
+        Some(Rouge::Declare) => ESSAIS_MAX,
+        _ => 0,
+    };
+    2 * profil.delai_preuve() * u32::try_from(lignes).unwrap_or(u32::MAX)
 }
 
 /// La base d'une vague sans `--pr` : le `HEAD` du dépôt visé, en sha. Un dépôt qui n'est pas un dossier est le refus
@@ -557,17 +576,44 @@ fn main_qui_change_avant_la_preuve(
         .map_err(|rien| assemblage::epingles_tenues(bac, depart, id, epingles, proteges).err().unwrap_or(rien))
 }
 
-/// Chaque texte que le plan exige (`exact`) paraît, octet pour octet, dans son fichier du bac ; sinon la tentative est
-/// rouge, et son erreur nomme le fichier et le texte, que la relance reçoit. Un fichier absent, ou illisible, ne le
-/// contient pas.
+/// Chaque texte que le plan exige (`exact`) paraît, octet pour octet, dans son fichier tel que git le garde : le
+/// fichier s'ajoute d'abord à l'index du bac, comme le gel le ferait (`assemblage::ajouter_a_l_index`), puis le texte
+/// se cherche dans les octets que l'index garde (`git::octets_gardes`, bornés par `BORNE_EMPREINTE`), jamais dans le
+/// fichier du bac. Sinon la tentative est rouge, et son erreur nomme le fichier et le texte, que la relance reçoit. Un
+/// fichier absent ne le contient pas. Un fichier du bac que git n'ajoute pas, ou n'en garde pas un fichier ordinaire,
+/// ou trop lourd, en dit la cause entre parenthèses après son nom ; un git qui échoue à le lire est une erreur de même.
 fn textes_exacts(bac: &Path, tache: &Tache, pris: Pris) -> Result<Pris, String> {
     for (fichier, texte) in &tache.exacts {
-        let present = std::fs::read(bac.join(fichier)).is_ok_and(|octets| {
-            let aiguille = texte.as_bytes();
-            octets.windows(aiguille.len().max(1)).any(|fenetre| fenetre == aiguille)
-        });
-        if !present {
-            return Err(format!("the text that the plan requires is missing from {fichier}: {texte}"));
+        let manque =
+            |cause: String| format!("the text that the plan requires is missing from {fichier}{cause}: {texte}");
+        if let Err(vu) = assemblage::ajouter_a_l_index(bac, fichier) {
+            // Un chemin que le bac n'a pas : git n'a rien à ajouter, et le fichier manque, sans autre cause.
+            let cause = if std::fs::symlink_metadata(bac.join(fichier)).is_ok() {
+                format!(" (git does not add it: {})", en_ligne(&vu))
+            } else {
+                String::new()
+            };
+            return Err(manque(cause));
+        }
+        let octets = match octets_gardes(bac, Arbre::Index, fichier, BORNE_EMPREINTE) {
+            Ok(OctetsGardes::Octets(octets)) => octets,
+            Ok(OctetsGardes::Absent) => return Err(manque(String::new())),
+            Ok(OctetsGardes::PasOrdinaire(mode)) => {
+                return Err(manque(format!(" (it is not an ordinary file for git (mode {mode}))")));
+            }
+            Ok(OctetsGardes::TropLourd) => {
+                return Err(manque(format!(" (git keeps a file of more than {BORNE_EMPREINTE} bytes)")));
+            }
+            Err(vu) => {
+                return Err(format!(
+                    "git does not say what it keeps of {fichier}, where the plan requires a text: {}",
+                    en_ligne(&vu)
+                ));
+            }
+        };
+        let aiguille = texte.as_bytes();
+        if !octets.windows(aiguille.len().max(1)).any(|fenetre| fenetre == aiguille) {
+            return Err(manque(String::new()));
         }
     }
     Ok(pris)
@@ -593,68 +639,141 @@ struct Constatation<'a> {
     journal: &'a Path,
 }
 
-/// Les fichiers du test d'une tâche à `red`, dans l'ordre : ceux du plan, ou ceux que la main nomme dans sa `reponse`
-/// (`RED: <file>`, voir [`declare_rouge`]). Sans aucune ligne `RED:`, la tentative rougit ; un fichier déclaré qui n'a
-/// pas la forme d'un chemin de `fichiers` ([`hors_forme`]), que les `fichiers` de la tâche ne couvrent pas, ou que la
-/// main n'a pas changé depuis le départ ([`assemblage::chemins_changes`]) la rougit, en le nommant.
-fn fichiers_du_test(jeu: &Constatation<'_>, rouge: &Rouge, reponse: &str) -> Result<Vec<String>, String> {
+/// Le plus de lignes `RED:` qu'une main écrit : chacune se rejoue seule, et le bail les compte ([`depart`]).
+const ESSAIS_MAX: usize = 10;
+
+/// Les essais d'une tâche à `red`, dans l'ordre, chacun avec ses fichiers (le test, puis ce qu'il lit) : ceux du plan,
+/// ou ceux que la main nomme dans sa `reponse` (une ligne `RED:` par essai, voir [`declare_rouge`]). Une ligne `RED:`
+/// se lit comme une ligne `red` : ses fichiers se coupent aux blancs, sauf si elle est, entière, un fichier que la
+/// main a changé. Sans aucune ligne `RED:`, ou à plus de [`ESSAIS_MAX`], la tentative rougit ; un fichier déclaré qui
+/// n'a pas la forme d'un chemin de `fichiers` ([`hors_forme`]), que les `fichiers` de la tâche ne couvrent pas, que la
+/// main n'a pas changé depuis le départ ([`assemblage::chemins_changes`]), ou qu'elle nomme deux fois, la rougit, en
+/// le nommant.
+fn essais_du_test(jeu: &Constatation<'_>, rouge: &Rouge, reponse: &str) -> Result<Vec<Vec<String>>, String> {
     let declares = match rouge {
-        Rouge::Nommes(fichiers) => return Ok(fichiers.clone()),
+        Rouge::Nommes(essais) => {
+            return Ok(essais.iter().map(|essai| essai.split(' ').map(str::to_string).collect()).collect());
+        }
         Rouge::Declare => declare_rouge(reponse),
     };
     if declares.is_empty() {
         return Err("the plan asks red first, and the hand named no test file (`RED: <file>`)".to_string());
     }
+    if declares.len() > ESSAIS_MAX {
+        return Err(format!(
+            "the hand named {} test lines (`RED: <file>`), and {ESSAIS_MAX} is the most",
+            declares.len()
+        ));
+    }
     let changes = assemblage::chemins_changes(jeu.bac, jeu.depart, jeu.profil.proteges()).map_err(|refus| {
         format!("git does not say what the hand changed, to check its test files: {}", refus.preuve)
     })?;
-    for fichier in &declares {
-        let nom = en_ligne(fichier);
-        if hors_forme(fichier).is_some() {
-            return Err(format!(
-                "the test file {nom} that the hand names (`RED: <file>`) is not a file path as `fichiers` writes it"
-            ));
+    let mut essais: Vec<Vec<String>> = Vec::new();
+    for ligne in declares {
+        let fichiers: Vec<&str> = if changes.iter().any(|change| change == ligne) || ligne.is_empty() {
+            vec![ligne]
+        } else {
+            ligne.split_whitespace().collect()
+        };
+        let mut essai: Vec<String> = Vec::new();
+        for fichier in fichiers {
+            let nom = en_ligne(fichier);
+            if hors_forme(fichier).is_some() {
+                return Err(format!(
+                    "the test file {nom} that the hand names (`RED: <file>`) is not a file path as `fichiers` writes it"
+                ));
+            }
+            let couvert =
+                jeu.tache.fichiers.as_ref().is_none_or(|fichiers| fichiers.iter().any(|e| couvre(e, fichier)));
+            if !couvert {
+                return Err(format!(
+                    "the test file {nom} that the hand names (`RED: <file>`) is outside the `fichiers` of the task"
+                ));
+            }
+            if !changes.iter().any(|change| change == fichier) {
+                return Err(format!(
+                    "the test file {nom} that the hand names (`RED: <file>`) is not a file that the hand changed"
+                ));
+            }
+            if essais.iter().flatten().chain(&essai).any(|vu| vu == fichier) {
+                return Err(format!("the test file {nom} that the hand names (`RED: <file>`) is named twice"));
+            }
+            essai.push(fichier.to_string());
         }
-        let couvert = jeu.tache.fichiers.as_ref().is_none_or(|fichiers| fichiers.iter().any(|e| couvre(e, fichier)));
-        if !couvert {
-            return Err(format!(
-                "the test file {nom} that the hand names (`RED: <file>`) is outside the `fichiers` of the task"
-            ));
-        }
-        if !changes.iter().any(|change| change == fichier) {
-            return Err(format!(
-                "the test file {nom} that the hand names (`RED: <file>`) is not a file that the hand changed"
-            ));
-        }
+        essais.push(essai);
     }
-    Ok(declares.into_iter().map(str::to_string).collect())
+    Ok(essais)
 }
 
+/// Un fichier d'essai tel que git le garde dans l'index du bac de la main : son chemin, son mode, son objet et son
+/// empreinte.
+type Entree = (String, String, String, String);
+
+/// Un rejeu du rouge : la fin de sa sortie, son issue, et sa fin.
+type RejeuDuRouge = (Option<String>, Result<(), String>, FinDuRejeu);
+
+/// Ce que dit un rejeu du rouge qui a fini de lui-même, rouge ou vert.
+enum Vu {
+    /// Rouge : la fin de sa sortie.
+    Rouge(String),
+    Verte,
+}
+
+/// Lit la fin d'un rejeu du rouge fait sur la base plus ces seuls fichiers (`noms`, déjà en clair) : rouge ou verte, ou
+/// une erreur, dite en anglais, que la relance reçoit : un rejeu qui n'a pas fini rouge de lui-même (délai, preuve
+/// tuée, rejeu impossible), ou que la coquille n'a pas pu lancer (code 126 ou 127), n'est pas le rouge d'un test.
+fn lire_le_rejeu(noms: &str, (verif, rejeu, fin): RejeuDuRouge) -> Result<Vu, String> {
+    match fin {
+        FinDuRejeu::Rouge => Ok(Vu::Rouge(verif.unwrap_or_default())),
+        FinDuRejeu::Verte => Ok(Vu::Verte),
+        FinDuRejeu::Introuvable(code) => Err(format!(
+            "red first: the proof replayed on the base plus only {noms} ended with code {code}, which a shell gives \
+             when it cannot run a program (it is missing, or not executable), and that is not the red of a test. If \
+             this program is what the task adds, make the test itself fail, with `|| exit 1` for example: {}",
+            rejeu.err().unwrap_or_default()
+        )),
+        FinDuRejeu::Delai | FinDuRejeu::Tuee(_) | FinDuRejeu::Autre => Err(format!(
+            "red first: the proof replayed on the base plus only {noms} did not end red by itself, which is not the \
+             red of a test: {}",
+            rejeu.err().unwrap_or_default()
+        )),
+    }
+}
+
+/// Ce qu'un test qui passe sur la base dit de lui, que la relance reçoit.
+const NE_ROUGIT_PAS: &str = "this test does not fail there (a test in the file of the fix, or in a file that the base \
+                             does not compile or collect, cannot fail on the base)";
+
 /// Constate le rouge d'une tentative verte de tâche à `red` : la preuve de la tâche, rejouée sur la base plus les seuls
-/// fichiers du test, finit rouge. Pour chaque fichier du test : `git add` dans le bac de la main, son entrée de
-/// l'index (un mode 100644 ou 100755), son empreinte. Puis un bac neuf, `<main>-rouge-<tentative>`, posé détaché sur
-/// `depart`, où chaque fichier entre par `git update-index --add --cacheinfo` et `git checkout-index -f` : seuls les
-/// octets que git garde du bac de la main. La preuve s'y rejoue ([`rejouer_a_l_heure`], le même mur et le même délai),
-/// puis le bac du rouge se retire de force, que le rejeu ait réussi ou non ; un retrait raté se dit sur la sortie
-/// d'erreur et ne change pas le verdict.
+/// fichiers des essais, finit rouge. Pour chaque fichier : `git add` dans le bac de la main
+/// ([`assemblage::ajouter_a_l_index`]), son entrée de l'index (un mode 100644 ou 100755), son empreinte. Puis un bac
+/// neuf, `<main>-rouge-<tentative>`, posé détaché sur `depart`, où chaque fichier entre par
+/// `git update-index --add --cacheinfo` et `git checkout-index -f` : seuls les octets que git garde du bac de la
+/// main. La preuve s'y rejoue ([`rejouer_a_l_heure`], le même mur et le même délai) avec les fichiers de toutes les
+/// lignes, et doit rougir : deux essais peuvent rougir seuls et passer ensemble. S'il y a plus d'une ligne, elle se
+/// rejoue ensuite avec les fichiers de chacune seule, dans un bac neuf chaque fois, `<main>-rouge-<tentative>-<rang>`,
+/// et chacune doit rougir. Chaque bac du rouge se retire de force, que le rejeu ait réussi ou non ; un retrait raté se
+/// dit sur la sortie d'erreur et ne change pas le verdict.
 ///
-/// Rend les `<fichier> <empreinte>` du test et la fin de la sortie du rejeu rouge. Toute autre issue est une erreur,
-/// dite en anglais, que la relance reçoit : un test qui passe sur la base (`FinDuRejeu::Verte`), ou un rejeu qui n'a
-/// pas fini rouge de lui-même (délai, preuve tuée, rejeu impossible), qui n'est pas le rouge d'un test. `heures` reçoit
-/// celles du rejeu, quelle que soit l'issue ; il reste tel quel si rien ne s'est rejoué.
+/// Rend les `<fichier> <empreinte>` de tous les essais et la fin de la sortie du premier rejeu, précédée, à plusieurs
+/// lignes, d'une ligne de Lydite : `each test fails alone too: a; b, c`. Toute autre issue est une erreur, dite en
+/// anglais, que la relance reçoit : un test qui passe sur la base (`FinDuRejeu::Verte`), les lignes qui passent seules
+/// étant toutes nommées, ou un rejeu qui n'a pas fini rouge de lui-même (délai, preuve tuée, rejeu impossible, code 126
+/// ou 127), qui n'est pas le rouge d'un test. `heures` reçoit celles de chaque rejeu, dans l'ordre, quelle que soit
+/// l'issue ; il reste tel quel si rien ne s'est rejoué.
 fn constater_le_rouge(
     jeu: &Constatation<'_>,
     rouge: &Rouge,
     reponse: &str,
-    heures: &mut Option<Heures>,
+    heures: &mut Vec<Heures>,
 ) -> Result<(Vec<String>, String), String> {
-    let fichiers = fichiers_du_test(jeu, rouge, reponse)?;
-    let mut entrees = Vec::new();
-    for fichier in &fichiers {
+    let essais = essais_du_test(jeu, rouge, reponse)?;
+    let fichiers: Vec<&String> = essais.iter().flatten().collect();
+    let mut entrees: Vec<Entree> = Vec::new();
+    for fichier in fichiers {
         let nom = en_ligne(fichier);
-        let mut ajout = geste(jeu.bac, &["add", "--", &format!(":(literal){fichier}")]);
-        ajout.args(exclusions_de_l_etat());
-        faire(ajout).map_err(|vu| format!("red first: the test file {nom} is not added by git: {}", en_ligne(&vu)))?;
+        assemblage::ajouter_a_l_index(jeu.bac, fichier)
+            .map_err(|vu| format!("red first: the test file {nom} is not added by git: {}", en_ligne(&vu)))?;
         let entree = entree_de_l_index(jeu.bac, fichier).map_err(|vu| {
             format!("red first: git does not say what it stores of the test file {nom}: {}", en_ligne(&vu))
         })?;
@@ -681,12 +800,56 @@ fn constater_le_rouge(
         };
         entrees.push((fichier.clone(), mode, objet, empreinte));
     }
-    let nommes = || fichiers.iter().map(|fichier| en_ligne(fichier)).collect::<Vec<_>>().join(", ");
-    let bac_du_rouge = jeu.dossier.join("bacs").join(format!("{}-rouge-{}", jeu.main, jeu.tentative));
+    // Les entrées d'un essai, dans l'ordre de ses fichiers, et ses noms en clair.
+    let de = |fichiers: &[String]| -> Vec<&Entree> {
+        fichiers.iter().filter_map(|fichier| entrees.iter().find(|(vu, ..)| vu == fichier)).collect()
+    };
+    let nommes = |fichiers: &[String]| fichiers.iter().map(|fichier| en_ligne(fichier)).collect::<Vec<_>>().join(", ");
+    let tous: Vec<String> = essais.iter().flatten().cloned().collect();
+    let premier = rejouer_le_rouge(jeu, &format!("{}-rouge-{}", jeu.main, jeu.tentative), &de(&tous), heures)?;
+    let Vu::Rouge(verif) = lire_le_rejeu(&nommes(&tous), premier)? else {
+        return Err(format!("red first: the proof passes on the base plus only {}: {NE_ROUGIT_PAS}", nommes(&tous)));
+    };
+    let mut dites = String::new();
+    if essais.len() > 1 {
+        // Chaque ligne seule, dans un bac neuf dont le nom porte son rang : celles qui passent sont toutes nommées.
+        let mut passent = Vec::new();
+        for (rang, essai) in essais.iter().enumerate() {
+            let bac = format!("{}-rouge-{}-{}", jeu.main, jeu.tentative, rang + 1);
+            let seul = rejouer_le_rouge(jeu, &bac, &de(essai), heures)?;
+            if let Vu::Verte = lire_le_rejeu(&nommes(essai), seul)? {
+                passent.push(format!("only {}", nommes(essai)));
+            }
+        }
+        if !passent.is_empty() {
+            return Err(format!(
+                "red first: the proof passes on the base plus {}: {NE_ROUGIT_PAS}. Each test must fail there alone: \
+                 name what it reads on its own line",
+                passent.join(", or ")
+            ));
+        }
+        let lignes: Vec<String> = essais.iter().map(|essai| nommes(essai)).collect();
+        dites = format!("each test fails alone too: {}\n", lignes.join("; "));
+    }
+    let fichiers = entrees.into_iter().map(|(fichier, _, _, empreinte)| format!("{fichier} {empreinte}"));
+    Ok((fichiers.collect(), format!("{dites}{verif}")))
+}
+
+/// Un rejeu du rouge : la preuve sur le départ plus ces `entrees` seules, dans un bac neuf du dossier des bacs, de ce
+/// `nom`, posé détaché sur `depart`, où chaque fichier entre par `git update-index --add --cacheinfo` et
+/// `git checkout-index -f`. Le bac se retire de force dans tous les cas ; un bac qui n'a pas pu se poser n'a rien à
+/// retirer. Les heures du rejeu s'ajoutent à `heures`, s'il a pu partir.
+fn rejouer_le_rouge(
+    jeu: &Constatation<'_>,
+    nom: &str,
+    entrees: &[&Entree],
+    heures: &mut Vec<Heures>,
+) -> Result<RejeuDuRouge, String> {
+    let bac_du_rouge = jeu.dossier.join("bacs").join(nom);
     let pose = poser(jeu.depot, &bac_du_rouge, &["--detach"], jeu.depart)
         .map_err(|vu| format!("red first: the sandbox of the red replay is not made: {}", en_ligne(&vu)));
     let jeu_du_rouge = pose.and_then(|()| {
-        for (fichier, mode, objet, _) in &entrees {
+        for (fichier, mode, objet, _) in entrees {
             let nom = en_ligne(fichier);
             let inscrire =
                 geste(&bac_du_rouge, &["update-index", "--add", "--cacheinfo", &format!("{mode},{objet},{fichier}")]);
@@ -699,7 +862,6 @@ fn constater_le_rouge(
         }
         Ok(rejouer_a_l_heure(jeu.profil, jeu.commande, &bac_du_rouge, jeu.journal))
     });
-    // Le bac du rouge se retire dans tous les cas, de force ; un bac qui n'a pas pu se poser n'a rien à retirer.
     if bac_du_rouge.exists()
         && let Err(vu) = retirer_de_force(jeu.depot, &bac_du_rouge)
     {
@@ -707,24 +869,8 @@ fn constater_le_rouge(
     }
     let (datee, rejeu, fin) = jeu_du_rouge?;
     let (verif, les_siennes) = datee.unzip();
-    *heures = les_siennes;
-    match fin {
-        FinDuRejeu::Rouge => {
-            let fichiers = entrees.into_iter().map(|(fichier, _, _, empreinte)| format!("{fichier} {empreinte}"));
-            Ok((fichiers.collect(), verif.unwrap_or_default()))
-        }
-        FinDuRejeu::Verte => Err(format!(
-            "red first: the proof passes on the base plus only {}: this test does not fail there (a test in the file \
-             of the fix, or in a file that the base does not compile or collect, cannot fail on the base)",
-            nommes()
-        )),
-        FinDuRejeu::Delai | FinDuRejeu::Tuee(_) | FinDuRejeu::Autre => Err(format!(
-            "red first: the proof replayed on the base plus only {} did not end red by itself, which is not the red \
-             of a test: {}",
-            nommes(),
-            rejeu.err().unwrap_or_default()
-        )),
-    }
+    heures.extend(les_siennes);
+    Ok((verif, rejeu, fin))
 }
 
 /// Le seul message qu'une main envoie à la vague : sa tâche, la tentative de son bail (le jeton que son résultat
@@ -970,7 +1116,7 @@ impl<'a> Vague<'a> {
         }
         let (depuis, ms) = (Instant::now(), maintenant());
         let pause = if repartie { self.pause } else { Duration::ZERO };
-        let duree = self.duree + pause;
+        let duree = self.duree + pause + rejeux_du_rouge(&profil, tache);
         let tentative = match self.baux.ouvrir(k, depuis, duree) {
             Ok(tentative) => tentative,
             Err(refus) => {
@@ -1081,9 +1227,12 @@ impl<'a> Vague<'a> {
                             commande,
                             journal: &journal_du_rouge,
                         };
-                        let mut heures = None;
+                        let mut heures = Vec::new();
                         let constate = constater_le_rouge(&jeu, demande, &pris.sortie, &mut heures);
-                        preuves.extend(heures.map(|heures| (Jouee::RougeDAbord { main: k, tentative }, heures)));
+                        // Une ligne par rejeu : celui de tous les fichiers, puis celui de chaque ligne `red` seule.
+                        preuves.extend(
+                            heures.into_iter().map(|heures| (Jouee::RougeDAbord { main: k, tentative }, heures)),
+                        );
                         match constate {
                             Ok((fichiers, verif)) => {
                                 let base = depart.clone();
@@ -1115,7 +1264,10 @@ impl<'a> Vague<'a> {
             Ok(Pris { sortie, prouve: true }) => (Couleur::Vert, Foi::Constate, sortie.clone()),
             Ok(Pris { sortie, prouve: false }) => (Couleur::Vert, Foi::Declare, sortie.clone()),
             // La raison d'une main qui déclare l'impossible : rouge, et déclarée, car Kraken n'a rien vu.
-            Err(Echec::Impossible(raison)) => (Couleur::Rouge, Foi::Declare, raison.clone()),
+            // De même celle d'une main que sa preuve verte contredit : sa fin est rouge et déclarée, de même texte.
+            Err(Echec::Impossible(raison) | Echec::Contredite(raison)) => {
+                (Couleur::Rouge, Foi::Declare, raison.clone())
+            }
             Err(Echec::Erreur(erreur) | Echec::Coupure(_, erreur) | Echec::Tuee(erreur) | Echec::Plafond(erreur)) => {
                 (Couleur::Rouge, Foi::Constate, erreur.clone())
             }
@@ -1214,6 +1366,18 @@ impl<'a> Vague<'a> {
             }
             Err(Echec::Tuee(erreur)) if tentative - self.coupures[k - 1] == 1 => {
                 self.relancer(s, envoi, k, bac, erreur, true);
+            }
+            // Une main dont la ligne `IMPOSSIBLE` est contredite par sa preuve verte : son travail n'est jamais pris,
+            // et elle repart une fois, ce que dit [`contradiction`] en contexte. Si elle réécrit la ligne, elle est
+            // crue sur parole (`precedente`), et la tâche est classée impossible.
+            Err(Echec::Contredite(raison)) if tentative - self.coupures[k - 1] == 1 => {
+                self.relancer(s, envoi, k, bac, contradiction(&raison), false);
+            }
+            Err(Echec::Contredite(raison)) => {
+                let classee = Evenement::Verdict { vague, main: k, verdict: Verdict::Classee, foi: Foi::Constate };
+                let erreur = contradiction(&raison);
+                let issue = if self.noter(&classee) { erreur } else { self.hors_du_fil(&erreur) };
+                self.taches[k - 1] = Etat::Finie(Err(issue));
             }
             Err(Echec::Erreur(erreur) | Echec::Tuee(erreur)) => {
                 let classee = Evenement::Verdict { vague, main: k, verdict: Verdict::Classee, foi: Foi::Constate };

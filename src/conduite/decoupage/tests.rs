@@ -406,8 +406,8 @@ fn avec_pr_la_vague_d_un_plan_decoupe_va_jusqu_a_sa_pr() {
         format!("pr view {branche} --json number,url,headRefOid --repo forge.test/p/d"),
         "pr view 12 --json headRefOid,state,mergeable --repo forge.test/p/d".to_string(),
         format!(
-            "run list --commit {tete} --limit 100 --json workflowName,name,status,conclusion,startedAt,createdAt,event,\
-             workflowDatabaseId,databaseId --repo forge.test/p/d"
+            "run list --commit {tete} --limit 100 --json workflowName,name,status,conclusion,startedAt,createdAt,\
+             updatedAt,event,workflowDatabaseId,databaseId --repo forge.test/p/d"
         ),
         format!("api --hostname forge.test repos/p/d/commits/{tete}/status?per_page=100"),
     ];

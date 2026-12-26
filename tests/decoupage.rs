@@ -878,6 +878,50 @@ fn un_plan_faux_deux_fois_classe_le_decoupage_sans_vague() {
     let _ = fs::remove_dir_all(&essai.racine);
 }
 
+/// Fait commiter à la base un `PLAN.lydite` juste, au même en-tête que celui que le découpeur doit écrire.
+fn commiter_un_vieux_plan(essai: &Essai) {
+    fs::write(essai.depot.join("PLAN.lydite"), plan_juste()).unwrap();
+    git(&essai.depot, &["add", "PLAN.lydite"]);
+    git(&essai.depot, &["commit", "-q", "-m", "un vieux plan"]);
+}
+
+#[test]
+fn un_decoupeur_muet_ne_reprend_pas_le_plan_que_la_base_porte() {
+    let essai = Essai::nouveau("vieux-plan-muet");
+    commiter_un_vieux_plan(&essai);
+    // Aucun `poser` : le découpeur n'écrit rien, et la base porte un plan juste que Kraken lirait comme le sien.
+    let sortie = essai.lancer(VERIFIER, &[]);
+    assert_eq!(sortie.status.code(), Some(1), "{}", dit(&sortie));
+    assert!(sortie.stdout.is_empty(), "{}", dit(&sortie));
+    let erreur = String::from_utf8_lossy(&sortie.stderr);
+    assert!(erreur.ends_with("le découpage n'est pas pris : aucune vague ne part\n"), "{erreur}");
+    assert!(erreur.contains("7014 vague.bac_touche"), "{erreur}");
+    // Le découpeur a joué sa preuve sur un bac sans plan, deux fois : elle lit un fichier absent (6006, code 2).
+    for n in [1, 2] {
+        assert_eq!(essai.garde(&format!("code-{n}.txt")).trim(), "2");
+    }
+    // Une seule vague, celle du découpeur : ni découpage noté, ni vague de plan.
+    let fil = essai.fil();
+    assert_eq!(vagues(&fil).len(), 1, "{fil}");
+    assert!(!fil.contains(r#""type":"vague.decoupage""#) && !fil.contains(r#""type":"vague.joue""#), "{fil}");
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn un_decoupeur_qui_ecrit_son_plan_a_la_place_du_vieux_est_pris() {
+    let essai = Essai::nouveau("vieux-plan-remplace");
+    commiter_un_vieux_plan(&essai);
+    essai.poser(1, &plan_de(3));
+    let sortie = essai.lancer(VERIFIER, &["--observer"]);
+    assert_eq!(sortie.status.code(), Some(0), "{}", dit(&sortie));
+    // Le plan pris est celui du découpeur, à ses trois tâches, et non celui de la base, qui en a deux.
+    assert_eq!(String::from_utf8_lossy(&sortie.stdout).replace("\r\n", "\n"), plan_de(3));
+    assert_ne!(plan_de(3), plan_juste());
+    let fil = essai.fil();
+    assert!(fil.contains(r#""type":"vague.decoupage""#) && fil.contains(r#""taches":3,"#), "{fil}");
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
 #[test]
 fn observer_ecrit_le_plan_sur_stdout_sans_rien_construire() {
     let essai = Essai::nouveau("observe");

@@ -10,12 +10,15 @@ fn preuves(kraken: &Path) -> Vec<PreuveVague> {
     lues.into_iter().filter_map(preuve).collect()
 }
 
-/// Le nom du dossier où joue cette preuve de la vague `v`.
-fn lieu(v: &str, jouee: Jouee) -> String {
+/// Le nom du dossier où joue cette preuve de la vague `v`. `rang` : combien de fois la même preuve s'est déjà notée
+/// avant elle. Le rouge d'abord se rejoue une fois avec tous les fichiers (rang 0), puis une fois par ligne `red` s'il
+/// y en a plusieurs : le nom du bac de la ligne de rang `n` porte `n`.
+fn lieu(v: &str, jouee: Jouee, rang: usize) -> String {
     match jouee {
         Jouee::Base | Jouee::Fusion { .. } => format!("vague-{v}"),
         Jouee::Tache { main, .. } => format!("main-{v}-{main}"),
-        Jouee::RougeDAbord { main, tentative } => format!("main-{v}-{main}-rouge-{tentative}"),
+        Jouee::RougeDAbord { main, tentative } if rang == 0 => format!("main-{v}-{main}-rouge-{tentative}"),
+        Jouee::RougeDAbord { main, tentative } => format!("main-{v}-{main}-rouge-{tentative}-{rang}"),
     }
 }
 
@@ -82,7 +85,8 @@ fn une_ligne_par_jeu(racine: &Path, main: Vec<String>, plan: &Plan) -> (Issues, 
     let jouees: Vec<Jouee> = notees.iter().map(|preuve| preuve.jouee).collect();
     let jeux = fs::read_to_string(racine.join("jeux")).unwrap_or_default();
     let jeux: Vec<&str> = jeux.lines().map(str::trim).collect();
-    let lieux: Vec<String> = jouees.iter().map(|jouee| lieu(&v, *jouee)).collect();
+    let rang = |place: usize| jouees[..place].iter().filter(|avant| **avant == jouees[place]).count();
+    let lieux: Vec<String> = jouees.iter().enumerate().map(|(place, jouee)| lieu(&v, *jouee, rang(place))).collect();
     assert_eq!(lieux, jeux, "une ligne par jeu, dans l'ordre : {jouees:?}");
     (issues, v, jouees)
 }
@@ -199,6 +203,36 @@ fn le_rouge_d_abord_a_sa_ligne_qu_il_rougisse_ou_non_et_aucune_s_il_n_a_pas_joue
         assert_eq!(voisines(&racine, &v)[1][0], avant, "{nom}");
         let _ = fs::remove_dir_all(&racine);
     }
+}
+
+#[test]
+fn deux_lignes_red_ont_trois_lignes_d_heures_une_par_rejeu_chacune_dans_son_bac() {
+    let racine = racine("preuves-rouge-deux-lignes");
+    let plan = plan(&[
+        "plan 1",
+        "objectif : Deux essais d'abord",
+        &format!("preuve : {}", preuve_notee(&racine, "de-la-vague", verte())),
+        "tache a",
+        &format!("preuve : {}", preuve_notee(&racine, "de-a", exige("fix.txt"))),
+        "red : test.txt",
+        "red : test-2.txt",
+        "    Écrire les deux tests et le correctif",
+    ]);
+    let main = main_qui_pose(&racine, &["test.txt", "test-2.txt", "fix.txt"]);
+    let (issues, v, jouees) = une_ligne_par_jeu(&racine, main, &plan);
+    assemblee(&issues[0].0, &issues[0].1);
+    // Le rejeu de tous les fichiers, puis celui de chaque ligne seule : trois lignes, dans trois bacs, que
+    // `une_ligne_par_jeu` a comparés un à un, chacun à son heure (le nom du dernier porte son rang).
+    let fusion = Jouee::Fusion { main: 1 };
+    assert_eq!(jouees, [Jouee::Base, tache(1, 1), rouge(1, 1), rouge(1, 1), rouge(1, 1), fusion, fusion]);
+    let bacs: Vec<String> = fs::read_to_string(racine.join("jeux")).unwrap().lines().map(|b| b.trim().into()).collect();
+    let bac = format!("main-{v}-1");
+    let les_trois = [format!("{bac}-rouge-1"), format!("{bac}-rouge-1-1"), format!("{bac}-rouge-1-2")];
+    assert_eq!(bacs[2..5], les_trois);
+    // Les trois suivent le `main.rouge`, qui note le constat une fois.
+    let avant: Vec<String> = voisines(&racine, &v)[2..5].iter().map(|[avant, _]| avant.clone()).collect();
+    assert_eq!(avant, ["main.rouge"; 3]);
+    let _ = fs::remove_dir_all(&racine);
 }
 
 #[test]

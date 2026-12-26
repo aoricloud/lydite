@@ -210,7 +210,8 @@ fn tenter_ne_rend_de_constat_que_d_une_main_declaree() {
 const FIXE: &str = "\n\nIf the request and a test contradict each other, so that no honest code can pass the test, \
 do not bend the code to the test (no forced case, no branch for a test, no constant tuned to its seeds, no weakened \
 test): write `IMPOSSIBLE: <reason>` as the last line of your answer and stop. A reasoned refusal is a valid \
-result.\n\nChange only the files of your task; the other tasks do the rest.";
+result. Write that line only for this, or when the request itself asks for it.\n\nChange only the files of your \
+task; the other tasks do the rest.";
 
 /// La phrase fixe qui suit la ligne des fichiers, sur sa propre ligne.
 const SUITE: &str = "\nLydite commits your work itself: do not run git commit.";
@@ -379,13 +380,26 @@ fn la_consigne_nomme_les_fichiers_poses_en_une_ligne_avant_les_epingles_et_sans_
 /// La dernière ligne du rouge d'abord, la même avec des fichiers nommés et avec `declared`.
 const OU_ECRIRE: &str = "Write the test in its own file, apart from the fix, in a file that the base already \
 compiles or collects (in Rust: a module that the base declares, or a file under `tests/`): a test in the file of the \
-fix, or in a file that the base does not run, cannot fail on the base.";
+fix, or in a file that the base does not run, cannot fail on the base. Make the test itself fail: a proof that ends \
+there with code 126 or 127, a program that is missing, does not count.";
+
+#[test]
+fn la_consigne_d_une_tache_a_une_ligne_red_ne_dit_rien_de_chaque_ligne_seule() {
+    let rouge = Rouge::Nommes(vec!["tests/a.rs data/a.json".to_string()]);
+    let avec = super::consigne("Écrire a", None, &[], &[], &[], Some(&rouge), None, None, false, "S", false, None);
+    let titre = "Red first: Lydite replays the proof on the base plus only these files, and it must fail there; then \
+                 it must pass with your whole change:";
+    let attendue = format!("S\n\nÉcrire a{FIXE}\n{titre}\ntests/a.rs data/a.json\n{OU_ECRIRE}{SUITE}{PREUVE}");
+    assert_eq!(avec, attendue);
+    assert!(!avec.contains("alone"), "{avec}");
+}
 
 #[test]
 fn la_consigne_d_une_tache_a_fichiers_nommes_dit_le_rouge_d_abord_apres_les_epingles() {
     let fichiers = ["src/".to_string(), "tests/".to_string()];
     let epingles = [("src/a.rs".to_string(), "1".repeat(64))];
-    let rouge = Rouge::Nommes(vec!["tests/a.rs".to_string(), "tests/b.rs".to_string()]);
+    // Deux lignes `red` : un essai chacune, et la consigne dit que chacune doit rougir seule.
+    let rouge = Rouge::Nommes(vec!["tests/a.rs".to_string(), "tests/b.rs tests/data.json".to_string()]);
     let avec = super::consigne(
         "Écrire a",
         Some(&fichiers),
@@ -404,7 +418,8 @@ fn la_consigne_d_une_tache_a_fichiers_nommes_dit_le_rouge_d_abord_apres_les_epin
         format!("These files must have exactly this SHA-256, as git stores them:\nsrc/a.rs: {}", "1".repeat(64));
     let titre = "Red first: Lydite replays the proof on the base plus only these files, and it must fail there; then \
                  it must pass with your whole change:";
-    let nommes = "tests/a.rs\ntests/b.rs";
+    let nommes = "tests/a.rs\ntests/b.rs tests/data.json\nIt must also fail there with the files of each of these \
+                  lines alone.";
     let attendue = format!(
         "S\n\nÉcrire a{FIXE} Your files: src/ tests/\n{epingle}\n{titre}\n{nommes}\n{OU_ECRIRE}{SUITE}{PREUVE}"
     );
@@ -417,7 +432,9 @@ fn la_consigne_d_une_tache_a_declared_dit_de_nommer_chaque_fichier_du_test_par_u
     let avec = super::consigne("Écrire a", None, &[], &[], &[], Some(&rouge), None, None, false, "S", false, None);
     let titre = "Red first: Lydite replays the proof on the base plus only the test files you name, and it must fail \
                  there; then it must pass with your whole change.";
-    let nommer = "Name each test file at the end of your answer, one line `RED: <file>` each.";
+    let nommer = "Name each test file at the end of your answer, one line `RED: <file>` each, with the changed files \
+                  that it reads on the same line, separated by blanks: the proof must fail there with each line \
+                  alone. Ten lines at most.";
     let attendue = format!("S\n\nÉcrire a{FIXE}\n{titre}\n{nommer}\n{OU_ECRIRE}{SUITE}{PREUVE}");
     assert_eq!(avec, attendue);
 }
@@ -456,7 +473,7 @@ fn les_lignes_red_de_la_reponse_se_lisent_ou_qu_elles_soient_et_une_ligne_qui_n_
 
 #[test]
 fn la_couche_fixe_d_une_tache_a_red_tient_sous_le_plafond_et_ne_cite_que_des_codes_connus() {
-    for rouge in [Rouge::Nommes(Vec::new()), Rouge::Declare] {
+    for rouge in [Rouge::Nommes(Vec::new()), Rouge::Nommes(vec![String::new(); 2]), Rouge::Declare] {
         for (verifier, pretee) in [(None, false), (Some(""), false), (Some(""), true)] {
             // Une tâche qui pose un fichier (sa ligne fixe est comptée, son nom vide) est la plus chargée.
             let poses = [String::new()];
@@ -727,16 +744,94 @@ fn la_mise_en_forme_ne_se_joue_jamais_pour_un_juge_ni_pour_une_main_declaree_imp
         tenter(&main, &bac, "o", Some("exit 0"), None, &journal, Some(&juge), None, Some(POSE_FORME));
     assert!(verdict.is_ok() && verif.is_none(), "{verdict:?} {verif:?}");
     assert!(!bac.join("forme.txt").exists(), "aucune mise en forme pour un juge");
-    // Une main déclarée impossible : rien ne se rejoue, ni la mise en forme, ni la preuve.
+    // Une main déclarée impossible, crue sur parole (ici, à une relance) : rien ne se rejoue, ni la mise en forme, ni
+    // la preuve.
     let impossible = main_qui_dit("IMPOSSIBLE: non");
     let (_, verif, verdict, _) =
-        tenter(&impossible, &bac, "o", Some("exit 0"), None, &journal, None, None, Some(POSE_FORME));
+        tenter(&impossible, &bac, "o", Some("exit 0"), Some("erreur d'avant"), &journal, None, None, Some(POSE_FORME));
     assert!(matches!(verdict, Err(Echec::Impossible(_))), "{verdict:?}");
     assert!(verif.is_none() && !bac.join("forme.txt").exists(), "{verif:?}");
     // La même main de tâche, ni jugée ni impossible, la joue : la recherche trouve le fichier quand il y est.
     let (_, _, verdict, _) = tenter(&main, &bac, "o", Some("exit 0"), None, &journal, None, None, Some(POSE_FORME));
     assert!(verdict.is_ok() && bac.join("forme.txt").is_file(), "{verdict:?}");
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Ce que `tenter` a rendu d'une main de tâche, en un mot et avec la raison qu'il porte.
+fn issue_de(verdict: &Result<Pris, Echec>) -> String {
+    match verdict {
+        Ok(_) => "prise".into(),
+        Err(Echec::Impossible(raison)) => format!("impossible: {raison}"),
+        Err(Echec::Contredite(raison)) => format!("contredite: {raison}"),
+        Err(autre) => format!("autre: {autre:?}"),
+    }
+}
+
+#[test]
+fn la_preuve_d_une_main_qui_se_dit_impossible_se_rejoue_sauf_aux_cas_ou_elle_est_crue_sur_parole() {
+    // La preuve et la mise en forme posent chacune leur fichier dans le bac : les deux fichiers disent si elles ont
+    // joué.
+    const VERTE: &str = "echo vu> preuve.txt";
+    const ROUGE: &str = "echo vu> preuve.txt && exit 1";
+    type Change = Option<&'static dyn Fn() -> Result<(), String>>;
+    let change: Change = Some(&|| Ok(()));
+    let rien: Change = Some(&|| Err("rien de changé".to_string()));
+    // Chaque cas : son nom, ce que la main dit, la preuve, l'erreur d'avant, le contrôle du changement, si la preuve
+    // joue, et ce que `tenter` rend.
+    type Cas = (&'static str, &'static str, Option<&'static str>, Option<&'static str>, Change, bool, &'static str);
+    let non = "IMPOSSIBLE: non";
+    let cas: [Cas; 8] = [
+        // Du travail que git voit, et une preuve verte : la preuve contredit la main.
+        ("travail et preuve verte", non, Some(VERTE), None, change, true, "contredite: non"),
+        // Sans contrôle du changement (correction d'une relecture, relance d'une CI), la main est crue sur parole.
+        ("sans change", non, Some(VERTE), None, None, false, "impossible: non"),
+        // Une preuve rouge ne contredit pas la main : elle est classée impossible, après avoir joué.
+        ("preuve rouge", non, Some(ROUGE), None, change, true, "impossible: non"),
+        // Git ne voit rien de la main : elle est crue sur parole.
+        ("rien de changé", non, Some(VERTE), None, rien, false, "impossible: non"),
+        // À une relance, elle est crue, la preuve verte ou rouge.
+        ("relance verte", non, Some(VERTE), Some("avant"), change, false, "impossible: non"),
+        ("relance rouge", non, Some(ROUGE), Some("avant"), change, false, "impossible: non"),
+        // Sans preuve à rejouer, elle n'a que sa parole.
+        ("sans preuve", non, None, None, change, false, "impossible: non"),
+        // Une raison `Not proved:` est attendue sous une preuve verte : elle n'est pas contredite.
+        ("Not proved", "IMPOSSIBLE: Not proved: x", Some(VERTE), None, change, false, "impossible: Not proved: x"),
+    ];
+    let (dir, bac) = bac_jetable("impossible-rejeu");
+    let journal = dir.join("journal.tmp");
+    for (nom, dit, preuve, precedente, change, joue, attendu) in cas {
+        let _ = fs::remove_file(bac.join("preuve.txt"));
+        let _ = fs::remove_file(bac.join("forme.txt"));
+        let main = main_qui_dit(dit);
+        let (_, verif, verdict, heures) =
+            super::tenter(&main, &bac, "o", preuve, precedente, &journal, None, None, Some(POSE_FORME), change);
+        assert_eq!(issue_de(&verdict), attendu, "{nom}");
+        assert_eq!(bac.join("preuve.txt").exists(), joue, "{nom} : la preuve a joué");
+        assert_eq!(bac.join("forme.txt").exists(), joue, "{nom} : la mise en forme a joué");
+        assert_eq!((verif.is_some(), heures.is_some()), (joue, joue), "{nom} : sa fin et ses heures");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn une_raison_not_proved_se_lit_sans_egard_a_la_casse_et_au_debut_seulement() {
+    for raison in ["not proved: x", "Not proved: x", "NOT PROVED:", "nOt PrOvEd:x"] {
+        assert!(raison_non_prouvee(raison), "{raison}");
+    }
+    for raison in ["x not proved: y", "not proved", "Not  proved: x", " not proved: x", "not prove", "é"] {
+        assert!(!raison_non_prouvee(raison), "{raison}");
+    }
+}
+
+#[test]
+fn la_contradiction_dit_la_raison_et_les_deux_issues() {
+    let texte = contradiction("le test se contredit");
+    assert_eq!(
+        texte,
+        "the answer ends with `IMPOSSIBLE: le test se contredit`, but Lydite replayed the proof on this work, and it \
+         passes. If the work is done, finish without that line. If you mean it, write it again: Lydite then sets the \
+         task aside."
+    );
 }
 
 #[test]

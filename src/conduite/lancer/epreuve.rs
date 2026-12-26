@@ -155,7 +155,8 @@ impl<'a> Epreuve<'a> {
                 let ((verif, rejeu), fin) = sur_le_depart(&jeu, dire)?;
                 dire(&match (fin, rejeu) {
                     (FinDuRejeu::Verte, _) => format!("{id}: its proof is already green before the task"),
-                    (FinDuRejeu::Rouge, _) => {
+                    // Un programme que la coquille ne lance pas (126, 127) est rouge ici, comme toute preuve rouge.
+                    (FinDuRejeu::Rouge | FinDuRejeu::Introuvable(_), _) => {
                         format!("{id}: its proof is red before the task:\n{}", fin_montree(&verif.unwrap_or_default()))
                     }
                     (_, rejeu) => {
@@ -225,9 +226,12 @@ impl<'a> Epreuve<'a> {
         epingles_tenues(bac, jeu.depart, id, &epingles, proteges)?;
         // Le second moment : sur ce qui reste dans le bac, une fois la mise en forme et la preuve passées.
         main_qui_change(bac, jeu.depart, proteges)?;
-        if let Some(rouge @ Rouge::Nommes(noms)) = &tache.rouge {
-            let (_, verif) = constater_le_rouge(jeu, rouge, "", &mut None)?;
-            dire(&format!("{id}: red first, with only {}:\n{}", noms.join(", "), fin_montree(&verif)));
+        if let Some(rouge @ Rouge::Nommes(essais)) = &tache.rouge {
+            let (_, verif) = constater_le_rouge(jeu, rouge, "", &mut Vec::new())?;
+            let noms: Vec<&str> = essais.iter().flat_map(|essai| essai.split(' ')).collect();
+            // À plusieurs lignes, la fin de la sortie suit la ligne de Lydite qui nomme chaque essai seul.
+            let alone = if essais.len() > 1 { ", then with each `red` line alone" } else { "" };
+            dire(&format!("{id}: red first, with only {}{alone}:\n{}", noms.join(", "), fin_montree(&verif)));
         }
         let (fichiers, debut) = (tache.fichiers.as_deref(), Instant::now());
         let propres = self.plan.propres(&[tache]);

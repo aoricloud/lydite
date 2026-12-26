@@ -119,7 +119,7 @@ split, the ids, the titles and the paths of the tasks are what the splitter wrot
 | `effort` | text or `null` | the effort of the first attempt; `null`: Claude Code's default |
 | `retry_effort` | text or `null` | the effort of the retry |
 | `red_first` | boolean | whether its test must fail before the fix |
-| `red_files` | list | the test files; empty with `red_first`: the hand names them |
+| `red_files` | list | the files of the `red` lines: the tests and what they read; empty with `red_first`: the hand names them |
 | `pins` | list | the files the plan pins: `file` and `sha256` |
 
 A card is what the plan and the profile ask, not what the hand did. The files that a hand did change are not in the object.
@@ -141,7 +141,7 @@ A card is what the plan and the profile ask, not what the hand did. The files th
 | `provider` | text or `null` | the host of the provider that the profile names |
 | `wall_asked` | text or `null` | `required`, `native` or `requested` |
 | `wall_active` | boolean or `null` | whether Claude Code answered that its wall is on; known when the attempt ends |
-| `red_seen` | list | the test files that Lydite saw fail on the base |
+| `red_seen` | list | the files with which Lydite saw the proof fail on the base: the tests and what they read |
 
 `model` and `effort` are what the plan and the profile declare; `provider` and `wall_asked`, what the profile declares.
 
@@ -149,7 +149,7 @@ A card is what the plan and the profile ask, not what the hand did. The files th
 
 | Key | Value | Meaning |
 |---|---|---|
-| `kind` | text | `base`: the wave's proof, on the commit the wave starts from, before any hand; `task`: the proof of a task, in the sandbox of its hand; `red_first`: the same proof, on the commit that sandbox started from, with only the test files added; `merge`: a proof on the merge of the work of a task, before the branch of the wave moves: the wave's, then one run for each own proof of a task replayed there |
+| `kind` | text | `base`: the wave's proof, on the commit the wave starts from, before any hand; `task`: the proof of a task, in the sandbox of its hand; `red_first`: the same proof, on the commit that sandbox started from, with only the test files added; when the task has several `red` lines, one run with all their files, then, if it fails as it must, one with those of each line alone; `merge`: a proof on the merge of the work of a task, before the branch of the wave moves: the wave's, then one run for each own proof of a task replayed there |
 | `task` | text or `null` | the `name` of the task; `null` for a `base` |
 | `attempt` | integer or `null` | the `n` of the attempt; `null` for a `base` and a `merge` |
 | `started` | instant | when Lydite set out to play it |

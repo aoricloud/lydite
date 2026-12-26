@@ -37,7 +37,7 @@ use std::time::Instant;
 
 use self::ligne::{Commande, options};
 use crate::branchements::dossier;
-use crate::branchements::git::{faire, geste};
+use crate::branchements::git::{self, faire, geste};
 use crate::branchements::github;
 use crate::coeur::constats::{self, Rapport};
 use crate::coeur::empreinte::{hex, sha256};
@@ -486,9 +486,10 @@ fn ecrire(texte: &str) -> Result<ExitCode, Refus> {
 /// `lydite lecons <dossier>` : lit chaque `.agents/skills/*/SKILL.md` du dépôt de ce dossier, dans l'ordre des noms, et
 /// n'écrit rien si toutes sont justes, hors une ligne sur stderr qui nomme les savoir-faire ordinaires
 /// (`lecons::est_une_lecon`), qu'elle ne juge pas. Sinon, le refus de la première fausse, avec son fichier et sa
-/// ligne. Un dépôt
-/// sans `.agents/skills`, ou un sous-dossier sans `SKILL.md`, n'a aucune leçon à lire ; un dossier qui n'existe pas
-/// est le refus 6006.
+/// ligne. Un dossier qui existe sans `.agents/skills`, dans un dépôt git dont la racine en a un (un sous-dossier du
+/// dépôt), lit les leçons de cette racine : c'est elles que lit un lancement parti de ce sous-dossier. Sinon un
+/// dossier sans `.agents/skills`, ou un sous-dossier sans `SKILL.md`, n'a aucune leçon à lire ; un dossier qui
+/// n'existe pas est le refus 6006.
 fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
     use std::io::Read;
     let illisible = |chemin: &Path, e: std::io::Error| {
@@ -497,10 +498,19 @@ fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
                           relative path starts from the current folder), then run again.";
         Refus::new(Code::EntreeSortie, preuve, correction)
     };
-    let skills = depot.join(".agents").join("skills");
+    let mut skills = depot.join(".agents").join("skills");
     let entrees = match std::fs::read_dir(&skills) {
         Ok(entrees) => entrees,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && depot.is_dir() => return Ok(ExitCode::SUCCESS),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && depot.is_dir() => {
+            let de_la_racine = git::racines(depot).ok().map(|(racine, _)| racine.join(".agents").join("skills"));
+            match de_la_racine.filter(|chemin| chemin.is_dir()) {
+                Some(chemin) => {
+                    skills = chemin;
+                    std::fs::read_dir(&skills).map_err(|e| illisible(&skills, e))?
+                }
+                None => return Ok(ExitCode::SUCCESS),
+            }
+        }
         Err(e) => return Err(illisible(&skills, e)),
     };
     let mut dossiers = Vec::new();

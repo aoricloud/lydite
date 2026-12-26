@@ -127,7 +127,7 @@ A `vague.sceau` line gives the length of the thread and the SHA-256 of these byt
 bytes of the file: the hash must be `empreinte`, and `octets` must not go past the start of the line of the seal. A seal
 that does not hold says that a line before it was changed or removed. It says nothing of a line added after it, nor of a
 thread rewritten with its seals redone; the receipt of a pull request, off the machine, keeps the seal noted just before
-its body was built.
+its body was built, or built again after the correction of a red CI.
 
 `lydite status` checks every seal and exits 2 on the first that does not hold.
 
@@ -211,7 +211,7 @@ starts. A model or an effort that the plan does not give is the profile's.
 | `effort_relance` | the same | the effort of the retry |
 | `fichiers` | list or `null` | the only paths the task may change; one that ends in `/` is a folder and all it holds; `null`: the plan sets no bound |
 | `critique` | boolean | whether it is critical, so that a reviewer reads its work: the plan marks it, or Lydite split the plan from an issue; `false` for a correction, even one that a second reviewer reads |
-| `rouge` | list, `declared` or `null` | the test files that must fail before the fix; `declared`: the hand names them; `null`: not asked |
+| `rouge` | list, `declared` or `null` | the tests that must fail before the fix, each with the files it reads after it, separated by blanks; `declared`: the hand names them; `null`: not asked |
 | `empreintes` | list | the files the plan pins, `<file> <SHA-256>` each, split at the last blank |
 | `proteges` | list | the paths that the profile protects, even from a task whose `fichiers` allow them; `.agents/skills/` is always there. `.claude/` is refused to every hand (7006) and is not in the list |
 | `foi` | `declare` | always declared: nothing has run yet, and a model asked for is not a model that answered |
@@ -312,7 +312,8 @@ open (6006); if it is another, Lydite says so on stderr and the wave goes on.
 - `tache`: the proof of the task, or the `verifier` of copies, in the sandbox of the hand. The line comes after the end of
   the attempt: its `main.fin` and its `main.rouge`, or its `main.perimee`.
 - `rouge_dabord`: red first, the same proof on the commit that the sandbox of the hand started from, with only the test
-  files added. Its line follows the one of `tache`.
+  files added. Its line follows the one of `tache`. When the task has several `red` lines, one line follows for each
+  replay: all their files first, then, if that one is red, those of each line alone.
 - `fusion`: a proof on the merge of the work of the hand, before the branch of the wave moves. The first is the wave's proof;
   if it is green, one follows for each own proof replayed there, of the tasks already merged, then of this one, until the
   first red. The lines come after the `vague.fusion` or the `vague.refus`.
@@ -320,7 +321,7 @@ open (6006); if it is another, Lydite says so on stderr and the wave goes on.
 The line does not say how the proof ended; other lines do. A `base` was green. The `fusion` lines of a hand were all green
 if its `vague.fusion` is there; if its `vague.refus` has the code 7008, the last one was red and those before it green. But
 if the `verif` of that refusal is `null`, the red proof could not start, and has no line: they were all green.
-A `main.rouge` says that the `rouge_dabord` failed, as it must. For a
+A `main.rouge` says that every `rouge_dabord` of the attempt failed, as it must. For a
 `tache`, a green `main.fin` means a green proof; a red one does not mean a red proof, since another check may have turned
 the work down: its `texte` says why.
 
@@ -514,8 +515,8 @@ Lydite saw the test of the task fail on the base with only the test files added.
 | `main` | integer, 1 to 10,000 | the hand |
 | `tentative` | integer, 1 to 10,000 | the attempt |
 | `base` | commit | the commit where the test failed |
-| `fichiers` | list | the test files, `<file> <SHA-256>` each; split at the last blank |
-| `verif` | text | the end of the failing output |
+| `fichiers` | list | the tests and what they read, `<file> <SHA-256>` each; split at the last blank |
+| `verif` | text | the end of the failing output; when the task has several tests, it is the output of the replay with all of them, after a line of Lydite that says that each one alone fails too |
 
 ### `main.coupure`
 
@@ -537,7 +538,7 @@ Lydite's decision on the hand.
 |---|---|---|
 | `vague` | text | the wave |
 | `main` | integer, 1 to 10,000 | the hand |
-| `verdict` | `prise`, `classee` or `impossible` | taken, set aside, or declared impossible by the hand |
+| `verdict` | `prise`, `classee` or `impossible` | taken, set aside, or declared impossible by the hand; if its first attempt said so but the proof passed on its work, it said so again at its retry |
 | `foi` | `constate` or `declare` | taken and declared: only the hand says that its work is right. Impossible is always declared |
 
 For a task of a plan, `prise` is not the end: a `vague.fusion` or a `vague.refus` follows.

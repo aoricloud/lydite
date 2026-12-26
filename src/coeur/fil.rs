@@ -123,8 +123,10 @@
 //! - `main.fin {vague, main, tentative, couleur, foi, texte, verif}` : la tentative finit `vert` ou `rouge`. Vert et
 //!   `constate`, la vérification que Kraken a jouée a réussi ; vert et `declare`, sans vérification, la main a fini sur
 //!   `PREUVE: vert` ; rouge, Kraken l'a vu, et écrit `constate` ; rouge et `declare`, la main a fini sur
-//!   `IMPOSSIBLE: <raison>`, et `texte` est sa raison. `texte` est la sortie de la main (vert) ou l'erreur
-//!   (rouge). `verif` dit si la vérification a tourné :
+//!   `IMPOSSIBLE: <raison>`, et `texte` est sa raison ; la même fin, rouge et `declare`, note la main dont Lydite a
+//!   rejoué la preuve sur son travail, verte malgré cette ligne : son travail n'est pas pris, aucun `main.verdict` ne
+//!   suit, la tâche repart et sa tentative suivante reçoit la contradiction en contexte. `texte` est la sortie de la
+//!   main (vert) ou l'erreur (rouge). `verif` dit si la vérification a tourné :
 //!   - `null` : elle n'a pas tourné, faute de commande, après une main rouge, après une main qui n'a rien changé que
 //!     git voie (la mise en forme du plan n'a pas tourné non plus), ou parce qu'elle n'a pas pu partir (journal
 //!     impossible à créer, coquille qui ne part pas). Dans ce dernier cas, la fin est rouge, et son texte le dit ;
@@ -137,8 +139,12 @@
 //! - `main.verdict {vague, main, verdict, foi}` : la main est `prise`, `classee` ou `impossible`. Prise `constate`, sa
 //!   vérification a réussi ; prise `declare`, elle ne tient qu'à la ligne `PREUVE: vert` de la main ; classée, Kraken
 //!   l'a vu, et écrit `constate`. Impossible, la main de la tâche a fini sur `IMPOSSIBLE: <raison>` : le verdict est
-//!   toujours `declare`, rien n'a été rejoué ni relancé, et sa dernière fin est rouge et `declare`, son texte la
-//!   raison. Le texte de sa dernière fin est sa sortie si elle est prise, son erreur si elle est classée.
+//!   toujours `declare`, et sa dernière fin est rouge et `declare`, son texte la raison. Rien n'a été relancé après
+//!   cette fin, et rien n'a été rejoué sauf dans un seul cas : à la première tentative, d'un travail que git voit,
+//!   sous une preuve et sous une raison qui ne commence pas par `not proved:`, la mise en forme et la preuve se
+//!   jouent, et la main n'est classée impossible que si la preuve est rouge (`verif` en porte la fin) ; verte, elle
+//!   contredit la main, qui repart une fois (voir `main.fin`), et si elle écrit la ligne de nouveau, elle est crue
+//!   sur parole. Le texte de sa dernière fin est sa sortie si elle est prise, son erreur si elle est classée.
 //! - `vague.assemblage {vague, branche, base, preuve}` : la vague a un plan, et ses tâches s'assemblent dans la branche
 //!   `branche` (`lydite/vague-<vague>`). `base` est le sha complet du commit d'où elle part et où `preuve`, la commande
 //!   de la vague, a passé avant toute main. Une fois par vague, juste après `vague.ouverte` ; des copies n'en écrivent
@@ -157,7 +163,8 @@
 //!   dit si elle l'est, par le plan, ou parce que Lydite a découpé le plan d'une issue ; la tâche d'une correction ne
 //!   l'est pas, même quand un second relecteur la relit. `rouge` vaut `null` si le plan ne demande pas le rouge
 //!   d'abord, `declared` si la main nomme elle-même son test (un plan ne peut pas nommer un fichier `declared`), sinon
-//!   la liste des fichiers du test. `empreintes` est une liste d'épingles, un élément `<fichier> <empreinte>` par ligne
+//!   la liste des essais, un élément par ligne `red` : ses fichiers (le test, puis ce qu'il lit) séparés par une
+//!   espace. `empreintes` est une liste d'épingles, un élément `<fichier> <empreinte>` par ligne
 //!   comme dans `main.rouge`, celles de `place` comprises (la chaîne vide sans épingle) ; `proteges`, une liste, les
 //!   chemins protégés du profil, `.agents/skills/` compris. `foi` vaut toujours `declare` : c'est ce que le plan et le
 //!   profil demandent, pas ce que la main fait. Type neuf, il ne change pas `v`. Au rejeu, elle garnit une main que son
@@ -184,7 +191,10 @@
 //!   la base, avant le correctif. `base` est le commit de la base (40 hexadécimaux minuscules, comme le `sha` de
 //!   `main.gel`). `fichiers` est une liste en chaîne, un élément `<fichier> <empreinte>` par ligne : l'empreinte est un
 //!   SHA-256 en 64 hexadécimaux minuscules, que le fichier, qui peut porter des blancs, précède ; l'élément se coupe à
-//!   son dernier blanc. `verif` est un texte, la fin de la sortie de la preuve, coupée comme les autres `verif`. Une
+//!   son dernier blanc : les fichiers de tous les essais, dans l'ordre des lignes `red`. `verif` est un texte, la fin
+//!   de la sortie de la preuve rejouée avec tous ces fichiers (le premier rejeu), coupée comme les autres `verif` ;
+//!   quand la tâche a plusieurs lignes `red`, une ligne de Lydite la précède : `each test fails alone too: a; b, c`
+//!   (« ; » entre les lignes, « , » entre les fichiers d'une ligne), car chaque ligne a aussi rougi seule. Une
 //!   note de Kraken, sans `foi`. Type neuf, il ne change pas `v`. Le rejeu n'en retient rien.
 //! - `vague.refus {vague, main, code, regle, preuve, correction, verif}` : Kraken a refusé la tâche. Une décision de
 //!   Kraken, sans `foi`. `code` est le numéro d'un code, un entier de 1000 à 9999 ; `regle`, `preuve` et `correction`
@@ -296,7 +306,9 @@
 //!   - `base`, sans `main` ni `tentative` : la preuve de la vague sur sa base, avant toute main ; celle qu'un découpage
 //!     joue avant son découpeur est dans la vague du découpeur. Une base rouge n'ouvre pas de vague (6022) ;
 //!   - `tache` : la preuve d'une tâche, ou le `verifier` de copies, dans le bac de la main, à cette tentative ;
-//!   - `rouge_dabord` : la même, sur le départ de ce bac plus les seuls fichiers du test de la tâche ;
+//!   - `rouge_dabord` : la même, sur le départ de ce bac plus les seuls fichiers du test de la tâche ; une ligne par
+//!     rejeu : celui avec les fichiers de toutes les lignes `red`, puis, s'il y en a plus d'une, un par ligne, avec
+//!     les fichiers de cette ligne seuls ;
 //!   - `fusion`, sans `tentative` : une preuve rejouée sur la fusion du travail de la main, avant que sa branche
 //!     avance : la preuve de la vague d'abord, puis, une ligne chacune, la preuve propre de chaque tâche entrée, celle
 //!     de la tâche qui entre comprise. Une fusion note donc une ou plusieurs lignes `fusion`, de la même sorte.

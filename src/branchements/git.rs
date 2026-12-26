@@ -40,7 +40,10 @@ pub(crate) fn lieux() -> MutexGuard<'static, Vec<(PathBuf, PathBuf, PathBuf)>> {
 /// - `core.longpaths=true` : sous Windows, git refuse sans lui un chemin de plus de 260 caractères (« Filename too
 ///   long »), et un bac en porte vite, sous le `target` d'un projet par exemple, que `git worktree remove` efface avec
 ///   lui. Ailleurs, il ne change rien.
-const REGLAGES: [&str; 8] = [
+/// - `gc.auto=0` et `maintenance.auto=false` : une fusion de Kraken ne lance pas de `git gc` détaché, dont le dossier
+///   courant serait le worktree de la vague et que la mise à mort des restes de la preuve d'après tuerait en plein
+///   travail.
+const REGLAGES: [&str; 12] = [
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
@@ -49,6 +52,10 @@ const REGLAGES: [&str; 8] = [
     "commit.gpgsign=false",
     "-c",
     "core.longpaths=true",
+    "-c",
+    "gc.auto=0",
+    "-c",
+    "maintenance.auto=false",
 ];
 
 /// L'identité des commits et des fusions de Kraken, posée sur l'enfant git de chaque geste et sur le processus de
@@ -241,8 +248,10 @@ pub(crate) fn hors_du_depot(racine: &Path, dossier: &Path) -> Result<(), Refus> 
 }
 
 /// Les leçons du commit `base` du dépôt `depot`, lues par git (`.agents/skills/<nom>/SKILL.md`), jamais dans un bac,
-/// dans l'ordre des noms, puis le nom des savoir-faire ordinaires (`lecons::est_une_lecon`), qu'elle ne juge pas. Une
-/// leçon fausse est le refus 6031, qui nomme son chemin ; un git qui ne les dit pas, le refus 6006.
+/// dans l'ordre des noms, puis le nom des savoir-faire ordinaires (`lecons::est_une_lecon`), qu'elle ne juge pas.
+/// L'arbre se lit depuis la racine du dépôt (`--full-tree`), même si `depot` est un sous-dossier : sans cela `ls-tree`
+/// y lirait depuis ce sous-dossier et ne trouverait aucune leçon. Une leçon fausse est le refus 6031, qui nomme son
+/// chemin ; un git qui ne les dit pas, le refus 6006.
 pub(crate) fn lecons_du_commit(depot: &Path, base: &str) -> Result<(Vec<Lecon>, Vec<String>), Refus> {
     let illisible = |vu: String| {
         Refus::new(
@@ -251,8 +260,8 @@ pub(crate) fn lecons_du_commit(depot: &Path, base: &str) -> Result<(Vec<Lecon>, 
             "Check that git starts in the target repository and reads the base there, then run again.",
         )
     };
-    let sortie = faire(geste(depot, &["ls-tree", "-r", "-z", "--name-only", base, "--", ".agents/skills"]))
-        .map_err(illisible)?;
+    let args = ["ls-tree", "-r", "-z", "--name-only", "--full-tree", base, "--", ".agents/skills"];
+    let sortie = faire(geste(depot, &args)).map_err(illisible)?;
     let mut fichiers: Vec<(&str, &str)> = sortie
         .split('\0')
         .filter_map(|chemin| {
@@ -311,6 +320,32 @@ pub(crate) enum Gardee {
 /// remplacements que le dépôt déclare (`GIT_NO_REPLACE_OBJECTS`, comme les gestes de la forge). Un git qui échoue est
 /// une erreur, jamais un fichier absent.
 pub(crate) fn empreinte_gardee(bac: &Path, arbre: Arbre<'_>, chemin: &str, borne: u64) -> Result<Gardee, String> {
+    Ok(match octets_gardes(bac, arbre, chemin, borne)? {
+        OctetsGardes::Octets(octets) => Gardee::Empreinte(hex(&sha256(&octets))),
+        OctetsGardes::Absent => Gardee::Absent,
+        OctetsGardes::PasOrdinaire(mode) => Gardee::PasOrdinaire(mode),
+        OctetsGardes::TropLourd => Gardee::TropLourd,
+    })
+}
+
+/// Ce que git garde d'un fichier, en octets ([`octets_gardes`]) : [`Gardee`], avec les octets à la place de leur
+/// empreinte.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum OctetsGardes {
+    /// Un fichier ordinaire : les octets que git en garde.
+    Octets(Vec<u8>),
+    /// Git n'a aucune entrée à ce chemin.
+    Absent,
+    /// Une entrée qui n'est pas un fichier ordinaire : son mode.
+    PasOrdinaire(String),
+    /// Un fichier de plus que la borne : il n'est pas lu en entier.
+    TropLourd,
+}
+
+/// Les octets que git garde du fichier `chemin`, dans l'index du bac ou dans un commit : la lecture que
+/// [`empreinte_gardee`] fait, et dont elle prend l'empreinte. Mêmes gestes, même borne, mêmes erreurs : elle n'ouvre
+/// jamais un fichier du bac, et un git qui échoue est une erreur, jamais un fichier absent.
+pub(crate) fn octets_gardes(bac: &Path, arbre: Arbre<'_>, chemin: &str, borne: u64) -> Result<OctetsGardes, String> {
     let mut entrees = match arbre {
         Arbre::Index => geste(bac, &["ls-files", "-s", "-z", "--", chemin]),
         Arbre::Commit(commit) => geste(bac, &["ls-tree", "-z", commit, "--", chemin]),
@@ -318,18 +353,18 @@ pub(crate) fn empreinte_gardee(bac: &Path, arbre: Arbre<'_>, chemin: &str, borne
     entrees.envs(GIT_FORGE).env("GIT_LITERAL_PATHSPECS", "1");
     let sortie = faire(entrees)?;
     let mut trouvees = entrees_du_chemin(&sortie, chemin, matches!(arbre, Arbre::Index));
-    let Some((mode, objet)) = trouvees.next() else { return Ok(Gardee::Absent) };
+    let Some((mode, objet)) = trouvees.next() else { return Ok(OctetsGardes::Absent) };
     if trouvees.next().is_some() || (mode != "100644" && mode != "100755") {
-        return Ok(Gardee::PasOrdinaire(mode));
+        return Ok(OctetsGardes::PasOrdinaire(mode));
     }
     let mut lire = geste(bac, &["cat-file", "blob", &objet]);
     lire.envs(GIT_FORGE);
     let garde = usize::try_from(borne.saturating_add(1)).unwrap_or(usize::MAX);
     let (octets, total) = faire_borne(lire, garde)?;
     if total > borne {
-        return Ok(Gardee::TropLourd);
+        return Ok(OctetsGardes::TropLourd);
     }
-    Ok(Gardee::Empreinte(hex(&sha256(&octets))))
+    Ok(OctetsGardes::Octets(octets))
 }
 
 /// Les entrées que `ls-files -s -z` (`index` vrai : `<mode> <objet> <étape>\t<chemin>`) ou `ls-tree -z`
