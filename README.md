@@ -14,17 +14,20 @@ the proof.
   journal. After a review, the body can also list what the reviewer says was not replayed (ten lines at most, long
   lines cut).
 
+**See it for yourself first**, on a toy project, with no account, no agent and nothing to pay:
+[a proof that passes, then one that fails](https://github.com/aoricloud/lydite/blob/main/docs/try-it-yourself.md).
+
 **Install** on Linux x86-64 with glibc 2.34 or later (not WSL2: do not run Lydite there for now), then check your setup:
 
 ```bash
-# with gh logged in, instead: gh release download --repo aoricloud/lydite --pattern 'lydite-*-linux-x86_64.tar.gz*'
-curl -fsSLO https://github.com/aoricloud/lydite/releases/download/v0.5.3/lydite-v0.5.3-linux-x86_64.tar.gz
-curl -fsSLO https://github.com/aoricloud/lydite/releases/download/v0.5.3/lydite-v0.5.3-linux-x86_64.tar.gz.sha256
-sha256sum -c lydite-*.tar.gz.sha256    # integrity only: the file is intact
-# provenance, with gh 2.67 or later, logged in: gh attestation verify lydite-*-linux-x86_64.tar.gz --repo aoricloud/lydite
-tar -xzf lydite-*-linux-x86_64.tar.gz
-mkdir -p ~/.local/bin && install -m 755 lydite-*-linux-x86_64/lydite lydite-*-linux-x86_64/lydite-reseau ~/.local/bin/
-export PATH="$HOME/.local/bin:$PATH"    # if ~/.local/bin is not on your PATH yet
+# with gh logged in, instead: gh release download --repo aoricloud/lydite --pattern 'lydite-*-linux-x86_64.tar.gz*' &&
+curl -fsSLO https://github.com/aoricloud/lydite/releases/download/v0.5.3/lydite-v0.5.3-linux-x86_64.tar.gz &&
+curl -fsSLO https://github.com/aoricloud/lydite/releases/download/v0.5.3/lydite-v0.5.3-linux-x86_64.tar.gz.sha256 &&
+sha256sum -c lydite-*.tar.gz.sha256 &&    # integrity only: the file is intact; if it is not, nothing below runs
+# provenance, with gh 2.67 or later, logged in: gh attestation verify lydite-*-linux-x86_64.tar.gz --repo aoricloud/lydite &&
+tar -xzf lydite-*-linux-x86_64.tar.gz &&
+mkdir -p ~/.local/bin && install -m 755 lydite-*-linux-x86_64/lydite lydite-*-linux-x86_64/lydite-reseau ~/.local/bin/ &&
+export PATH="$HOME/.local/bin:$PATH" &&    # if ~/.local/bin is not on your PATH yet
 lydite doctor
 ```
 
@@ -305,9 +308,9 @@ Claude Code sessions on your own account or provider key: even looking at a plan
 `PATH`:
 
 ```bash
-gh release download --repo aoricloud/lydite --pattern 'lydite-*-linux-x86_64.tar.gz*'
-gh attestation verify lydite-*-linux-x86_64.tar.gz --repo aoricloud/lydite    # gh 2.67 or later; or, integrity only: sha256sum -c lydite-*.tar.gz.sha256
-tar -xzf lydite-*-linux-x86_64.tar.gz
+gh release download --repo aoricloud/lydite --pattern 'lydite-*-linux-x86_64.tar.gz*' &&
+gh attestation verify lydite-*-linux-x86_64.tar.gz --repo aoricloud/lydite &&    # gh 2.67 or later; or, integrity only: sha256sum -c lydite-*.tar.gz.sha256 &&
+tar -xzf lydite-*-linux-x86_64.tar.gz &&
 mkdir -p ~/.local/bin && install -m 755 lydite-*-linux-x86_64/lydite lydite-*-linux-x86_64/lydite-reseau ~/.local/bin/
 ```
 
