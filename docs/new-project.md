@@ -1,7 +1,5 @@
 # Start a project with `lydite new`
 
-*(not in 0.5.2: until the next release, build Lydite from its source, see [Try it](../README.md#try-it))*
-
 `lydite new` writes the first files of a project into a folder, new or not, then says what is left to you. It starts no
 agent, opens no connection, creates no repository, and never replaces a file.
 
