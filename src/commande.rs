@@ -22,8 +22,9 @@
 //! fin. Une dernière vague sans sceau mais avec son `vague.fin` n'est pas un lancement tué : `wait` le dit avec le code
 //! que le lancement a noté, et rend 1.
 //!
-//! Un déclaré ne s'affiche jamais comme un fait : il porte toujours son mot (« pris, déclaré : main-… » dans `lancer`,
-//! « prise déclarée, non prouvée » et « mur exigé (déclaré) » dans `lydite etat`), et ne donne jamais le code 0.
+//! Un déclaré ne s'affiche jamais comme un fait : il porte toujours son mot (« taken, declared, not proven: main-… »
+//! dans `lancer`, « prise déclarée, non prouvée » et « mur exigé (déclaré) » dans `lydite etat`), et ne donne jamais le
+//! code 0.
 //!
 //! Toute sortie en 2 est un refus (`erreur.rs`) : quatre lignes sur stderr, le code et son nom, la règle, la preuve et
 //! la correction. La ligne de commande se lit par `args_os` : aucun argument ne fait paniquer Kraken.

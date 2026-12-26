@@ -115,10 +115,10 @@ human run `lydite accept <name>`; or use another profile.
 ### Names still in French
 
 The tools' own messages are in English, and their arguments have English names. What Lydite prints and the tools relay
-is partly in French: the progress lines of a launch, the `seen` and `fix` of some refusals, and the
-`added_dependencies` lines of `lydite_plan`. A few names are still French in this version: the
-tools `lydite_lancer`, `lydite_etat` and `lydite_lecons`, and the settings `binaire`, `profil`, `cle_nom` and `cle`
-keep their French names.
+is partly in French: the line that says how a proof failed, the `seen` and `fix` of some refusals, and the
+`added_dependencies` lines of `lydite_plan`. The progress lines of a launch are in English *(not in 0.5.2)*. A few
+names are still French in this version: the tools `lydite_lancer`, `lydite_etat` and `lydite_lecons`, and the settings
+`binaire`, `profil`, `cle_nom` and `cle` keep their French names.
 
 | Name | Meaning |
 | --- | --- |

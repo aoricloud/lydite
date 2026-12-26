@@ -2155,11 +2155,11 @@ pub(crate) fn correction_de<'a>(vagues: &'a [Vague], id: &str) -> Option<&'a Vag
     vagues.iter().rev().find(|vague| vague.corrige.as_deref() == Some(id))
 }
 
-/// Un refus dit en clair, en trois lignes : `refusée (<code>) : <règle>`, puis sa preuve, puis sa correction, chacune
+/// Un refus dit en clair, en trois lignes : `refused (<code>): <règle>`, puis sa preuve, puis sa correction, chacune
 /// sur une ligne. Une preuve ou une correction sur plusieurs lignes (la sortie de git) se met bout à bout. `lancer` le
 /// montre à l'humain, et `lydite etat` le tire de `vague.refus` : l'un et l'autre disent le même texte.
 pub(crate) fn refus_en_clair(code: u16, regle: &str, preuve: &str, correction: &str) -> String {
-    format!("refusée ({code}) : {regle}\n{}\n{}", sur_une_ligne(preuve), sur_une_ligne(correction))
+    format!("refused ({code}): {regle}\n{}\n{}", sur_une_ligne(preuve), sur_une_ligne(correction))
 }
 
 /// Le texte sur une seule ligne : ses lignes, rognées et non vides, mises bout à bout. La même mise bout à bout que

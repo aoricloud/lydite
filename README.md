@@ -522,10 +522,11 @@ with its `.sha256` file), unzip it, and put `lydite.exe` on your `PATH`.
 - Windows: only with `mur = demande`, knowingly. The wall does not hold there: the hands' commands run outside the
   sandbox and see a provider key if there is one. No `--issue`.
 - English: the commands and their flags, the help, the rule of every refusal, `lydite status`, `lydite doctor`, the
+  lines `lydite launch` prints as the wave goes (`assembled`, `set aside`, `wave branch`…) *(not in 0.5.2)*, the
   pull request body, this README and the Hermes plugin (not its tool names, such as `lydite_lancer`, nor its settings,
   `binaire`, `profil`, `cle_nom` and `cle`, nor the command words it sends to Lydite). Still in French: what a refusal
   saw and its fix when it comes from reading a plan, a profile, the thread or a hand's report, or from
-  the wall; the lines `lydite launch` prints as the wave goes (`assemblée`, `classée`, `branche de la vague`…); the
+  the wall; the line that says how a proof failed (`vérification « … » rouge`…); the
   keys of profiles and plans; the names of the refusal codes (`lancer.dossier_pris`); a few fixes that still name a
   command by its French name (`lydite accepter`, still read); and the instructions Lydite gives
   its hands, so a reviewer's lines in a pull request usually come out in French too.

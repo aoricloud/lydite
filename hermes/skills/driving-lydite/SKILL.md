@@ -36,7 +36,7 @@ Without the Hermes plugin, the tools below are commands: `lydite_lancer` is `lyd
 4. From the repository (or with `--repo <path>`):
    `lydite launch <profile> "<objective>" --split --verify "<proof>" [--pr main]`. With `--pr` the result is a pull
    request against that branch. Without it there is none: the work is merged into a wave branch of the repository, and
-   the last line on stderr names it (`branche de la vague : <name>`).
+   a line on stderr names it (`wave branch: <name>`; an older version writes `branche de la vague : <name>`).
 5. A launch stays in the foreground until the wave ends, minutes to hours, and prints its progress on stderr. Run it as
    a background command of your shell tool, so that a time limit does not cut it. Wait for that command to end and
    read its exit code (see the codes below), then `lydite status` for the detail. Do not start a second launch on the

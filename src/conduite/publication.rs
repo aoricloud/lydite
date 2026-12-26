@@ -230,7 +230,7 @@ fn fichiers_epingles(plan: &Plan) -> Vec<&str> {
 /// La fusion suit la règle du dépôt, et
 /// le corps n'en dit rien. L'issue de la tâche `k` du plan est celle que le fil rejoue pour la main `k` de `vague`
 /// (`fil::etat`) : le numéro d'un refus vient de sa note `vague.refus`, et sa règle de la table des codes, rien qu'un
-/// numéro pour un code inconnu. Jamais la sortie d'une main, qui peut commencer par « refusée (», ni la preuve d'un
+/// numéro pour un code inconnu. Jamais la sortie d'une main, qui peut commencer par « refused (», ni la preuve d'un
 /// refus, ni la règle que porte une note : un autre écrivain du fil peut l'avoir écrite.
 ///
 /// Dans une vague découpée (le fil note qu'elle joue le plan d'un découpage), les objectifs des tâches sont écrits

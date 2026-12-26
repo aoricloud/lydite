@@ -1295,7 +1295,7 @@ fn une_correction_non_assemblee_est_le_refus_7017_et_rien_ne_se_pousse() {
     // `lydite etat` dit la relecture, la correction dehors, le refus 7017, et sort en 1.
     let dit = rendu(&etat(&fil), PLUS_TARD);
     assert!(dit.contains(&format!("Correction: main-{c}-1 correction : set aside")), "{dit}");
-    assert!(dit.contains("refusée (7017) : "), "{dit}");
+    assert!(dit.contains("refused (7017): "), "{dit}");
     assert_eq!(etat_dans(&essai.kraken), Ok(ExitCode::FAILURE));
     let _ = fs::remove_dir_all(&essai.racine);
 }
@@ -1325,7 +1325,7 @@ fn une_correction_qui_rougit_la_preuve_propre_d_une_autre_tache_est_le_refus_701
     let [(7017, preuve_du_refus)] = &refus[..] else { panic!("{refus:?}") };
     assert!(preuve_du_refus.chars().count() > 4000, "{}", preuve_du_refus.chars().count());
     let nomme = "the proof of task b, replayed after the merge of correction: ";
-    assert!(preuve_du_refus.contains(&format!("correction wave {c} did not assemble its task: refusée (7008)")));
+    assert!(preuve_du_refus.contains(&format!("correction wave {c} did not assemble its task: refused (7008)")));
     assert!(preuve_du_refus.contains(nomme), "{preuve_du_refus}");
     // La correction n'a pas été prise, la branche de la vague n'a pas avancé, et rien ne se pousse.
     assert_eq!(git(&essai.depot, &["rev-parse", &format!("lydite/vague-{v}")]), tete_de(&fil, v));
@@ -1498,7 +1498,7 @@ fn refus_7020_du_plan(
     assert!(fil.iter().any(|e| matches!(e, Evenement::Relecture { vague, relue, .. } if vague == r && relue == v)));
     rien_de_pousse(essai);
     let dit = rendu(&etat(&fil), PLUS_TARD);
-    assert!(dit.contains("refusée (7020) : "), "{dit}");
+    assert!(dit.contains("refused (7020): "), "{dit}");
     assert_eq!(etat_dans(&essai.kraken), Ok(ExitCode::FAILURE));
     let correction = fil.iter().find_map(|e| match e {
         Evenement::RefusForge { vague, correction, .. } if vague == v => Some(correction.clone()),

@@ -645,8 +645,8 @@ fn le_relecteur_et_la_correction_partent_chacun_sur_leur_effort() {
     let fil = essai.fil();
     assert!(!fil.contains("applied.effort"), "{fil}");
     let erreur = String::from_utf8_lossy(&sortie.stderr);
-    assert!(erreur.contains("relecture prise : "), "{erreur}");
-    assert!(erreur.contains("correction assemblée : "), "{erreur}");
+    assert!(erreur.contains("review taken: "), "{erreur}");
+    assert!(erreur.contains("correction assembled: "), "{erreur}");
     // Les fiches : deux pour le plan, une pour la correction, aux modèle et effort de la relance, bornée aux fichiers
     // des tâches critiques. Aucune pour les relecteurs, dont les vagues sont des copies.
     let fiches = lignes_de(&fil, "vague.fiche");
@@ -795,8 +795,8 @@ fn le_travail_critique_se_relit_et_sa_correction_s_assemble() {
         let debut = derniere.find(r#""sha":""#).unwrap() + 7;
         derniere[debut..].split('"').next().unwrap().to_string()
     };
-    assert!(erreur.contains(&format!("relecture prise : main-{r}-1 · 2 remarques, dont 1 bloquantes\n")), "{erreur}");
-    assert!(erreur.contains(&format!("correction assemblée : main-{c}-1 · la vague finit à {t2}\n")), "{erreur}");
+    assert!(erreur.contains(&format!("review taken: main-{r}-1 · 2 remarks, 1 blocking\n")), "{erreur}");
+    assert!(erreur.contains(&format!("correction assembled: main-{c}-1 · the wave ends at {t2}\n")), "{erreur}");
     assert!(erreur.contains(&format!("second review taken: main-{s}-1 · 1 remarks, none blocking\n")), "{erreur}");
     // Le texte de chaque remarque, que l'humain lit là sans ouvrir le fil : déclarée, et bloquante si elle l'est ; les
     // deux relectures le disent.
@@ -903,7 +903,7 @@ fn un_relecteur_sans_fichier_classe_la_relecture_et_rien_ne_se_pousse() {
     assert!(erreur.contains("lydite : 7016 vague.relecture_manquee\n"), "{erreur}");
     assert!(erreur.contains("is set aside: main-"), "{erreur}");
     assert!(erreur.contains("7014 vague.bac_touche"), "{erreur}");
-    assert!(!erreur.contains("relecture prise"), "{erreur}");
+    assert!(!erreur.contains("review taken"), "{erreur}");
     assert_eq!(essai.garde("code-1.txt").trim(), "2");
     assert!(essai.garde("preuve-1.txt").starts_with("lydite : 6006 lancer.entree_sortie\n"));
     // Ni relecture ni correction au fil, mais le refus 7016 de la forge, noté sur la vague relue.

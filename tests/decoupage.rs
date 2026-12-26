@@ -694,8 +694,8 @@ fn une_issue_ouverte_se_decoupe_et_toutes_ses_taches_se_relisent() {
         "{fil}"
     );
     let erreur = String::from_utf8_lossy(&sortie.stderr);
-    assert!(erreur.contains(&format!("découpage pris : main-{d}-1 · 2 tâches")), "{erreur}");
-    assert!(erreur.contains(&format!("relecture prise : main-{r}-1 · 0 remarques, dont 0 bloquantes")), "{erreur}");
+    assert!(erreur.contains(&format!("split taken: main-{d}-1 · 2 tasks")), "{erreur}");
+    assert!(erreur.contains(&format!("review taken: main-{r}-1 · 0 remarks, 0 blocking")), "{erreur}");
     // `lydite etat` montre l'objectif du plan, `Issue #<n>`, après la ligne du découpage, et sort en 0.
     let etat = essai.etat();
     let montre = String::from_utf8_lossy(&etat.stdout);
@@ -755,10 +755,10 @@ fn un_objectif_decoupe_par_une_main_se_construit_et_s_assemble() {
     // Sur stderr : le découpage pris, puis chaque tâche assemblée et la branche de la vague.
     let erreur = String::from_utf8_lossy(&sortie.stderr);
     let lignes = [
-        format!("découpage pris : main-{d}-1 · 2 tâches"),
-        format!("assemblée : main-{v}-1 (a)"),
-        format!("assemblée : main-{v}-2 (b)"),
-        format!("branche de la vague : lydite/vague-{v}"),
+        format!("split taken: main-{d}-1 · 2 tasks"),
+        format!("assembled: main-{v}-1 (a)"),
+        format!("assembled: main-{v}-2 (b)"),
+        format!("wave branch: lydite/vague-{v}"),
     ];
     assert_eq!(erreur.lines().collect::<Vec<_>>(), lignes, "{}", dit(&sortie));
     // Le découpeur a joué lui-même `lydite plan --decoupe PLAN.lydite`, trouvé par son PATH : la commande a lu le plan,
@@ -814,7 +814,7 @@ fn le_decoupeur_part_sur_son_effort_et_sur_aucun_autre() {
     let sortie = essai.lancer(VERIFIER, &[]);
     let erreur = String::from_utf8_lossy(&sortie.stderr);
     let [d, _] = &vagues(&essai.fil())[..] else { panic!("deux vagues : {}", essai.fil()) };
-    assert!(erreur.starts_with(&format!("découpage pris : main-{d}-1 · 2 tâches\n")), "{}", dit(&sortie));
+    assert!(erreur.starts_with(&format!("split taken: main-{d}-1 · 2 tasks\n")), "{}", dit(&sortie));
     let _ = fs::remove_dir_all(&essai.racine);
 
     // Même réponse de Claude Code, mais le découpeur déclare `low` : l'écart `applied.effort` le tue avant sa consigne,
@@ -826,7 +826,7 @@ fn le_decoupeur_part_sur_son_effort_et_sur_aucun_autre() {
     let sortie = essai.lancer(VERIFIER, &[]);
     assert_eq!(sortie.status.code(), Some(1), "{}", dit(&sortie));
     let erreur = String::from_utf8_lossy(&sortie.stderr);
-    assert!(erreur.ends_with("le découpage n'est pas pris : aucune vague ne part\n"), "{erreur}");
+    assert!(erreur.ends_with("the split is not taken: no wave starts\n"), "{erreur}");
     let fil = essai.fil();
     let ecart = r#"applied.effort \"high\", declared \"low\""#;
     assert_eq!(fil.matches(ecart).count(), 2, "un écart par tentative : {fil}");
@@ -861,7 +861,7 @@ fn un_plan_faux_deux_fois_classe_le_decoupage_sans_vague() {
     assert_eq!(sortie.status.code(), Some(1), "{}", dit(&sortie));
     assert!(sortie.stdout.is_empty(), "{}", dit(&sortie));
     let erreur = String::from_utf8_lossy(&sortie.stderr);
-    assert!(erreur.ends_with("le découpage n'est pas pris : aucune vague ne part\n"), "{erreur}");
+    assert!(erreur.ends_with("the split is not taken: no wave starts\n"), "{erreur}");
     assert!(erreur.contains("6025 lancer.plan_borne"), "{erreur}");
     // Le découpeur a vu sa propre preuve rouge, deux fois : `lydite plan --decoupe` refuse treize tâches (6025, code
     // 2).
@@ -894,7 +894,7 @@ fn un_decoupeur_muet_ne_reprend_pas_le_plan_que_la_base_porte() {
     assert_eq!(sortie.status.code(), Some(1), "{}", dit(&sortie));
     assert!(sortie.stdout.is_empty(), "{}", dit(&sortie));
     let erreur = String::from_utf8_lossy(&sortie.stderr);
-    assert!(erreur.ends_with("le découpage n'est pas pris : aucune vague ne part\n"), "{erreur}");
+    assert!(erreur.ends_with("the split is not taken: no wave starts\n"), "{erreur}");
     assert!(erreur.contains("7014 vague.bac_touche"), "{erreur}");
     // Le découpeur a joué sa preuve sur un bac sans plan, deux fois : elle lit un fichier absent (6006, code 2).
     for n in [1, 2] {

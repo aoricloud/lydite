@@ -272,7 +272,7 @@ fn deux_taches_vertes_seules_et_rouges_ensemble_sont_un_7008() {
     let taches = [tache("a", "fichiers : a.txt\n"), tache("b", "fichiers : b.txt\n")];
     let (issue, lignes) = banc.jouer(&plan(&contient("vieux", "a.txt b.txt"), &taches), &[], &reference);
     assert!(!issue.unwrap(), "{lignes}");
-    assert!(lignes.contains("a: merged, ") && lignes.contains("b: red: refusée (7008"), "{lignes}");
+    assert!(lignes.contains("a: merged, ") && lignes.contains("b: red: refused (7008"), "{lignes}");
     effacer(&banc.dir);
 }
 
@@ -497,7 +497,7 @@ fn l_epreuve_dit_ce_que_la_vague_dirait() {
         ("exact", absent, "", ".", Some("the text that the plan requires is missing from a.txt")),
         ("sha256", autre.as_str(), "", ".", Some("the file a.txt, that the plan pins by sha256")),
         ("rouge", "red : a.txt\n", "", ".", Some("red first: the proof passes on the base plus only a.txt")),
-        ("7008", "", "", "vieux", Some("refusée (7008)")),
+        ("7008", "", "", "vieux", Some("refused (7008)")),
         ("7013", "", hors, ".", Some("7013 vague.hors_fichiers")),
     ] {
         let banc = Banc::neuf(&format!("epreuve-parite-{nom}"), &[("a.txt", "vieux\n")]);
@@ -594,7 +594,7 @@ fn deux_bacs_ne_partagent_pas_leur_dossier_de_compilation() {
     };
     let (passe, lignes) = jouer("cible");
     assert!(!passe, "{lignes}");
-    assert!(lignes.contains("a: merged, ") && lignes.contains("b: red: refusée (7008"), "{lignes}");
+    assert!(lignes.contains("a: merged, ") && lignes.contains("b: red: refused (7008"), "{lignes}");
     let (passe, lignes) = jouer(&banc.dir.join("commun").display().to_string());
     assert!(passe, "le piège ne mord plus : retirer ces variables a-t-il encore une raison ?\n{lignes}");
     effacer(&banc.dir);

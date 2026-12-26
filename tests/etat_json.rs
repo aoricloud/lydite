@@ -583,7 +583,7 @@ fn les_heures_des_preuves_ne_changent_rien_d_autre_a_ce_que_status_dit() {
         (sortie.status.code(), mots)
     };
     assert_eq!(dit(&avec), dit(&d_avant));
-    assert!(dit(&avec).1[0].contains("refusée (7008)"), "le texte dit la vague : {:?}", dit(&avec));
+    assert!(dit(&avec).1[0].contains("refused (7008)"), "le texte dit la vague : {:?}", dit(&avec));
     // Sous `--json` non plus : tout le reste de l'objet est le même, et la ligne orpheline n'y est pas.
     let ((avec, code, erreur), (d_avant, code_d_avant, erreur_d_avant)) = (fil.objet(), sans.objet());
     assert_eq!((code, erreur), (code_d_avant, erreur_d_avant));
@@ -690,7 +690,7 @@ fn chaque_etat_d_une_tache_est_celui_du_texte_de_status() {
     // Le texte de `lydite status`, tâche par tâche, dit la même chose dans ses mots.
     let mots = [
         "assembled",
-        "refusée (7011)",
+        "refused (7011)",
         "impossible (declared): la raison",
         "set aside: raté",
         "taken, waiting to be assembled",

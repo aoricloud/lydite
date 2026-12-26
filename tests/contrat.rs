@@ -426,7 +426,7 @@ fn accepter_garde_l_empreinte_que_lancer_exige_et_note_au_fil() {
     let sortie = lancer();
     assert_eq!(sortie.status.code(), Some(1), "{sortie:?}");
     let erreur = String::from_utf8_lossy(&sortie.stderr);
-    assert!(erreur.contains("échec classé : main-"), "{erreur}");
+    assert!(erreur.contains("set aside: main-"), "{erreur}");
     assert!(erreur.contains("cannot start lydite-claude-introuvable"), "{erreur}");
     // Le fil compte les lancements par profil et par empreinte : un par tentative, noté avant la main, avec son modèle.
     // Un constat suit chacun, vide, car rien n'a été lu d'une main qui n'est pas partie.
