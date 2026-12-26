@@ -37,7 +37,8 @@ regles() {
   regle='{"behavior":"'$1'","source":"flagSettings","rule":&}'
   printf '%s' "$reglages" | sed 's/.*"'$1'":\[\([^]]*\)\].*/\1/; s/"[^"]*"/'"$regle"'/g'
 }
-repondre get_settings '{"applied":{"model":"'$modele'"},"effective":'"$reglages"',"sources":[{"source":"flagSettings"}]}'
+sources='[{"source":"flagSettings"}]'
+repondre get_settings '{"applied":{"model":"'$modele'"},"effective":'"$reglages"',"sources":'$sources'}'
 repondre list_permission_rules '{"state":{"rules":['"$(regles allow),$(regles deny)"']}}'
 repondre get_hooks_listing '{"policy":{"allDisabled":true}}'
 repondre get_sandbox_dialog '{"enabled":false}'
@@ -57,7 +58,8 @@ struct Lecteur {
 
 impl Lecteur {
     fn neuf(nom: &str) -> Lecteur {
-        let racine = std::env::temp_dir().join(format!("lydite-page-{nom}-{}", std::process::id()));
+        // Un nom court : `doctor` refuse un dossier d'état de plus de 51 octets.
+        let racine = std::env::temp_dir().join(format!("p{}{nom}", std::process::id()));
         let _ = fs::remove_dir_all(&racine);
         for dossier in ["you", "ici", "bin"] {
             fs::create_dir_all(racine.join(dossier)).unwrap();
@@ -164,16 +166,16 @@ fn les_commandes_de_la_page_rendent_les_lignes_qu_elle_montre() {
     assert!(blocs[0].1.starts_with("sudo apt install "), "{blocs:?}");
     let rangs: Vec<usize> = (1..blocs.len()).filter(|&rang| blocs[rang].0 == "bash").collect();
     let commandes: Vec<&str> = rangs.iter().map(|&rang| blocs[rang].1.as_str()).collect();
-    let lecteur = Lecteur::neuf("commandes");
+    let lecteur = Lecteur::neuf("c");
     let jouees = lecteur.jouer(&commandes);
     for (&rang, (_, sortie)) in rangs.iter().zip(&jouees) {
         // Un bloc que ne suit aucun bloc `text` n'écrit rien.
         let montre = blocs.get(rang + 1).filter(|(langue, _)| langue == "text");
         compare(montre.map_or("", |(_, texte)| texte), sortie);
     }
-    // L'accord, le jouet, `doctor` à qui il manque `gh` et Claude Code, la bonne branche, la cassée, le ménage.
+    // Le jouet, `doctor` à qui il manque `gh` et Claude Code, la bonne branche, la cassée, le ménage.
     let codes: Vec<&str> = jouees.iter().map(|(code, _)| code.as_str()).collect();
-    assert_eq!(codes, ["0", "0", "1", "0", "1", "0"], "{jouees:?}");
+    assert_eq!(codes, ["0", "1", "0", "1", "0"], "{jouees:?}");
     assert_eq!(fs::read_dir(lecteur.racine.join("ici")).unwrap().count(), 0, "le ménage de la page retire tout");
 }
 
@@ -185,7 +187,7 @@ fn la_vague_rouge_de_la_page_est_celle_que_lydite_mene_et_rien_n_est_pousse() {
     let montree: Vec<(&str, &str)> =
         montree.split("\n$ ").skip(1).map(|commande| commande.split_once('\n').unwrap()).collect();
     let jouet = blocs.iter().find(|(_, texte)| texte.contains("git init")).expect("le jouet de la page");
-    let lecteur = Lecteur::neuf("vague");
+    let lecteur = Lecteur::neuf("v");
     lecteur.programme("gh", FAUX_GH);
     lecteur.programme("claude", FAUSSE_MAIN);
     let profils = lecteur.racine.join("you/.local/state/lydite/profils");
