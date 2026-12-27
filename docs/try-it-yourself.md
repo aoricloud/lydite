@@ -6,8 +6,8 @@ written, in a commit you name, in place of an agent's.
 
 ## 1. Install
 
-You need Linux on x86-64, not WSL2. We tried the real wall on Debian 13 only; on Ubuntu 24.04 and later, first read the
-[sandbox runtime](https://github.com/anthropics/sandbox-runtime)'s note on AppArmor and user namespaces. The tools:
+You need Linux on x86-64, not WSL2. We tried this on Debian 13 only; on Ubuntu 24.04 and later, first read the [sandbox
+runtime](https://github.com/anthropics/sandbox-runtime)'s note on AppArmor and user namespaces. On Debian 13, the tools:
 
 ```bash
 sudo apt update && sudo apt install git curl nodejs npm bubblewrap socat ripgrep &&
@@ -81,12 +81,12 @@ ok git: git version <version>
 ok srt: 0.0.78
 […]
 ok profile: claude accepted, ready to launch here, wall checked
-not ready: <n> missing
+not ready: 3 missing
 ```
 
 `[…]` is a cut; `<version>`, `<n>`, `<id>` and `<commit>` stand for what can differ on your machine or from one run to
-the next. The last line is `ready` when `gh`, Claude Code and its login are there too. This page does not use them: here
-only the `git`, `srt` and `profile` lines matter.
+the next. The 3 missing are `gh`, Claude Code and its login, which this page does not use: only the `git`, `srt` and
+`profile` lines matter here. With all three, the last line is `ready`.
 
 ## 3. The proof passes, then fails
 
@@ -119,8 +119,8 @@ the basket costs 12, total.sh says 6
 ```
 
 One line is still in French: `vérification « sh check.sh » rouge` means "check `sh check.sh`: red". Under it is what the
-check printed. To try your own work, commit another `total.sh` on a new branch from `main`, go back with
-`git switch main`, and pass your branch's name to `--reference`. To remove the toy, once, from inside `basket`:
+check printed. To try your own work, commit another `total.sh` on a new branch from `main`, run `git switch main`, and
+pass your branch's name to `--reference`. To remove the toy, once, from inside `basket` (Lydite and `srt` stay):
 
 ```bash
 cd .. && rm -rf basket basket.plan
@@ -194,6 +194,6 @@ The proof is worth what its inputs are worth: on `1e30`, not among the 46, the v
 ## What was checked
 
 At every pull request, a test plays the commands of parts 2 to 4 on Linux, with stand-ins for `srt`, `gh`, the agent and
-the GitHub repository, and compares the lines shown there with those that Lydite prints. On 26 December 2026 we also ran
-the toy block, `doctor` and the rehearsals of parts 2, 3 and 5 on Debian 13, with the released 0.5.3 and the real wall,
-under our own accepted profile, not `claude`. The path from part 1 on is not checked on a fresh machine yet.
+the GitHub repository, and compares the lines shown there with those that Lydite prints. On 27 December 2026 we also ran
+parts 1 to 3 on a Debian 13.7 virtual machine with no Git, Node, `gh` or Claude Code on it, with the released 0.5.3 and
+the real wall, and got the lines shown. Part 5 ran the day before, on Debian 13, under a profile of our own.

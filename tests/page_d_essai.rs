@@ -82,11 +82,10 @@ impl Lecteur {
 
     /// Joue ces blocs dans l'ordre, dans un seul `sh`, depuis `ici`. Rend le code et la sortie de chacun, stderr
     /// compris. Ce qui change d'un passage ou d'une machine à l'autre y est écrit comme dans la page : `<commit>`,
-    /// `<id>` pour celui d'une vague ou d'une répétition, `<version>` pour celle de git, `<n>` pour des secondes et ce
-    /// que `doctor` compte.
+    /// `<id>` pour celui d'une vague ou d'une répétition, `<version>` pour celle de git, `<n>` pour des secondes.
     fn jouer(&self, blocs: &[&str]) -> Vec<(String, String)> {
         const MASQUER: &str = "s/\\b[0-9a-f]{40}\\b/<commit>/g; s/[0-9]+_[0-9]+_[0-9]+/<id>/g; \
-            s/[0-9]+ s(\\)|$)/<n> s\\1/; s/(git version) .*/\\1 <version>/; s/^(not ready:) [0-9]+/\\1 <n>/";
+            s/[0-9]+ s(\\)|$)/<n> s\\1/; s/(git version) .*/\\1 <version>/";
         let script: String = blocs.iter().map(|bloc| format!("{bloc}\necho \"@fin $?\"\n")).collect();
         let bin = self.racine.join("bin");
         // Rien de l'environnement de qui lance l'essai, que son `PATH`.
@@ -154,7 +153,16 @@ fn les_commandes_de_la_page_rendent_les_lignes_qu_elle_montre() {
     let rangs: Vec<usize> = (1..blocs.len()).filter(|&rang| langues[rang] == "bash").collect();
     let commandes: Vec<&str> = rangs.iter().map(|&rang| blocs[rang].1.as_str()).collect();
     let lecteur = Lecteur::neuf("commandes");
-    let jouees = lecteur.jouer(&commandes);
+    let mut jouees = lecteur.jouer(&commandes);
+    // Ce qui manque à `doctor` est ce que la page dit. Sous un `TMPDIR` long (celui d'un bac), le dossier de Lydite
+    // manque aussi, comme dans `tests/doctor.rs` : c'est l'essai qui le pose là, et la page ne le compte pas.
+    let doctor = jouees[1].1.clone();
+    let manques = doctor.lines().filter_map(|ligne| ligne.strip_prefix("missing ")?.split(": ").next());
+    let manques: Vec<&str> = manques.collect();
+    assert!(manques.starts_with(&["gh", "claude", "claude login"]), "{doctor}");
+    if manques[3..] == ["state folder"] {
+        jouees[1].1 = doctor.replace("not ready: 4 missing", "not ready: 3 missing");
+    }
     for (&rang, (_, sortie)) in rangs.iter().zip(&jouees) {
         // Un bloc que ne suit pas sa sortie n'écrit rien.
         let montre = blocs.get(rang + 1).filter(|(langue, texte)| langue == "text" && !texte.starts_with("$ "));
@@ -163,11 +171,6 @@ fn les_commandes_de_la_page_rendent_les_lignes_qu_elle_montre() {
     // `doctor` finit en échec, et la preuve de la branche cassée est rouge.
     let codes: Vec<&str> = jouees.iter().map(|(code, _)| code.as_str()).collect();
     assert_eq!(codes, ["0", "1", "0", "1", "0"], "{jouees:?}");
-    // Ce qui manque à `doctor` est ce que la page dit, et rien d'autre. Sous un `TMPDIR` long (celui d'un bac), le
-    // dossier de Lydite manque aussi, comme dans `tests/doctor.rs` : c'est l'essai qui le pose là, non la page.
-    let manques = jouees[1].1.lines().filter_map(|ligne| ligne.strip_prefix("missing ")?.split(": ").next());
-    let manques: Vec<&str> = manques.filter(|manque| *manque != "state folder").collect();
-    assert_eq!(manques, ["gh", "claude", "claude login"], "{jouees:?}");
     assert_eq!(fs::read_dir(lecteur.racine.join("ici")).unwrap().count(), 0, "le ménage de la page retire tout");
 }
 
