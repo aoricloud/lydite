@@ -1,8 +1,9 @@
-//! `docs/try-it-yourself.md`, rejouée sur le binaire lui-même : la page ne montre que des lignes que Lydite écrit. Ses
-//! blocs `bash` se jouent dans l'ordre, dans un seul `sh`, comme chez qui la lit, et le bloc `text` qui suit un bloc
-//! `bash` est sa sortie. La vague rouge, dont le bloc porte ses propres commandes (`$ `), se joue à part, avec une
-//! fausse main. Sous Linux seulement, comme la page. Sans cargo, sans vrai `claude` ni vrai `gh`, sans réseau et sans
-//! mur : un faux srt joue la preuve telle quelle.
+//! `docs/try-it-yourself.md`, rejouée sur le binaire lui-même : les parties 2 à 4 de la page ne montrent que des lignes
+//! que Lydite écrit. Les blocs `bash` des parties 2 et 3 se jouent dans l'ordre, dans un seul `sh`, et le bloc `text`
+//! qui suit un bloc `bash` est sa sortie. La vague rouge de la partie 4, dont le bloc porte ses propres commandes
+//! (`$ `), se joue à part, avec une fausse main. Ni l'installation (partie 1) ni le second exemple (partie 5) ne se
+//! jouent. Sous Linux seulement, comme la page. Sans cargo, sans vrai `claude` ni vrai `gh`, sans réseau et sans mur :
+//! un faux srt joue la preuve telle quelle.
 
 #![cfg(target_os = "linux")]
 
@@ -58,7 +59,8 @@ struct Lecteur {
 
 impl Lecteur {
     fn neuf(nom: &str) -> Lecteur {
-        let racine = std::env::temp_dir().join(format!("lydite-page-{nom}-{}", std::process::id()));
+        // Un nom court : sous `/tmp`, le dossier de Lydite tient dans les 51 octets que `doctor` lui permet.
+        let racine = std::env::temp_dir().join(format!("page-{nom}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&racine);
         for dossier in ["you", "ici", "bin"] {
             fs::create_dir_all(racine.join(dossier)).unwrap();
@@ -79,11 +81,12 @@ impl Lecteur {
     }
 
     /// Joue ces blocs dans l'ordre, dans un seul `sh`, depuis `ici`. Rend le code et la sortie de chacun, stderr
-    /// compris. Ce qui change à chaque passage y est écrit comme dans la page : `<commit>`, `<id>` pour celui d'une
-    /// vague ou d'une répétition, `<n>` pour des secondes.
+    /// compris. Ce qui change d'un passage ou d'une machine à l'autre y est écrit comme dans la page : `<commit>`,
+    /// `<id>` pour celui d'une vague ou d'une répétition, `<version>` pour celle de git, `<n>` pour des secondes et ce
+    /// que `doctor` compte.
     fn jouer(&self, blocs: &[&str]) -> Vec<(String, String)> {
-        const MASQUER: &str =
-            "s/\\b[0-9a-f]{40}\\b/<commit>/g; s/[0-9]+_[0-9]+_[0-9]+/<id>/g; s/[0-9]+ s(\\)|$)/<n> s\\1/";
+        const MASQUER: &str = "s/\\b[0-9a-f]{40}\\b/<commit>/g; s/[0-9]+_[0-9]+_[0-9]+/<id>/g; \
+            s/[0-9]+ s(\\)|$)/<n> s\\1/; s/(git version) .*/\\1 <version>/; s/^(not ready:) [0-9]+/\\1 <n>/";
         let script: String = blocs.iter().map(|bloc| format!("{bloc}\necho \"@fin $?\"\n")).collect();
         let bin = self.racine.join("bin");
         // Rien de l'environnement de qui lance l'essai, que son `PATH`.
@@ -157,9 +160,14 @@ fn les_commandes_de_la_page_rendent_les_lignes_qu_elle_montre() {
         let montre = blocs.get(rang + 1).filter(|(langue, texte)| langue == "text" && !texte.starts_with("$ "));
         compare(montre.map_or("", |(_, texte)| texte), sortie);
     }
-    // `doctor` dit qu'il manque `gh` et Claude Code, et la preuve de la branche cassée est rouge.
+    // `doctor` finit en échec, et la preuve de la branche cassée est rouge.
     let codes: Vec<&str> = jouees.iter().map(|(code, _)| code.as_str()).collect();
     assert_eq!(codes, ["0", "1", "0", "1", "0"], "{jouees:?}");
+    // Ce qui manque à `doctor` est ce que la page dit, et rien d'autre. Sous un `TMPDIR` long (celui d'un bac), le
+    // dossier de Lydite manque aussi, comme dans `tests/doctor.rs` : c'est l'essai qui le pose là, non la page.
+    let manques = jouees[1].1.lines().filter_map(|ligne| ligne.strip_prefix("missing ")?.split(": ").next());
+    let manques: Vec<&str> = manques.filter(|manque| *manque != "state folder").collect();
+    assert_eq!(manques, ["gh", "claude", "claude login"], "{jouees:?}");
     assert_eq!(fs::read_dir(lecteur.racine.join("ici")).unwrap().count(), 0, "le ménage de la page retire tout");
 }
 

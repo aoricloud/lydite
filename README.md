@@ -317,8 +317,9 @@ tar -xzf lydite-*-linux-x86_64.tar.gz &&
 mkdir -p ~/.local/bin && install -m 755 lydite-*-linux-x86_64/lydite lydite-*-linux-x86_64/lydite-reseau ~/.local/bin/
 ```
 
-It stops at the first line that fails. `gh attestation verify` needs `gh` 2.67 or later, logged in; without it,
-`sha256sum -c lydite-*.tar.gz.sha256 &&` in its place checks integrity only.
+It stops at the first line that fails. Use `gh` 2.67 or later, logged in: before 2.67, `gh attestation verify` could pass
+with no matching attestation (CVE-2025-25204). With an older `gh`, `sha256sum -c lydite-*.tar.gz.sha256 &&` in its place
+checks integrity only; without `gh`, use the block at the top of this page.
 
 Or build it:
 
