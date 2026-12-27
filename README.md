@@ -14,19 +14,25 @@ the proof.
   journal. After a review, the body can also list what the reviewer says was not replayed (ten lines at most, long
   lines cut).
 
+**See it for yourself first**, on a toy project, with no account, no agent and nothing to pay:
+[a proof that passes, then one that fails](https://github.com/aoricloud/lydite/blob/main/docs/try-it-yourself.md).
+
 **Install** on Linux x86-64 with glibc 2.34 or later (not WSL2: do not run Lydite there for now), then check your setup:
 
 ```bash
-# with gh logged in, instead: gh release download --repo aoricloud/lydite --pattern 'lydite-*-linux-x86_64.tar.gz*'
-curl -fsSLO https://github.com/aoricloud/lydite/releases/download/v0.5.3/lydite-v0.5.3-linux-x86_64.tar.gz
-curl -fsSLO https://github.com/aoricloud/lydite/releases/download/v0.5.3/lydite-v0.5.3-linux-x86_64.tar.gz.sha256
-sha256sum -c lydite-*.tar.gz.sha256    # integrity only: the file is intact
-# provenance, with gh 2.67 or later, logged in: gh attestation verify lydite-*-linux-x86_64.tar.gz --repo aoricloud/lydite
-tar -xzf lydite-*-linux-x86_64.tar.gz
-mkdir -p ~/.local/bin && install -m 755 lydite-*-linux-x86_64/lydite lydite-*-linux-x86_64/lydite-reseau ~/.local/bin/
-export PATH="$HOME/.local/bin:$PATH"    # if ~/.local/bin is not on your PATH yet
+curl -fsSLO https://github.com/aoricloud/lydite/releases/download/v0.5.3/lydite-v0.5.3-linux-x86_64.tar.gz &&
+curl -fsSLO https://github.com/aoricloud/lydite/releases/download/v0.5.3/lydite-v0.5.3-linux-x86_64.tar.gz.sha256 &&
+sha256sum -c lydite-*.tar.gz.sha256 &&
+tar -xzf lydite-*-linux-x86_64.tar.gz &&
+mkdir -p ~/.local/bin && install -m 755 lydite-*-linux-x86_64/lydite lydite-*-linux-x86_64/lydite-reseau ~/.local/bin/ &&
+export PATH="$HOME/.local/bin:$PATH" &&
 lydite doctor
 ```
+
+It stops at the first line that fails. `sha256sum` checks integrity only: the file is intact. With `gh` logged in,
+`gh release download --repo aoricloud/lydite --pattern 'lydite-*-linux-x86_64.tar.gz*' &&` replaces the two `curl` lines,
+and, from `gh` 2.67, `gh attestation verify lydite-*-linux-x86_64.tar.gz --repo aoricloud/lydite &&` before `tar` also
+checks provenance. The `export` line puts `~/.local/bin` on your `PATH` for this terminal only.
 
 A wave also needs `git`, `gh` logged in, Claude Code signed in (or another provider's key), the wall's `srt` and an
 accepted profile: [Try it](#try-it) goes on from there to your first pull request, and `lydite doctor <profile>` says
@@ -305,11 +311,15 @@ Claude Code sessions on your own account or provider key: even looking at a plan
 `PATH`:
 
 ```bash
-gh release download --repo aoricloud/lydite --pattern 'lydite-*-linux-x86_64.tar.gz*'
-gh attestation verify lydite-*-linux-x86_64.tar.gz --repo aoricloud/lydite    # gh 2.67 or later; or, integrity only: sha256sum -c lydite-*.tar.gz.sha256
-tar -xzf lydite-*-linux-x86_64.tar.gz
+gh release download --repo aoricloud/lydite --pattern 'lydite-*-linux-x86_64.tar.gz*' &&
+gh attestation verify lydite-*-linux-x86_64.tar.gz --repo aoricloud/lydite &&
+tar -xzf lydite-*-linux-x86_64.tar.gz &&
 mkdir -p ~/.local/bin && install -m 755 lydite-*-linux-x86_64/lydite lydite-*-linux-x86_64/lydite-reseau ~/.local/bin/
 ```
+
+It stops at the first line that fails. Use `gh` 2.67 or later, logged in: before 2.67, `gh attestation verify` could pass
+with no matching attestation (CVE-2025-25204). With an older `gh`, `sha256sum -c lydite-*.tar.gz.sha256 &&` in its place
+checks integrity only; without `gh`, use the block at the top of this page.
 
 Or build it:
 
@@ -535,7 +545,7 @@ with its `.sha256` file), unzip it, and put `lydite.exe` on your `PATH`.
 - Providers: we run Claude and DeepSeek. The format allows others; we have not run them.
 - Anyone but us: Lydite has only run on our own four repositories.
 
-**Not there yet:** a start guide replayed on a fresh machine; reference pages for profiles and plans;
+**Not there yet:** a guide to a first pull request, replayed on a fresh machine; reference pages for profiles and plans;
 binaries for macOS and ARM; a judge for tests that prove nothing.
 
 Lydite is designed so that a human decides in five cases: merging into `main`, putting something on a real system,
