@@ -27,7 +27,8 @@
 //! code 0.
 //!
 //! Toute sortie en 2 est un refus (`erreur.rs`) : quatre lignes sur stderr, le code et son nom, la règle, la preuve et
-//! la correction. La ligne de commande se lit par `args_os` : aucun argument ne fait paniquer Kraken.
+//! la correction. `lydite` seul n'en est pas un : il accueille, sur stdout, et rend 0. La ligne de commande se lit par
+//! `args_os` : aucun argument ne fait paniquer Kraken.
 
 use std::env;
 use std::ffi::OsString;
@@ -131,7 +132,7 @@ fn executer() -> Result<ExitCode, Refus> {
         Commande::LireLecons { dossier } => return lecons_cmd(&dossier),
         Commande::Version => return version_cmd(),
         Commande::Skill => return skill_cmd(),
-        Commande::Aide => return aide_cmd(),
+        Commande::Aide(texte) => return ecrire(&texte),
     };
     if let Some(ecart) = non_commites(&depot) {
         eprintln!("{ecart}");
@@ -554,12 +555,6 @@ const SKILL: &str = include_str!("../hermes/skills/driving-lydite/SKILL.md");
 /// Lydite, ni dépôt, et n'écrit rien d'autre : elle marche partout.
 fn skill_cmd() -> Result<ExitCode, Refus> {
     ecrire(SKILL)
-}
-
-/// `lydite --help` : écrit sur stdout l'usage, une forme par ligne. Elle ne lit ni profil, ni dossier de Lydite, ni
-/// dépôt, et n'écrit rien d'autre.
-fn aide_cmd() -> Result<ExitCode, Refus> {
-    ecrire(&ligne::aide())
 }
 
 /// `lydite accepter <nom>` : lit et valide le profil du dossier de Kraken, écrit l'empreinte qu'il accepte, puis dit à

@@ -11,8 +11,11 @@ use crate::coeur::fil::NOMBRE_MAX;
 use crate::coeur::texte::a_ecrire;
 use crate::conduite::mener::Options;
 
-/// L'usage, que la correction d'un refus de la ligne de commande donne. Il ne montre que les mots anglais : chacun a
-/// un double français, encore lu, que `ALIAS_COMMANDES` et `ALIAS_DRAPEAUX` disent.
+mod aide;
+
+/// L'usage, que la correction d'un refus de la ligne de commande donne, et d'où la page d'une commande tire ses formes.
+/// Il ne montre que les mots anglais : chacun a un double français, encore lu, que `ALIAS_COMMANDES` et
+/// `ALIAS_DRAPEAUX` disent.
 const USAGE: &str = concat!(
     "lydite new <folder> [--lang en|fr] [--verify \"<proof>\"] [--keep]",
     " or lydite launch <profile> \"<objective>\" [--n N] [--verify \"<command>\"] [--repo <path>]",
@@ -130,20 +133,14 @@ pub(crate) enum Commande {
     Rappel(String),
     /// `lydite skill` : écrit la skill de pilotage que ce binaire porte, sans rien lire ni écrire d'autre.
     Skill,
-    /// `lydite --help` ou `lydite -h`, seul : écrit l'usage sur stdout, sans rien lire ni écrire d'autre.
-    Aide,
+    /// `lydite` seul, `lydite --help` et `lydite <commande> --help` (ou `-h`) : écrit ce texte sur stdout, sans rien
+    /// lire ni écrire d'autre.
+    Aide(String),
 }
 
 /// Si le mot est `--help` ou `-h`, mot entier.
 fn est_aide(arg: &OsStr) -> bool {
     arg == "--help" || arg == "-h"
-}
-
-/// L'usage que `lydite --help` écrit : `Usage:`, puis chaque forme de `USAGE` sur sa ligne, après deux espaces. Un
-/// morceau qui continue une forme (` [--pr <branch>]`) reste sur la ligne de sa forme.
-pub(crate) fn aide() -> String {
-    let formes: Vec<String> = USAGE.split(" or ").map(|forme| format!("  {forme}\n")).collect();
-    format!("Usage:\n{}", formes.concat())
 }
 
 /// Lit ce qui suit `memory` : rien, ou `recall <address>`. Tout autre mot, un mot de plus, une adresse qui manque ou
@@ -264,28 +261,39 @@ fn options_lire_constats(args: &[OsString]) -> Result<Commande, Refus> {
 
 /// Lit la ligne de commande : `launch` et ses drapeaux, `launch --plan`, `accept`, `status`, `plan`, `remarks` ou
 /// `findings`, chacun lu aussi par son double français. `--pr` sans `--plan` ni `--split` est refusé (1006), et
-/// `--split` et `--plan` s'excluent. Une ligne sans commande, ou de forme fausse, est refusée en 1006 ; un premier mot
-/// qui n'est pas une commande, non UTF-8 compris, en 1005.
+/// `--split` et `--plan` s'excluent. Une ligne vide rend l'accueil. Une ligne de forme fausse est refusée en 1006 ; un
+/// premier mot qui n'est pas une commande, non UTF-8 compris, en 1005.
 pub(crate) fn options(args: &[OsString]) -> Result<Commande, Refus> {
     let Some((commande, reste)) = args.split_first() else {
-        return Err(refus_de_ligne(Code::CommandeMalFormee, "no command"));
+        return Ok(Commande::Aide(aide::ACCUEIL.into()));
     };
-    // `--help` et `-h` ne se lisent que seuls, avant toute autre lecture : ailleurs, ils seraient un mot de la
-    // commande.
+    // `--help` et `-h` se lisent avant tout, seuls ou juste après une commande et rien d'autre. Sur une ligne plus
+    // longue ils sont refusés : un `launch` ou un `accept` y rendrait 0, le code du travail fait, sans rien faire.
     if est_aide(commande) {
         return match reste.first() {
-            None => Ok(Commande::Aide),
+            None => Ok(Commande::Aide(aide::liste())),
             Some(autre) => {
                 let preuve = format!("{} takes no argument, and {} follows it", mot(commande), mot(autre));
                 Err(refus_de_ligne(Code::CommandeMalFormee, preuve))
             }
         };
     }
+    let nom = commande.to_str().map(|mot| anglais(mot, &ALIAS_COMMANDES));
+    let inconnue = || refus_de_ligne(Code::CommandeInconnue, format!("{} is not a command", mot(commande)));
+    if let [seul] = reste
+        && est_aide(seul)
+    {
+        return nom.and_then(aide::page).map(Commande::Aide).ok_or_else(inconnue);
+    }
     if let Some(aide) = reste.iter().find(|arg| est_aide(arg)) {
-        let preuve = format!("{} is read only alone: type `lydite --help` by itself", mot(aide));
+        let preuve = format!(
+            "{} is read only alone, or right after a command with nothing more: type `lydite --help`, or `lydite \
+             <command> --help`",
+            mot(aide)
+        );
         return Err(refus_de_ligne(Code::CommandeMalFormee, preuve));
     }
-    match (commande.to_str().map(|mot| anglais(mot, &ALIAS_COMMANDES)), reste) {
+    match (nom, reste) {
         (Some("status"), reste) => forme(reste, "status").map(Commande::Etat),
         (Some("--version"), []) | (Some("-V"), []) => Ok(Commande::Version),
         (Some("wait"), reste) => forme(reste, "wait").map(Commande::Attendre),
@@ -330,7 +338,7 @@ pub(crate) fn options(args: &[OsString]) -> Result<Commande, Refus> {
         (Some("launch"), reste) => options_lancer(reste),
         (Some("rehearse"), reste) => options_epreuve(reste),
         (Some("new"), reste) => options_nouveau(reste),
-        _ => Err(refus_de_ligne(Code::CommandeInconnue, format!("{} is not a command", mot(commande)))),
+        _ => Err(inconnue()),
     }
 }
 

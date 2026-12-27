@@ -109,8 +109,7 @@ codes! {
     CommandeInconnue = 1005, "contrat.commande_inconnue",
         "The command is a word from Lydite's closed list, which the usage gives.";
     CommandeMalFormee = 1006, "contrat.commande_mal_formee",
-        "The command line names a command and gives it the arguments of its usage, each flag once, with its \
-         value if it takes one.";
+        "The command line gives a command the arguments of its usage, each flag once, with its value if it takes one.";
     EvenementMalForme = 1009, "contrat.evenement_mal_forme",
         "A v2 line carries its whole envelope and flat values; a known type carries all its fields, each in \
          its domain, and no other.";

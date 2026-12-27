@@ -148,8 +148,7 @@ fn kraken_dans(dossier: &Path, depot: &Path) -> Command {
 
 #[test]
 fn toute_sortie_en_2_est_un_refus_en_quatre_lignes() {
-    // Pas de commande, une commande sans ses arguments : la ligne se refuse avant toute main.
-    assert_eq!(refus(&mut kraken()), "lydite : 1006 contrat.commande_mal_formee");
+    // Une commande sans ses arguments : la ligne se refuse avant toute main.
     assert_eq!(refus(kraken().arg("lancer")), "lydite : 1006 contrat.commande_mal_formee");
     // `attendre` ne prend aucun argument, comme `etat` : le refus tombe avant toute attente.
     assert_eq!(refus(kraken().args(["attendre", "x"])), "lydite : 1006 contrat.commande_mal_formee");
@@ -166,13 +165,13 @@ fn toute_sortie_en_2_est_un_refus_en_quatre_lignes() {
 }
 
 #[test]
-fn sans_commande_le_refus_enseigne() {
-    // Rien à lire : la ligne ne nomme aucune commande. C'est le refus 1006, avant tout dossier et toute main.
-    let refus = lire_refus(&mut kraken());
-    assert_eq!(refus.code, "lydite : 1006 contrat.commande_mal_formee");
-    assert_regle(&refus);
-    assert!(refus.preuve.contains("no command"), "la preuve dit ce qui a été vu : {refus:?}");
-    assert_usage(&refus);
+fn sans_commande_lydite_accueille_et_sort_en_0() {
+    // Rien n'est demandé, rien n'est refusé : jusqu'à 0.5.3, c'était le refus 1006, en 2.
+    let sortie = kraken().output().unwrap();
+    let (dit, erreur) = (String::from_utf8_lossy(&sortie.stdout), String::from_utf8_lossy(&sortie.stderr));
+    assert_eq!((sortie.status.code(), &*erreur), (Some(0), ""), "{dit}");
+    assert!(dit.starts_with("Lydite runs coding agents on your repository"), "{dit}");
+    assert!(dit.lines().count() <= 12, "{dit}");
 }
 
 #[test]

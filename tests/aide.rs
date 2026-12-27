@@ -1,5 +1,6 @@
-//! `lydite --help` et `lydite -h`, joués sur le binaire lui-même : ils écrivent l'usage, une forme par ligne, sans rien
-//! lire ni écrire d'autre ; ailleurs sur la ligne, ces mots sont le refus 1006, et rien ne part.
+//! `lydite --help` et `lydite <commande> --help` (ou `-h`), joués sur le binaire lui-même : la liste des commandes et
+//! la page de chacune, sans rien lire ni écrire d'autre ; ailleurs sur la ligne, ces mots sont le refus 1006, et rien
+//! ne part. L'accueil de `lydite` seul s'essaie dans `contrat.rs`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,26 +41,20 @@ fn noms(dossier: &Path) -> Vec<String> {
     noms
 }
 
-/// La sortie sur stdout, sans les `\r` qu'une plateforme aurait pu y mettre.
-fn sortie_de(sortie: &Output) -> String {
-    String::from_utf8(sortie.stdout.clone()).unwrap().replace("\r\n", "\n")
+/// Ce que ces mots font écrire sur stdout, sans les `\r` qu'une plateforme aurait pu y mettre : la ligne sort en 0, et
+/// rien ne va sur stderr.
+fn dit(dossier: &Path, mots: &[&str]) -> String {
+    let sortie = jouer(kraken(dossier).args(mots));
+    assert_eq!(sortie.status.code(), Some(0), "{mots:?} : {}", String::from_utf8_lossy(&sortie.stderr));
+    assert!(sortie.stderr.is_empty(), "{mots:?} : {}", String::from_utf8_lossy(&sortie.stderr));
+    String::from_utf8(sortie.stdout).unwrap().replace("\r\n", "\n")
 }
 
 #[test]
-fn l_aide_ecrit_l_usage_une_forme_par_ligne_et_sort_en_0() {
+fn la_page_d_une_commande_donne_ses_formes_et_elles_seules_dans_l_ordre_et_la_liste_l_annonce() {
     let dossier = neuf("usage");
-    let longue = jouer(kraken(&dossier).arg("--help"));
-    let courte = jouer(kraken(&dossier).arg("-h"));
-    for sortie in [&longue, &courte] {
-        assert_eq!(sortie.status.code(), Some(0), "{}", String::from_utf8_lossy(&sortie.stderr));
-        assert!(sortie.stderr.is_empty(), "{}", String::from_utf8_lossy(&sortie.stderr));
-    }
-    assert_eq!(longue.stdout, courte.stdout);
-    let texte = sortie_de(&longue);
-    let lignes: Vec<&str> = texte.lines().collect();
-    assert_eq!(lignes[0], "Usage:", "{texte}");
-    // Chaque forme de l'usage se lit sur sa ligne, précédée de deux espaces.
-    for forme in [
+    let liste = dit(&dossier, &["--help"]);
+    let formes = [
         "lydite new <folder> [--lang en|fr] [--verify \"<proof>\"] [--keep]",
         "lydite launch <profile> \"<objective>\" [--n N] [--verify \"<command>\"] [--repo <path>]",
         "lydite launch <profile> --plan <file> [--repo <path>] [--pr <branch>]",
@@ -81,23 +76,33 @@ fn l_aide_ecrit_l_usage_une_forme_par_ligne_et_sort_en_0() {
         "lydite doctor [<profile>]",
         "lydite status [--json]",
         "lydite wait [--json]",
-        "lydite --version",
         "lydite memory",
         "lydite memory recall <address>",
         "lydite skill",
-    ] {
-        let ligne = format!("  {forme}");
-        assert!(lignes.contains(&ligne.as_str()), "pas de ligne « {ligne} » :\n{texte}");
+    ];
+    let commande_de = |forme: &'static str| forme.split(' ').nth(1).unwrap();
+    let mut commandes: Vec<&str> = formes.into_iter().map(commande_de).collect();
+    commandes.dedup();
+    for commande in commandes {
+        let page = dit(&dossier, &[commande, "--help"]);
+        let (texte, reste) = page.split_once("\n\nUsage:\n").unwrap();
+        let (usage, _) = reste.split_once("\n\nNeeds:\n").unwrap();
+        // L'ordre compte : la page de `launch` numérote ses formes.
+        let siennes = formes.into_iter().filter(|forme| commande_de(forme) == commande);
+        assert_eq!(usage, siennes.map(|forme| format!("  {forme}")).collect::<Vec<_>>().join("\n"), "{commande}");
+        // La page commence par la phrase que la liste donne à sa commande.
+        let annonce = liste.lines().find(|ligne| ligne.starts_with(&format!("  {commande} "))).unwrap();
+        assert!(annonce.ends_with(texte.lines().next().unwrap()), "{annonce}\n{page}");
     }
-    assert_eq!(lignes.len(), 20, "une ligne par forme, après `Usage:` :\n{texte}");
+    assert!(liste.contains("lydite <command> --help") && liste.contains("lydite --version"), "{liste}");
 }
 
 #[test]
-fn l_aide_ne_cree_rien_dans_le_dossier_de_lydite() {
+fn l_accueil_et_l_aide_ne_creent_rien_dans_le_dossier_de_lydite() {
     // Un dossier neuf et vide : tout ce que la commande y écrirait s'y verrait.
     let dossier = neuf("rien");
-    for mot in ["--help", "-h"] {
-        assert!(jouer(kraken(&dossier).arg(mot)).status.success());
+    for mots in [&[][..], &["--help"], &["-h"], &["launch", "--help"], &["accept", "-h"]] {
+        assert!(!dit(&dossier, mots).is_empty(), "{mots:?}");
     }
     assert_eq!(noms(&dossier), Vec::<String>::new());
 }
@@ -105,7 +110,8 @@ fn l_aide_ne_cree_rien_dans_le_dossier_de_lydite() {
 #[test]
 fn l_aide_avec_un_mot_de_plus_ou_ailleurs_est_le_refus_1006_et_ne_lance_rien() {
     let dossier = neuf("refus");
-    for mots in [&["--help", "x"][..], &["launch", "claude", "--help"], &["accept", "-h"]] {
+    // `accept claude` écrirait une empreinte : avec `--help`, il n'accepte rien, et ne rend pas 0.
+    for mots in [&["--help", "x"][..], &["launch", "claude", "--help"], &["accept", "claude", "--help"]] {
         let sortie = jouer(kraken(&dossier).args(mots));
         let erreur = String::from_utf8_lossy(&sortie.stderr);
         assert_eq!(sortie.status.code(), Some(2), "{mots:?}: {erreur}");

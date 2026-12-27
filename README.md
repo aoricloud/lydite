@@ -650,7 +650,7 @@ never Hermes agents. Install and settings:
 ## Reference
 
 This README describes `main`. The latest release is [0.5.3](https://github.com/aoricloud/lydite/releases/tag/v0.5.3);
-what `main` gains after 0.5.3 will be marked *(not in 0.5.3)*; nothing is marked yet.
+what this README describes and 0.5.3 does not have is marked *(not in 0.5.3)*.
 
 Every refusal code, with its rule, is in
 [docs/refusals.md](https://github.com/aoricloud/lydite/blob/main/docs/refusals.md). For a program that reads Lydite,
@@ -666,8 +666,9 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 
 | Command | What it does | Exits |
 |---|---|---|
+| `lydite` | says in a few lines what Lydite is and where to start *(not in 0.5.3, which refuses it: 1006, exit 2)* | 0 |
 | `lydite new <folder> [--lang en\|fr] [--verify "<proof>"] [--keep]` | writes the first files of a project, and says what is left to you (see [docs/new-project.md](https://github.com/aoricloud/lydite/blob/main/docs/new-project.md)). If one of them is already there, it writes nothing (6041); with `--keep`, it leaves that one as it is and writes the others | 0 |
-| `lydite launch` | runs a wave from an objective, a plan file (`--plan <file>`) or an issue (`--issue <n>`, with `--split`); `lydite --help` prints every form (see [Try it](#try-it)) | 0 if every task was taken, its proof replayed green and, with `--pr`, the CI green; 1 otherwise. With `--split --dry-run`: 0 once the plan is printed |
+| `lydite launch` | runs a wave from an objective, a plan file (`--plan <file>`) or an issue (`--issue <n>`, with `--split`); `lydite launch --help` prints every form *(in 0.5.3, `lydite --help` does)* (see [Try it](#try-it)) | 0 if every task was taken, its proof replayed green and, with `--pr`, the CI green; 1 otherwise. With `--split --dry-run`: 0 once the plan is printed |
 | `lydite status [--json]` | says the last wave, read from the thread; with `--json`, prints every wave as one JSON object, for a program | 0 if it was carried through and green, or there is none; 1 if it is running or red, and while a launch holds the state folder, or if the launch that led it ended with another code than 0 (a line on stderr gives that code when the wave reads green and no launch holds the folder); 2 if the thread cannot be read or a seal is broken; 3 if the launch was interrupted (see [Waiting for a wave](#waiting-for-a-wave)): what it counted is partial. For a thread written by an earlier Lydite, it does not check that the wave was sealed (a killed launch can read green): `lydite wait` does |
 | `lydite wait [--json]` | waits for a running launch, then says the last wave, or prints the object of `status --json` | see [Waiting for a wave](#waiting-for-a-wave) |
 | `lydite doctor [<profile>]` | checks this machine, and the wall when a profile is named | 0 if ready, 1 if something is missing |
@@ -681,7 +682,8 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 | `lydite accept <profile>` | accepts a profile's fingerprint at once, then prints the profile and the fingerprint | 0 |
 | `lydite profile <profile>` | shows what Lydite understood of a profile | 0 |
 | `lydite skill` | prints the skill an agent follows to drive Lydite | 0 |
-| `lydite --help` (or `-h`) | prints the usage, one form per line; anywhere else on the line, `--help` and `-h` are refused | 0 |
+| `lydite --help` (or `-h`) | says in one sentence what each command does *(not in 0.5.3, which prints the usage, one form per line)* | 0 |
+| `lydite <command> --help` (or `-h`) | says what the command does, its forms, what it needs, and gives an example *(not in 0.5.3, which refuses it)*; with anything more on the line, `--help` and `-h` are refused | 0 |
 | `lydite --version` (or `-V`) | prints the version | 0 |
 
 ### One launch per state folder
