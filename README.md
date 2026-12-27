@@ -545,7 +545,7 @@ with its `.sha256` file), unzip it, and put `lydite.exe` on your `PATH`.
 - Providers: we run Claude and DeepSeek. The format allows others; we have not run them.
 - Anyone but us: Lydite has only run on our own four repositories.
 
-**Not there yet:** a start guide replayed on a fresh machine; reference pages for profiles and plans;
+**Not there yet:** a guide to a first pull request, replayed on a fresh machine; reference pages for profiles and plans;
 binaries for macOS and ARM; a judge for tests that prove nothing.
 
 Lydite is designed so that a human decides in five cases: merging into `main`, putting something on a real system,

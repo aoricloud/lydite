@@ -154,15 +154,16 @@ fn les_commandes_de_la_page_rendent_les_lignes_qu_elle_montre() {
     let commandes: Vec<&str> = rangs.iter().map(|&rang| blocs[rang].1.as_str()).collect();
     let lecteur = Lecteur::neuf("commandes");
     let mut jouees = lecteur.jouer(&commandes);
-    // Ce qui manque à `doctor` est ce que la page dit. Sous un `TMPDIR` long (celui d'un bac), le dossier de Lydite
-    // manque aussi, comme dans `tests/doctor.rs` : c'est l'essai qui le pose là, et la page ne le compte pas.
+    // Ce qui manque à `doctor` est ce que la page dit. Sous un `TMPDIR` long (celui d'un bac), et là seulement, le
+    // dossier de Lydite manque aussi : `doctor` le refuse au-delà de 51 octets. C'est l'essai qui le pose là.
     let doctor = jouees[1].1.clone();
-    let manques = doctor.lines().filter_map(|ligne| ligne.strip_prefix("missing ")?.split(": ").next());
-    let manques: Vec<&str> = manques.collect();
-    assert!(manques.starts_with(&["gh", "claude", "claude login"]), "{doctor}");
-    if manques[3..] == ["state folder"] {
+    let mut attendus = vec!["gh", "claude", "claude login"];
+    if lecteur.racine.join("you/.local/state/lydite").as_os_str().len() > 51 {
+        attendus.push("state folder");
         jouees[1].1 = doctor.replace("not ready: 4 missing", "not ready: 3 missing");
     }
+    let manques = doctor.lines().filter_map(|ligne| ligne.strip_prefix("missing ")?.split(": ").next());
+    assert_eq!(manques.collect::<Vec<&str>>(), attendus, "{doctor}");
     for (&rang, (_, sortie)) in rangs.iter().zip(&jouees) {
         // Un bloc que ne suit pas sa sortie n'écrit rien.
         let montre = blocs.get(rang + 1).filter(|(langue, texte)| langue == "text" && !texte.starts_with("$ "));

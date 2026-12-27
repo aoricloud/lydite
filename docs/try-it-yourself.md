@@ -14,16 +14,16 @@ sudo apt update && sudo apt install git curl nodejs npm bubblewrap socat ripgrep
 sudo npm install -g @anthropic-ai/sandbox-runtime@0.0.78
 ```
 
-`srt` is pinned because later versions need Node 22, and global because the wall closes your home folder. Then paste the
+The sandbox, `srt`, is pinned (later versions need Node 22) and global (it closes your home folder). Then paste the
 first install block of the [README](../README.md), the one with `curl`. It stops if the file is not intact, and does not
-check where the file comes from: `gh attestation verify` does, with `gh` 2.67 or later, logged in. It ends with
-`lydite doctor`, which says `not ready` without `gh` and Claude Code: that is expected here.
+check where the file comes from: `gh attestation verify` does, with `gh` 2.67 or later, logged in. The block ends with
+`lydite doctor`, which says `not ready` without `gh` and Claude Code: expected here. Stay in this terminal.
 
 ## 2. Make the toy project
 
 A shop basket, and a check that fails until `total.sh` says what the basket costs. Two branches hold the work, one good
 and one broken. In the plan, `objectif` is the objective, `tache` a task, `fichiers` the files it may change, and
-`preuve` a proof. The plan's own proof must already pass before the work; the work must turn the task's proof green.
+`preuve` a proof. The plan's own proof must already pass before the work; the task's proof must pass after it.
 
 ```bash
 sh -e <<'TOY' && cd ./basket
@@ -64,10 +64,10 @@ EOF
 TOY
 ```
 
-It prints nothing and leaves you in `basket`: stay in this terminal. Now accept a profile, which says what agents and
-proofs may use. The built-in one, `claude`, requires the wall, a sandbox around agents' commands and around proofs (on
-this page, `srt` around the proof). It opens no network domain, and closes your home folder except what the work needs:
-its own copy and temporary folder, the project's `.git` (read-only) and the `lydite` program. Then ask what is missing:
+It prints nothing and leaves you in `basket`. Now accept a profile, which says what agents and proofs may use. The
+built-in one, `claude`, requires the wall, a sandbox around agents' commands and around proofs (on this page, `srt`
+around the proof). It opens no network domain, and closes your home folder except what the work needs: its own copy and
+temporary folder, the project's `.git` (read-only) and the `lydite` program. Then ask what is missing:
 
 ```bash
 lydite accept claude
@@ -86,7 +86,7 @@ not ready: 3 missing
 
 `[…]` is a cut; `<version>`, `<n>`, `<id>` and `<commit>` stand for what can differ on your machine or from one run to
 the next. The 3 missing are `gh`, Claude Code and its login, which this page does not use: only the `git`, `srt` and
-`profile` lines matter here. With all three, the last line is `ready`.
+`profile` lines matter here. With none missing, the last line is `ready`.
 
 ## 3. The proof passes, then fails
 
@@ -120,7 +120,7 @@ the basket costs 12, total.sh says 6
 
 One line is still in French: `vérification « sh check.sh » rouge` means "check `sh check.sh`: red". Under it is what the
 check printed. To try your own work, commit another `total.sh` on a new branch from `main`, run `git switch main`, and
-pass your branch's name to `--reference`. To remove the toy, once, from inside `basket` (Lydite and `srt` stay):
+pass that branch to `--reference`. To remove the toy, once, from inside `basket` (Lydite, its archive and `srt` stay):
 
 ```bash
 cd .. && rm -rf basket basket.plan
@@ -128,9 +128,9 @@ cd .. && rm -rf basket basket.plan
 
 ## 4. The same failure in a whole wave
 
-This part is to read: a real wave (one launch: agents do the tasks, then one pull request) needs the accounts. The lines
+To read only: a real wave (one launch: agents do the tasks, then one pull request at most) needs the accounts. The lines
 come from the real program, with stand-ins around it. The agent (profile `stand-in`) is a script that writes the broken
-`total.sh` and says its proof is green; `gh` is another script, the GitHub repository a local folder; there is no wall.
+`total.sh` and says its proof is green; `gh` is a script too, the GitHub repository a local folder; there is no wall.
 
 ```text
 $ lydite launch stand-in --plan ../basket.plan --pr main
@@ -152,8 +152,8 @@ Cost: unknown · 2 hands, 1 retry, 1 set aside · <n> s
 Effort: hand: Claude Code's default
 ```
 
-The proof is red, so a second agent (a *hand*, in French `main`: `main-<id>-1` is not the branch) retries, with the
-error; red again, the task is set aside. `launch` does not show the retry; `status` does. Then refusal 8004,
+An agent is a *hand*, in French `main`: `main-<id>-1` is not the branch. The proof is red, so a second hand retries,
+with the error; red again, the task is set aside. `launch` does not show the retry; `status` does. Then refusal 8004,
 `rien_a_pousser` ("nothing to push"): no branch is pushed, no pull request opened.
 
 ## 5. A mistake of one word
@@ -176,9 +176,9 @@ The proof is worth what its inputs are worth: on `1e30`, not among the 46, the v
 
 ## When your proof fails
 
-- **Read** the lines under `set aside` (`red:` in a rehearsal): the end of what your proof printed. `lydite status`
-  shows only the last one, so end your proof on a line that says what it wanted and what it got. If it fails after the
-  merge, the task is `refused` instead (7008), and `launch` puts what it printed on one line.
+- **Read** the lines under `set aside` (`red:` in a rehearsal): the end of what your proof printed. After a wave,
+  `lydite status` shows only the last one, so end your proof on a line that says what it wanted and what it got. If it
+  fails after the merge, the task is `refused` instead (7008), and `launch` puts what it printed on one line.
 - **Replay it** where the work is: after a wave, `~/.local/state/lydite/bacs/main-<id>-<k>` (the default place) keeps
   the files of a task set aside, `<k>` being its place in the plan. No wall holds what you run there yourself.
 - **If the work is wrong**, say in the task what was missed, and launch again. **If the proof is wrong**, correct it
@@ -188,12 +188,12 @@ The proof is worth what its inputs are worth: on `1e30`, not among the 46, the v
   own, `lecture` names what your proof may read in your home folder, and `reseau` the domains it may reach.
 - **With `--pr`**, nothing is pushed if no task passed (8004); otherwise the pull request carries only the tasks that
   passed, unless something stops it, such as a review, a publishing rule, a failed push or `gh` failing to open it. If
-  its CI is red, Lydite has it corrected once at most, and not when a task is marked critical or the base has moved;
-  still red, it stays open (8011, or 8009 when the base has moved).
+  its CI is red, Lydite has it corrected once at most, and not when a task is marked critical (8011) or the base has
+  moved (8009); still red, it stays open.
 
 ## What was checked
 
 At every pull request, a test plays the commands of parts 2 to 4 on Linux, with stand-ins for `srt`, `gh`, the agent and
-the GitHub repository, and compares the lines shown there with those that Lydite prints. On 27 December 2026 we also ran
-parts 1 to 3 on a Debian 13.7 virtual machine with no Git, Node, `gh` or Claude Code on it, with the released 0.5.3 and
-the real wall, and got the lines shown. Part 5 ran the day before, on Debian 13, under a profile of our own.
+the GitHub repository, and compares the lines shown there with what Lydite prints. On 27 December 2026 we also ran parts
+1 to 3 (with `apt-get -y`) on a Debian 13.7 virtual machine with no Git, Node, `gh` or Claude Code, with the released
+0.5.3 and the real wall, and got the lines shown. Part 5 ran the day before, on Debian 13, under our own profile.
