@@ -259,9 +259,9 @@ fn options_lire_constats(args: &[OsString]) -> Result<Commande, Refus> {
     Ok(Commande::LireConstats { rapport: PathBuf::from(rapport), plan })
 }
 
-/// Lit la ligne de commande ([`lire_la_ligne`]). Refusée en 1006 alors qu'elle nomme une commande, elle a pour
-/// correction la page de cette commande et ses seules formes ; sinon, celle de [`refus_de_ligne`]. Une preuve blanche
-/// (6014) garde la sienne.
+/// Lit la ligne de commande ([`lire_la_ligne`]). Refusée en 1006 alors qu'elle commence par une commande, elle a pour
+/// correction l'aide de cette commande à taper, puis ses seules formes ; refusée après `--version` ou `-V`, la ligne
+/// qui donne la version ; sinon, la correction de [`refus_de_ligne`]. Une preuve blanche (6014) garde la sienne.
 pub(crate) fn options(args: &[OsString]) -> Result<Commande, Refus> {
     lire_la_ligne(args).map_err(|mut refus| {
         let nom = args.first().and_then(|mot| mot.to_str()).map(|mot| anglais(mot, &ALIAS_COMMANDES));
@@ -269,6 +269,8 @@ pub(crate) fn options(args: &[OsString]) -> Result<Commande, Refus> {
             && let Some(correction) = nom.and_then(aide::correction)
         {
             refus.correction = correction;
+        } else if matches!(nom, Some("--version" | "-V")) {
+            refus.correction = aide::CORRECTION_DE_VERSION.into();
         }
         refus
     })
@@ -706,8 +708,8 @@ fn contient(args: &[OsString], drapeau: &str) -> bool {
     args.iter().any(|arg| drapeau_anglais(arg) == Some(drapeau))
 }
 
-/// Un refus de la ligne, avec la correction d'une ligne qui ne nomme aucune commande : [`options`] la remplace quand
-/// elle en nomme une.
+/// Un refus de la ligne, avec la correction d'une ligne qui ne commence pas par une commande : [`options`] la remplace
+/// pour une ligne qui commence par une commande, par `--version` ou par `-V`.
 fn refus_de_ligne(code: Code, preuve: impl Into<String>) -> Refus {
     Refus::new(code, preuve, aide::correction_sans_commande())
 }

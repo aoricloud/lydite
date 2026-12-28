@@ -117,7 +117,7 @@ fn assert_regle(refus: &Refus) {
     assert!(!regle.is_empty() && regle.ends_with('.'), "la règle est une phrase : {refus:?}");
 }
 
-/// La correction d'une ligne de `launch` refusée dit sa page, et ses formes sans celles des autres commandes.
+/// La correction d'une ligne de `launch` refusée dit l'aide à taper, puis ses formes, sans celles des autres.
 fn assert_usage_de_launch(refus: &Refus) {
     let debut = "For help, type `lydite launch --help`. Write the command as its usage shows: lydite launch <profile> ";
     assert!(refus.correction.starts_with(debut), "{refus:?}");

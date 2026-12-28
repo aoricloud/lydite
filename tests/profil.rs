@@ -267,7 +267,7 @@ fn assert_regle(refus: &Refus) {
     assert!(!regle.is_empty() && regle.ends_with('.'), "la règle est une phrase : {refus:?}");
 }
 
-/// La correction d'un refus de la ligne de commande donne l'usage de `launch`, avec ses trois drapeaux.
+/// La correction d'une ligne de `launch` refusée donne sa forme avec un objectif et ses trois drapeaux.
 fn assert_usage(refus: &Refus) {
     let usage = r#"lydite launch <profile> "<objective>" [--n N] [--verify "<command>"] [--repo <path>]"#;
     assert!(refus.correction.contains(usage), "la correction donne l'usage : {refus:?}");

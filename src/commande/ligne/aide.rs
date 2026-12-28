@@ -301,8 +301,8 @@ fn formes(nom: &str) -> impl Iterator<Item = &'static str> {
     USAGE.split(" or ").filter(move |forme| forme.split(' ').nth(1) == Some(nom))
 }
 
-/// La correction d'une ligne mal écrite de la commande `nom` : sa page et ses formes. `None` si `nom` n'est pas une
-/// commande.
+/// La correction d'une ligne mal écrite qui commence par la commande `nom` : son aide à taper, puis ses formes. `None`
+/// si `nom` n'est pas une commande.
 pub(super) fn correction(nom: &str) -> Option<String> {
     PAGES.iter().find(|page| page.nom == nom)?;
     let formes: Vec<&str> = formes(nom).collect();
@@ -312,7 +312,12 @@ pub(super) fn correction(nom: &str) -> Option<String> {
     ))
 }
 
-/// La correction d'une ligne qui ne nomme aucune commande : la liste, et les noms, où une faute de frappe se voit.
+/// La correction de `--version` ou de `-V` suivi d'un mot : ce n'est pas une commande, les noms n'aideraient pas.
+pub(super) const CORRECTION_DE_VERSION: &str =
+    "For help, type `lydite --help`. To print the version, type `lydite --version`, with nothing after it.";
+
+/// La correction d'une ligne qui ne commence pas par une commande : la liste à taper, puis les noms, où une faute de
+/// frappe se voit.
 pub(super) fn correction_sans_commande() -> String {
     let noms = PAGES.map(|page| page.nom).join(", ");
     format!("For help, type `lydite --help`. The commands are: {noms}.")

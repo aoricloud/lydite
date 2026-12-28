@@ -11,7 +11,7 @@ fn args(s: &[&str]) -> Vec<OsString> {
     s.iter().map(OsString::from).collect()
 }
 
-/// La correction d'un refus dont la ligne ne nomme aucune commande : les quatorze noms, et aucune forme.
+/// La correction d'un refus dont la ligne ne commence pas par une commande : les quatorze noms, et aucune forme.
 const SANS_COMMANDE: &str = "For help, type `lydite --help`. The commands are: doctor, new, accept, profile, launch, \
                              status, wait, plan, rehearse, lessons, findings, remarks, memory, skill.";
 
@@ -546,9 +546,19 @@ fn la_correction_d_un_refus_de_la_ligne_dit_l_aide_puis_les_noms_ou_les_formes_d
         assert_eq!(refus.to_string().lines().count(), 4, "{refus}");
         refus.correction
     };
-    // Aucune commande reconnue, un mot en capitales ou qui n'est pas de l'UTF-8 compris : les noms, et eux seuls.
-    for mots in ["foo", "lunch", "help", "LAUNCH x", "--help launch", "--version x", "bonjour x -h", "? x"] {
+    // Le premier mot n'est pas une commande, en 1005 ou en 1006, même s'il lui ressemble : les noms, et eux seuls.
+    for mots in ["foo", "lunch", "help", "LAUNCH x", "--help launch", "bonjour x -h", "? x"] {
         assert_eq!(correction(mots), SANS_COMMANDE, "{mots}");
+    }
+    for mots in ["LAUNCH x --help", "lau x --help", "launcher x --help"] {
+        assert_eq!(options(&ligne(mots)).unwrap_err().code, Code::CommandeMalFormee, "{mots}");
+        assert_eq!(correction(mots), SANS_COMMANDE, "{mots}");
+    }
+    // `--version` n'est pas dans les noms : la correction dit la ligne à taper, en 1005 comme en 1006.
+    let version =
+        "For help, type `lydite --help`. To print the version, type `lydite --version`, with nothing after it.";
+    for mots in ["--version x", "-V x", "--version -V", "--version --help", "--version x --help", "-V x --help"] {
+        assert_eq!(correction(mots), version, "{mots}");
     }
     // Une commande mal écrite, dans les deux langues : ses quatre formes, écrites ici en entier, et aucune autre.
     let launch = concat!(
