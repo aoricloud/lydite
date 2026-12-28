@@ -1,5 +1,5 @@
 use super::*;
-use crate::essais::{depot_neuf, git, racine};
+use crate::essais::{depot_neuf, en_lettres, git, l_aide_dit, racine};
 use std::fs;
 
 #[test]
@@ -326,6 +326,7 @@ fn cles_json(valeur: &json::Json) -> Vec<&str> {
 fn la_liste_des_constats_se_relit_comme_le_lecteur_la_donne_pour_les_douze_exemples() {
     for (nom, chemin) in les_exemples_du_lecteur() {
         let texte = texte_des_constats(&chemin, None).unwrap();
+        l_aide_dit("findings", &format!("The list is {} JSON object:", en_lettres(texte.lines().count())));
         // Un objet sur une ligne, fini par `\n`, dont aucun saut de ligne n'est brut.
         assert_eq!(texte.matches('\n').count(), 1, "{nom} : {texte}");
         assert!(texte.ends_with('\n') && !texte.contains('\r'), "{nom} : {texte}");

@@ -4,7 +4,7 @@ use crate::coeur::erreur::Code;
 use crate::coeur::fil::{self, Couleur, lot};
 use crate::conduite::mener::{annonce, toutes_constatees};
 use crate::conduite::tentative::Pris;
-use crate::essais::{MAINTENANT, V1, lacher, ouverture};
+use crate::essais::{MAINTENANT, V1, en_lettres, l_aide_dit, lacher, nombre_du_code, ouverture};
 use std::env;
 use std::fs;
 
@@ -2124,6 +2124,73 @@ fn etat_en_sonde_le_dossier_et_l_aide_d_essai_ne_le_sonde_pas() {
     assert_eq!(etat_dans(&dossier), Ok(ExitCode::SUCCESS));
     lacher(lancement, &dossier);
     assert_eq!(etat_en(Forme::Texte, &dossier), Ok(ExitCode::SUCCESS));
+    let _ = fs::remove_dir_all(&dossier);
+}
+
+/// Ce qui pose un état du fil dans un dossier.
+type Poseur<'a> = &'a dyn Fn(&Path);
+
+/// `lydite wait` sur un lancement qui tient le dossier, puis pose cet état et sort pendant l'attente : son code.
+fn code_de_wait(poser: impl Fn(&Path)) -> u8 {
+    let dossier = dossier_d_attente("codes-wait");
+    let mut lancement = Some(tenu_par_un_lancement(&dossier));
+    let code = attendre_avec(&dossier, 0, &mut || {
+        poser(&dossier);
+        lacher(lancement.take().unwrap(), &dossier);
+    });
+    let _ = fs::remove_dir_all(&dossier);
+    nombre_du_code(code.unwrap())
+}
+
+#[test]
+fn les_codes_de_sortie_que_dit_l_aide_sont_ceux_de_status_et_de_wait() {
+    let finie = |dossier: &Path, issue, code| {
+        ecrire_au_fil(dossier, &vague_d_une_main(issue), true);
+        noter_le_lancement(dossier, V1);
+        noter_la_fin(dossier, V1, code);
+    };
+    let interrompue = |dossier: &Path| {
+        ecrire_au_fil(dossier, &vague_qui_court(), false);
+        noter_le_lancement(dossier, V1);
+    };
+    let rompue = |dossier: &Path| {
+        finie(dossier, PRISE, 0);
+        changer_dans_le_fil(dossier, "bonjour", "bonjouR");
+    };
+    // Chaque état d'un fil, et ce que la page de `status` en dit ; `wait` sort sur le même code.
+    let etats: [(Poseur, &str); 5] = [
+        (&|dossier| finie(dossier, PRISE, 0), "if green or no wave,"),
+        (&|dossier| finie(dossier, CLASSEE, 1), "if red, running or failed,"),
+        (&|dossier| finie(dossier, PRISE, 1), "if red, running or failed,"),
+        (&rompue, "if the journal cannot be read or a seal in it is broken,"),
+        (&interrompue, "if the launch was interrupted."),
+    ];
+    for (poser, quand) in etats {
+        let dossier = dossier_d_attente("codes-status");
+        poser(&dossier);
+        let code = nombre_du_code(status_de(&dossier).2);
+        l_aide_dit("status", &format!("{code} {quand}"));
+        assert_eq!(code_de_wait(poser), code, "{quand}");
+        let _ = fs::remove_dir_all(&dossier);
+    }
+    // Sans vague, puis sous un lancement qui court.
+    let dossier = dossier_d_attente("codes-vide");
+    l_aide_dit("status", &format!("Exit code: {} if green or no wave,", nombre_du_code(status_de(&dossier).2)));
+    ecrire_au_fil(&dossier, &vague_d_une_main(PRISE), true);
+    l_aide_dit("status", &format!("{} if red, running or failed,", nombre_du_code(status_tenu_de(&dossier).2)));
+    let _ = fs::remove_dir_all(&dossier);
+    // Les codes que `wait` a en propre : le sceau de fin manque, aucune vague ne s'est ouverte, aucun lancement.
+    let sans_sceau = code_de_wait(|dossier| {
+        ecrire_au_fil(dossier, &vague_d_une_main(PRISE), false);
+        noter_le_lancement(dossier, V1);
+        noter_la_fin(dossier, V1, 0);
+    });
+    l_aide_dit("wait", &format!("also exits {sans_sceau} if that wave lacks the closing seal"));
+    let sans_vague = code_de_wait(|_| ());
+    l_aide_dit("wait", &format!("If that launch opened no wave, it says so and exits {sans_vague},"));
+    let dossier = dossier_d_attente("codes-rien");
+    let rien = nombre_du_code(attendre_avec(&dossier, 0, &mut || panic!("aucune pause")).unwrap());
+    l_aide_dit("wait", &format!("it says that there is nothing to wait for, and exits {rien}."));
     let _ = fs::remove_dir_all(&dossier);
 }
 

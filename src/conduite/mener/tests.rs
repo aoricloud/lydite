@@ -1,7 +1,8 @@
 use super::*;
+use crate::coeur::fil::{Foi, Verdict};
 use crate::coeur::json;
 use crate::coeur::profil::Demande;
-use crate::essais::{depot, racine};
+use crate::essais::{depot, l_aide_dit, main_de_vague, nombre_du_code, racine};
 use std::fs;
 
 #[test]
@@ -317,6 +318,24 @@ fn lancer_ne_rend_0_que_si_chaque_prise_est_constatee() {
     // Une prise déclarée donne 1, comme une main classée.
     assert!(!toutes_constatees(&[pris("main-v-1", true), pris("main-v-2", false)]));
     assert!(!toutes_constatees(&[pris("main-v-1", true), ("main-v-2".into(), Err("classée".into()))]));
+}
+
+#[test]
+fn un_objectif_sans_verify_sort_sur_le_code_que_dit_l_aide_meme_si_sa_main_se_dit_verte() {
+    let racine = racine("mener-sans-verify");
+    let (depot, dossier) = (depot(&racine), racine.join("lydite"));
+    let profil = Profil::faux(main_de_vague(&racine), Duration::from_secs(30));
+    let ci = (Duration::ZERO, Duration::ZERO);
+    let lieu =
+        Lieu { profil: &profil, depot: &depot, dossier: &dossier, gh: OsStr::new("gh-absent"), personnel: None, ci };
+    let (plan, base) = (Plan::copies("objectif", None, 1), base_du_depot(&depot).unwrap());
+    let code = mener_sur(&lieu, &plan, &base, Liens::default(), None, Origine::Plan).unwrap();
+    let notes = dossier::lire(&dossier).unwrap().notes;
+    let prise = |e: &Evenement| matches!(e, Evenement::Verdict { verdict: Verdict::Prise, foi: Foi::Declare, .. });
+    assert!(notes.iter().any(|note| prise(&note.evenement)), "la main est prise sur parole : {notes:?}");
+    let code = nombre_du_code(code);
+    l_aide_dit("launch", &format!("Without --verify, you only have the hand's word, and the exit code is {code}."));
+    let _ = fs::remove_dir_all(&racine);
 }
 
 #[test]

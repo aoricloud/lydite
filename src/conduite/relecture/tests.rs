@@ -13,7 +13,7 @@ use crate::conduite::tentative::Pris;
 use crate::essais::ecrire;
 use crate::essais::racine;
 use crate::essais::{PR, PREUVE_BAVARDE, depot, distant_nu, faux_relecteur, gh_qui_suit, git, lancer_sur, path_garde};
-use crate::essais::{remarque, texte};
+use crate::essais::{fois, l_aide_dit, remarque, texte};
 use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -1354,12 +1354,14 @@ fn des_bloquantes_a_la_seconde_relecture_sont_le_refus_7017_sans_seconde_correct
     let plan = Plan::lire(PLAN_DE_VAGUE.as_bytes()).unwrap();
     assert_eq!(essai.mener(&plan, Some(&gh)), ExitCode::FAILURE);
     let fil = essai.fil();
+    let corrections = fil.iter().filter(|e| matches!(e, Evenement::Correction { .. })).count();
+    l_aide_dit("launch", &format!("its blocking remarks are corrected at most {}.", fois(corrections)));
     let ouvertes = ouvertes(&fil);
     // Quatre vagues, pas une de plus : aucune seconde correction ne part.
     let [v, r, c, s] = &ouvertes[..] else {
         panic!("la vague, le relecteur, la correction, le second relecteur : {ouvertes:?}")
     };
-    assert_eq!(fil.iter().filter(|e| matches!(e, Evenement::Correction { .. })).count(), 1, "{fil:?}");
+    assert_eq!(corrections, 1, "{fil:?}");
     // La seconde relecture est notée, son verdict aussi, sur `t2`.
     let t2 = tete_de(&fil, c);
     assert_eq!(relectures_de(&fil), [(r.clone(), v.clone(), 2, 1), (s.clone(), v.clone(), 2, 1)]);

@@ -1,9 +1,11 @@
 use super::aide::{PAGES, Page};
 use super::*;
-use crate::branchements::dossier::Fil;
+use crate::branchements::dossier::{self, Fil};
+use crate::branchements::github::ATTENTE_DE_LA_CI;
 use crate::coeur::fil::{Evenement, Lecture, etat, lot};
-use crate::commande::etat::{Forme, rendu};
-use crate::essais::{MAINTENANT, V1, ouverture};
+use crate::coeur::profil;
+use crate::commande::etat::{DELAI_D_OUVERTURE, Forme, PAUSE_DE_L_ATTENTE, rendu};
+use crate::essais::{MAINTENANT, V1, l_aide_dit, ouverture};
 use std::env;
 use std::fs;
 
@@ -525,6 +527,58 @@ fn chaque_commande_de_l_usage_a_sa_page_sa_phrase_dans_la_liste_et_un_exemple_qu
     }
     for (francais, anglais) in ALIAS_COMMANDES {
         assert_eq!(aide_de(&[francais, "--help"]), aide_de(&[anglais, "--help"]), "{francais}");
+    }
+}
+
+/// Les nombres des pages qui sont une valeur du code. Ceux qui sont un comportement (une relance, une correction, un
+/// code de sortie) se lient là où il se joue, par [`l_aide_dit`] aussi.
+#[test]
+fn les_nombres_de_l_aide_sont_ceux_du_code() {
+    let Ok(Commande::Lancer(lancement)) = options(&args(&["launch", "p", "objectif"])) else { panic!("un lancement") };
+    l_aide_dit("launch", &format!("tried by N hands ({} by default)", lancement.n));
+    // Le plafond d'un fichier qui ne le dit pas, et celui du profil intégré, qui ne le dit pas non plus.
+    let fichier = profil::lire("essai", "sorte = claude\n", None, None).unwrap();
+    let integre = dossier::charger_dans("claude", &env::temp_dir().join(format!("lydite-sans-profil-{}", lot())));
+    for profil in [fichier, integre.unwrap()] {
+        let dit = format!("a hand that reaches the profile's `plafond`, ${} by default;", profil.plafond());
+        l_aide_dit("launch", &dit);
+    }
+    // Des minutes et des secondes entières : une fraction s'écrirait dans la phrase, et la page ne la porte pas.
+    let minutes = ATTENTE_DE_LA_CI.1.as_secs_f64() / 60.0;
+    l_aide_dit("launch", &format!("waits for its CI, up to {minutes} minutes."));
+    let secondes = DELAI_D_OUVERTURE.as_secs_f64();
+    l_aide_dit("wait", &format!("it waits {secondes} seconds for one to start;"));
+    // `wait` compte ce délai en pauses entières : il en tient un nombre juste, ou l'attente serait plus courte.
+    assert_eq!(DELAI_D_OUVERTURE.as_nanos() % PAUSE_DE_L_ATTENTE.as_nanos(), 0);
+}
+
+#[test]
+fn les_formes_que_la_page_de_launch_numerote_sont_celles_de_l_usage_dans_leur_ordre() {
+    let formes: Vec<&str> = USAGE.split(" or ").filter(|forme| forme.starts_with("lydite launch ")).collect();
+    // Le rang de la seule forme qui a ces mots, et pas celui-là.
+    let rang = |avec: &[&str], sans: &str| {
+        let a = |forme: &&str| avec.iter().all(|mot| forme.contains(mot)) && !forme.contains(sans);
+        assert_eq!(formes.iter().filter(|forme| a(forme)).count(), 1, "{avec:?} : {formes:?}");
+        formes.iter().position(a).unwrap() + 1
+    };
+    let objectif = rang(&["<objective>"], "--split");
+    let plan = rang(&["--plan"], "<objective>");
+    let decoupe = rang(&["<objective>", "--split"], "--issue");
+    let issue = rang(&["--issue"], "<objective>");
+    let texte = aide_de(&["launch", "--help"]);
+    let numerotees = texte.lines().filter(|ligne| ligne.starts_with(|c: char| c.is_ascii_digit())).count();
+    assert_eq!(numerotees, formes.len(), "{texte}");
+    for phrase in [
+        format!("{objectif}. an objective, tried by N hands"),
+        format!("{plan}. a plan that you wrote,"),
+        format!("{decoupe}. an objective that a hand first splits into a plan."),
+        format!("save it as UTF-8 and use form {plan}:"),
+        format!("{issue}. an open issue on GitHub,"),
+        format!("From {plan} to {issue}, a task that passes is merged"),
+        format!("critical (all in form {issue});"),
+        format!("from {plan} to {issue}, a proof that already passes"),
+    ] {
+        l_aide_dit("launch", &phrase);
     }
 }
 

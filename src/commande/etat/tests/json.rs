@@ -71,6 +71,19 @@ fn wait_json_rend_l_objet_de_status_et_le_code_de_wait() {
 }
 
 #[test]
+fn status_json_dit_toutes_les_vagues_en_autant_d_objets_que_le_dit_l_aide() {
+    let dossier = dossier_d_attente("json-deux-vagues");
+    ecrire_au_fil(&dossier, &vague_d_une_main(PRISE), true);
+    ecrire_au_fil(&dossier, &[ouverture(V2, 1, "Une autre")], false);
+    let (sortie, ..) = objet_de(&dossier);
+    assert!(sortie.contains(V1) && sortie.contains(V2), "{sortie}");
+    // Un objet par ligne : `sans_heure` et `tests/etat_json.rs` tiennent qu'une ligne est un objet entier.
+    let objets = en_lettres(sortie.lines().count());
+    l_aide_dit("status", &format!("--json prints all the waves in {objets} JSON object,"));
+    let _ = fs::remove_dir_all(&dossier);
+}
+
+#[test]
 fn la_cle_running_dit_ce_que_la_sonde_a_vu_et_wait_dit_faux() {
     let dossier = dossier_d_attente("json-running");
     ecrire_au_fil(&dossier, &vague_d_une_main(PRISE), true);
