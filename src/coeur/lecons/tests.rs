@@ -1,4 +1,5 @@
 use super::*;
+use crate::essais::{en_lettres, l_aide_dit};
 
 /// Le texte d'une leçon : ces lignes, chacune finie par `\n`.
 fn texte(lignes: &[&str]) -> String {
@@ -255,11 +256,13 @@ fn les_lecons_visees_viennent_avant_les_generales_chaque_groupe_par_nom() {
 
 #[test]
 fn une_main_ne_recoit_jamais_plus_de_trois_lecons() {
+    let generales: Vec<Lecon> = ["a", "b", "c", "d"].iter().map(|nom| lecon(nom, &[])).collect();
+    let recues = donnees(&generales, None).len();
+    l_aide_dit("lessons", &format!("Lydite gives up to {} of them to each agent", en_lettres(recues)));
+    assert_eq!(recues, 3);
     let toutes: Vec<Lecon> = ["a", "b", "c", "d"].iter().map(|nom| lecon(nom, &["src/a.rs"])).collect();
     let a_changer = fichiers(&["src/a.rs"]);
     assert_eq!(noms(&donnees(&toutes, Some(&a_changer))), ["a", "b", "c"]);
-    let generales: Vec<Lecon> = ["a", "b", "c", "d"].iter().map(|nom| lecon(nom, &[])).collect();
-    assert_eq!(donnees(&generales, None).len(), 3);
 }
 
 #[test]
@@ -329,6 +332,10 @@ fn les_savoir_faire_ordinaires_se_disent_sur_une_ligne() {
     // Plusieurs, dans l'ordre reçu ; un nom venu du disque ne casse pas la ligne.
     let deux = ["a".to_string(), "b\nc\u{1b}[31m".to_string()];
     let dit = ordinaires_dits(&deux).unwrap();
+    l_aide_dit(
+        "lessons",
+        &format!("it prints at most {} line, which names the skills", en_lettres(dit.lines().count())),
+    );
     assert_eq!(
         dit,
         "Skills of .agents/skills that are not lessons, which Lydite gives to no hand: a, b\\nc\\u{1b}[31m."

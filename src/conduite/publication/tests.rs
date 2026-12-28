@@ -8,7 +8,7 @@ use crate::conduite::tentative::Pris;
 use crate::essais::forge::{Lieu, PR, TETE, lieu, pr_vue, rendre_ci, run, statuts_du_commit, sur, tour_de_ci, vue_pr};
 use crate::essais::racine;
 use crate::essais::{PREUVE_BAVARDE, depot, git, main_de_vague, main_qui_echoue, main_qui_ecrit_la_ci, ouverture};
-use crate::essais::{ecrire, lancer_sur, pour_sh, script};
+use crate::essais::{ecrire, en_lettres, l_aide_dit, lancer_sur, pour_sh, script};
 use std::env;
 use std::fs::{self, File};
 
@@ -1745,6 +1745,9 @@ fn une_ci_rouge_deux_fois_est_8011_et_la_pr_reste_ouverte_et_rouge() {
     let runs = vec![run("test (windows)", "completed", "failure")];
     let rouge = lieu.relance_et_sa_pr(main_de_vague(&lieu.racine), 9, runs, Some((14, &ouverte)));
     assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &rouge, Duration::from_secs(60)), ExitCode::FAILURE);
+    let de_relance = |e: &Evenement| matches!(e, Evenement::Tache { vague, .. } if *vague != menee.id);
+    let taches = lieu.fil().iter().filter(|e| de_relance(e)).count();
+    l_aide_dit("launch", &format!("Lydite may run {} more task to correct it,", en_lettres(taches)));
     // Une seule relance, dont le refus 8011 se note sous elle, après sa CI rouge, avec son journal à elle.
     let vagues = lieu.vagues();
     assert_eq!(vagues.len(), 2, "{vagues:?}");

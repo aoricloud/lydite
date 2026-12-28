@@ -4758,6 +4758,7 @@ mod quota {
 mod coupure {
     use super::*;
     use crate::conduite::publication::recu_de;
+    use crate::essais::{fois, l_aide_dit};
 
     const API: &str = "hand: result in error (success) : API Error: Overloaded";
 
@@ -4776,6 +4777,13 @@ mod coupure {
         evenements: Vec<Evenement>,
         recu: String,
         consigne: String,
+    }
+
+    impl Joue {
+        /// Combien de fois la tâche est repartie après son premier départ.
+        fn reprises(&self) -> usize {
+            self.evenements.iter().filter(|e| matches!(e, Evenement::Debut { .. })).count() - 1
+        }
     }
 
     fn jouer(nom: &str, verdicts: Vec<Option<Echec>>) -> Joue {
@@ -4858,6 +4866,7 @@ mod coupure {
     #[test]
     fn deux_coupures_classent_la_tache_et_disent_la_cause() {
         let joue = jouer("coupure-coupure", vec![coupee(529), coupee(503)]);
+        l_aide_dit("launch", &format!("at most, and {} more after an API outage.", fois(joue.reprises())));
         assert_eq!(joue.issue.unwrap_err(), "API outage (503)");
         let attendu = [
             "bail 1",
@@ -4971,6 +4980,7 @@ mod coupure {
     #[test]
     fn une_erreur_puis_une_erreur_classe_sans_coupure() {
         let joue = jouer("erreur-erreur", vec![rouge(), rouge()]);
+        l_aide_dit("launch", &format!("A hand that fails is retried {} at most,", fois(joue.reprises())));
         assert_eq!(joue.issue.unwrap_err(), "la preuve est rouge");
         assert_eq!(joue.recu, "2 hands, 1 retry, 1 set aside");
     }

@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitCode};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,7 @@ use crate::coeur::fil::{Evenement, Note, instant_lu, lot};
 use crate::coeur::plan::Plan;
 use crate::coeur::profil::{Declaration, Profil};
 use crate::coeur::remarques::Remarque;
+use crate::commande::ligne::{Commande, options};
 use crate::conduite::lancer::{Issues, Liens, Menee, base_du_depot, lancer_avec};
 
 /// Lâche le verrou que `tenu` tient sur `dossier`, et n'en rend la main qu'une fois le dossier libre pour de bon.
@@ -1237,6 +1238,37 @@ pub(crate) mod mains;
 
 // Les aides des tests de `github` et de `publication`, à part : leur `PR` n'est pas celui de `gh_qui_suit`.
 pub(crate) mod forge;
+
+/// La page `lydite <commande> --help` porte cette phrase, ses fins de ligne prises pour des blancs. L'essai y met le
+/// nombre que le code lui a donné : la page et le code ne divergent plus sans qu'il rougisse. La phrase commence un
+/// mot : le `1` du code n'est pas celui d'un `11` de la page.
+#[track_caller]
+pub(crate) fn l_aide_dit(commande: &str, phrase: &str) {
+    let Ok(Commande::Aide(page)) = options(&[commande.into(), "--help".into()]) else {
+        panic!("{commande} : sans page")
+    };
+    let page: String = page.split_whitespace().map(|mot| format!(" {mot}")).collect();
+    assert!(page.contains(&format!(" {phrase}")), "le code dit « {phrase} », et l'aide de {commande} dit : {page}");
+}
+
+/// Un petit nombre comme les pages l'écrivent : `one`, `two`, `three` ; en chiffres au-delà.
+pub(crate) fn en_lettres(n: usize) -> String {
+    ["zero", "one", "two", "three"].get(n).map_or_else(|| n.to_string(), |mot| mot.to_string())
+}
+
+/// Un nombre de fois comme les pages l'écrivent : `once`, puis `twice`, `3 times`.
+pub(crate) fn fois(n: usize) -> String {
+    match n {
+        1 => "once".into(),
+        2 => "twice".into(),
+        n => format!("{n} times"),
+    }
+}
+
+/// Le nombre d'un code de sortie, qu'un `ExitCode` ne dit pas : il se compare.
+pub(crate) fn nombre_du_code(code: ExitCode) -> u8 {
+    (0..=u8::MAX).find(|n| ExitCode::from(*n) == code).unwrap()
+}
 
 /// Les codes de refus (suites d'exactement quatre chiffres) que cite ce texte que lit une main, et que la table des
 /// codes ne connaît pas.

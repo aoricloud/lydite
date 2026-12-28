@@ -129,3 +129,15 @@ fn une_ligne_qui_rate_l_aide_est_refusee_sans_rien_lancer_et_dit_quoi_taper() {
         assert_eq!(noms(&dossier), Vec::<String>::new(), "{mots:?}");
     }
 }
+
+#[test]
+fn un_journal_qui_ne_se_lit_pas_sort_sur_le_code_que_dit_la_page_de_status() {
+    let dossier = neuf("illisible");
+    let page = dit(&dossier, &["status", "--help"]).split_whitespace().collect::<Vec<_>>().join(" ");
+    // Un dossier à la place du journal.
+    fs::create_dir(dossier.join("fil.jsonl")).unwrap();
+    for commande in ["status", "wait"] {
+        let code = jouer(kraken(&dossier).arg(commande)).status.code().unwrap();
+        assert!(page.contains(&format!(" {code} if the journal cannot be read or")), "{commande} : {code} : {page}");
+    }
+}
