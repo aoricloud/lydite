@@ -259,11 +259,28 @@ fn options_lire_constats(args: &[OsString]) -> Result<Commande, Refus> {
     Ok(Commande::LireConstats { rapport: PathBuf::from(rapport), plan })
 }
 
-/// Lit la ligne de commande : `launch` et ses drapeaux, `launch --plan`, `accept`, `status`, `plan`, `remarks` ou
-/// `findings`, chacun lu aussi par son double français. `--pr` sans `--plan` ni `--split` est refusé (1006), et
-/// `--split` et `--plan` s'excluent. Une ligne vide rend l'accueil. Une ligne de forme fausse est refusée en 1006 ; un
-/// premier mot qui n'est pas une commande, non UTF-8 compris, en 1005.
+/// Lit la ligne de commande ([`lire_la_ligne`]). Refusée en 1005 ou en 1006, elle a une correction qui commence par
+/// l'aide à taper : la page de la commande que la ligne nomme, ou la liste. Une preuve blanche (6014) garde la sienne.
 pub(crate) fn options(args: &[OsString]) -> Result<Commande, Refus> {
+    lire_la_ligne(args).map_err(|mut refus| {
+        if matches!(refus.code, Code::CommandeInconnue | Code::CommandeMalFormee) {
+            let nom = args.first().and_then(|mot| mot.to_str()).map(|mot| anglais(mot, &ALIAS_COMMANDES));
+            let aide = match nom.filter(|nom| aide::page(nom).is_some()) {
+                Some(nom) => format!("lydite {nom} --help"),
+                None => "lydite --help".into(),
+            };
+            refus.correction = format!("For help, type `{aide}`. {}", refus.correction);
+        }
+        refus
+    })
+}
+
+/// Lit la ligne : `launch` et ses drapeaux, `launch --plan`, `accept`, `status`, `plan`, `remarks` ou `findings`,
+/// chacun lu aussi par son double français. `--pr` sans `--plan` ni `--split` est refusé (1006), et `--split` et
+/// `--plan` s'excluent. Une ligne vide rend l'accueil. Une ligne de forme fausse est refusée en 1006 ; un premier mot
+/// qui n'est pas une commande, non UTF-8 compris, en 1005, sauf si `--help` ou `-h` paraît plus loin sur une ligne de
+/// plus de deux mots : c'est alors ce mot mal placé qui est refusé, en 1006.
+fn lire_la_ligne(args: &[OsString]) -> Result<Commande, Refus> {
     let Some((commande, reste)) = args.split_first() else {
         return Ok(Commande::Aide(aide::ACCUEIL.into()));
     };
@@ -286,11 +303,7 @@ pub(crate) fn options(args: &[OsString]) -> Result<Commande, Refus> {
         return nom.and_then(aide::page).map(Commande::Aide).ok_or_else(inconnue);
     }
     if let Some(aide) = reste.iter().find(|arg| est_aide(arg)) {
-        let preuve = format!(
-            "{} is read only alone, or right after a command with nothing more: type `lydite --help`, or `lydite \
-             <command> --help`",
-            mot(aide)
-        );
+        let preuve = format!("{} is read only alone, or right after a command with nothing more", mot(aide));
         return Err(refus_de_ligne(Code::CommandeMalFormee, preuve));
     }
     match (nom, reste) {

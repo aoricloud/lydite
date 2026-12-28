@@ -1,6 +1,6 @@
 //! `lydite --help` et `lydite <commande> --help` (ou `-h`), joués sur le binaire lui-même : la liste des commandes et
-//! la page de chacune, sans rien lire ni écrire d'autre ; ailleurs sur la ligne, ces mots sont le refus 1006, et rien
-//! ne part. L'accueil de `lydite` seul s'essaie dans `contrat.rs`.
+//! la page de chacune, sans lire ni écrire le dossier de Lydite ; ailleurs sur la ligne, ces mots sont le refus 1006,
+//! et rien ne part. L'accueil de `lydite` seul s'essaie dans `contrat.rs`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -98,24 +98,33 @@ fn la_page_d_une_commande_donne_ses_formes_et_elles_seules_dans_l_ordre_et_la_li
 }
 
 #[test]
-fn l_accueil_et_l_aide_ne_creent_rien_dans_le_dossier_de_lydite() {
-    // Un dossier neuf et vide : tout ce que la commande y écrirait s'y verrait.
+fn l_accueil_et_l_aide_ne_lisent_ni_n_ecrivent_le_dossier_de_lydite() {
+    // Un dossier neuf et vide : tout ce que la commande y écrirait s'y verrait. Et un chemin relatif : une commande qui
+    // demande ce dossier le refuse en 6004 (`contrat.rs` le montre pour `etat`).
     let dossier = neuf("rien");
     for mots in [&[][..], &["--help"], &["-h"], &["launch", "--help"], &["accept", "-h"]] {
         assert!(!dit(&dossier, mots).is_empty(), "{mots:?}");
+        dit(Path::new("relatif"), mots);
     }
     assert_eq!(noms(&dossier), Vec::<String>::new());
 }
 
 #[test]
-fn l_aide_avec_un_mot_de_plus_ou_ailleurs_est_le_refus_1006_et_ne_lance_rien() {
+fn une_ligne_qui_rate_l_aide_est_refusee_sans_rien_lancer_et_dit_quoi_taper() {
     let dossier = neuf("refus");
-    // `accept claude` écrirait une empreinte : avec `--help`, il n'accepte rien, et ne rend pas 0.
-    for mots in [&["--help", "x"][..], &["launch", "claude", "--help"], &["accept", "claude", "--help"]] {
+    let (inconnue, mal_formee) = ("1005 contrat.commande_inconnue", "1006 contrat.commande_mal_formee");
+    for (mots, code, aide) in [
+        (&["help"][..], inconnue, "lydite --help"),
+        (&["--help", "x"], mal_formee, "lydite --help"),
+        (&["launch", "claude", "--help"], mal_formee, "lydite launch --help"),
+        // `accept claude` écrirait une empreinte : avec `--help`, il n'accepte rien, et ne rend pas 0.
+        (&["accept", "claude", "--help"], mal_formee, "lydite accept --help"),
+    ] {
         let sortie = jouer(kraken(&dossier).args(mots));
         let erreur = String::from_utf8_lossy(&sortie.stderr);
         assert_eq!(sortie.status.code(), Some(2), "{mots:?}: {erreur}");
-        assert!(erreur.starts_with("lydite : 1006 contrat.commande_mal_formee\n"), "{mots:?}: {erreur}");
+        assert!(erreur.starts_with(&format!("lydite : {code}\n")), "{mots:?}: {erreur}");
+        assert!(erreur.contains(&format!("\n  fix: For help, type `{aide}`. ")), "{mots:?}: {erreur}");
         assert!(sortie.stdout.is_empty(), "{mots:?}: l'usage ne s'écrit pas avec un refus");
         assert_eq!(noms(&dossier), Vec::<String>::new(), "{mots:?}");
     }

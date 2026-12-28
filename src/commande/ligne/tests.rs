@@ -525,6 +525,30 @@ fn l_aide_d_un_mot_qui_n_est_pas_une_commande_est_le_refus_1005_qui_le_nomme() {
 }
 
 #[test]
+fn la_correction_d_un_refus_de_la_ligne_commence_par_l_aide_a_taper() {
+    let commence = |mots: &[&str], aide: &str| {
+        let refus = options(&args(mots)).unwrap_err();
+        let debut = format!("For help, type `{aide}`. Write the command as the usage shows: ");
+        assert!(refus.correction.starts_with(&debut), "{mots:?} : {refus}");
+    };
+    // Aucune commande reconnue : la liste.
+    for mots in [&["help"][..], &["LAUNCH", "x"], &["--help", "launch"], &["--version", "x"], &["bonjour", "x", "-h"]] {
+        commence(mots, "lydite --help");
+    }
+    // Une commande mal écrite : sa page, sous son mot anglais.
+    for Page { nom, .. } in &PAGES {
+        commence(&[nom, "x", "--help"], &format!("lydite {nom} --help"));
+    }
+    for (francais, anglais) in ALIAS_COMMANDES {
+        commence(&[francais, "x", "--help"], &format!("lydite {anglais} --help"));
+    }
+    commence(&["launch"], "lydite launch --help");
+    // Une preuve blanche (6014) a sa propre correction, qui dit quoi donner.
+    let blanche = options(&args(&["launch", "p", "obj", "--verify", " "])).unwrap_err();
+    assert!(blanche.correction.starts_with("Give --verify a command"), "{blanche}");
+}
+
+#[test]
 fn l_aide_avec_un_mot_de_plus_est_le_refus_1006_qui_le_nomme() {
     for mots in [&["--help", "x"][..], &["-h", "x"], &["--help", "-h"], &["-h", "--n", "1"]] {
         let refus = options(&args(mots)).unwrap_err();
@@ -555,8 +579,8 @@ fn l_aide_ailleurs_sur_la_ligne_est_le_refus_1006_qui_la_nomme() {
             let refus = options(&args(&mots)).unwrap_err();
             // Lu avant toute autre lecture : sur une ligne plus longue, même le mot inconnu n'est pas le refus 1005.
             assert_eq!(refus.code, Code::CommandeMalFormee, "{mots:?}");
-            assert!(refus.preuve.contains(&format!("« {aide} »")), "{mots:?} : {refus}");
-            assert!(refus.preuve.contains("`lydite --help`, or `lydite <command> --help`"), "{mots:?} : {refus}");
+            let vu = format!("« {aide} » is read only alone, or right after a command with nothing more");
+            assert_eq!(refus.preuve, vu, "{mots:?}");
             assert!(refus.correction.contains(USAGE), "{refus}");
         }
     }

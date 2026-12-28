@@ -10,13 +10,13 @@ Lydite runs coding agents on your repository. You give it a test command, which
 it runs itself on their work: only what passed can go into a pull request.
 
 Start here:
-  lydite doctor          says what is missing on this machine
+  lydite doctor          checks this machine before a launch
   lydite new my-project  writes the first files of a project
   lydite accept --help   says what a profile is: every launch needs one
   lydite launch --help   says how to give work to agents
 
 All the commands: lydite --help. One of them: lydite <command> --help.
-A first try with no account, on Linux:
+A first try with no account, on Linux x86-64 (not WSL):
 https://github.com/aoricloud/lydite/blob/main/docs/try-it-yourself.md
 ";
 
@@ -36,13 +36,15 @@ pub(super) struct Page {
 pub(super) const PAGES: [Page; 14] = [
     Page {
         nom: "doctor",
-        phrase: "Says what this machine lacks to launch agents, and how to fix it.",
+        phrase: "Checks this machine before a launch, and says what to fix.",
         detail: "\
 It checks git, gh (GitHub's program), Claude Code and its sign-in, Lydite's
-folder and, except on Windows, the sandbox program (srt by default). It starts
-no agent. With a profile, it also makes the first checks of a launch: the
-profile is accepted and, if it requires the sandbox, a trial command runs in
-it. Without a profile, `ready` does not say that the sandbox works.",
+folder and, except on Windows, the sandbox program (srt by default). gh counts
+even if you will use neither --pr nor --issue. It starts no agent.
+With a profile, it also makes the first checks of a launch: the profile is
+accepted and, if it requires the sandbox, a trial command runs in the one that
+replays your test command. It never tries the one that Claude Code starts for
+each agent. Without a profile, it tries no sandbox.",
         exige: "nothing. With a profile, run it from your repository.",
         exemple: "lydite doctor claude",
     },
@@ -52,9 +54,10 @@ it. Without a profile, `ready` does not say that the sandbox works.",
         detail: "\
 AGENTS.md holds what your agent must know, with brackets for you to fill in;
 CLAUDE.md sends to it; STATE.md says where things stand, and DECISIONS.md what
-you decided. With --verify, it also writes the file that makes GitHub run your
-test command on every pull request; GitHub reads it only at the root of a
-repository. --lang fr writes them in French, with ETAT.md for STATE.md.
+you decided. With --verify, it also writes check.yml, which makes GitHub run
+your test command on every pull request, on Linux with sh; GitHub reads it only
+at the root of a repository. --lang fr writes them in French, with ETAT.md for
+STATE.md and preuve.yml for check.yml.
 If one of these files is already there, it writes nothing; with --keep, it
 writes only the missing ones. It never replaces a file.",
         exige: "nothing: no account, no profile, no git repository.",
@@ -65,16 +68,21 @@ writes only the missing ones. It never replaces a file.",
         phrase: "Accepts a profile, which says what agents may use, then prints it.",
         detail: "\
 A profile is a small file: the models of the agents, what they are lent (web
-domains, folders, tools), the most each may spend, whether the sandbox is
-required, and the time limits. No launch takes a profile that is not accepted.
+domains, folders, Claude Code tools), the most each may spend, whether the
+sandbox is required, and the time limits. No launch takes a profile that is not
+accepted.
 claude, the built-in one, needs no file. It requires the sandbox: it does not
-launch on Windows or under WSL, and it closes your home folder to the agents'
-commands and to your test command. If they need a tool installed there, such as
-cargo, write a profile of yours: profils/<name>.profil in Lydite's folder, which
-`lydite doctor` names. The README shows one, under \"Try it\":
+launch on Windows or under WSL, even once accepted. On Windows, a profile must
+say `mur = demande`, and what agents write then runs with your rights (see
+\"Windows\" in the README).
+claude also closes your home folder to the agents' commands and to your test
+command, except what the work needs. If they need a program installed there,
+such as cargo, write a profile of yours: profils/<name>.profil in Lydite's
+folder, which `lydite doctor` names. The README shows one for Linux (\"Try it\"):
 https://github.com/aoricloud/lydite#try-it
-It is accepted at once, then printed: read your file first. When it changes,
-accept it again. Do this yourself: do not leave it to an agent.",
+`lydite accept` accepts at once, then prints the profile: read your file first.
+When the profile changes, accept it again. Do this yourself: do not leave it to
+an agent.",
         exige: "nothing for claude; for another name, its file.",
         exemple: "lydite accept claude",
     },
@@ -82,11 +90,13 @@ accept it again. Do this yourself: do not leave it to an agent.",
         nom: "profile",
         phrase: "Shows the main settings of an accepted profile.",
         detail: "\
-It prints its file, its fingerprint, the model and the one of the retry, the
-efforts, the sandbox (the wall), where your test command (the proof) is
-replayed, the most each agent may spend, and the time limits. It leaves out the
-rest, such as the model that splits the work, and the web domains, folders and
-tools that it lends: read the file for those. It changes nothing.",
+It prints where it comes from (its file, or built-in), its fingerprint, the
+model and the one of the retry, the efforts, the sandbox (the wall), where your
+test command (the proof) is replayed, the most each agent may spend, and the
+time limits. It leaves out the rest, such as the model that splits the work
+(opus unless the profile names another), and the web domains, folders and tools
+that it lends: your profile file names those; the built-in claude lends none. It
+changes nothing.",
         exige: "a profile accepted with `lydite accept`.",
         exemple: "lydite profile claude",
     },
@@ -94,38 +104,47 @@ tools that it lends: read the file for those. It changes nothing.",
         nom: "launch",
         phrase: "Gives work to agents and replays the test command that you give it.",
         detail: "\
-To look first, play the example below: an agent writes a plan, and Lydite prints
-it and stops.
-An agent is called a hand, and a launch runs its hands in one or more waves.
-Each task is done in its own copy of your repository, from your last commit or,
-with --pr, from <branch> on GitHub: what is not committed is not there, nor,
-with --pr, what is not pushed. --repo names another folder than the current one.
+To look first, play the example below in your repository, with your own test
+command: an agent writes a plan, and Lydite prints it and stops. On Windows and
+under WSL, claude, the built-in profile, is refused: see Needs.
+An agent is called a hand. A launch runs hands in waves, on your account or key.
+Claude Code stops a hand that reaches the profile's `plafond`, $20 by default.
+Each task is done in its own copy of your repository, as of your last commit or,
+with --pr, as of the last one of <branch> on GitHub: later changes are not in
+it. A task that depends on others starts from their merged work instead.
 The forms below, in order:
 1. an objective, tried by N hands (1 by default). Nothing is merged: the work
-   stays in each copy, under bacs/ in Lydite's folder. Without --verify,
-   nothing is replayed: you only have the hand's word.
+   stays in each copy, under bacs/ in the folder that `lydite doctor` names.
+   Without --verify, you only have the hand's word, and the exit code is 1.
 2. a plan that you wrote, with its tasks and its proof (your test command).
 3. an objective that a hand first splits into a plan. With --dry-run, Lydite
-   plays the proof, runs this split on your account, prints the plan and stops.
-4. an open issue of the repository on GitHub, split in the same way. It is
-   refused under `mur = demande`, since someone else may have written it.
-From 2 to 4, a task that passes is merged into a branch, where the proof is
-replayed: it stays there only if the proof passes again. A task that fails is
-retried once at most (an API outage does not count), then left out.
-With --pr, if a task was merged and nothing stops it, such as a review, Lydite
-pushes this branch and opens a pull request against <branch>. It never merges
-it. Without --pr, the branch stays in your repository.",
+   plays the proof, runs this split, prints the plan and stops. To launch that
+   plan, save it in a file and use form 2: the same line would split again.
+4. an open issue on GitHub, split in the same way; refused under
+   `mur = demande`, hence on Windows, since someone else may have written it.
+A hand that fails is retried once at most, and once more after an API outage.
+From 2 to 4, a task that passes is merged into a new branch, lydite/vague-<id>,
+unless it conflicts or the proof then fails; any other is left out, with those
+that depend on it. Another hand then reviews the merged tasks that the plan
+marks critical (all in form 4); its blocking remarks are corrected at most once.
+With --pr, if a task was merged and nothing stops it, such as this review,
+Lydite pushes the branch, opens a pull request against <branch> and waits for
+its CI, up to 30 minutes. If the CI is red and no task is critical, Lydite may
+run one more task to correct it, and pushes again if it passes. Lydite never
+merges the pull request. Without --pr, the branch stays local.",
         exige: "\
 - a profile accepted with `lydite accept`, and a git repository with a commit;
   - Claude Code, with your sign-in or, if the profile names another provider,
     its key (both under `api_relecteur`);
-  - on Linux (not WSL), the sandbox, if the profile requires it;
-  - on Windows, where this sandbox does not hold, a profile that says
-    `mur = demande`: what agents write then runs with your rights (see
-    \"Windows\" in the README);
-  - from 2 to 4, a proof that already passes before the work, and leaves nothing
-    for git to see;
-  - with --pr or --issue, gh logged in, and a remote `origin` on GitHub.",
+  - on Linux, the sandbox, if the profile requires it, as claude does; under
+    WSL, such a profile is refused;
+  - on Windows, where the sandbox does not hold, a profile with `mur = demande`:
+    the agents' commands may run outside it and see your provider's key, if any;
+    what they write runs with your rights (README, \"Windows\");
+  - from 2 to 4, a proof that already passes in a fresh copy of the starting
+    commit, and leaves nothing there for git to see, nor in a .claude folder;
+  - with --pr or --issue, gh logged in, and a remote `origin` on GitHub; with
+    --pr, <branch> there, and a git that pushes without asking you anything.",
         exemple: "lydite launch claude \"Refuse an empty name\" --split --verify \"python3 -B -m unittest\" --dry-run",
     },
     Page {
@@ -133,21 +152,26 @@ it. Without --pr, the branch stays in your repository.",
         phrase: "Says where the last wave stands; a launch runs one or more waves.",
         detail: "\
 It reads Lydite's journal: the state of each task, the cost and, if there are
-any, the branch, the proof, the review, the pull request and its CI.
-(observed) means that Lydite saw it itself, (declared) that it was only told.
-`wall active (observed)` is what Claude Code answered about its sandbox, not a
-test of it. --json prints all the waves in one JSON object, for a program.",
+any, the branch with its proof, the review, the pull request and its CI.
+(observed) means that Lydite saw it itself, (declared) that it was only told,
+(inferred) that it deduces it from what is missing. `wall active (observed)` is
+what Claude Code answered about its sandbox, not a test of it.
+--json prints all the waves in one JSON object, for a program.
+Exit code: 0 if green or no wave, 1 if red, running or failed, 2 if the journal
+cannot be read or a seal in it is broken, 3 if the launch was interrupted.",
         exige: "nothing. Before the first wave, it says `no wave`.",
         exemple: "lydite status",
     },
     Page {
         nom: "wait",
-        phrase: "Waits for a running launch to end, then says the last wave.",
+        phrase: "Waits for a running launch to end, then says what came of it.",
         detail: "\
-It is for a terminal or a program that did not start the launch, and says the
-wave as `lydite status` does. If no launch is running, it waits 60 seconds for
-one to start; if none does, it says that there is nothing to wait for, with the
-exit code 2.",
+It is for a terminal or a program that did not start the launch. It says the
+last wave as `lydite status` does, with the same exit codes.
+If that launch opened no wave, it says so and exits 2, unless the last wave of
+the journal was cut short: it then says that one. If no launch is running, it
+waits 60 seconds for one to start; if none does, it says that there is nothing
+to wait for, and exits 2.",
         exige: "nothing.",
         exemple: "lydite wait",
     },
@@ -155,27 +179,37 @@ exit code 2.",
         nom: "plan",
         phrase: "Checks a plan file, which gives a launch its tasks; runs nothing.",
         detail: "\
-It reads the file as `lydite launch --plan` does, and says what is wrong in its
-form. It sees neither your repository nor your profile: a path that does not
-exist passes. When two tasks share a path, with no order between them, it
-prints which one Lydite makes wait for the other. --split reads the file as a
-plan that an agent wrote, under stricter rules.
+It reads the file as `lydite launch --plan` does, and names the first thing that
+is wrong in it, partly in French. A good plan may print nothing at all.
+It sees neither your repository nor your profile: a path of `fichiers` that does
+not exist passes. When two tasks share a path, with no order between them, it
+prints a line in French: `b attend a : elles partagent <path>` means that Lydite
+makes b wait for a.
+--split adds rules that the plan of `launch --split` must follow: each task then
+needs `fichiers` and `modele`, among others.
 `lydite skill` says how to write a plan, and shows one.",
-        exige: "nothing.",
+        exige: "a plan file.",
         exemple: "lydite plan plan.txt",
     },
     Page {
         nom: "rehearse",
         phrase: "Plays a plan without agents, on work that is already written.",
         detail: "\
-It checks a plan before you pay for it. You name a commit, made on top of your
-last one, that holds the finished work. Lydite gives each task its files from
-there, then plays what a launch plays without an agent: the proofs, the checks
-of the plan, the merges. It opens no pull request, writes nothing in its
-journal, and removes the copies and the branch that it made.",
+It checks a plan before you pay for it. On top of the commit that you are on,
+make a new one that holds the finished work. Then go back to the old one,
+because Lydite starts from HEAD, and name the new one with --reference. When
+several tasks may write one file, make one commit per task, in the order of the
+plan with dependencies first, each titled by its task's id alone, and name the
+last one.
+Lydite gives each task its files from there, then plays what a launch plays
+without an agent: the proofs, the checks of the plan, the merges. It opens no
+pull request and writes nothing in its journal. At its end, it removes the
+copies and the branch that it made; if it is killed, they stay.",
         exige: "\
-a profile accepted with `lydite accept`, and the sandbox if it requires it;
-  a git repository, a plan and that commit. Neither Claude Code nor GitHub.",
+a profile accepted with `lydite accept`, and the sandbox if it requires it
+  (claude does: on Windows or under WSL, see `lydite launch --help`);
+  a git repository, that commit, and a plan whose proof already passes before
+  the work and leaves nothing for git to see. Neither Claude Code nor GitHub.",
         exemple: "lydite rehearse claude --plan plan.txt --reference finished-work",
     },
     Page {
@@ -183,9 +217,11 @@ a profile accepted with `lydite accept`, and the sandbox if it requires it;
         phrase: "Checks the lessons of a repository, the rules that agents receive.",
         detail: "\
 A lesson is a file, .agents/skills/<name>/SKILL.md, that keeps what a past
-mistake taught. Lydite gives up to three of them to each agent that does a
-task. When all are right, it prints at most one line, which names the skills
-there that are not lessons; otherwise, it names the first wrong one.",
+mistake taught. Lydite gives up to three of them to each agent that does a task.
+This command reads the files on disk; agents get those of the commit that the
+launch starts from.
+When all are right, it prints at most one line, which names the skills of
+.agents/skills that are not lessons; otherwise, it names the first wrong one.",
         exige: "nothing.",
         exemple: "lydite lessons .",
     },
@@ -206,22 +242,22 @@ runs nothing.",
         nom: "remarks",
         phrase: "Checks the file in which a reviewing agent writes its remarks.",
         detail: "\
-In a wave, an agent reviews the tasks that the plan marks as critical, writes
-its remarks in a file, and is told to run this command on it. It prints nothing
-when the form is right; otherwise, it says what is wrong. You should not need
-it yourself.",
-        exige: "nothing.",
+After a wave, an agent reviews the merged tasks that the plan marks as critical.
+It writes its remarks in a file, on which it is told to run this command.
+The command prints nothing when the form is right; otherwise, it says what is
+wrong. You should not need it yourself.",
+        exige: "a remarks file.",
         exemple: "lydite remarks REMARQUES.lydite",
     },
     Page {
         nom: "memory",
         phrase: "Lists the lines of Lydite's journal, or prints one of them.",
         detail: "\
-Lydite notes each step of a wave in this journal, the thread. The list gives,
-for each line, its address, its SHA-256, its type, its time, whether it was
-observed or declared (- if neither), and its size. `recall` prints the line
-that has the address or the SHA-256 that you give, as it was written. Neither
-writes anything.",
+Lydite keeps the record of its waves in this journal, the thread. The list
+gives, for each line that it can read, its address, its SHA-256, its type, its
+time, whether it was observed or declared (- if neither), and its size. `recall`
+prints the line that has the address or the SHA-256 that you give, as it was
+written. Neither writes anything.",
         exige: "nothing. Before the first wave, the list is empty.",
         exemple: "lydite memory",
     },
