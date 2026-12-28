@@ -39,8 +39,9 @@ pub(super) const PAGES: [Page; 14] = [
         phrase: "Checks this machine before a launch, and says what to fix.",
         detail: "\
 It checks git, gh (GitHub's program), Claude Code and its sign-in, Lydite's
-folder and, except on Windows, the sandbox program (srt by default). gh counts
-even if you will use neither --pr nor --issue. It starts no agent.
+folder and, except on Windows, the sandbox program (srt by default). It says
+`not ready` without a logged-in gh, even if you will use neither --pr nor
+--issue. It starts no agent.
 With a profile, it also makes the first checks of a launch: the profile is
 accepted and, if it requires the sandbox, a trial command runs in the one that
 replays your test command. It never tries the one that Claude Code starts for
@@ -54,10 +55,10 @@ each agent. Without a profile, it tries no sandbox.",
         detail: "\
 AGENTS.md holds what your agent must know, with brackets for you to fill in;
 CLAUDE.md sends to it; STATE.md says where things stand, and DECISIONS.md what
-you decided. With --verify, it also writes check.yml, which makes GitHub run
-your test command on every pull request, on Linux with sh; GitHub reads it only
-at the root of a repository. --lang fr writes them in French, with ETAT.md for
-STATE.md and preuve.yml for check.yml.
+you decided. With --verify, it also writes .github/workflows/check.yml, which
+makes GitHub run your test command on every pull request, on Linux with sh;
+GitHub reads it only when <folder> is the root of a repository. --lang fr writes
+them in French, with ETAT.md for STATE.md and preuve.yml for check.yml.
 If one of these files is already there, it writes nothing; with --keep, it
 writes only the missing ones. It never replaces a file.",
         exige: "nothing: no account, no profile, no git repository.",
@@ -108,7 +109,8 @@ To look first, play the example below in your repository, with your own test
 command: an agent writes a plan, and Lydite prints it and stops. On Windows and
 under WSL, claude, the built-in profile, is refused: see Needs.
 An agent is called a hand. A launch runs hands in waves, on your account or key.
-Claude Code stops a hand that reaches the profile's `plafond`, $20 by default.
+Claude Code stops a hand that reaches the profile's `plafond`, $20 by default;
+each retry has its own. --repo names another folder than the current one.
 Each task is done in its own copy of your repository, as of your last commit or,
 with --pr, as of the last one of <branch> on GitHub: later changes are not in
 it. A task that depends on others starts from their merged work instead.
@@ -119,12 +121,13 @@ The forms below, in order:
 2. a plan that you wrote, with its tasks and its proof (your test command).
 3. an objective that a hand first splits into a plan. With --dry-run, Lydite
    plays the proof, runs this split, prints the plan and stops. To launch that
-   plan, save it in a file and use form 2: the same line would split again.
+   plan, save it as UTF-8 and use form 2: the same line would split again.
 4. an open issue on GitHub, split in the same way; refused under
    `mur = demande`, hence on Windows, since someone else may have written it.
 A hand that fails is retried once at most, and once more after an API outage.
 From 2 to 4, a task that passes is merged into a new branch, lydite/vague-<id>,
-unless it conflicts or the proof then fails; any other is left out, with those
+unless Lydite then refuses it: a conflict, a proof that fails, a change in a
+.claude folder, among others. A task that is not merged is left out, with those
 that depend on it. Another hand then reviews the merged tasks that the plan
 marks critical (all in form 4); its blocking remarks are corrected at most once.
 With --pr, if a task was merged and nothing stops it, such as this review,
@@ -136,8 +139,8 @@ merges the pull request. Without --pr, the branch stays local.",
 - a profile accepted with `lydite accept`, and a git repository with a commit;
   - Claude Code, with your sign-in or, if the profile names another provider,
     its key (both under `api_relecteur`);
-  - on Linux, the sandbox, if the profile requires it, as claude does; under
-    WSL, such a profile is refused;
+  - on Linux, the sandbox, if the profile requires it, as claude does; WSL is
+    not supported yet, and such a profile is refused there;
   - on Windows, where the sandbox does not hold, a profile with `mur = demande`:
     the agents' commands may run outside it and see your provider's key, if any;
     what they write runs with your rights (README, \"Windows\");
@@ -167,7 +170,8 @@ cannot be read or a seal in it is broken, 3 if the launch was interrupted.",
         phrase: "Waits for a running launch to end, then says what came of it.",
         detail: "\
 It is for a terminal or a program that did not start the launch. It says the
-last wave as `lydite status` does, with the same exit codes.
+last wave as `lydite status` does. It has the same exit codes, and also exits 1
+if that wave lacks the closing seal that it should have.
 If that launch opened no wave, it says so and exits 2, unless the last wave of
 the journal was cut short: it then says that one. If no launch is running, it
 waits 60 seconds for one to start; if none does, it says that there is nothing
@@ -195,12 +199,14 @@ needs `fichiers` and `modele`, among others.
         nom: "rehearse",
         phrase: "Plays a plan without agents, on work that is already written.",
         detail: "\
-It checks a plan before you pay for it. On top of the commit that you are on,
-make a new one that holds the finished work. Then go back to the old one,
-because Lydite starts from HEAD, and name the new one with --reference. When
-several tasks may write one file, make one commit per task, in the order of the
-plan with dependencies first, each titled by its task's id alone, and name the
-last one.
+It checks a plan before you pay for it. Work in a separate clone, named with
+--repo: an agent of the real launch can read the commits of its own repository,
+and could find the answer there. On top of the commit that you are on, make a
+new one that holds the finished work. Then go back to the old one, because
+Lydite starts from HEAD, and name the new one with --reference. When several
+tasks may write one file, each of them needs `fichiers`: make one commit per
+task, in the order of the plan with dependencies first, each titled by its
+task's id alone, and name the last one.
 Lydite gives each task its files from there, then plays what a launch plays
 without an agent: the proofs, the checks of the plan, the merges. It opens no
 pull request and writes nothing in its journal. At its end, it removes the
@@ -208,8 +214,9 @@ copies and the branch that it made; if it is killed, they stay.",
         exige: "\
 a profile accepted with `lydite accept`, and the sandbox if it requires it
   (claude does: on Windows or under WSL, see `lydite launch --help`);
-  a git repository, that commit, and a plan whose proof already passes before
-  the work and leaves nothing for git to see. Neither Claude Code nor GitHub.",
+  a git repository, that commit, and a plan whose proof already passes in a
+  fresh copy of HEAD, and leaves nothing there for git to see, nor in a .claude
+  folder. Neither Claude Code nor GitHub.",
         exemple: "lydite rehearse claude --plan plan.txt --reference finished-work",
     },
     Page {

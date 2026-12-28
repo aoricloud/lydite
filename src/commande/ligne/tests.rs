@@ -535,6 +535,8 @@ fn la_correction_d_un_refus_de_la_ligne_commence_par_l_aide_a_taper() {
     for mots in [&["help"][..], &["LAUNCH", "x"], &["--help", "launch"], &["--version", "x"], &["bonjour", "x", "-h"]] {
         commence(mots, "lydite --help");
     }
+    let refus = options(&ligne("? x")).unwrap_err();
+    assert!(refus.correction.starts_with("For help, type `lydite --help`. "), "{refus}");
     // Une commande mal écrite : sa page, sous son mot anglais.
     for Page { nom, .. } in &PAGES {
         commence(&[nom, "x", "--help"], &format!("lydite {nom} --help"));
