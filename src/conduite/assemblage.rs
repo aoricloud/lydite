@@ -949,19 +949,24 @@ fn epingles_a_juger<'a>(epingles: &[Epingle<'a>], id: &str, changes: &[String]) 
     jugees
 }
 
-/// Ajoute le `fichier` du bac à son index, comme le gel le ferait : `git add` du chemin à la lettre, sous les
-/// exclusions de l'état ([`exclusions_de_l_etat`]). Un fichier que l'index a déjà (`entree_de_l_index`) s'ajoute avec
-/// `--force` : git met bien à l'index un fichier suivi d'un dossier ignoré, mais sort alors en échec. Un fichier
-/// ignoré que git ne suit pas reste une erreur. Seule fonction qui ajoute un fichier d'épingle ou d'essai à l'index,
-/// que `epingles_tenues` et le constat du rouge appellent.
+/// Ajoute le `fichier` du bac à son index, comme le gel le ferait : `git add` du chemin à la lettre. Un fichier que
+/// l'index a déjà (`entree_de_l_index`) s'ajoute avec `--force` : git met bien à l'index un fichier suivi d'un dossier
+/// ignoré, mais sort alors en échec. Un fichier ignoré que git ne suit pas reste une erreur. Seule fonction qui ajoute
+/// un fichier d'épingle ou d'essai à l'index, que `epingles_tenues`, `textes_exacts` et `constater_le_rouge` appellent.
+///
+/// Elle n'a pas les exclusions de l'état ([`exclusions_de_l_etat`]) que le gel porte : avant sa version 2.56, git saute
+/// dans chaque exclusion autant de signes qu'en compte le dossier du fichier (`dir.c`, `match_pathspec_with_flags`, lu
+/// de la 2.13 à la 2.55). La plus courte, `**/.claude/mailbox`, en a 18 : pour un dossier de 18 signes ou plus, barre
+/// finale comprise, il n'en reste rien ou git lit après la fin du motif, et `git add` oublie le fichier en rendant 0.
+/// Deux gardes tiennent lieu d'exclusions : `hors_forme` écarte déjà tout chemin sous un `.claude/`, pour les trois
+/// appelants, et `sans_claude` refuse en 7006 celui que l'index porterait. Le gel et `seul_change` gardent les leurs :
+/// elles y suivent `.`, que ce défaut ne touche pas.
 // raccourci : pas de repli par `git add -u` : il sort en 0 sans rien ajouter d'un fichier `skip-worktree`, et le
 // fichier serait pris pour ajouté ; monter si un fichier suivi échappe à `--force`
 pub(crate) fn ajouter_a_l_index(bac: &Path, fichier: &str) -> Result<(), String> {
     let suivi = entree_de_l_index(bac, fichier)?.is_some();
     let pose = format!(":(literal){fichier}");
-    let mut ajout =
-        if suivi { geste(bac, &["add", "--force", "--", &pose]) } else { geste(bac, &["add", "--", &pose]) };
-    ajout.args(exclusions_de_l_etat());
+    let ajout = if suivi { geste(bac, &["add", "--force", "--", &pose]) } else { geste(bac, &["add", "--", &pose]) };
     faire(ajout).map(|_| ())
 }
 

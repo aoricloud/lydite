@@ -1316,6 +1316,9 @@ fn vague_formee(nom: &str, ecrit: &str, forme: bool) -> VagueFormee {
         let verifier = ["@echo off", "if not exist a.txt exit /b 0", "findstr /x bien a.txt", "exit /b %errorlevel%"];
         script(&depot.join("verifier.cmd"), &verifier.map(String::from));
         script(&depot.join("former.cmd"), &["@echo off", ">a.txt echo bien", "exit /b 0"].map(String::from));
+        // La preuve, `findstr /x bien a.txt`, ne voit une ligne entière que si elle finit par CRLF, et les copies de
+        // Lydite ont les fins de ligne du commit : `a.txt` y est en CRLF parce que `.gitattributes` le demande.
+        fs::write(depot.join(".gitattributes"), "a.txt text eol=crlf\n").unwrap();
         ("cmd /c verifier.cmd", "cmd /c former.cmd")
     } else {
         script(&depot.join("verifier.sh"), &["[ ! -f a.txt ] || grep -qx bien a.txt".to_string()]);
