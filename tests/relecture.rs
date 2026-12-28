@@ -613,7 +613,7 @@ fn kraken_remarques_veut_un_fichier_et_un_seul() {
     let sortie = Command::new(env!("CARGO_BIN_EXE_lydite")).arg("Remarques").output().unwrap();
     let erreur = String::from_utf8_lossy(&sortie.stderr);
     assert!(erreur.starts_with("lydite : 1005 contrat.commande_inconnue\n"), "{erreur}");
-    assert!(erreur.contains("lydite remarks <file>"), "{erreur}");
+    assert!(erreur.contains(", remarks, ") && !erreur.contains("<file>"), "{erreur}");
     let _ = fs::remove_dir_all(&dir);
 }
 

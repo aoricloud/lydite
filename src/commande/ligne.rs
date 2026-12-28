@@ -13,7 +13,7 @@ use crate::conduite::mener::Options;
 
 mod aide;
 
-/// L'usage, que la correction d'un refus de la ligne de commande donne, et d'où la page d'une commande tire ses formes.
+/// L'usage, d'où la page d'une commande et la correction de sa ligne mal écrite tirent ses formes.
 /// Il ne montre que les mots anglais : chacun a un double français, encore lu, que `ALIAS_COMMANDES` et
 /// `ALIAS_DRAPEAUX` disent.
 const USAGE: &str = concat!(
@@ -259,17 +259,16 @@ fn options_lire_constats(args: &[OsString]) -> Result<Commande, Refus> {
     Ok(Commande::LireConstats { rapport: PathBuf::from(rapport), plan })
 }
 
-/// Lit la ligne de commande ([`lire_la_ligne`]). Refusée en 1005 ou en 1006, elle a une correction qui commence par
-/// l'aide à taper : la page de la commande que la ligne nomme, ou la liste. Une preuve blanche (6014) garde la sienne.
+/// Lit la ligne de commande ([`lire_la_ligne`]). Refusée en 1006 alors qu'elle nomme une commande, elle a pour
+/// correction la page de cette commande et ses seules formes ; sinon, celle de [`refus_de_ligne`]. Une preuve blanche
+/// (6014) garde la sienne.
 pub(crate) fn options(args: &[OsString]) -> Result<Commande, Refus> {
     lire_la_ligne(args).map_err(|mut refus| {
-        if matches!(refus.code, Code::CommandeInconnue | Code::CommandeMalFormee) {
-            let nom = args.first().and_then(|mot| mot.to_str()).map(|mot| anglais(mot, &ALIAS_COMMANDES));
-            let aide = match nom.filter(|nom| aide::page(nom).is_some()) {
-                Some(nom) => format!("lydite {nom} --help"),
-                None => "lydite --help".into(),
-            };
-            refus.correction = format!("For help, type `{aide}`. {}", refus.correction);
+        let nom = args.first().and_then(|mot| mot.to_str()).map(|mot| anglais(mot, &ALIAS_COMMANDES));
+        if refus.code == Code::CommandeMalFormee
+            && let Some(correction) = nom.and_then(aide::correction)
+        {
+            refus.correction = correction;
         }
         refus
     })
@@ -707,8 +706,10 @@ fn contient(args: &[OsString], drapeau: &str) -> bool {
     args.iter().any(|arg| drapeau_anglais(arg) == Some(drapeau))
 }
 
+/// Un refus de la ligne, avec la correction d'une ligne qui ne nomme aucune commande : [`options`] la remplace quand
+/// elle en nomme une.
 fn refus_de_ligne(code: Code, preuve: impl Into<String>) -> Refus {
-    Refus::new(code, preuve, format!("Write the command as the usage shows: {USAGE}."))
+    Refus::new(code, preuve, aide::correction_sans_commande())
 }
 
 fn mot(arg: &OsStr) -> String {

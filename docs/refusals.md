@@ -11,7 +11,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 |---|---|---|
 | 1001 | `contrat.json_illisible` | A line of the thread is a JSON object in UTF-8 (RFC 8259). |
 | 1002 | `contrat.version_differente` | A reader reads `v` before anything else, and reads only the thread version it knows. |
-| 1005 | `contrat.commande_inconnue` | The command is a word from Lydite's closed list, which the usage gives. |
+| 1005 | `contrat.commande_inconnue` | The command is a word from Lydite's closed list, which `lydite --help` gives. |
 | 1006 | `contrat.commande_mal_formee` | The command line gives a command the arguments of its usage, each flag once, with its value if it takes one. |
 | 1009 | `contrat.evenement_mal_forme` | A v2 line carries its whole envelope and flat values; a known type carries all its fields, each in its domain, and no other. |
 | 1010 | `contrat.sequence_rompue` | Within a session, `seq` runs 1, 2, 3… in thread order, with no gap and no repeat. |

@@ -1178,7 +1178,8 @@ fn lydite_profil_dit_un_mur_demande_et_refuse_comme_lancer() {
     assert_eq!(lire_refus(essai.kraken().args(["profil", "veille"])).code, "lydite : 6011 lancer.profil_non_accepte");
     // Une ligne mal formée : un nom, rien d'autre.
     assert_eq!(lire_refus(essai.kraken().arg("profil")).code, "lydite : 1006 contrat.commande_mal_formee");
-    assert_usage(&lire_refus(essai.kraken().args(["profil", "a", "b"])));
+    let correction = lire_refus(essai.kraken().args(["profil", "a", "b"])).correction;
+    assert!(correction.ends_with("Write the command as its usage shows: lydite profile <profile>."), "{correction}");
     essai.nettoyer();
 }
 
