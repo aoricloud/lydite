@@ -3,6 +3,7 @@
 //! dépôt visé ou un de ses worktrees ; [`faire`] et [`faire_borne`] le jouent, et disent ce qui a été vu quand git
 //! refuse.
 
+use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read};
@@ -43,7 +44,11 @@ pub(crate) fn lieux() -> MutexGuard<'static, Vec<(PathBuf, PathBuf, PathBuf)>> {
 /// - `gc.auto=0` et `maintenance.auto=false` : une fusion de Kraken ne lance pas de `git gc` détaché, dont le dossier
 ///   courant serait le worktree de la vague et que la mise à mort des restes de la preuve d'après tuerait en plein
 ///   travail.
-const REGLAGES: [&str; 12] = [
+/// - `core.safecrlf=false` : sous le `core.autocrlf=true` d'une personne, son `core.safecrlf=true` ferait échouer
+///   `git add` de tout fichier en LF (« LF would be replaced by CRLF »), et les copies sont en LF ([`FINS_DE_LIGNE`]).
+///   Le prix, pour toute personne à `core.safecrlf=true` : git convertit sans le dire un fichier qu'il refusait, aux
+///   fins de ligne mêlées par exemple.
+const REGLAGES: [&str; 14] = [
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
@@ -56,7 +61,36 @@ const REGLAGES: [&str; 12] = [
     "gc.auto=0",
     "-c",
     "maintenance.auto=false",
+    "-c",
+    "core.safecrlf=false",
 ];
+
+/// Les fins de ligne du commit, que [`geste`] pose juste après les `REGLAGES` aux seuls gestes qui écrivent des
+/// fichiers dans une copie (`worktree add`, `reset`, `merge`, `restore` et `checkout-index`, que dit
+/// [`ecrit_des_fichiers`]) : la copie a les octets du commit, sous Windows comme sous Linux, quoi que la configuration
+/// de git de la personne dise. Git pour Windows pose `core.autocrlf=true` : sans cela, toute copie y aurait des CRLF,
+/// que la preuve lirait.
+///
+/// Il faut les deux réglages. Sous `core.autocrlf=false` seul, un fichier que `.gitattributes` dit `text` ou
+/// `text=auto` prend encore la fin de ligne de `core.eol`, ou celle du système, CRLF sous Windows. Un attribut
+/// l'emporte sur tout réglage : un dépôt qui demande `eol=crlf` pour un fichier l'a en CRLF, sous Linux comme sous
+/// Windows, comme avant. Il le faut maintenant à un fichier que git garde en LF et qu'un outil réécrit en CRLF : sans
+/// lui, `git status` le dit changé, à sa taille.
+///
+/// Les gestes qui lisent le travail d'une main (`add`, `status`, `diff`, et `worktree remove`, qui regarde lui aussi)
+/// ne les portent pas, exprès. La main joue git sous les réglages de la personne : un fichier qu'elle remet par
+/// `git checkout` ou `git stash pop` a des CRLF dans son bac. Lu sous `core.autocrlf=false`, il peut passer pour
+/// changé (7013), et le gel le commiterait en CRLF.
+// raccourci : un fichier que le git de la personne réécrit, par une main dans son bac ou par une preuve dans la copie
+// de la vague, y garde ses CRLF, que la preuve d'après lit (`reset --hard` ne remet pas toujours un fichier que
+// l'index croit à jour). Pour monter : donner `core.autocrlf=input` à ces processus (`GIT_CONFIG_COUNT`), pour la
+// personne qui est à `true` seulement. Pas `false` : un fichier que la main commite en CRLF y entrerait tel quel.
+const FINS_DE_LIGNE: [&str; 4] = ["-c", "core.autocrlf=false", "-c", "core.eol=lf"];
+
+/// Vrai si le geste, d'après ses premiers mots, écrit des fichiers dans une copie ([`FINS_DE_LIGNE`]).
+fn ecrit_des_fichiers(args: &[&str]) -> bool {
+    matches!(args, ["worktree", "add", ..] | ["reset" | "merge" | "restore" | "checkout-index", ..])
+}
 
 /// L'identité des commits et des fusions de Kraken, posée sur l'enfant git de chaque geste et sur le processus de
 /// chaque main (claude.rs) : elle l'emporte sur `user.name` et `user.email`, `-c` compris, et sur un environnement
@@ -111,6 +145,9 @@ pub(crate) const VARIABLES_DE_PATHSPEC: [&str; 4] =
 pub(crate) fn geste(dir: &Path, args: &[&str]) -> Command {
     let mut git = Command::new("git");
     git.current_dir(dir).args(REGLAGES);
+    if ecrit_des_fichiers(args) {
+        git.args(FINS_DE_LIGNE);
+    }
     if let Some((_, git_dir, work_tree)) = lieux().iter().find(|(chemin, ..)| chemin == dir) {
         git.arg("--git-dir").arg(git_dir).arg("--work-tree").arg(work_tree);
     }
@@ -173,9 +210,13 @@ pub(crate) fn faire_borne(mut geste: Command, garde: usize) -> Result<(Vec<u8>, 
     Ok((gardes, total))
 }
 
-/// Le geste, pour une preuve : `git <arguments> dans <dossier>`, sans les `REGLAGES` que porte chacun.
+/// Le geste, pour une preuve : `git <arguments> dans <dossier>`, sans les `REGLAGES` que porte chacun, ni les
+/// `FINS_DE_LIGNE` que portent ceux qui écrivent des fichiers.
 pub(crate) fn decrire(geste: &Command) -> String {
     let mut args: Vec<_> = geste.get_args().skip(REGLAGES.len()).map(OsStr::to_string_lossy).collect();
+    if args.starts_with(&FINS_DE_LIGNE.map(Cow::Borrowed)) {
+        args.drain(..FINS_DE_LIGNE.len());
+    }
     if args.first().is_some_and(|arg| arg == "--git-dir") {
         args.drain(..4);
     }
