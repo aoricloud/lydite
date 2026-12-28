@@ -11,6 +11,21 @@ fn args(s: &[&str]) -> Vec<OsString> {
     s.iter().map(OsString::from).collect()
 }
 
+/// La correction d'un refus dont la ligne ne commence pas par une commande : les quatorze noms, et aucune forme.
+const SANS_COMMANDE: &str = "For help, type `lydite --help`. The commands are: doctor, new, accept, profile, launch, \
+                             status, wait, plan, rehearse, lessons, findings, remarks, memory, skill.";
+
+/// La correction due à une ligne refusée qui commence par ce mot : les formes de sa commande, et elles seules.
+fn correction_due(premier: &str) -> String {
+    let nom = anglais(premier, &ALIAS_COMMANDES);
+    if !PAGES.iter().any(|page| page.nom == nom) {
+        return SANS_COMMANDE.into();
+    }
+    let siennes = |forme: &&str| *forme == format!("lydite {nom}") || forme.starts_with(&format!("lydite {nom} "));
+    let formes: Vec<&str> = USAGE.split(" or ").filter(siennes).collect();
+    format!("For help, type `lydite {nom} --help`. Write the command as its usage shows: {}.", formes.join(" or "))
+}
+
 /// Le code du refus que la ligne de commande reçoit : elle doit être refusée.
 fn code(s: &[&str]) -> Code {
     options(&args(s)).unwrap_err().code
@@ -115,7 +130,7 @@ fn options_lues() {
     ] {
         let refus = manque(mots);
         assert_eq!((refus.code, refus.preuve.as_str()), (mal_formee, dit), "{mots:?}");
-        assert!(refus.correction.contains(USAGE), "{refus}");
+        assert_eq!(refus.correction, correction_due("launch"), "{refus}");
     }
     // `--help` ne se lit que seul ou juste après la commande : à la place de l'objectif, il est le refus 1006, non un
     // objectif.
@@ -152,17 +167,17 @@ fn options_accepter() {
         let refus = options(&args(mots)).unwrap_err();
         assert_eq!(refus.code, mal_formee, "{mots:?}");
         assert!(refus.preuve.contains(dit), "{mots:?} : {refus}");
-        assert!(refus.correction.contains(USAGE), "{refus}");
+        assert_eq!(refus.correction, correction_due("accept"), "{refus}");
     }
     // Un nom qui n'est pas de l'UTF-8 est une ligne mal formée, sans panique.
     let refus = options(&ligne("accepter ?")).unwrap_err();
     assert_eq!(refus.code, mal_formee);
     assert!(refus.preuve.contains("the profile must be UTF-8 text"), "{refus}");
-    // La commande est dans l'usage, que la correction du refus 1005 donne.
+    // La commande est dans l'usage, et dans la liste que la correction du refus 1005 donne.
     assert!(USAGE.contains("lydite accept <profile>"), "{USAGE}");
     let inconnue = options(&args(&["Accepter", "veille"])).unwrap_err();
     assert_eq!(inconnue.code, Code::CommandeInconnue);
-    assert!(inconnue.correction.contains("lydite accept <profile>"), "{inconnue}");
+    assert_eq!(inconnue.correction, SANS_COMMANDE);
 }
 
 #[test]
@@ -175,7 +190,7 @@ fn options_profil() {
         let refus = options(&args(mots)).unwrap_err();
         assert_eq!(refus.code, Code::CommandeMalFormee, "{mots:?}");
         assert!(refus.preuve.contains(dit), "{mots:?} : {refus}");
-        assert!(refus.correction.contains(USAGE), "{refus}");
+        assert_eq!(refus.correction, correction_due("profile"), "{refus}");
     }
     assert!(USAGE.contains("lydite profile <profile>"), "{USAGE}");
 }
@@ -204,7 +219,7 @@ fn options_plan_seul() {
         let refus = options(&ligne(mots)).unwrap_err();
         assert_eq!(refus.code, Code::CommandeMalFormee, "{mots}");
         assert!(refus.preuve.contains(vu), "la preuve dit ce qui a été vu ({vu}) : {refus}");
-        assert!(refus.correction.contains(USAGE), "la correction donne l'usage : {refus}");
+        assert_eq!(refus.correction, correction_due("plan"), "{refus}");
         assert_eq!(refus.to_string().lines().count(), 4, "{refus}");
     }
     // `lancer --plan` reste la vague d'un plan, et `Plan` sa commande.
@@ -233,7 +248,7 @@ fn options_remarques_seul() {
         let refus = options(&ligne(mots)).unwrap_err();
         assert_eq!(refus.code, Code::CommandeMalFormee, "{mots}");
         assert!(refus.preuve.contains(vu), "la preuve dit ce qui a été vu ({vu}) : {refus}");
-        assert!(refus.correction.contains(USAGE), "la correction donne l'usage : {refus}");
+        assert_eq!(refus.correction, correction_due("remarks"), "{refus}");
         assert_eq!(refus.to_string().lines().count(), 4, "{refus}");
     }
     // Le mot est dans l'usage et dans la liste fermée que le refus 1005 donne.
@@ -280,7 +295,7 @@ fn options_constats_seul() {
         let refus = options(&ligne(mots)).unwrap_err();
         assert_eq!(refus.code, Code::CommandeMalFormee, "{mots}");
         assert!(refus.preuve.contains(vu), "la preuve dit ce qui a été vu ({vu}) : {refus}");
-        assert!(refus.correction.contains(USAGE), "la correction donne l'usage : {refus}");
+        assert_eq!(refus.correction, correction_due("findings"), "{refus}");
         assert_eq!(refus.to_string().lines().count(), 4, "{refus}");
     }
     // Une valeur qui n'est pas de l'UTF-8 est refusée, nommée.
@@ -309,7 +324,7 @@ fn options_lecons_seul() {
         let refus = options(&ligne(mots)).unwrap_err();
         assert_eq!(refus.code, Code::CommandeMalFormee, "{mots}");
         assert!(refus.preuve.contains(vu), "la preuve dit ce qui a été vu ({vu}) : {refus}");
-        assert!(refus.correction.contains(USAGE), "la correction donne l'usage : {refus}");
+        assert_eq!(refus.correction, correction_due("lessons"), "{refus}");
     }
     assert!(USAGE.contains("lydite lessons <folder>"), "{USAGE}");
 }
@@ -334,7 +349,7 @@ fn options_skill_seul() {
         let refus = options(&args(mots)).unwrap_err();
         assert_eq!(refus.code, Code::CommandeMalFormee, "{mots:?}");
         assert!(refus.preuve.contains(&format!("« {} » follows it", mots[1])), "{refus}");
-        assert!(refus.correction.contains(USAGE), "la correction donne l'usage : {refus}");
+        assert_eq!(refus.correction, correction_due("skill"), "{refus}");
     }
     // La dernière forme de l'usage, après toutes les autres.
     assert!(USAGE.ends_with(" or lydite skill"), "{USAGE}");
@@ -362,7 +377,7 @@ fn options_memory_seul_ou_avec_recall_et_une_adresse() {
             Some(vu) => assert!(refus.preuve.contains(&format!("« {vu} » follows it")), "{refus}"),
             None => assert!(refus.preuve.contains("the address is missing"), "{refus}"),
         }
-        assert!(refus.correction.contains(USAGE), "la correction donne l'usage : {refus}");
+        assert_eq!(refus.correction, correction_due("memory"), "{refus}");
     }
     // Les mots sont anglais, sans double français : `memoire` n'est pas une commande.
     assert_eq!(code(&["memoire"]), Code::CommandeInconnue);
@@ -427,7 +442,7 @@ fn options_nouveau_lues() {
         let refus = options(&args(mots)).unwrap_err();
         assert_eq!(refus.code, Code::CommandeMalFormee, "{mots:?}");
         assert!(refus.preuve.contains(vu), "la preuve dit ce qui a été vu ({vu}) : {refus}");
-        assert!(refus.correction.contains(USAGE), "{refus}");
+        assert_eq!(refus.correction, correction_due("new"), "{refus}");
         assert_eq!(refus.to_string().lines().count(), 4, "{refus}");
     }
     // Une preuve blanche est le refus 6014, comme pour `launch` : GitHub la jouerait, toujours verte.
@@ -525,26 +540,45 @@ fn l_aide_d_un_mot_qui_n_est_pas_une_commande_est_le_refus_1005_qui_le_nomme() {
 }
 
 #[test]
-fn la_correction_d_un_refus_de_la_ligne_commence_par_l_aide_a_taper() {
-    let commence = |mots: &[&str], aide: &str| {
-        let refus = options(&args(mots)).unwrap_err();
-        let debut = format!("For help, type `{aide}`. Write the command as the usage shows: ");
-        assert!(refus.correction.starts_with(&debut), "{mots:?} : {refus}");
+fn la_correction_d_un_refus_de_la_ligne_dit_l_aide_puis_les_noms_ou_les_formes_de_la_commande() {
+    let correction = |mots: &str| {
+        let refus = options(&ligne(mots)).unwrap_err();
+        assert_eq!(refus.to_string().lines().count(), 4, "{refus}");
+        refus.correction
     };
-    // Aucune commande reconnue : la liste.
-    for mots in [&["help"][..], &["LAUNCH", "x"], &["--help", "launch"], &["--version", "x"], &["bonjour", "x", "-h"]] {
-        commence(mots, "lydite --help");
+    // Le premier mot n'est pas une commande, en 1005 ou en 1006, même s'il lui ressemble : les noms, et eux seuls.
+    for mots in ["foo", "lunch", "help", "LAUNCH x", "--help launch", "bonjour x -h", "? x"] {
+        assert_eq!(correction(mots), SANS_COMMANDE, "{mots}");
     }
-    let refus = options(&ligne("? x")).unwrap_err();
-    assert!(refus.correction.starts_with("For help, type `lydite --help`. "), "{refus}");
-    // Une commande mal écrite : sa page, sous son mot anglais.
+    for mots in ["LAUNCH x --help", "lau x --help", "launcher x --help"] {
+        assert_eq!(options(&ligne(mots)).unwrap_err().code, Code::CommandeMalFormee, "{mots}");
+        assert_eq!(correction(mots), SANS_COMMANDE, "{mots}");
+    }
+    // `--version` n'est pas dans les noms : la correction dit la ligne à taper, en 1005 comme en 1006.
+    let version =
+        "For help, type `lydite --help`. To print the version, type `lydite --version`, with nothing after it.";
+    for mots in ["--version x", "-V x", "--version -V", "--version --help", "--version x --help", "-V x --help"] {
+        assert_eq!(correction(mots), version, "{mots}");
+    }
+    // Une commande mal écrite, dans les deux langues : ses quatre formes, écrites ici en entier, et aucune autre.
+    let launch = concat!(
+        "For help, type `lydite launch --help`. Write the command as its usage shows: ",
+        r#"lydite launch <profile> "<objective>" [--n N] [--verify "<command>"] [--repo <path>] or "#,
+        "lydite launch <profile> --plan <file> [--repo <path>] [--pr <branch>] or ",
+        r#"lydite launch <profile> "<objective>" --split --verify "<proof>" [--dry-run] [--repo <path>] "#,
+        "[--pr <branch>] or ",
+        r#"lydite launch <profile> --issue <n> --split --verify "<proof>" [--dry-run] [--repo <path>] "#,
+        "[--pr <branch>].",
+    );
+    for mots in ["launch", "lancer", "launch claude --help"] {
+        assert_eq!(correction(mots), launch, "{mots}");
+    }
     for Page { nom, .. } in &PAGES {
-        commence(&[nom, "x", "--help"], &format!("lydite {nom} --help"));
+        assert_eq!(correction(&format!("{nom} x --help")), correction_due(nom));
     }
     for (francais, anglais) in ALIAS_COMMANDES {
-        commence(&[francais, "x", "--help"], &format!("lydite {anglais} --help"));
+        assert_eq!(correction(&format!("{francais} x --help")), correction_due(anglais));
     }
-    commence(&["launch"], "lydite launch --help");
     // Une preuve blanche (6014) a sa propre correction, qui dit quoi donner.
     let blanche = options(&args(&["launch", "p", "obj", "--verify", " "])).unwrap_err();
     assert!(blanche.correction.starts_with("Give --verify a command"), "{blanche}");
@@ -557,7 +591,7 @@ fn l_aide_avec_un_mot_de_plus_est_le_refus_1006_qui_le_nomme() {
         assert_eq!(refus.code, Code::CommandeMalFormee, "{mots:?}");
         assert!(refus.preuve.contains(&format!("« {} » follows it", mots[1])), "{refus}");
         assert!(refus.preuve.contains(&format!("« {} » takes no argument", mots[0])), "{refus}");
-        assert!(refus.correction.contains(USAGE), "{refus}");
+        assert_eq!(refus.correction, correction_due(mots[0]), "{refus}");
     }
 }
 
@@ -583,7 +617,7 @@ fn l_aide_ailleurs_sur_la_ligne_est_le_refus_1006_qui_la_nomme() {
             assert_eq!(refus.code, Code::CommandeMalFormee, "{mots:?}");
             let vu = format!("« {aide} » is read only alone, or right after a command with nothing more");
             assert_eq!(refus.preuve, vu, "{mots:?}");
-            assert!(refus.correction.contains(USAGE), "{refus}");
+            assert_eq!(refus.correction, correction_due(mots[0]), "{refus}");
         }
     }
     // Seul le mot entier compte : un objectif qui contient `--help` dans son texte reste un objectif.
@@ -669,7 +703,7 @@ fn options_plan_refuse_ce_qui_ne_va_pas_avec_lui() {
         let refus = options(&ligne(mots)).unwrap_err();
         assert_eq!(refus.code, Code::CommandeMalFormee, "{mots}");
         assert!(refus.preuve.contains(vu), "la preuve dit ce qui a été vu ({vu}) : {refus}");
-        assert!(refus.correction.contains(USAGE), "la correction donne l'usage : {refus}");
+        assert_eq!(refus.correction, correction_due("launch"), "{refus}");
         assert_eq!(refus.to_string().lines().count(), 4, "{refus}");
     }
     // Un mot qui n'est pas de l'UTF-8, là où un drapeau est attendu, est nommé sans panique.
@@ -704,7 +738,7 @@ fn un_pr_sans_plan_ni_decouper_est_refuse() {
         let refus = options(&ligne(mots)).unwrap_err();
         assert_eq!(refus.code, Code::CommandeMalFormee, "{mots}");
         assert_eq!(refus.preuve, "`launch`: --pr goes only with --plan <file> or --split", "{mots}");
-        assert!(refus.correction.contains(USAGE), "la correction donne l'usage : {refus}");
+        assert_eq!(refus.correction, correction_due("launch"), "{refus}");
         assert_eq!(refus.to_string().lines().count(), 4, "{refus}");
     }
     // Avec `--plan` ou `--decouper`, il passe ; sans `--pr`, rien ne change.
@@ -822,7 +856,7 @@ fn options_issue_refuse_ce_qui_ne_va_pas_avec_lui() {
         let refus = options(&ligne(mots)).unwrap_err();
         assert_eq!(refus.code, Code::CommandeMalFormee, "{mots}");
         assert!(refus.preuve.contains(vu), "la preuve dit ce qui a été vu ({vu}) : {refus}");
-        assert!(refus.correction.contains(USAGE), "la correction donne l'usage : {refus}");
+        assert_eq!(refus.correction, correction_due("launch"), "{refus}");
     }
 }
 
@@ -868,7 +902,7 @@ fn options_decouper_refuse_ce_qui_ne_va_pas_avec_lui() {
         let refus = options(&ligne(mots)).unwrap_err();
         assert_eq!(refus.code, Code::CommandeMalFormee, "{mots}");
         assert!(refus.preuve.contains(vu), "la preuve dit ce qui a été vu ({vu}) : {refus}");
-        assert!(refus.correction.contains(USAGE), "la correction donne l'usage : {refus}");
+        assert_eq!(refus.correction, correction_due("launch"), "{refus}");
         assert_eq!(refus.to_string().lines().count(), 4, "{refus}");
     }
     // Une preuve blanche est le refus 6014, comme sans `--decouper` : rejouée, elle réussirait toujours.
@@ -893,7 +927,7 @@ fn options_decouper_refuse_ce_qui_ne_va_pas_avec_lui() {
             assert_eq!(refus.code, Code::CommandeMalFormee, "{mots:?}");
             assert!(refus.preuve.contains("`launch`: --split wants a one-line objective"), "{refus}");
             assert!(refus.preuve.contains(vu), "la preuve dit ce qui a été vu ({vu}) : {refus}");
-            assert!(refus.correction.contains(USAGE), "la correction donne l'usage : {refus}");
+            assert_eq!(refus.correction, correction_due("launch"), "{refus}");
             assert_eq!(refus.to_string().lines().count(), 4, "{refus}");
         }
     }
@@ -915,7 +949,7 @@ fn l_usage_donne_les_deux_formes_de_lancer() {
 #[test]
 fn l_usage_dit_le_decoupage_et_les_commandes_de_m5() {
     // La forme du découpage, entière, avec `--dry-run`, `--repo` et `--pr` facultatifs, et les deux commandes que
-    // d'autres pièces lisent : l'usage les dit, comme la liste fermée que donne le refus 1005.
+    // d'autres pièces lisent.
     let decouper = concat!(
         r#"lydite launch <profile> "<objective>" --split --verify "<proof>" [--dry-run] [--repo <path>] "#,
         r#"[--pr <branch>]"#,
@@ -923,17 +957,12 @@ fn l_usage_dit_le_decoupage_et_les_commandes_de_m5() {
     for forme in [decouper, "lydite plan [--split] <file>", "lydite remarks <file>"] {
         assert!(USAGE.contains(forme), "{forme}");
     }
-    let inconnue = options(&args(&["Plan", "p.txt"])).unwrap_err();
-    assert_eq!(inconnue.code, Code::CommandeInconnue);
-    for forme in ["--split", "--dry-run", "lydite plan [--split] <file>", "lydite remarks <file>"] {
-        assert!(inconnue.correction.contains(forme), "la correction du refus 1005 dit {forme} : {inconnue}");
-    }
 }
 
 #[test]
 fn l_usage_est_en_anglais() {
-    // L'humain lit l'usage dans chaque refus de la ligne et dans l'aide : il est en anglais. Les commandes et leurs
-    // drapeaux restent ce qu'ils sont, et les mots qui nomment les arguments aussi.
+    // L'humain lit l'usage dans l'aide et dans le refus d'une ligne mal écrite : il est en anglais. Les commandes et
+    // leurs drapeaux restent ce qu'ils sont, et les mots qui nomment les arguments aussi.
     let francais =
         [" ou ", "<profil>", "<objectif>", "<fichier>", "<dossier>", "<chemin>", "<branche>", "<preuve>", "<commande>"];
     let anglais =
@@ -1232,7 +1261,7 @@ fn chaque_refus_de_la_ligne_de_commande_enseigne() {
         let refus = options(&ligne(mots)).unwrap_err();
         assert_eq!(refus.code, code, "{mots}");
         assert!(refus.preuve.contains(vu), "la preuve dit ce qui a été vu ({vu}) : {refus}");
-        assert!(refus.correction.contains(USAGE), "la correction donne l'usage : {refus}");
+        assert_eq!(refus.correction, correction_due(mots.split(' ').next().unwrap()), "{refus}");
         assert_eq!(refus.to_string().lines().count(), 4, "{refus}");
     }
 }

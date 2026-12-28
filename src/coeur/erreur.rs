@@ -107,7 +107,7 @@ codes! {
     VersionDifferente = 1002, "contrat.version_differente",
         "A reader reads `v` before anything else, and reads only the thread version it knows.";
     CommandeInconnue = 1005, "contrat.commande_inconnue",
-        "The command is a word from Lydite's closed list, which the usage gives.";
+        "The command is a word from Lydite's closed list, which `lydite --help` gives.";
     CommandeMalFormee = 1006, "contrat.commande_mal_formee",
         "The command line gives a command the arguments of its usage, each flag once, with its value if it takes one.";
     EvenementMalForme = 1009, "contrat.evenement_mal_forme",

@@ -117,13 +117,12 @@ fn assert_regle(refus: &Refus) {
     assert!(!regle.is_empty() && regle.ends_with('.'), "la règle est une phrase : {refus:?}");
 }
 
-/// La correction d'un refus de la ligne de commande donne l'usage, en mots anglais : les trois commandes de la liste
-/// fermée, `launch` avec ses trois drapeaux.
-fn assert_usage(refus: &Refus) {
-    let lancer = r#"lydite launch <profile> "<objective>" [--n N] [--verify "<command>"] [--repo <path>]"#;
-    for morceau in [lancer, "lydite accept <profile>", "lydite profile <profile>", "lydite status", "lydite wait"] {
-        assert!(refus.correction.contains(morceau), "la correction donne l'usage ({morceau}) : {refus:?}");
-    }
+/// La correction d'une ligne de `launch` refusée dit l'aide à taper, puis ses formes, sans celles des autres.
+fn assert_usage_de_launch(refus: &Refus) {
+    let debut = "For help, type `lydite launch --help`. Write the command as its usage shows: lydite launch <profile> ";
+    assert!(refus.correction.starts_with(debut), "{refus:?}");
+    assert_eq!(refus.correction.matches(" or lydite ").count(), 3, "{refus:?}");
+    assert_eq!(refus.correction.matches(" or lydite launch ").count(), 3, "{refus:?}");
 }
 
 #[test]
@@ -177,13 +176,17 @@ fn sans_commande_lydite_accueille_et_sort_en_0() {
 #[test]
 fn une_commande_inconnue_est_refusee() {
     // Un mot hors de la liste fermée, quel qu'il soit, un drapeau, une casse fausse ou le mot vide compris : le refus
-    // 1005, dont la preuve nomme le mot et dont la correction donne l'usage.
+    // 1005, dont la preuve nomme le mot et dont la correction donne les noms des commandes, sans leurs formes.
     for mot in ["bonjour", "--bonjour", "ETAT", "lancer2", ""] {
         let refus = lire_refus(kraken().arg(mot));
         assert_eq!(refus.code, "lydite : 1005 contrat.commande_inconnue", "{mot:?}");
         assert_regle(&refus);
         assert!(refus.preuve.contains(&format!("« {mot} »")), "la preuve nomme le mot {mot:?} : {refus:?}");
-        assert_usage(&refus);
+        assert!(
+            refus.correction.starts_with("For help, type `lydite --help`. The commands are: doctor, "),
+            "{refus:?}"
+        );
+        assert!(refus.correction.contains(" launch, ") && !refus.correction.contains("or lydite"), "{refus:?}");
     }
 }
 
@@ -302,7 +305,7 @@ fn un_drapeau_a_la_place_du_profil_ou_de_l_objectif_est_refuse() {
         assert_eq!(refus.code, "lydite : 1006 contrat.commande_mal_formee", "{mots:?}");
         assert_regle(&refus);
         assert!(refus.preuve.contains(manque), "la preuve dit ce qui manque ({manque}) : {refus:?}");
-        assert_usage(&refus);
+        assert_usage_de_launch(&refus);
     }
     assert_eq!(noms(&dossier), Vec::<String>::new(), "aucun dossier, aucun bac, aucun fil");
     assert_eq!(noms(&depot), [".git"]);
@@ -371,7 +374,10 @@ fn accepter_refuse_ce_qui_n_a_ni_fichier_ni_profil_integre_et_accepte_le_profil_
     // soit.
     let mal_formee = "lydite : 1006 contrat.commande_mal_formee";
     assert_eq!(lire_refus(kraken().arg("accepter")).code, mal_formee);
-    assert_usage(&lire_refus(kraken().args(["accepter", "a", "b"])));
+    let correction = lire_refus(kraken().args(["accepter", "a", "b"])).correction;
+    assert!(
+        correction.ends_with("`lydite accept --help`. Write the command as its usage shows: lydite accept <profile>.")
+    );
     let relatif = refus(kraken().args(["accepter", "claude"]).env("LYDITE_DOSSIER", "relatif"));
     assert_eq!(relatif, "lydite : 6004 lancer.dossier_relatif");
     // Rien n'est créé par ces refus.

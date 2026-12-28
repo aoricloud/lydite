@@ -267,7 +267,7 @@ fn assert_regle(refus: &Refus) {
     assert!(!regle.is_empty() && regle.ends_with('.'), "la règle est une phrase : {refus:?}");
 }
 
-/// La correction d'un refus de la ligne de commande donne l'usage de `launch`, avec ses trois drapeaux.
+/// La correction d'une ligne de `launch` refusée donne sa forme avec un objectif et ses trois drapeaux.
 fn assert_usage(refus: &Refus) {
     let usage = r#"lydite launch <profile> "<objective>" [--n N] [--verify "<command>"] [--repo <path>]"#;
     assert!(refus.correction.contains(usage), "la correction donne l'usage : {refus:?}");
@@ -1178,7 +1178,8 @@ fn lydite_profil_dit_un_mur_demande_et_refuse_comme_lancer() {
     assert_eq!(lire_refus(essai.kraken().args(["profil", "veille"])).code, "lydite : 6011 lancer.profil_non_accepte");
     // Une ligne mal formée : un nom, rien d'autre.
     assert_eq!(lire_refus(essai.kraken().arg("profil")).code, "lydite : 1006 contrat.commande_mal_formee");
-    assert_usage(&lire_refus(essai.kraken().args(["profil", "a", "b"])));
+    let correction = lire_refus(essai.kraken().args(["profil", "a", "b"])).correction;
+    assert!(correction.ends_with("Write the command as its usage shows: lydite profile <profile>."), "{correction}");
     essai.nettoyer();
 }
 

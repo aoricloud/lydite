@@ -292,7 +292,33 @@ pub(super) fn liste() -> String {
 /// Ce que `lydite <nom> --help` écrit, `None` si `nom` n'est pas une commande.
 pub(super) fn page(nom: &str) -> Option<String> {
     let Page { phrase, detail, exige, exemple, .. } = PAGES.iter().find(|page| page.nom == nom)?;
-    let siennes = USAGE.split(" or ").filter(|forme| forme.split(' ').nth(1) == Some(nom));
-    let formes: String = siennes.map(|forme| format!("  {forme}\n")).collect();
+    let formes: String = formes(nom).map(|forme| format!("  {forme}\n")).collect();
     Some(format!("{phrase}\n\n{detail}\n\nUsage:\n{formes}\nNeeds:\n  {exige}\n\nExample:\n  {exemple}\n"))
+}
+
+/// Les formes de la commande `nom`, dans l'ordre de [`USAGE`].
+fn formes(nom: &str) -> impl Iterator<Item = &'static str> {
+    USAGE.split(" or ").filter(move |forme| forme.split(' ').nth(1) == Some(nom))
+}
+
+/// La correction d'une ligne mal écrite qui commence par la commande `nom` : son aide à taper, puis ses formes. `None`
+/// si `nom` n'est pas une commande.
+pub(super) fn correction(nom: &str) -> Option<String> {
+    PAGES.iter().find(|page| page.nom == nom)?;
+    let formes: Vec<&str> = formes(nom).collect();
+    Some(format!(
+        "For help, type `lydite {nom} --help`. Write the command as its usage shows: {}.",
+        formes.join(" or ")
+    ))
+}
+
+/// La correction de `--version` ou de `-V` suivi d'un mot : ce n'est pas une commande, les noms n'aideraient pas.
+pub(super) const CORRECTION_DE_VERSION: &str =
+    "For help, type `lydite --help`. To print the version, type `lydite --version`, with nothing after it.";
+
+/// La correction d'une ligne qui ne commence pas par une commande : la liste à taper, puis les noms, où une faute de
+/// frappe se voit.
+pub(super) fn correction_sans_commande() -> String {
+    let noms = PAGES.map(|page| page.nom).join(", ");
+    format!("For help, type `lydite --help`. The commands are: {noms}.")
 }
