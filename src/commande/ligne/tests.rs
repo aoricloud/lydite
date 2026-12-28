@@ -1,3 +1,4 @@
+use super::aide::{PAGES, Page};
 use super::*;
 use crate::branchements::dossier::Fil;
 use crate::coeur::fil::{Evenement, Lecture, etat, lot};
@@ -116,7 +117,8 @@ fn options_lues() {
         assert_eq!((refus.code, refus.preuve.as_str()), (mal_formee, dit), "{mots:?}");
         assert!(refus.correction.contains(USAGE), "{refus}");
     }
-    // `--help` ne se lit que seul : à la place de l'objectif, il est le refus 1006, non un objectif.
+    // `--help` ne se lit que seul ou juste après la commande : à la place de l'objectif, il est le refus 1006, non un
+    // objectif.
     assert_eq!(code(&["lancer", "claude", "--help"]), mal_formee);
     // `--verifier` vide ou blanc est le refus 6014 : rejouée, une commande blanche réussirait toujours et ferait
     // prendre toute main pour prouvée. La preuve montre ce qui a été vu.
@@ -375,11 +377,10 @@ fn options_memory_seul_ou_avec_recall_et_une_adresse() {
 #[test]
 fn options_etat_seul() {
     assert_eq!(options(&args(&["etat"])), Ok(Commande::Etat(Forme::Texte)));
-    // Ce qui valait None est le refus 1006 ; l'absence de commande aussi.
+    // Ce qui valait None est le refus 1006.
     for mots in [&["etat", "x"][..], &["etat", "--n", "1"], &["etat", "x", "y"], &["lancer"]] {
         assert_eq!(code(mots), Code::CommandeMalFormee, "{mots:?}");
     }
-    assert_eq!(options(&[]).unwrap_err().code, Code::CommandeMalFormee);
     // Un mot qui n'est pas une commande est le refus 1005.
     assert_eq!(code(&["bonjour"]), Code::CommandeInconnue);
 }
@@ -449,19 +450,104 @@ fn options_version_seul() {
     assert!(USAGE.contains("lydite --version"), "{USAGE}");
 }
 
+/// Le texte que cette ligne fait écrire : l'accueil, la liste ou une page. Il est en ASCII, que toute console de
+/// Windows écrit juste, et, hors les lignes de commande qu'il montre, il tient dans un terminal de 80 colonnes.
+fn aide_de(mots: &[&str]) -> String {
+    let Ok(Commande::Aide(texte)) = options(&args(mots)) else { panic!("{mots:?} n'est pas une aide") };
+    assert!(texte.is_ascii(), "{texte}");
+    for ligne in texte.lines().filter(|ligne| !ligne.starts_with("  lydite ")) {
+        assert!(ligne.chars().count() <= 80, "{mots:?}, plus de 80 colonnes : {ligne}");
+    }
+    texte
+}
+
+/// Les mots d'une ligne de commande qu'une aide montre, sans `lydite` : ceux que Lydite recevrait d'une coquille, un
+/// texte entre guillemets n'en faisant qu'un.
+fn montree(ligne: &str) -> Vec<OsString> {
+    let mots = ligne.split('"').enumerate().flat_map(|(rang, morceau)| match rang % 2 {
+        0 => morceau.split_whitespace().collect(),
+        _ => vec![morceau],
+    });
+    mots.skip(1).map(OsString::from).collect()
+}
+
 #[test]
-fn options_aide_seule() {
-    assert_eq!(options(&args(&["--help"])), Ok(Commande::Aide));
-    assert_eq!(options(&args(&["-h"])), Ok(Commande::Aide));
-    // L'usage écrit : `Usage:`, puis une forme par ligne, la dernière étant `lydite skill`.
-    let texte = aide();
-    let lignes: Vec<&str> = texte.lines().collect();
-    assert_eq!(lignes[0], "Usage:");
-    assert_eq!(lignes.len(), 1 + USAGE.matches(" or ").count() + 1, "{texte}");
-    assert_eq!(lignes.last(), Some(&"  lydite skill"));
-    assert!(lignes[1..].iter().all(|ligne| ligne.starts_with("  lydite ")), "{texte}");
-    // Un morceau qui continue une forme reste sur sa ligne.
-    assert!(lignes.iter().any(|ligne| ligne.contains("[--repo <path>] [--pr <branch>]")), "{texte}");
+fn une_ligne_vide_accueille_en_douze_lignes_dont_chaque_commande_se_lit() {
+    let texte = aide_de(&[]);
+    assert!(texte.lines().count() <= 12, "{texte}");
+    let commandes: Vec<&str> = texte.lines().filter(|ligne| ligne.starts_with("  lydite ")).collect();
+    assert_eq!(commandes.len(), 4, "{texte}");
+    for ligne in commandes {
+        // Deux espaces séparent la commande de ce qu'elle fait.
+        let (commande, _) = ligne.trim_start().split_once("  ").unwrap();
+        assert!(options(&montree(commande)).is_ok(), "{commande}");
+        assert!(ligne.len() <= 80, "{ligne}");
+    }
+    assert!(texte.contains("lydite --help") && texte.contains("lydite <command> --help"), "{texte}");
+}
+
+#[test]
+fn chaque_commande_de_l_usage_a_sa_page_sa_phrase_dans_la_liste_et_un_exemple_qui_se_lit() {
+    // `--version` est un drapeau : l'usage le donne, et il n'a pas de page.
+    let mut attendues: Vec<&str> = USAGE.split(" or ").filter_map(|forme| forme.split(' ').nth(1)).collect();
+    attendues.retain(|nom| !nom.starts_with('-'));
+    attendues.sort_unstable();
+    attendues.dedup();
+    let mut noms: Vec<&str> = PAGES.iter().map(|page| page.nom).collect();
+    noms.sort_unstable();
+    assert_eq!(noms, attendues);
+    let liste = aide_de(&["--help"]);
+    assert_eq!(aide_de(&["-h"]), liste);
+    for Page { nom, phrase, detail, exige, exemple } in &PAGES {
+        assert!(liste.lines().any(|ligne| ligne.starts_with(&format!("  {nom} ")) && ligne.ends_with(phrase)), "{nom}");
+        let page = aide_de(&[nom, "--help"]);
+        assert_eq!(aide_de(&[nom, "-h"]), page);
+        assert!(page.starts_with(&format!("{phrase}\n\n{detail}\n\nUsage:\n")), "{page}");
+        assert!(page.ends_with(&format!("\n\nNeeds:\n  {exige}\n\nExample:\n  {exemple}\n")), "{page}");
+        assert_eq!(exemple.split(' ').nth(1), Some(*nom), "l'exemple est celui de sa commande");
+        let lu = options(&montree(exemple));
+        assert!(lu.is_ok() && !matches!(lu, Ok(Commande::Aide(_))), "{exemple} : {lu:?}");
+    }
+    for (francais, anglais) in ALIAS_COMMANDES {
+        assert_eq!(aide_de(&[francais, "--help"]), aide_de(&[anglais, "--help"]), "{francais}");
+    }
+}
+
+#[test]
+fn l_aide_d_un_mot_qui_n_est_pas_une_commande_est_le_refus_1005_qui_le_nomme() {
+    // Une faute de frappe : dire que `--help` est mal placé enverrait chercher ailleurs. Un drapeau n'a pas de page.
+    for mot in ["lunch", "LAUNCH", "--version", ""] {
+        let refus = options(&args(&[mot, "--help"])).unwrap_err();
+        assert_eq!(refus.code, Code::CommandeInconnue, "{mot:?}");
+        assert_eq!(refus.preuve, format!("« {mot} » is not a command"));
+    }
+    assert_eq!(options(&ligne("? --help")).unwrap_err().code, Code::CommandeInconnue);
+}
+
+#[test]
+fn la_correction_d_un_refus_de_la_ligne_commence_par_l_aide_a_taper() {
+    let commence = |mots: &[&str], aide: &str| {
+        let refus = options(&args(mots)).unwrap_err();
+        let debut = format!("For help, type `{aide}`. Write the command as the usage shows: ");
+        assert!(refus.correction.starts_with(&debut), "{mots:?} : {refus}");
+    };
+    // Aucune commande reconnue : la liste.
+    for mots in [&["help"][..], &["LAUNCH", "x"], &["--help", "launch"], &["--version", "x"], &["bonjour", "x", "-h"]] {
+        commence(mots, "lydite --help");
+    }
+    let refus = options(&ligne("? x")).unwrap_err();
+    assert!(refus.correction.starts_with("For help, type `lydite --help`. "), "{refus}");
+    // Une commande mal écrite : sa page, sous son mot anglais.
+    for Page { nom, .. } in &PAGES {
+        commence(&[nom, "x", "--help"], &format!("lydite {nom} --help"));
+    }
+    for (francais, anglais) in ALIAS_COMMANDES {
+        commence(&[francais, "x", "--help"], &format!("lydite {anglais} --help"));
+    }
+    commence(&["launch"], "lydite launch --help");
+    // Une preuve blanche (6014) a sa propre correction, qui dit quoi donner.
+    let blanche = options(&args(&["launch", "p", "obj", "--verify", " "])).unwrap_err();
+    assert!(blanche.correction.starts_with("Give --verify a command"), "{blanche}");
 }
 
 #[test]
@@ -485,16 +571,18 @@ fn l_aide_ailleurs_sur_la_ligne_est_le_refus_1006_qui_la_nomme() {
             vec!["launch", "claude", "--plan", aide],
             vec!["launch", "claude", "--plan", "p.txt", aide],
             vec!["lancer", "claude", aide],
-            vec!["accept", aide],
-            vec!["plan", aide],
-            vec!["status", aide],
-            vec!["bonjour", aide],
+            vec!["launch", "claude", "obj", "--split", "--verify", "x", aide],
+            vec!["accept", "claude", aide],
+            vec!["accept", aide, "claude"],
+            vec!["memory", "recall", aide],
+            vec!["status", "--json", aide],
+            vec!["bonjour", "x", aide],
         ] {
             let refus = options(&args(&mots)).unwrap_err();
-            // Lu avant toute autre lecture : même le mot inconnu qui précède n'est pas le refus 1005.
+            // Lu avant toute autre lecture : sur une ligne plus longue, même le mot inconnu n'est pas le refus 1005.
             assert_eq!(refus.code, Code::CommandeMalFormee, "{mots:?}");
-            assert!(refus.preuve.contains(&format!("« {aide} »")), "{mots:?} : {refus}");
-            assert!(refus.preuve.contains("`lydite --help`"), "{mots:?} : {refus}");
+            let vu = format!("« {aide} » is read only alone, or right after a command with nothing more");
+            assert_eq!(refus.preuve, vu, "{mots:?}");
             assert!(refus.correction.contains(USAGE), "{refus}");
         }
     }
@@ -844,8 +932,8 @@ fn l_usage_dit_le_decoupage_et_les_commandes_de_m5() {
 
 #[test]
 fn l_usage_est_en_anglais() {
-    // L'usage est la première chose que l'humain lit : il est en anglais. Les commandes et leurs drapeaux restent ce
-    // qu'ils sont, et les mots qui nomment les arguments aussi.
+    // L'humain lit l'usage dans chaque refus de la ligne et dans l'aide : il est en anglais. Les commandes et leurs
+    // drapeaux restent ce qu'ils sont, et les mots qui nomment les arguments aussi.
     let francais =
         [" ou ", "<profil>", "<objectif>", "<fichier>", "<dossier>", "<chemin>", "<branche>", "<preuve>", "<commande>"];
     let anglais =
@@ -1121,7 +1209,6 @@ fn chaque_refus_de_la_ligne_de_commande_enseigne() {
     // Chaque faute de la ligne : son code, et le mot que la preuve montre de ce qui a été vu.
     let (inconnue, mal_formee) = (Code::CommandeInconnue, Code::CommandeMalFormee);
     let cas = [
-        ("", mal_formee, "no command"),
         ("bonjour", inconnue, "bonjour"),
         ("etat x", mal_formee, "x"),
         ("lancer", mal_formee, "the profile and the objective"),

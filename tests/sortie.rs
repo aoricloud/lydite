@@ -25,6 +25,7 @@ fn commandes(racine: &Path) -> Vec<(Vec<String>, i32)> {
     let rapport = concat!(env!("CARGO_MANIFEST_DIR"), "/src/coeur/constats/exemples/00-juste.json");
     let commande = |mots: &[&str], code| (mots.iter().map(|mot| mot.to_string()).collect(), code);
     vec![
+        commande(&[], 0),
         commande(&["--help"], 0),
         commande(&["--version"], 0),
         commande(&["skill"], 0),
