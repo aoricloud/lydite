@@ -72,6 +72,36 @@ fn un_geste_ote_de_l_enfant_les_variables_qui_changent_la_lecture_des_pathspecs(
     }
 }
 
+#[test]
+fn seuls_les_gestes_qui_ecrivent_des_fichiers_portent_les_fins_de_ligne_du_commit() {
+    // Le test lit la `Command` que rend `geste`, sans rien jouer : les arguments qu'elle porte.
+    let porte = |args: &[&str]| -> bool {
+        let vus: Vec<String> =
+            geste(Path::new("."), args).get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        ["core.autocrlf=false", "core.eol=lf"].iter().all(|reglage| vus.iter().any(|vu| vu == reglage))
+    };
+    let ecrivent: [&[&str]; 5] = [
+        &["worktree", "add", "x"],
+        &["reset", "--hard"],
+        &["merge", "-q", "autre"],
+        &["restore", "--source=HEAD", "--", "a"],
+        &["checkout-index", "-f", "--", "a"],
+    ];
+    for args in ecrivent {
+        assert!(porte(args), "{args:?} écrit des fichiers sans les fins de ligne du commit");
+    }
+    let lisent: [&[&str]; 5] = [
+        &["worktree", "remove", "x"],
+        &["add", "-A"],
+        &["status", "--porcelain"],
+        &["diff", "--name-only"],
+        &["merge-base", "a", "b"],
+    ];
+    for args in lisent {
+        assert!(!porte(args), "{args:?} lit le travail d'une main : il suit les réglages de la personne");
+    }
+}
+
 /// Le SHA-256 de ces octets, en hexadécimaux.
 fn sha(octets: &str) -> String {
     hex(&sha256(octets.as_bytes()))
