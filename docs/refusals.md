@@ -84,8 +84,8 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 8003 | `forge.gh_injoignable` | `gh` starts and says it is logged in to the remote's host before the wave. |
 | 8004 | `forge.rien_a_pousser` | The wave's branch has at least one more commit than its base; otherwise nothing is pushed. |
 | 8005 | `forge.publication_refusee` | Lydite publishes no change under `.github/`, no path of the workstation, no commit it did not make, no word of the user's `garde` file, and no added line that has the shape of a known key; publishing those is for the human. With `--pr`, a plan is refused before any task starts when its `fichiers` list a path under `.github/`, or when what the pull request quotes from it has the path of the home folder, of Lydite's folder or of the target folder, or a word of the `garde` file. |
-| 8006 | `forge.poussee_refusee` | The wave is pushed without force, within its deadline; otherwise nothing is opened. |
-| 8007 | `forge.pr_impossible` | Once the branch is pushed, `gh` opens the PR against the base and reads it back on the pushed sha; otherwise the branch stays pushed, with no PR. |
+| 8006 | `forge.poussee_refusee` | The wave is pushed without force, within its deadline; otherwise Lydite stops there. |
+| 8007 | `forge.pr_impossible` | Once the branch is pushed, `gh` opens the PR against the base and reads it back on the pushed sha; otherwise the branch stays pushed, and the human checks whether it has a PR. |
 | 8008 | `forge.ci_muette` | The PR's CI gives its verdict within its deadline; a PR without CI is never taken. |
 | 8009 | `forge.a_reintegrer` | Lydite retries a red CI only on a PR without conflict whose base has not moved; otherwise the base is to be merged back in. |
 | 8010 | `forge.pr_changee` | While Lydite waits for its CI, the PR carries the pushed sha, is not closed, and is not merged on a red CI; otherwise it stops. |

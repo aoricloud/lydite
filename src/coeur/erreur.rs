@@ -328,10 +328,10 @@ codes! {
          path under `.github/`, or when what the pull request quotes from it has the path of the home folder, of \
          Lydite's folder or of the target folder, or a word of the `garde` file.";
     PousseeRefusee = 8006, "forge.poussee_refusee",
-        "The wave is pushed without force, within its deadline; otherwise nothing is opened.";
+        "The wave is pushed without force, within its deadline; otherwise Lydite stops there.";
     PrImpossible = 8007, "forge.pr_impossible",
         "Once the branch is pushed, `gh` opens the PR against the base and reads it back on the pushed sha; \
-         otherwise the branch stays pushed, with no PR.";
+         otherwise the branch stays pushed, and the human checks whether it has a PR.";
     CiMuette = 8008, "forge.ci_muette",
         "The PR's CI gives its verdict within its deadline; a PR without CI is never taken.";
     AReintegrer = 8009, "forge.a_reintegrer",

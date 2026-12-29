@@ -7,10 +7,10 @@ use crate::essais::{ARBRE, LENTE, effacer, marque, meurt};
 use crate::essais::{FauxGh, URL_DU_DISTANT, depot, distant_nu, git, racine};
 
 impl Lieu {
-    /// La forge de ce lieu, son distant lu comme avant une vague.
-    fn forge(&self) -> Forge<'_> {
+    /// La forge de ce lieu, son distant lu comme avant une vague, et qui n'attend pas entre deux essais.
+    pub(super) fn forge(&self) -> Forge<'_> {
         let distant = distant(&self.kraken, &self.depot).unwrap();
-        Forge { gh: &self.gh.programme, dossier: &self.kraken, depot: &self.depot, distant }
+        Forge { gh: &self.gh.programme, dossier: &self.kraken, depot: &self.depot, distant, pause: &|_| {} }
     }
 }
 
@@ -937,12 +937,12 @@ fn ouvrir_cree_la_pr_et_la_relit_sur_le_sha_pousse_8007() {
         ]
     );
     // `gh pr create` refusé, et la branche n'a pas de PR à relire (appels 3 et 4) ; la PR relue sur un autre sha, sans
-    // numéro positif, ou illisible : la branche reste poussée, sans PR.
-    lieu.gh.rendre(3, 1, "", "pull request create failed: HTTP 502\n");
+    // numéro positif, ou illisible : la branche reste poussée, sans PR, et rien ne se rejoue.
+    lieu.gh.rendre(3, 1, "", "pull request create failed: HTTP 422\n");
     lieu.gh.rendre(4, 1, "", "no pull requests found for branch lydite/vague-v\n");
     let refus = ouvrir().unwrap_err();
     assert_eq!(refus.code, Code::PrImpossible);
-    assert!(refus.preuve.contains("HTTP 502") && refus.preuve.contains("no pull requests found"), "{refus}");
+    assert!(refus.preuve.contains("HTTP 422") && refus.preuve.contains("no pull requests found"), "{refus}");
     assert!(refus.correction.contains("lydite/vague-v stays pushed"), "{refus}");
     for (n, relue, vu) in [
         (5, vue("9f2c41a7d3b85e60c1a49d27b8e3f5a60d1c2b34", "12"), "not the pushed sha"),
@@ -956,8 +956,11 @@ fn ouvrir_cree_la_pr_et_la_relit_sur_le_sha_pousse_8007() {
         assert!(refus.preuve.contains(vu), "{refus}");
     }
     assert_eq!(lieu.appels_bien_partis(), 10);
-    let restes: Vec<_> = fs::read_dir(&lieu.kraken).unwrap().map(|e| e.unwrap().file_name()).collect();
-    assert!(restes.iter().all(|nom| nom.to_string_lossy().starts_with("gh-")), "rien d'autre ne reste : {restes:?}");
+    // Il reste le corps de chaque refus, que sa correction nomme, et rien d'une PR ouverte.
+    let restes = fs::read_dir(&lieu.kraken).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned());
+    let (gardes, autres): (Vec<_>, Vec<_>) =
+        restes.filter(|nom| !nom.starts_with("gh-")).partition(|nom| nom.ends_with(".corps"));
+    assert_eq!((gardes.len(), autres), (4, Vec::<String>::new()), "{gardes:?}");
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 

@@ -1303,9 +1303,11 @@ type VueDeLaPr<'a> = (usize, &'a dyn Fn(&str, &str) -> String);
 
 impl Lieu {
     /// La proposition de `--pr main`, lue comme avant une vague : `gh auth status`, l'appel 1 du faux `gh`, réussit
-    /// faute d'autre consigne.
+    /// faute d'autre consigne. Elle n'attend pas entre deux essais d'un push ou de l'ouverture de la PR.
     fn proposition(&self) -> Proposition<'_> {
-        avant_la_vague(&self.gh.programme, &self.kraken, &self.depot, "main").unwrap()
+        let mut proposition = avant_la_vague(&self.gh.programme, &self.kraken, &self.depot, "main").unwrap();
+        proposition.forge.pause = &|_| {};
+        proposition
     }
 
     /// La vague de ce plan, partie de la base de la proposition : chaque main écrit sa consigne dans son bac.

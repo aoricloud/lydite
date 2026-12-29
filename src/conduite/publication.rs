@@ -644,7 +644,7 @@ pub(crate) fn avant_la_vague<'a>(
     depot: &'a Path,
     branche: &str,
 ) -> Result<Proposition<'a>, Refus> {
-    let forge = Forge { gh, dossier, depot, distant: distant(dossier, depot)? };
+    let forge = Forge { gh, dossier, depot, distant: distant(dossier, depot)?, pause: &std::thread::sleep };
     let base = forge.base_distante(branche)?;
     forge.connecte()?;
     Ok(Proposition { forge, branche: branche.into(), base, issue: None, proteges: Vec::new() })
@@ -845,8 +845,9 @@ impl Proposition<'_> {
         let pr = self.forge.ouvrir(&self.branche, branche, &titre, &corps, tete).map_err(Arret::Refus)?;
         let rouges = rouges.couples;
         let publication = Publication { branche, tete, pr, titre, corps, chemins, ci, rouges };
-        self.noter_la_pr(&suite.fil, &menee.id, &publication, tete)?;
+        // Dite avant sa note : une note ratée arrête la forge, et la personne a déjà l'adresse.
         eprintln!("PR {} · {}", publication.pr.numero, publication.pr.url);
+        self.noter_la_pr(&suite.fil, &menee.id, &publication, tete)?;
         let Some(rouge) = self.lire_la_ci(suite, &menee.id, &publication, tete, None)? else { return Ok(()) };
         self.relancer(suite, plan, menee, lancer, &publication, &rouge)
     }
@@ -993,8 +994,8 @@ impl Proposition<'_> {
         if let Err(vu) = self.forge.faire(self.forge.git(&["update-ref", &locale, &nouvelle, tete]), None) {
             eprintln!("the local branch {branche} does not advance: {vu}");
         }
-        self.noter_la_pr(&suite.fil, &id, publication, &nouvelle)?;
         eprintln!("PR {numero} · {}: {branche} advances to {nouvelle}", publication.pr.url);
+        self.noter_la_pr(&suite.fil, &id, publication, &nouvelle)?;
         let lue = self.lire_la_ci(suite, &id, publication, &nouvelle, Some(tete));
         // Le corps se refait une fois la CI relue, quelle que soit son issue, sauf un arrêt net ou un 8010, où la PR
         // n'est plus celle de Lydite. Pas juste après le push : changer la description annulerait, chez qui relance
