@@ -96,7 +96,7 @@ fn seul_un_direct_commence_s_ecrit_et_sa_fin_le_retire() {
 }
 
 #[test]
-fn un_lecteur_ne_voit_jamais_un_fichier_absent_ni_a_moitie_ecrit() {
+fn un_lecteur_ne_voit_jamais_un_fichier_a_moitie_ecrit() {
     let racine = racine("direct-lecteur");
     commencer(&racine);
     let fini = AtomicBool::new(false);
@@ -104,6 +104,10 @@ fn un_lecteur_ne_voit_jamais_un_fichier_absent_ni_a_moitie_ecrit() {
         let lecteur = s.spawn(|| {
             let mut lus = 0;
             while !fini.load(Ordering::Relaxed) {
+                // Sans réessai, ce qui s'ouvre est entier ; Windows peut refuser de l'ouvrir pendant un remplacement.
+                if let Ok(brut) = fs::read_to_string(racine.join(FICHIER)) {
+                    assert!(Direct::de_json(&brut).is_ok(), "{brut:?}");
+                }
                 let lu = lire(&racine, true);
                 assert!(matches!(lu, Ok(Some(_))), "{lu:?}");
                 lus += 1;
