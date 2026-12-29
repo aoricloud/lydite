@@ -149,8 +149,11 @@ branch: lydite/vague-<id> · proof: test -s basket.txt
 main-<id>-1 total : set aside: the basket costs 12, total.sh says 6 · wall inactive (observed)
 refused (8004): The wave's branch has at least one more commit than its base; otherwise nothing is pushed.
 Cost: unknown · 2 hands, 1 retry, 1 set aside · <n> s
+Tokens: unknown
 Effort: hand: Claude Code's default
 ```
+
+Lydite 0.5.3 does not print the `Tokens:` line.
 
 An agent is a *hand*, in French `main`: `main-<id>-1` is not the branch. The proof is red, so a second hand retries,
 with the error; red again, the task is set aside. `launch` does not show the retry; `status` does. Then refusal 8004,

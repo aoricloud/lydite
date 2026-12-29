@@ -1696,7 +1696,8 @@ impl<'a> Vague<'a> {
     }
 
     /// Les `main.usage` de la tentative `tentative` de la tâche `k`, dans `bac` : voir [`usages_de`], sous le modèle et
-    /// le profil de la tâche. Aucun si le profil ne déclare rien (une main brute) : elle n'a ni modèle ni usage.
+    /// le profil de la tâche ; puis son `main.duree`, s'il y en a une ([`duree_de`]). Aucun si le profil ne déclare
+    /// rien (une main brute) : elle n'a ni modèle ni usage.
     fn usages(&self, k: usize, tentative: usize, bac: &Path, constat: &Constat) -> Vec<Evenement> {
         let tache = &self.plan.taches[k - 1];
         let verifier = tache.preuve.as_deref().or(self.plan.preuve.as_deref());
@@ -1704,7 +1705,11 @@ impl<'a> Vague<'a> {
         // Une relance porte l'erreur d'avant ; une tentative qui repart sur une coupure n'en est pas une.
         let relance = self.precedentes[k - 1].is_some();
         match profil.demande(bac, verifier, relance).declaration {
-            Some(declaration) => usages_de(&self.id, k, tentative, &declaration.modele, &profil, constat),
+            Some(declaration) => {
+                let mut notes = usages_de(&self.id, k, tentative, &declaration.modele, &profil, constat);
+                notes.extend(duree_de(&self.id, k, tentative, constat));
+                notes
+            }
             None => Vec::new(),
         }
     }
@@ -1831,6 +1836,19 @@ fn usages_de(
             }
         })
         .collect()
+}
+
+/// Le `main.duree` d'une tentative : la durée et les tours que Claude Code annonce ; aucun s'il ne dit ni l'un ni
+/// l'autre.
+fn duree_de(vague: &str, main: usize, tentative: usize, constat: &Constat) -> Option<Evenement> {
+    let Usage { duree_ms, tours, .. } = constat.usage;
+    (duree_ms.is_some() || tours.is_some()).then(|| Evenement::Duree {
+        vague: vague.into(),
+        main,
+        tentative,
+        duree_ms,
+        tours,
+    })
 }
 
 /// Le coût de ces jetons, en micro-dollars, au [`Prix`] d'un million de jetons : l'entrée, la sortie, le cache lu et le

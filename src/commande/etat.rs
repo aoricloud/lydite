@@ -471,9 +471,10 @@ fn bloc(vague: &Vague, vagues: &[Vague], notes: &[Note], maintenant: &str, inter
 /// le coût y est « inconnu ».
 fn ligne_du_recu(vagues: &[Vague], notes: &[Note], id: &str) -> String {
     let recu = recu_de(vagues, notes, id);
-    // L'effort de chaque rôle se dit sur une ligne à part sous le coût, puis les réglages de mesure, quand il y en a.
-    let efforts = recu.ligne_d_effort();
-    let lignes = std::iter::once(recu.ligne()).chain([efforts]).chain(recu.ligne_de_mesure());
+    // Sous le coût, chacun sur une ligne à part : les jetons de chaque modèle, l'effort de chaque rôle, puis les
+    // réglages de mesure, quand il y en a.
+    let lignes = [recu.ligne(), recu.ligne_des_jetons(), recu.ligne_d_effort()].into_iter();
+    let lignes = lignes.chain(recu.ligne_de_mesure());
     lignes.chain(recu.ligne_des_fichiers_verifies()).collect::<Vec<_>>().join("\n")
 }
 
