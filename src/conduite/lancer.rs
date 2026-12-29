@@ -399,10 +399,23 @@ pub(crate) fn lancer_avec(
 }
 
 /// Chaque `effort` de tâche du plan est un effort que le profil permet (`efforts_permis`) ; sinon le refus 6033, qui
-/// nomme la première tâche et son effort.
+/// nomme la première tâche et son effort. Une main de la sorte `commande` n'a pas d'effort, réglage de Claude Code
+/// qu'elle ignorerait en silence, et n'a pas la clé `efforts_permis` : son refus, le même 6033, le dit sans parler de
+/// cette clé.
 fn efforts_permis(profil: &Profil, plan: &Plan) -> Result<(), Refus> {
     for tache in &plan.taches {
         let Some(effort) = tache.effort.as_deref().filter(|effort| !profil.permet_l_effort(effort)) else { continue };
+        if let Some(nom) = profil.commande() {
+            return Err(Refus::new(
+                Code::EffortNonPermis,
+                format!(
+                    "task {} asks for effort {effort}, and the profile {nom} is of the kind `commande`, whose hands \
+                     have no effort",
+                    tache.id
+                ),
+                "Remove the `effort` line from the plan: an effort is a setting of Claude Code.",
+            ));
+        }
         return Err(Refus::new(
             Code::EffortNonPermis,
             format!("task {} asks for effort {effort}, which the profile's `efforts_permis` does not allow", tache.id),

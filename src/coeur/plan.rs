@@ -135,7 +135,9 @@
 //!   ajoutées vont donc dans le même sens, et aucune ne fait de cycle ; [`Plan::lire_en`] les rend, et `lydite plan`
 //!   les dit.
 //!
-//! Un plan se lit selon son mode ([`Mode`]). Écrit à la main (`--plan`), ses clés de tâche sont facultatives. Découpé
+//! Un plan se lit selon son mode ([`Mode`]). Écrit à la main (`--plan`), ses clés de tâche sont facultatives ; pour un
+//! profil de la sorte `commande` (`Mode::Commande`), il se lit de même, sauf que `modele` et `relance` s'y écrivent en
+//! `[A-Za-z0-9._:/-]`, sans `-` de tête, comme au profil (le refus 6018 le dit dans cette écriture). Découpé
 //! par une main, il a 12 tâches au plus, chacune a `fichiers` (100 chemins au plus) et `modele`, et aucune n'a de
 //! `preuve`. Au rejeu d'un découpage, Kraken juge de plus son en-tête, qui porte l'objectif et la preuve de l'humain
 //! tels quels, et la casse de chaque chemin, celle que git lui connaît dans l'arbre de la base : sous une autre, un
@@ -176,7 +178,7 @@ use std::str;
 use crate::coeur::constats;
 use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::fil::NOMBRE_MAX;
-use crate::coeur::profil::EFFORTS;
+use crate::coeur::profil::{EFFORTS, ecriture_du_modele, nom_de_modele};
 use crate::coeur::texte;
 
 /// Ce qu'un plan pèse au plus : 1 Mo.
@@ -261,6 +263,10 @@ const MODELE: &str = concat!(
     "Écris un modèle en [a-z0-9.-], qui ne commence pas par `-`, comme au profil : un alias (haiku, sonnet, opus) ou ",
     "un nom complet (claude-sonnet-5-5)."
 );
+
+/// La correction d'un modèle hors de son domaine, pour un plan écrit pour un profil de la sorte `commande`.
+const MODELE_DE_COMMANDE: &str =
+    "Write the model as its provider names it, in [A-Za-z0-9._:/-], without a leading `-`, as in the profile.";
 
 /// La correction d'un effort hors de son domaine.
 const EFFORT: &str = "Écris un effort parmi low, medium, high, xhigh et max, ou retire la ligne : la tâche prend alors \
@@ -359,10 +365,20 @@ pub(crate) enum Rouge {
 pub(crate) enum Mode<'d> {
     /// Écrit à la main, et donné par `--plan` ou par `lydite plan` : ses clés de tâche sont facultatives.
     Main,
+    /// Écrit à la main pour un profil de la sorte `commande` : comme [`Mode::Main`] partout, sauf pour l'écriture d'un
+    /// modèle, que le fournisseur donne en `[A-Za-z0-9._:/-]`.
+    Commande,
     /// Découpé par une main : 12 tâches au plus, `fichiers` (100 chemins au plus) et `modele` sur chacune, et aucune
     /// `preuve` de tâche. Avec la demande de Kraken, au rejeu du découpage, de plus l'en-tête demandé (6026) et la
     /// casse de la base (6024) ; sans elle, pour `lydite plan --decoupe`, seulement ce qui ne demande pas de contexte.
     Decoupe(Option<&'d Demande<'d>>),
+}
+
+impl Mode<'_> {
+    /// Le plan est écrit pour un profil de la sorte `commande` : ses modèles s'écrivent en `[A-Za-z0-9._:/-]`.
+    fn commande(self) -> bool {
+        matches!(self, Mode::Commande)
+    }
 }
 
 /// Ce que Kraken a demandé au découpeur, et l'arbre de la base : de quoi juger un plan découpé au rejeu.
@@ -544,7 +560,7 @@ impl<'a, 'd> Lecteur<'a, 'd> {
     fn new(mode: Mode<'d>) -> Lecteur<'a, 'd> {
         let base = match mode {
             Mode::Decoupe(Some(demande)) => Some(Base::new(demande.chemins)),
-            Mode::Main | Mode::Decoupe(None) => None,
+            Mode::Main | Mode::Commande | Mode::Decoupe(None) => None,
         };
         Lecteur {
             mode,
@@ -748,9 +764,11 @@ impl<'a, 'd> Lecteur<'a, 'd> {
         match cle {
             "depend" => tache.depend = Some((ligne, valeur.split_whitespace().collect())),
             "preuve" => tache.preuve = Some(valeur),
-            "modele" | "relance" if !modele_permis(valeur) => {
-                let quoi = format!("le modèle {} ne s'écrit pas en [a-z0-9.-] sans `-` de tête", cite(valeur));
-                return Err(refus(Code::PlanLigne, ligne, quoi, MODELE));
+            "modele" | "relance" if !modele_permis(valeur, self.mode.commande()) => {
+                let ecriture = ecriture_du_modele(self.mode.commande());
+                let quoi = format!("le modèle {} ne s'écrit pas en {ecriture} sans `-` de tête", cite(valeur));
+                let correction = if self.mode.commande() { MODELE_DE_COMMANDE } else { MODELE };
+                return Err(refus(Code::PlanLigne, ligne, quoi, correction));
             }
             "modele" => tache.modele = Some(valeur),
             "relance" => tache.relance = Some(valeur),
@@ -1003,7 +1021,7 @@ impl<'a, 'd> Lecteur<'a, 'd> {
                 return Err(refus(Code::PlanLigne, brouillon.ligne, quoi, REPORT));
             }
             let absentes = match (self.mode, brouillon.fichiers.is_none(), brouillon.modele.is_none()) {
-                (Mode::Main, ..) | (_, false, false) => None,
+                (Mode::Main | Mode::Commande, ..) | (_, false, false) => None,
                 (_, true, true) => Some("n'a ni `fichiers` ni `modele`"),
                 (_, true, false) => Some("n'a pas de clé `fichiers`"),
                 (_, false, true) => Some("n'a pas de clé `modele`"),
@@ -1197,11 +1215,11 @@ fn rapport_de_forme(valeur: &str) -> Option<(&str, &str)> {
     (constats::scan_bien_forme(scan) && constat_juste).then_some((scan, constat))
 }
 
-/// Un modèle de `modele` ou de `relance`, comme au profil : en `[a-z0-9.-]`, sans `-` de tête, que `--model`
-/// prendrait pour une option.
-fn modele_permis(modele: &str) -> bool {
-    !modele.starts_with('-')
-        && modele.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b".-".contains(&c))
+/// Un modèle de `modele` ou de `relance`, comme au profil : sans `-` de tête, que la ligne de commande d'une main
+/// prendrait pour une option, et dans l'écriture de `profil::nom_de_modele`, que `large` choisit (la sorte
+/// `commande`).
+fn modele_permis(modele: &str, large: bool) -> bool {
+    !modele.starts_with('-') && nom_de_modele(modele, large)
 }
 
 /// Ce qui écarte un chemin de `fichiers` de la forme que git écrit, s'il y a quelque chose : `None` pour un chemin
