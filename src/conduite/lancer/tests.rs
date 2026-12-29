@@ -85,10 +85,13 @@ fn histoire(evenements: &[Evenement]) -> Vec<String> {
         Evenement::Fournisseur { tentative, fournisseur, .. } => format!("fournisseur {tentative} {fournisseur}"),
         Evenement::Consigne { tentative, .. } => format!("consigne {tentative}"),
         Evenement::Usage { tentative, modele, base, .. } => format!("usage {tentative} {modele} {base:?}"),
+        Evenement::Duree { tentative, .. } => format!("durée {tentative}"),
     };
-    // La fiche de chaque tâche et la consigne de chaque tentative ont leurs propres tests : l'histoire des autres notes
-    // ne les compte pas.
-    let a_part = |evenement: &&Evenement| matches!(evenement, Evenement::Fiche { .. } | Evenement::Consigne { .. });
+    // La fiche de chaque tâche, la consigne et la durée de chaque tentative ont leurs propres tests : l'histoire des
+    // autres notes ne les compte pas.
+    let a_part = |evenement: &&Evenement| {
+        matches!(evenement, Evenement::Fiche { .. } | Evenement::Consigne { .. } | Evenement::Duree { .. })
+    };
     evenements.iter().filter(|evenement| !a_part(evenement)).map(mots).collect()
 }
 
@@ -267,6 +270,7 @@ fn main_de(evenement: &Evenement) -> Option<usize> {
         | Evenement::Fournisseur { main, .. }
         | Evenement::Consigne { main, .. }
         | Evenement::Usage { main, .. }
+        | Evenement::Duree { main, .. }
         | Evenement::Constat { main, .. }
         | Evenement::Fin { main, .. }
         | Evenement::Coupure { main, .. }
@@ -4189,7 +4193,7 @@ mod quota {
 
     /// Le constat d'une main, de cette source de clé et de cet usage.
     fn constat_de(source_cle: Option<&str>, jetons: Jetons, micro_dollars: u64, modeles: Vec<UsageModele>) -> Constat {
-        let usage = Usage { jetons, micro_dollars, duree_ms: 900, tours: 2, modeles };
+        let usage = Usage { jetons, micro_dollars, duree_ms: Some(900), tours: Some(2), modeles };
         Constat { usage, source_cle: source_cle.map(Into::into), ..Constat::default() }
     }
 
@@ -4356,7 +4360,9 @@ mod quota {
         let evenements = fil(&kraken);
         assert_eq!(histoire(&evenements), ["usage 1 deepseek-flash Estime", "périmée 1 Vert Constate"]);
         // Sa preuve a joué, et ses heures le disent, après ce qui date sa péremption.
-        assert_eq!(genres_de(&kraken, "v"), ["main.usage", "main.perimee", "vague.preuve"]);
+        assert_eq!(genres_de(&kraken, "v"), ["main.usage", "main.duree", "main.perimee", "vague.preuve"]);
+        let duree = Evenement::Duree { vague: "v".into(), main: 1, tentative: 1, duree_ms: Some(900), tours: Some(2) };
+        assert_eq!(evenements[1], duree, "la durée que Claude Code annonce, même périmée");
         let jour = &instant(maintenant())[..10];
         assert_eq!(depense_du_jour(&kraken, jour).unwrap(), 150_000, "sa dépense compte pour le quota");
         // Des heures qui ne se notent pas n'arrêtent rien : le fil revenu, la note d'après s'écrit, sans trou.
@@ -4377,15 +4383,29 @@ mod quota {
         assert!(vague.arret.is_none(), "{:?}", vague.arret);
         assert!(vague.noter(&note));
         vague.noter_les_preuves(encore(), &mut Vec::new());
-        assert_eq!(genres_de(&kraken, "v")[3..], ["main.verdict", "vague.preuve"]);
-        assert_eq!(fil(&kraken).len(), 3, "les notes se lisent, sans écart");
+        assert_eq!(genres_de(&kraken, "v")[4..], ["main.verdict", "vague.preuve"]);
+        assert_eq!(fil(&kraken).len(), 4, "les notes se lisent, sans écart");
         // Une note ratée, elle, arrête la vague, qui n'écrit plus d'heures, même si le fil revient.
         fermer();
         assert!(!vague.noter(&note));
         rouvrir();
         vague.noter_les_preuves(encore(), &mut Vec::new());
-        assert_eq!(genres_de(&kraken, "v").len(), 5);
+        assert_eq!(genres_de(&kraken, "v").len(), 6);
         let _ = fs::remove_dir_all(&racine);
+    }
+
+    #[test]
+    fn la_duree_et_les_tours_se_notent_tels_que_claude_code_les_dit_et_rien_sans_eux() {
+        let dit = |duree_ms, tours| {
+            let constat = Constat { usage: Usage { duree_ms, tours, ..Usage::default() }, ..Constat::default() };
+            duree_de("v", 2, 3, &constat)
+        };
+        let note = |duree_ms, tours| Evenement::Duree { vague: "v".into(), main: 2, tentative: 3, duree_ms, tours };
+        assert_eq!(dit(Some(900), Some(2)), Some(note(Some(900), Some(2))));
+        // L'un sans l'autre : ce qui manque reste absent, jamais nul ; et un zéro annoncé se note.
+        assert_eq!(dit(None, Some(0)), Some(note(None, Some(0))));
+        assert_eq!(dit(Some(0), None), Some(note(Some(0), None)));
+        assert_eq!(dit(None, None), None, "une main tuée avant son résultat");
     }
 
     #[test]

@@ -21,7 +21,7 @@
 //!   worktree s'effacent ([`butees_du_bac`]), puis les deux gestes de git d'un retrait ([`retirer`]) passent par la
 //!   forge comme les autres, et ce qui a été retiré se note ensuite.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -38,6 +38,7 @@ use crate::coeur::fil::{
 };
 use crate::coeur::plan::{Plan, TAILLE_MAX, Tache, objectif_avec_les_preuves};
 use crate::coeur::profil::{EFFORT_PAR_DEFAUT, SANS_A1, SANS_LECTURE};
+use crate::coeur::protocole::{self, Jetons};
 use crate::coeur::remarques::lire_fichier;
 use crate::coeur::texte::en_ligne;
 use crate::conduite::alarmes;
@@ -1190,6 +1191,13 @@ pub(crate) struct Recu {
     forfait: bool,
     estime: bool,
     inconnu: bool,
+    /// La somme des jetons des mêmes `main.usage`, par modèle, sous le nom que [`nom_publiable`] lui donne.
+    jetons: BTreeMap<String, Jetons>,
+    /// La somme des jetons se dit partielle : une tentative au moins n'en a aucun au fil, ou n'a ni durée ni tours. Une
+    /// main sans résultat lu est de ce cas, et ses jetons ne sont que ceux qu'elle avait dits ; toute tentative d'un
+    /// fil d'avant `main.duree` aussi. L'inverse n'est pas vrai : un résultat sans usage garde le cumul de la main sous
+    /// sa durée, et un compteur que Claude Code tait vaut 0, sans que la somme se dise partielle.
+    jetons_partiels: bool,
     /// Les tentatives, dont les secondes (et au-delà) sont des relances ; les mains classées.
     mains: usize,
     relances: usize,
@@ -1272,6 +1280,10 @@ pub(crate) fn recu_de(vagues: &[Vague], notes: &[Note], id: &str) -> Recu {
             mains.clone().filter(|main| matches!(main.verdict, Some((fil::Verdict::Impossible, _)))).count();
         recu.refusees += mains.clone().filter(|main| matches!(main.issue, Some(fil::Issue::Refusee { .. }))).count();
         recu.mur_demande |= mains.clone().any(sous_mur_demande);
+        recu.jetons_partiels |= mains
+            .clone()
+            .flat_map(|main| main.tentatives.values())
+            .any(|t| t.jetons.is_empty() || (t.duree_ms.is_none() && t.tours.is_none()));
         for main in mains.clone().filter(|main| reprise(main)) {
             if let Some((tache, _)) = &main.tache
                 && !recu.reprises.contains(tache)
@@ -1287,7 +1299,10 @@ pub(crate) fn recu_de(vagues: &[Vague], notes: &[Note], id: &str) -> Recu {
     let (mut debut, mut fin): (Option<u128>, Option<u128>) = (None, None);
     let mut lances: HashMap<(&str, usize, usize), Option<&str>> = HashMap::new();
     for note in notes.iter().filter(|note| est_liee(note.evenement.vague())) {
-        if let Evenement::Usage { micro_dollars, base, .. } = &note.evenement {
+        if let Evenement::Usage { modele, micro_dollars, base, .. } = &note.evenement {
+            if let Some(jetons) = note.evenement.jetons() {
+                protocole::ajouter(recu.jetons.entry(nom_publiable(modele)).or_default(), &jetons);
+            }
             recu.micro_dollars = recu.micro_dollars.saturating_add(*micro_dollars);
             match base {
                 Base::Forfait => recu.forfait = true,
@@ -1395,6 +1410,23 @@ impl Recu {
         if self.inconnu { format!("{connu} + unknown") } else { connu }
     }
 
+    /// La ligne à part qui dit les jetons de chaque modèle, dans l'ordre des noms, cache compris :
+    /// ``Tokens: `claude-sonnet-5-6`: 1,200 input, 800 output, 40,000 cache read, 5 cache write`` (les modèles, séparés
+    /// par des points-virgules), suivie de ` + unknown` si la somme est partielle ([`Recu::jetons_partiels`]) ;
+    /// `Tokens: unknown` sans aucun jeton au fil. La réflexion n'y est pas à part : la sortie la contient déjà.
+    pub(crate) fn ligne_des_jetons(&self) -> String {
+        if self.jetons.is_empty() {
+            return "Tokens: unknown".into();
+        }
+        let dire = |(modele, jetons): (&String, &Jetons)| {
+            let Jetons { entree, sortie, cache_lu, cache_ecrit, .. } = jetons;
+            let [entree, sortie, lu, ecrit] = [entree, sortie, cache_lu, cache_ecrit].map(|n| par_milliers(*n));
+            format!("{modele}: {entree} input, {sortie} output, {lu} cache read, {ecrit} cache write")
+        };
+        let modeles: Vec<String> = self.jetons.iter().map(dire).collect();
+        format!("Tokens: {}{}", modeles.join("; "), if self.jetons_partiels { " + unknown" } else { "" })
+    }
+
     /// Les mains du corps d'une PR, en anglais : `7 hands, 2 retries, 1 set aside`, suivi de `, N impossible`, de
     /// `, N refused` et de `, N outage(s)` seulement quand N > 0.
     pub(crate) fn mains_de_pr(&self) -> String {
@@ -1491,12 +1523,12 @@ impl Recu {
         self.ligne_des_empreintes(None)
     }
 
-    /// Les lignes du bloc « Receipt » du corps d'une PR, à la suite de son titre : le coût et les mains, jamais la
-    /// durée ; puis `- Effort: <efforts>` ; puis, si une main de ces vagues est partie sous `mur = demande`, `- Wall:
-    /// only requested by the profile, not required: the proof ran outside it` (rien pour un mur exigé, srt ou natif) ;
-    /// puis, si des mains prises ont une fin de tentative rouge et `declare`, `- Took back `IMPOSSIBLE`: <ids de
-    /// leurs tâches>` et ce que cela dit (sans leur raison : ce sont les mots d'une main) ; puis, si des réglages de
-    /// mesure sont posés, `- Measurement: <réglages>.` ;
+    /// Les lignes du bloc « Receipt » du corps d'une PR, à la suite de son titre : le coût, les jetons et les mains,
+    /// jamais la durée ; puis `- Effort: <efforts>` ; puis, si une main de ces vagues est partie sous `mur = demande`,
+    /// `- Wall: only requested by the profile, not required: the proof ran outside it` (rien pour un mur exigé, srt
+    /// ou natif) ; puis, si des mains prises ont une fin de tentative rouge et `declare`, `- Took back `IMPOSSIBLE`:
+    /// <ids de leurs tâches>` et ce que cela dit (sans leur raison : ce sont les mots d'une main) ; puis, si des
+    /// réglages de mesure sont posés, `- Measurement: <réglages>.` ;
     /// puis, si le plan épingle `epingles` fichiers (au moins un), `- Files verified by SHA-256: <n> of <epingles>` ;
     /// puis, si le plan a des tâches à `red`, `- Red first: <n> of <m> tasks (the proof failed on the base plus only
     /// their test files)` ; puis, si le plan a `report` et que `<n>` n'est pas nul, `- Not proved (declared): <n> of
@@ -1505,6 +1537,7 @@ impl Recu {
     pub(crate) fn lignes_de_pr(&self, epingles: usize) -> Vec<String> {
         let mut lignes = vec![
             format!("- Cost: {}", self.cout_de_pr()),
+            format!("- {}", self.ligne_des_jetons()),
             format!("- {}", self.mains_de_pr()),
             format!("- {}", self.ligne_d_effort()),
         ];
@@ -1525,6 +1558,30 @@ impl Recu {
         );
         lignes
     }
+}
+
+/// Le nom d'un modèle dans le reçu, en code. Il vient de la main ou de son fournisseur, et le reçu part dans une PR :
+/// un nom de plus de 64 caractères, ou qui porte autre chose que des lettres et des chiffres ASCII et `. _ - [ ]`, s'y
+/// compte sous `other models`. Seuls les caractères se jugent, pas ce que le nom veut dire : le `:`, le `/` et le `@`
+/// d'une adresse ou d'un identifiant de nuage suffisent à l'écarter. Le fil garde le nom entier.
+fn nom_publiable(modele: &str) -> String {
+    let lisible = modele.len() <= 64
+        && !modele.is_empty()
+        && modele.bytes().all(|o| o.is_ascii_alphanumeric() || b"._-[]".contains(&o));
+    if lisible { format!("`{modele}`") } else { "other models".into() }
+}
+
+/// Un entier, ses milliers séparés par des virgules : `1,234,567`.
+fn par_milliers(n: u64) -> String {
+    let chiffres = n.to_string();
+    let mut dit = String::new();
+    for (i, chiffre) in chiffres.chars().enumerate() {
+        if i > 0 && (chiffres.len() - i).is_multiple_of(3) {
+            dit.push(',');
+        }
+        dit.push(chiffre);
+    }
+    dit
 }
 
 /// Des micro-dollars en centimes, arrondis au centime.
