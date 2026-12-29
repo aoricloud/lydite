@@ -150,7 +150,6 @@ fn un_profil_se_lit_d_un_fichier() {
     assert_eq!(lu.mcp.as_deref(), Some(r#"{"mcpServers":{"docs":{"command":"docs-mcp","args":["a=b"]}}}"#));
     assert_eq!(lu.reseau, ["docs.exemple.test", "paquets.exemple.test"]);
     assert_eq!(lu.lecture, ["~/.cargo"]);
-    assert_eq!(lu.ligne_lecture, (12, "lecture = ~/.cargo".to_string()));
     assert_eq!((profil.delai_main(), profil.delai_preuve()), (Duration::from_secs(1800), Duration::from_secs(60)));
     assert!(lu.bornes.is_none(), "rien n'est borné avant borner");
     // Un nom nu est un programme aussi ; sans programme écrit, c'est LYDITE_CLAUDE, sinon claude.
@@ -353,7 +352,7 @@ fn un_profil_faux_est_refuse_avec_sa_ligne() {
         ("lecture = ~root/x", "une lecture est un chemin absolu ou en ~/…"),
         ("proteges = /etc/passwd", "est absolu"),
         ("proteges = C:/x", "est absolu"),
-        ("proteges = Cargo.lock, ../x", "sort du dépôt par `..`"),
+        ("proteges = Cargo.lock, ../x", "le chemin n° 2 sort du dépôt par `..`"),
         ("proteges = src/../x", "sort du dépôt par `..`"),
         ("proteges = .git/", "est sous `.git/`"),
         ("proteges = a/.git/hooks", "est sous `.git/`"),
@@ -395,15 +394,18 @@ fn un_profil_faux_est_refuse_avec_sa_ligne() {
         let refus = lu(&texte).err().unwrap_or_else(|| panic!("{faute:?} devait être refusée"));
         assert_eq!(refus.code, Code::ProfilLigneRefusee, "{faute:?} : {refus}");
         let lieu = absolu("k").join("profils").join("essai.profil").display().to_string();
-        assert!(refus.preuve.starts_with(&format!("{lieu}:2 : « {faute} » : ")), "{faute:?} : {refus}");
+        // La clé que Lydite connaît est nommée ; d'une autre ligne, seul le numéro se dit.
+        let cle = faute.split_once('=').map(|(cle, _)| cle.trim()).filter(|c| CLES.contains(c) || *c == "budget");
+        let debut = cle.map_or(format!("{lieu}:2 : "), |cle| format!("{lieu}:2 : « {cle} » : "));
+        assert!(refus.preuve.starts_with(&debut) && !refus.preuve.contains(faute), "{faute:?} : {refus}");
         assert!(refus.preuve.contains(regle), "{faute:?} devait être refusée par « {regle} » : {refus}");
         assert!(refus.correction.contains("ligne 2") && refus.correction.contains("lydite accepter essai"));
     }
     // Une clé redite est refusée à sa seconde ligne.
     let refus = lu("sorte = claude\nmodele = opus\nmodele = sonnet\n").err().unwrap();
-    assert!(refus.preuve.contains(":3 : « modele = sonnet » : chaque clé s'écrit une fois"), "{refus}");
+    assert!(refus.preuve.contains(":3 : « modele » : chaque clé s'écrit une fois"), "{refus}");
     let refus = lu("sorte = claude\nsorte = claude\n").err().unwrap();
-    assert!(refus.preuve.contains(":2 : « sorte = claude » : chaque clé"), "{refus}");
+    assert!(refus.preuve.contains(":2 : « sorte » : chaque clé"), "{refus}");
     // Sans sorte : le refus 6010, qui nomme le fichier et dit la ligne à ajouter.
     for texte in ["", "\n", "# rien\n", "modele = opus\n"] {
         let refus = lu(texte).err().unwrap();
@@ -503,9 +505,9 @@ fn le_decoupeur_a_son_modele_opus_par_defaut() {
     // Une valeur hors du domaine est la ligne refusée (6009), comme une clé redite ; une main brute n'a pas de modèle.
     let refus = lu("sorte = claude\ndecoupeur = Opus\n").err().unwrap();
     assert_eq!(refus.code, Code::ProfilLigneRefusee);
-    assert!(refus.preuve.contains(":2 : « decoupeur = Opus » : un modèle s'écrit en [a-z0-9.-]"), "{refus}");
+    assert!(refus.preuve.contains(":2 : « decoupeur » : un modèle s'écrit en [a-z0-9.-]"), "{refus}");
     let refus = lu("sorte = claude\ndecoupeur = opus\ndecoupeur = haiku\n").err().unwrap();
-    assert!(refus.preuve.contains(":3 : « decoupeur = haiku » : chaque clé s'écrit une fois"), "{refus}");
+    assert!(refus.preuve.contains(":3 : « decoupeur » : chaque clé s'écrit une fois"), "{refus}");
     assert_eq!(Profil::faux(vec!["x".into()], Duration::from_secs(1)).decoupeur(), None);
 }
 
@@ -529,9 +531,9 @@ fn le_relecteur_a_son_modele_opus_par_defaut() {
     // Une valeur hors du domaine est la ligne refusée (6009), comme une clé redite ; une main brute n'a pas de modèle.
     let refus = lu("sorte = claude\nrelecteur = Opus\n").err().unwrap();
     assert_eq!(refus.code, Code::ProfilLigneRefusee);
-    assert!(refus.preuve.contains(":2 : « relecteur = Opus » : un modèle s'écrit en [a-z0-9.-]"), "{refus}");
+    assert!(refus.preuve.contains(":2 : « relecteur » : un modèle s'écrit en [a-z0-9.-]"), "{refus}");
     let refus = lu("sorte = claude\nrelecteur = opus\nrelecteur = haiku\n").err().unwrap();
-    assert!(refus.preuve.contains(":3 : « relecteur = haiku » : chaque clé s'écrit une fois"), "{refus}");
+    assert!(refus.preuve.contains(":3 : « relecteur » : chaque clé s'écrit une fois"), "{refus}");
     assert_eq!(Profil::faux(vec!["x".into()], Duration::from_secs(1)).relecteur(), None);
 }
 
@@ -581,7 +583,7 @@ fn chaque_cle_d_effort_se_lit_et_se_refuse_hors_de_son_domaine() {
         for valeur in ["Low", "HIGH", "extreme", "none", "xhigh2", "high medium", "1", "auto"] {
             let refus = lu(&format!("sorte = claude\n{cle} = {valeur}\n")).err().unwrap_or_else(|| panic!("{valeur}"));
             assert_eq!(refus.code, Code::ProfilLigneRefusee, "{cle} = {valeur} : {refus}");
-            let ligne = format!(":2 : « {cle} = {valeur} » : un effort vaut low, medium, high, xhigh ou max");
+            let ligne = format!(":2 : « {cle} » : un effort vaut low, medium, high, xhigh ou max");
             assert!(refus.preuve.contains(&ligne), "{refus}");
         }
         // Vide, en `-`, redite : refusée comme toute clé.
@@ -638,7 +640,7 @@ fn efforts_permis_se_lit_comme_une_liste_et_se_refuse_hors_de_son_domaine() {
         let refus =
             lu(&format!("sorte = claude\nefforts_permis = {valeur}\n")).err().unwrap_or_else(|| panic!("{valeur}"));
         assert_eq!(refus.code, Code::ProfilLigneRefusee, "{valeur:?} : {refus}");
-        assert!(refus.preuve.contains(":2 : « efforts_permis = "), "{refus}");
+        assert!(refus.preuve.contains(":2 : « efforts_permis » : "), "{refus}");
     }
     for valeur in ["extreme", "Low", "low, extreme", "low high", "auto"] {
         let refus = lu(&format!("sorte = claude\nefforts_permis = {valeur}\n")).err().unwrap();
@@ -924,7 +926,63 @@ fn un_fournisseur_mal_donne_est_le_refus_6027_qui_ne_reprend_pas_la_valeur() {
         assert_eq!(refus.code, Code::ProfilLigneRefusee, "{faute}");
     }
     let refus = lu(&format!("{FOURNISSEUR}cle = AUTRE\n")).err().unwrap();
-    assert!(refus.preuve.contains(":4 : « cle = AUTRE » : chaque clé s'écrit une fois"), "{refus}");
+    assert!(refus.preuve.contains(":4 : « cle » : chaque clé s'écrit une fois"), "{refus}");
+}
+
+#[test]
+fn aucun_refus_d_une_ligne_ne_recopie_ce_qu_elle_porte() {
+    let conducteur = absolu("outils").join("conducteur.py");
+    let commande = format!(
+        "sorte = commande\nprogramme = python\nconducteur = {}\napi = https://api.exemple.test\ncle = CLE_ESSAI\n\
+         modele = m\nprix = m 1 2\nplafond = 1\nmur = natif\n",
+        conducteur.display()
+    );
+    let claude = "sorte = claude\nmur = exige\napi = https://api.exemple.test\ncle = CLE_ESSAI\n";
+    // Le refus de `ligne`, seule fautive et dernière d'un profil juste ou d'un profil qui n'a que sa sorte : il dit
+    // son numéro, `« <clé> »` pour une clé connue, et rien de ce qu'elle porte.
+    let refuser = |profil: &str, ligne: &str, cle: Option<&str>| {
+        let n = profil.lines().count() + 1;
+        let refus = lu(&format!("{profil}{ligne}\n")).err().unwrap_or_else(|| panic!("{ligne} se lit"));
+        assert!(!refus.to_string().contains(LEURRE), "{ligne} : {refus}");
+        let vu = cle.map_or(format!("essai.profil:{n} : "), |cle| format!("essai.profil:{n} : « {cle} » : "));
+        assert!(
+            refus.preuve.contains(&vu) && refus.correction.contains(&format!("la ligne {n} ")),
+            "{ligne} : {refus}"
+        );
+        refus
+    };
+    for (profil, sorte) in [(commande.as_str(), "sorte = commande\n"), (claude, "sorte = claude\n")] {
+        for cle in CLES {
+            // Une valeur hors de tout domaine, une valeur en `-`, puis la clé redite d'un profil juste.
+            if cle != "sorte" {
+                refuser(sorte, &format!("{cle} = a/{LEURRE} (*)"), Some(cle));
+                refuser(sorte, &format!("{cle} = -{LEURRE}"), Some(cle));
+            }
+            if profil.lines().any(|ligne| ligne.starts_with(&format!("{cle} = "))) {
+                refuser(profil, &format!("{cle} = {LEURRE}"), Some(cle));
+            }
+        }
+        // Une clé qui n'en est pas une, une faute de frappe, une ligne sans `=`, et une clé collée seule, dont le `=`
+        // de bourrage ferait un nom : ce que la ligne porte peut être le secret lui-même.
+        for ligne in ["clé = ", "api_key = ", "export CLE=", "Cle = ", ""].map(|debut| format!("{debut}{LEURRE}")) {
+            refuser(profil, &ligne, None);
+        }
+        let refus = refuser(profil, &format!("{LEURRE}=="), None);
+        assert!(refus.preuve.contains("la clé est une de celles-ci : sorte, programme, modele"), "{refus}");
+        refuser(profil, &format!("budget = {LEURRE}"), Some("budget"));
+    }
+    // Les refus qui viennent après la dernière ligne disent la leur de même.
+    refuser(claude, &format!("outils = mcp__{LEURRE}"), Some("outils"));
+    for reseau in ["192.0.2.7", "api.exemple.test"] {
+        refuser(&commande, &format!("reseau = {LEURRE}.exemple.test, {reseau}"), Some("reseau"));
+    }
+    // Les trois règles que ces valeurs ne touchent pas.
+    refuser("", &format!("sorte = {LEURRE}"), Some("sorte"));
+    refuser(claude, &format!("prix = {LEURRE} 1 2, {LEURRE} 3 4"), Some("prix"));
+    refuser(claude, &format!("reseau = {LEURRE}.localhost"), Some("reseau"));
+    // Une configuration MCP juste, que la sorte `commande` refuse, porte souvent une clé.
+    let mcp = format!(r#"mcp = {{"mcpServers":{{"docs":{{"env":{{"CLE":"{LEURRE}"}}}}}}}}"#);
+    refuser(&commande, &mcp, Some("mcp"));
 }
 
 #[test]
@@ -1002,7 +1060,7 @@ fn un_prix_sans_api_ou_mal_forme_est_refuse_avec_sa_ligne() {
         "prix = m 99999999999999 2",
     ] {
         let refus = lu(&format!("sorte = claude\n{fournisseur}{faute}\n")).err().expect(faute);
-        assert!(refus.preuve.contains(&format!(":4 : « {faute} »")), "{faute} : {refus}");
+        assert!(refus.preuve.contains(":4 : « prix » : "), "{faute} : {refus}");
     }
     let refus = lu(&format!("sorte = claude\n{fournisseur}prix = m 1 2\nprix = m 1 2\n")).err().unwrap();
     assert!(refus.preuve.contains("chaque clé s'écrit une fois"), "{refus}");
@@ -1034,11 +1092,11 @@ fn api_relecteur_ne_vaut_que_anthropic_et_ne_s_ecrit_qu_une_fois() {
         let ligne = format!("api_relecteur = {valeur}");
         let refus = lu(&format!("{FOURNISSEUR}{ligne}\n")).err().expect(valeur);
         assert_eq!(refus.code, Code::ProfilLigneRefusee, "{valeur} : {refus}");
-        assert!(refus.preuve.ends_with(&format!(":4 : « {ligne} » : api_relecteur vaut anthropic")), "{refus}");
+        assert!(refus.preuve.ends_with(":4 : « api_relecteur » : api_relecteur vaut anthropic"), "{refus}");
     }
     let refus = lu(&format!("{FOURNISSEUR}api_relecteur = anthropic\napi_relecteur = anthropic\n")).err().unwrap();
     assert_eq!(refus.code, Code::ProfilLigneRefusee, "{refus}");
-    assert!(refus.preuve.contains(":5 : « api_relecteur = anthropic » : chaque clé s'écrit une fois"), "{refus}");
+    assert!(refus.preuve.contains(":5 : « api_relecteur » : chaque clé s'écrit une fois"), "{refus}");
 }
 
 #[test]
@@ -2204,7 +2262,7 @@ fn une_lecture_qui_n_est_ni_absolue_ni_du_dossier_personnel_est_refusee() {
     for faute in ["~", r"~\x", "./x", "x", "C:x", "~root/x"] {
         let refus = lu(&format!("sorte = claude\nlecture = {faute}\n")).err().expect(faute);
         assert_eq!(refus.code, Code::ProfilLigneRefusee, "{faute}");
-        assert!(refus.preuve.contains(":2 : « lecture = "), "{refus}");
+        assert!(refus.preuve.contains(":2 : « lecture » : "), "{refus}");
         assert!(refus.preuve.contains("une lecture est un chemin absolu ou en ~/…"), "{refus}");
     }
 }
@@ -2233,7 +2291,7 @@ fn une_entree_lecture_qui_recouvre_le_dossier_de_kraken_est_refusee() {
         }
         let refus = issue.unwrap_err();
         assert_eq!(refus.code, Code::ProfilLigneRefusee, "{}", entree.display());
-        assert!(refus.preuve.contains(&format!(":3 : « {ligne} » : une lecture ne recouvre pas")), "{refus}");
+        assert!(refus.preuve.contains(":3 : « lecture » : une lecture ne recouvre pas"), "{refus}");
         assert!(refus.preuve.ends_with(&format!("et {} le recouvre", entree.display())), "{refus}");
         assert_eq!(profil.demande(&absolu("bac"), None, false).argv, Vec::<String>::new(), "la main ne part pas");
     }
@@ -2362,8 +2420,8 @@ fn une_lecture_qui_recouvre_un_dossier_de_connexion_est_refusee() {
         };
         let refus = issue.unwrap_err();
         assert_eq!(refus.code, Code::ProfilLigneRefusee, "{entree}");
-        let faute = format!(":2 : « {ligne} » : une lecture ne recouvre pas le dossier de connexion de Claude (");
-        assert!(refus.preuve.contains(&faute), "{refus}");
+        let faute = ":2 : « lecture » : une lecture ne recouvre pas le dossier de connexion de Claude (";
+        assert!(refus.preuve.contains(faute), "{refus}");
         assert!(refus.preuve.contains(&format!(" {} (ni lui, ", recouvert.display())), "{refus}");
         assert!(refus.preuve.ends_with(&format!("et {entree} le recouvre")), "{refus}");
         assert_eq!(profil.demande(&absolu("bac"), None, false).argv, Vec::<String>::new(), "la main ne part pas");

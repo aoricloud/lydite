@@ -519,6 +519,67 @@ fn sous_wsl_un_mur_exige_est_refuse_en_6028_avant_que_rien_soit_joue_ni_cree() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// Un profil de la sorte `commande`, que seul `mur = natif` porte.
+fn profil_de_commande(dir: &Path) -> Profil {
+    let conducteur = dir.join("conducteur.py");
+    profil_borne(
+        &format!(
+            "sorte = commande\nprogramme = python\nconducteur = {}\napi = https://api.exemple.test\n\
+             cle = CLE_ESSAI\nmodele = m\nprix = m 1 2\nplafond = 1\nmur = natif\n",
+            conducteur.display()
+        ),
+        dir,
+    )
+}
+
+#[test]
+fn sous_la_sorte_commande_le_refus_6028_ne_conseille_aucun_autre_mur() {
+    let (dir, _) = decor_natif("wsl-commande");
+    let kraken = dir.join("lydite");
+    let natif = MurNatif { programme: dir.join("bwrap-absent").into(), maison: Ok(dir.join("personnel")) };
+    let wsl = faux_proc(&dir, "6.6.87.2-microsoft-standard-WSL2\n", MONTAGES);
+    let sous_claude = profil_borne("sorte = claude\nmur = natif\n", &dir);
+    // Sous WSL, puis sans `bwrap` : ce qu'il faut faire reste ; à la place du conseil d'écrire un mur que cette sorte
+    // refuse, ce à quoi le mur sert sous elle.
+    let suite = " This version starts no hand of the kind `commande` (6042): with this profile, only `lydite rehearse` \
+                 needs the wall.";
+    for (proc, reste) in
+        [(wsl.as_path(), "Run Lydite on a Linux that is not WSL"), (proc_ordinaire(), "set LYDITE_BWRAP")]
+    {
+        let refuser = |profil: &Profil| eprouver_le_mur_avec(profil, &kraken, &natif, proc).unwrap_err();
+        let (refus, claude) = (refuser(&profil_de_commande(&dir)), refuser(&sous_claude));
+        assert_eq!((refus.code, &refus.preuve), (Code::MurRefuse, &claude.preuve));
+        let commun = refus.correction.strip_suffix(suite).unwrap_or_else(|| panic!("{refus}"));
+        assert!(commun.contains(reste), "{refus}");
+        for conseil in ["mur = ", "srt", "lydite accept"] {
+            assert!(!refus.correction.contains(conseil), "{conseil} : {refus}");
+        }
+        // Un profil Claude Code garde le même texte, et le conseil à sa suite.
+        assert!(claude.correction.starts_with(&format!("{commun} ")), "{claude}");
+        assert!(claude.correction.contains("write `mur = "), "{claude}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn sous_la_sorte_commande_un_mur_natif_qui_ne_joue_pas_true_ne_renvoie_pas_a_srt() {
+    let (dir, _) = decor_natif("epreuve-commande");
+    // Un échec sans cause connue, puis les espaces d'utilisateur que le système ferme.
+    for (erreur, vu, reste) in [
+        ("boum", "boum", "LYDITE_RESEAU the lydite-reseau."),
+        ("bwrap: No permissions to create new namespace", "needs the user namespaces", "a system that has them."),
+    ] {
+        let natif = MurNatif { programme: bwrap_qui_echoue(&dir, erreur, 1), maison: Ok(dir.join("personnel")) };
+        let eprouve = eprouver_le_mur_avec(&profil_de_commande(&dir), &dir.join("lydite"), &natif, proc_ordinaire());
+        let refus = eprouve.unwrap_err();
+        assert!(refus.code == Code::MurRefuse && refus.preuve.contains(vu), "{refus}");
+        assert!(refus.correction.contains(&format!("{reste} This version starts no hand")), "{refus}");
+        assert!(!refus.correction.contains("`mur = "), "{refus}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn une_machine_ordinaire_n_est_pas_prise_pour_wsl() {
     let dir = dossier("pas-wsl");
