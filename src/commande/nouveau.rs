@@ -95,7 +95,7 @@ const CROCHET_DES_CONSIGNES: [&str; 2] = [
     "[à remplir : une commande exacte, un total à recompter, ou « je relis et je dis oui »]",
 ];
 
-/// Le nom du projet dans la fiche, tant que personne ne l'a dit : un commentaire, qu'aucun lecteur ne prend pour un nom.
+/// Le nom du projet dans la fiche, tant que personne ne l'a dit : un commentaire, que personne ne prend pour un nom.
 const NOM_A_DIRE: [&str; 2] = ["# nom = [fill in: the name of the project]", "# nom = [à remplir : le nom du projet]"];
 
 /// Le crochet de la preuve dans la vérification de GitHub, et dans la fiche, où il est en commentaire.

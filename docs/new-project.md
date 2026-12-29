@@ -42,8 +42,8 @@ missing ones are written.
 
 Lydite then looks for three things in yours, and says which ones it did not find: `AGENTS.md` named in `CLAUDE.md`;
 `STATE.md` and `DECISIONS.md` named in `AGENTS.md`; your check in `AGENTS.md`, in the GitHub file and in the card. In
-`AGENTS.md` and in the GitHub file, it recognizes the check only between backticks, alone on its line, or at the end of a
-line after a colon; in the card, only on a `preuve =` line.
+`AGENTS.md` and in the GitHub file, it recognizes the check only between backticks, alone on its line, or at the end of
+a line after a colon; in the card, only on a `preuve =` line.
 
 Files from an older version stay as they are too, and Lydite does not say which newer parts they lack. To take only a
 part of the texts, copy it from [kit/en](../kit/en) or [kit/fr](../kit/fr). If GitHub already runs your
@@ -58,8 +58,9 @@ a subfolder. Except for `lydite new` and `lydite rehearse`, what this part says 
 
 Write it the same way in four places: in `AGENTS.md`, in the card, in the GitHub file, and after `--verify` when you
 launch Lydite (with `--plan`, on the `preuve :` line of the plan). `lydite new` writes it in the first three as it
-creates them, and shows it as it received it: some shells remove quotes on the way (Windows PowerShell 5.1 does). When it
-changes, change all four. (0.5.3 writes no card: one file and one place fewer.) The GitHub file is yours to change: Lydite publishes nothing under `.github/` (8005).
+creates them, and shows it as it received it: some shells remove quotes on the way (Windows PowerShell 5.1 does). When
+it changes, change all four. (0.5.3 writes no card: one file and one place fewer.) The GitHub file is yours to change:
+Lydite publishes nothing under `.github/` (8005).
 
 The *wall* is the sandbox where Lydite runs your check. A *profile* is a small file of yours that says, among other
 things, what the wall lets through.
