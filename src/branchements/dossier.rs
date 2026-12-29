@@ -533,6 +533,22 @@ pub(crate) fn connexion_presente(dossier: &Path) -> bool {
     !matches!(fs::symlink_metadata(dossier.join(".credentials.json")), Err(e) if absent(&e))
 }
 
+/// Les noms des fichiers où un agent range ses clés : `.env` et `auth.json`.
+const FICHIERS_DE_CLES: [&str; 2] = [".env", "auth.json"];
+
+/// Le fichier de clés que ce chemin montre : lui-même s'il en porte le nom (`.env` ou `auth.json`), sinon celui qui
+/// est à sa racine, s'il y en a un. Seule son existence se regarde, jamais son contenu. Un dossier de ce nom n'en est
+/// pas un (un environnement Python s'appelle souvent `.env`), et plus bas que la racine rien n'est cherché.
+// raccourci : un lien d'un autre nom vers un fichier de clés passe, et la clé d'un autre outil ne se voit pas ; monter
+// (suivre les liens, chercher plus bas) si une main de la sorte `commande` doit s'en voir fermer d'autres
+pub(crate) fn fichier_de_cles(chemin: &Path) -> Option<PathBuf> {
+    let nomme = chemin.file_name().is_some_and(|nom| FICHIERS_DE_CLES.iter().any(|cles| nom == *cles));
+    if nomme && chemin.is_file() {
+        return Some(chemin.to_path_buf());
+    }
+    FICHIERS_DE_CLES.iter().map(|nom| chemin.join(nom)).find(|fichier| fichier.is_file())
+}
+
 /// Le fichier du profil `nom` : `<dossier>/profils/<nom>.profil`. Un nom hors de `[A-Za-z0-9_-]`, qui sortirait de
 /// `profils` ou viserait un autre fichier, est le refus 6007.
 fn fichier(nom: &str, dossier: &Path) -> Result<PathBuf, Refus> {

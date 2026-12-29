@@ -1,0 +1,198 @@
+//! Ce qu'un profil `sorte = commande` ne permet pas, constaté sur le binaire par `lydite rehearse`, qui lit le profil
+//! et le plan comme un lancement et ne lance aucune main : un plan né d'un rapport, un effort, une lecture qui montre
+//! un fichier de clés. Le même geste passe sous un profil Claude Code. Le découpage, qui n'a pas d'épreuve, se juge à
+//! côté de son code (`src/conduite/mener/tests/commande.rs`).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+/// Un dépôt d'un commit et d'une référence au-dessus, et un dossier de Lydite.
+struct Essai {
+    racine: PathBuf,
+    reference: String,
+}
+
+impl Essai {
+    fn neuf(nom: &str) -> Essai {
+        let racine = std::env::temp_dir().join(format!("lydite-sorte-{nom}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&racine);
+        fs::create_dir_all(racine.join("depot")).unwrap();
+        fs::create_dir_all(racine.join("lydite").join("profils")).unwrap();
+        let mut essai = Essai { racine, reference: String::new() };
+        essai.git(&["init", "-q"]);
+        let base = essai.commit("vieux");
+        essai.reference = essai.commit("neuf");
+        essai.git(&["checkout", "-q", "--detach", &base]);
+        essai
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        let sortie = Command::new("git").current_dir(self.racine.join("depot")).args(args).output().unwrap();
+        assert!(sortie.status.success(), "git {args:?} : {}", dit(&sortie));
+        String::from_utf8_lossy(&sortie.stdout).trim().to_string()
+    }
+
+    fn commit(&self, contenu: &str) -> String {
+        fs::write(self.racine.join("depot").join("a.txt"), contenu).unwrap();
+        self.git(&["add", "-A"]);
+        let identite = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
+        self.git(&[&identite[..], &["commit", "-q", "-m", contenu]].concat());
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    /// Un fichier vide à ce chemin sous la racine, ses dossiers avec lui ; rend le chemin.
+    fn poser(&self, chemin: &str) -> PathBuf {
+        let chemin = chemin.split('/').fold(self.racine.clone(), |dir, nom| dir.join(nom));
+        fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+        fs::write(&chemin, "").unwrap();
+        chemin
+    }
+
+    /// Accepte un profil de cette sorte, `commande` ou `claude`, qui porte cette ligne en dernier, sa dixième sous
+    /// `commande`, puis éprouve le plan sous lui.
+    fn eprouver(&self, sorte: &str, derniere: &str, plan: &str) -> Output {
+        let propre = match sorte {
+            "commande" => format!(
+                "programme = python\nconducteur = {}\napi = https://api.exemple.test\ncle = CLE_ESSAI\n\
+                 modele = m\nprix = m 1 2\nplafond = 1\n",
+                self.racine.join("conducteur").display()
+            ),
+            _ => String::new(),
+        };
+        let texte = format!("sorte = {sorte}\nmur = natif\n{propre}{derniere}\n");
+        fs::write(self.racine.join("lydite").join("profils").join(format!("{sorte}.profil")), texte).unwrap();
+        let fichier = self.racine.join("p.plan");
+        fs::write(&fichier, plan).unwrap();
+        let accepte = self.lydite(&["accept", sorte]);
+        assert_eq!(accepte.status.code(), Some(0), "{}", dit(&accepte));
+        self.lydite(&["rehearse", sorte, "--plan", &fichier.to_string_lossy(), "--reference", &self.reference])
+    }
+
+    /// `lydite <args>` dans le dépôt, sans rien de l'environnement de qui joue l'essai qui changerait sa réponse. Le
+    /// mur natif est tenu par un faux `bwrap` qui rend 0 sans rien jouer.
+    fn lydite(&self, args: &[&str]) -> Output {
+        let mut commande = Command::new(env!("CARGO_BIN_EXE_lydite"));
+        for (nom, _) in std::env::vars_os() {
+            let lu = nom.to_string_lossy().to_uppercase();
+            if ["LYDITE_", "CARGO_", "CLAUDE", "GIT_", "XDG_", "GH_"].iter().any(|debut| lu.starts_with(debut)) {
+                commande.env_remove(&nom);
+            }
+        }
+        let bwrap = if cfg!(windows) { self.racine.join("bwrap.cmd") } else { "true".into() };
+        if cfg!(windows) {
+            fs::write(&bwrap, "@exit /b 0\r\n").unwrap();
+        }
+        let personnel = self.racine.join("personnel");
+        commande.args(args).current_dir(self.racine.join("depot")).env("HOME", &personnel);
+        commande.env("USERPROFILE", personnel).env("LYDITE_DOSSIER", self.racine.join("lydite"));
+        commande.env("LYDITE_BWRAP", bwrap).output().unwrap()
+    }
+}
+
+impl Drop for Essai {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.racine);
+    }
+}
+
+/// Un plan d'une tâche, avec ces lignes de plus à son en-tête et à sa tâche.
+fn plan(entete: &str, tache: &str) -> String {
+    format!("plan 1\nobjectif : o\npreuve : exit 0\n{entete}\ntache a\nfichiers : a.txt\n{tache}    Change a.\n")
+}
+
+/// Une ligne `lecture` de ces chemins.
+fn lecture(chemins: &[&Path]) -> String {
+    let dits: Vec<String> = chemins.iter().map(|chemin| chemin.display().to_string()).collect();
+    format!("lecture = {}", dits.join(", "))
+}
+
+fn dit(sortie: &Output) -> String {
+    let (dit, erreur) = (String::from_utf8_lossy(&sortie.stdout), String::from_utf8_lossy(&sortie.stderr));
+    format!("code {:?}\nstdout : {dit}\nstderr : {erreur}", sortie.status.code())
+}
+
+/// L'épreuve a eu lieu, et sa tâche passe.
+fn passe(sortie: &Output) {
+    let texte = dit(sortie);
+    assert!(sortie.status.code() == Some(0) && texte.contains("\n1 of 1 tasks pass"), "{texte}");
+}
+
+/// L'épreuve est refusée sous ce numéro, sans qu'une tâche se juge ; rend la preuve et la correction du refus.
+fn refuse(sortie: &Output, numero: u16) -> (String, String) {
+    let texte = dit(sortie);
+    assert!(sortie.status.code() == Some(2) && !texte.contains("tasks pass"), "{texte}");
+    let erreur = String::from_utf8_lossy(&sortie.stderr).into_owned();
+    assert!(erreur.starts_with(&format!("lydite : {numero} ")), "{erreur}");
+    let ligne = |debut: &str| erreur.lines().find_map(|ligne| ligne.trim_start().strip_prefix(debut)).unwrap();
+    (ligne("seen: ").to_string(), ligne("fix: ").to_string())
+}
+
+#[test]
+fn un_plan_ne_d_un_rapport_ne_se_joue_pas_sous_cette_sorte() {
+    let essai = Essai::neuf("rapport");
+    let origine = "report : scan_0123456789abcdef01234567 hsf_0a0a0a0a0a0a0a0a0a0a0a0a\n";
+    let tache = "critique : oui\nred : declared\n";
+    let (preuve, correction) = refuse(&essai.eprouver("commande", "", &plan(origine, tache)), 6042);
+    let vu = "the profile commande is of the kind `commande`, and this plan was written from a report";
+    assert!(preuve.starts_with(vu), "{preuve}");
+    assert!(correction.contains("`claude`"), "{correction}");
+    // Le même plan passe sans son origine, et avec elle sous Claude Code.
+    passe(&essai.eprouver("commande", "", &plan("", tache)));
+    passe(&essai.eprouver("claude", "", &plan(origine, tache)));
+}
+
+#[test]
+fn un_effort_de_plan_est_refuse_sous_cette_sorte() {
+    let essai = Essai::neuf("effort");
+    let demande = plan("", "effort : high\n");
+    let (preuve, correction) = refuse(&essai.eprouver("commande", "", &demande), 6033);
+    assert!(preuve.starts_with("task a asks for effort high, ") && preuve.contains("`commande`"), "{preuve}");
+    // Cette sorte n'a pas la clé `efforts_permis` : ni la preuve ni la correction n'en parlent.
+    assert!(correction.starts_with("Remove the `effort` line"), "{correction}");
+    assert!(!preuve.contains("efforts_permis") && !correction.contains("efforts_permis"), "{preuve}\n{correction}");
+    passe(&essai.eprouver("claude", "", &demande));
+}
+
+#[test]
+fn une_lecture_qui_montre_un_fichier_de_cles_est_refusee_sur_sa_ligne() {
+    let essai = Essai::neuf("cles");
+    let [propre, env, auth, personnel] =
+        ["propre/agent.py", "avec-env/.env", "avec-auth/auth.json", "personnel/agent/auth.json"]
+            .map(|chemin| essai.poser(chemin));
+    let [dossier_propre, dossier_env, dossier_auth] = [&propre, &env, &auth].map(|fichier| fichier.parent().unwrap());
+    // Le dossier qui porte le fichier à sa racine, le fichier lui-même, le second de la liste, et un chemin en `~/`.
+    let cas = [
+        (lecture(&[dossier_env]), &env),
+        (lecture(&[dossier_auth]), &auth),
+        (lecture(&[&env]), &env),
+        (lecture(&[&auth]), &auth),
+        (lecture(&[dossier_propre, dossier_env]), &env),
+        ("lecture = ~/agent".to_string(), &personnel),
+    ];
+    for (ligne, fichier) in &cas {
+        let (preuve, _) = refuse(&essai.eprouver("commande", ligne, &plan("", "")), 6009);
+        assert!(preuve.contains(&format!("commande.profil:10 : « {ligne} » : ")), "{preuve}");
+        assert!(preuve.contains(&format!("shows {}", fichier.display())), "{} : {preuve}", fichier.display());
+        // Un lancement le refuse de même, avant de chercher la clé du fournisseur, que rien ne pose ici.
+        let (au_lancement, _) = refuse(&essai.lydite(&["launch", "commande", "objectif"]), 6009);
+        assert_eq!(au_lancement, preuve);
+    }
+    // Les mêmes chemins passent sous Claude Code.
+    let tous = format!("{}, ~/agent", lecture(&[dossier_env, dossier_auth, &env, &auth]));
+    passe(&essai.eprouver("claude", &tous, &plan("", "")));
+}
+
+#[test]
+fn une_lecture_sans_fichier_de_cles_a_sa_racine_passe() {
+    let essai = Essai::neuf("sans-cles");
+    // Un dossier nommé `.env` (un environnement Python), un fichier de clés plus bas que la racine, un autre nom, dans
+    // un dossier et nommé lui-même.
+    for fichier in ["venv/.env/pyvenv.cfg", "profond/sous/auth.json", "autre/.env.exemple", "autre/auth.json.txt"] {
+        essai.poser(fichier);
+    }
+    let exemple = essai.racine.join("autre").join(".env.exemple");
+    let chemins = ["venv", "profond", "autre"].map(|nom| essai.racine.join(nom));
+    let ligne = lecture(&[&chemins[0], &chemins[1], &chemins[2], &exemple]);
+    passe(&essai.eprouver("commande", &ligne, &plan("", "")));
+}

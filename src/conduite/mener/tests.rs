@@ -5,6 +5,8 @@ use crate::coeur::profil::Demande;
 use crate::essais::{depot, l_aide_dit, main_de_vague, nombre_du_code, racine};
 use std::fs;
 
+mod commande;
+
 #[test]
 fn chaque_tache_d_un_plan_se_dit_assemblee_classee_ou_refusee() {
     let pris = || -> Result<Pris, String> { Ok(Pris { sortie: "fait".into(), prouve: true }) };
