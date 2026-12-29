@@ -217,11 +217,21 @@ const MUR_REFUSE: &str = if cfg!(windows) {
 };
 
 /// La correction d'un mur exigé sous WSL (6028) : le mur n'y tient pas encore.
-const WSL_REFUSE: &str = "Run Lydite on a Linux that is not WSL: another machine, a server or an ordinary virtual \
-     machine. To run here anyway, knowingly, with no wall that holds: write `mur = demande` in the profile (for the \
-     built-in profile, a file `profils/claude.profil` that takes its text with `mur = demande`), accept it again \
-     with `lydite accept <profile>`, then run again. Under a requested wall, the commands of the hands may run \
-     outside the sandbox and see the provider's key if there is one, and the proof is replayed outside the wall.";
+const WSL_REFUSE: &str =
+    "Run Lydite on a Linux that is not WSL: another machine, a server or an ordinary virtual machine.";
+
+/// La suite de [`WSL_REFUSE`] ; [`SANS_MAIN`] la remplace pour un profil de la sorte `commande`, qui refuse
+/// `mur = demande`.
+const REPLI_DEMANDE: &str = "To run here anyway, knowingly, with no wall that holds: write `mur = demande` in the \
+     profile (for the built-in profile, a file `profils/claude.profil` that takes its text with `mur = demande`), \
+     accept it again with `lydite accept <profile>`, then run again. Under a requested wall, the commands of the hands \
+     may run outside the sandbox and see the provider's key if there is one, and the proof is replayed outside the \
+     wall.";
+
+/// La suite de toute correction 6028 d'un profil de la sorte `commande` : aucun autre mur ne lui est permis, et un mur
+/// qui tient ne ferait pas partir sa main.
+const SANS_MAIN: &str = "This version starts no hand of the kind `commande` (6042): with this profile, only `lydite \
+                         rehearse` needs the wall.";
 
 /// Ce qui montre que Lydite tourne sous WSL, vu depuis `proc` (`/proc`), `None` ailleurs. Le nom du noyau, dans
 /// `sys/kernel/osrelease`, qui contient `microsoft` sans égard à la casse, passe d'abord : `its kernel is <nom>`. Un
@@ -253,7 +263,7 @@ fn sous_wsl(proc: &Path) -> Option<String> {
 /// refus 6006.
 ///
 /// Sous `mur = natif`, `true` se joue dans le mur natif ([`rejouer`]), avec le filtre du réseau si le profil demande
-/// des domaines, et srt n'est ni cherché ni lancé. Le refus 6028 nomme ce qui manque ([`refus_du_mur_natif`]) : un
+/// des domaines, et srt n'est ni cherché ni lancé. Le refus 6028 nomme ce qui manque ([`refus_natif_suivi`]) : un
 /// `bwrap` qui ne part pas est refusé avant que rien soit créé.
 ///
 /// Sous WSL ([`sous_wsl`]), un mur exigé est refusé en 6028 avant tout le reste, srt comme mur natif : rien n'est
@@ -268,13 +278,17 @@ fn eprouver_le_mur_avec(profil: &Profil, dossier: &Path, natif: &MurNatif, proc:
     if !profil.exige() {
         return Ok(());
     }
+    // La sorte `commande` n'a que `mur = natif` : aucune correction ne lui conseille un autre mur.
+    let commande = profil.commande().is_some();
     if let Some(vu) = sous_wsl(proc) {
         let preuve = format!("the wall is required, and it does not hold under WSL yet: {vu}");
-        return Err(Refus::new(Code::MurRefuse, preuve, WSL_REFUSE));
+        let correction = format!("{WSL_REFUSE} {}", if commande { SANS_MAIN } else { REPLI_DEMANDE });
+        return Err(Refus::new(Code::MurRefuse, preuve, correction));
     }
+    let refus_natif = if commande { refus_sous_commande } else { refus_du_mur_natif };
     let sous_natif = profil.mur_du_rejeu() == MurDuRejeu::Natif;
     if sous_natif && let Err(e) = natif::bwrap_part(&natif.programme) {
-        return Err(refus_du_mur_natif(&natif.programme, &Cause::Bwrap(e)));
+        return Err(refus_natif(&natif.programme, &Cause::Bwrap(e)));
     }
     let lot = lot();
     let worktree = dossier.join("bacs").join(format!("mur-{lot}"));
@@ -287,7 +301,7 @@ fn eprouver_le_mur_avec(profil: &Profil, dossier: &Path, natif: &MurNatif, proc:
     }
     rejeu.map_err(|erreur| {
         if sous_natif {
-            refus_du_mur_natif(&natif.programme, &Cause::Rejeu(natif::manque(&erreur), erreur))
+            refus_natif(&natif.programme, &Cause::Rejeu(natif::manque(&erreur), erreur))
         } else {
             let preuve = format!("the wall is required, and srt does not play `true`: {erreur}");
             Refus::new(Code::MurRefuse, preuve, MUR_REFUSE)
@@ -295,10 +309,11 @@ fn eprouver_le_mur_avec(profil: &Profil, dossier: &Path, natif: &MurNatif, proc:
     })
 }
 
-/// Le début de la preuve de tout refus 6028 du mur natif ([`refus_du_mur_natif`]).
+/// Le début de la preuve de tout refus 6028 du mur natif ([`refus_natif_suivi`]).
 const PREUVE_DU_MUR_NATIF: &str = "the native wall (`mur = natif`)";
 
-/// Le repli que la correction de tout refus du mur natif propose : srt rejoue l'épreuve et la preuve.
+/// Le repli que la correction d'un refus du mur natif propose : srt rejoue l'épreuve et la preuve. [`SANS_MAIN`] le
+/// remplace pour un profil de la sorte `commande`, qui refuse `mur = exige`.
 const REPLI_SRT: &str = "To use srt instead, write `mur = exige` in the profile, accept it again with `lydite \
                          accept <profile>`, and launch again: the wall check and the replay of your proof then go \
                          through srt.";
@@ -311,11 +326,20 @@ enum Cause {
     Rejeu(Manque, String),
 }
 
+/// [`refus_natif_suivi`] d'un profil Claude Code, que `mur = exige` rejouerait par srt.
+fn refus_du_mur_natif(programme: &OsStr, cause: &Cause) -> Refus {
+    refus_natif_suivi(programme, cause, REPLI_SRT)
+}
+
+/// [`refus_natif_suivi`] d'un profil de la sorte `commande`.
+fn refus_sous_commande(programme: &OsStr, cause: &Cause) -> Refus {
+    refus_natif_suivi(programme, cause, SANS_MAIN)
+}
+
 /// Le refus 6028 d'un mur natif qui ne tient pas, `programme` étant son `bwrap`. Sa preuve commence par
 /// [`PREUVE_DU_MUR_NATIF`] et nomme ce qui manque : bubblewrap (`LYDITE_BWRAP`), `lydite-reseau` (`LYDITE_RESEAU`), ou
-/// les espaces d'utilisateur que le système ferme. Sa correction dit quoi installer ou poser, et que `mur = exige`
-/// rejoue par srt.
-fn refus_du_mur_natif(programme: &OsStr, cause: &Cause) -> Refus {
+/// les espaces d'utilisateur que le système ferme. Sa correction dit quoi installer ou poser, puis `suite`.
+fn refus_natif_suivi(programme: &OsStr, cause: &Cause, suite: &str) -> Refus {
     let programme = programme.to_string_lossy();
     let (preuve, correction) = match cause {
         Cause::Bwrap(e) => (
@@ -363,7 +387,7 @@ fn refus_du_mur_natif(programme: &OsStr, cause: &Cause) -> Refus {
             ),
         ),
     };
-    Refus::new(Code::MurRefuse, format!("{PREUVE_DU_MUR_NATIF} {preuve}"), format!("{correction} {REPLI_SRT}"))
+    Refus::new(Code::MurRefuse, format!("{PREUVE_DU_MUR_NATIF} {preuve}"), format!("{correction} {suite}"))
 }
 
 /// La sortie de la vérification, lue dans son journal, qui s'efface ensuite. Un journal qui ne se lit pas le dit,

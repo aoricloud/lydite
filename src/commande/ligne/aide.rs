@@ -183,8 +183,9 @@ to wait for, and exits 2.",
         nom: "plan",
         phrase: "Checks a plan file, which gives a launch its tasks; runs nothing.",
         detail: "\
-It reads the file as `lydite launch --plan` does, and names the first thing that
-is wrong in it, partly in French. A good plan may print nothing at all.
+It reads the file as `lydite launch --plan` does under a `sorte = claude`
+profile, and names the first thing that is wrong in it, partly in French. A good
+plan may print nothing at all.
 It sees neither your repository nor your profile: a path of `fichiers` that does
 not exist passes. When two tasks share a path, with no order between them, it
 prints a line in French: `b attend a : elles partagent <path>` means that Lydite

@@ -133,8 +133,8 @@ fn preparer_pour(mains: bool, profil: &str, depot: Option<&Path>) -> Result<(Pro
         let preuve =
             format!("the profile {nom} is of the kind `commande`, and this version starts no hand of this kind");
         let correction = format!(
-            "Launch under a profile of the kind `claude`. With this one, `lydite profile {nom}` shows what a hand \
-             would get, and `lydite rehearse {nom} --plan <file> --reference <commit>` plays a plan without a hand."
+            "Launch under a profile of the kind `claude`. With this one, `lydite profile {nom}` shows its main \
+             settings, and `lydite rehearse {nom} --plan <file> --reference <commit>` plays a plan without a hand."
         );
         return Err(Refus::new(Code::SorteRefusee, preuve, correction));
     }
