@@ -9,7 +9,7 @@ use crate::coeur::plan::Rouge;
 use crate::coeur::profil::{Demande, Profil};
 use crate::coeur::protocole::{Attendu, Constat};
 use crate::conduite::heures::rejouer_a_l_heure;
-use crate::conduite::socle::socle;
+use crate::conduite::socle::{socle, socle_de_commande};
 
 const PREUVE: &str = "\n\nQuand tu as fini, joue toi-même le test qui prouve ton travail. La dernière ligne \
 de ta réponse est exactement PREUVE: vert si le test passe, sinon PREUVE: rouge.";
@@ -196,6 +196,40 @@ fn consigne(
     sans_a1: bool,
     forme: Option<&str>,
 ) -> String {
+    // Avec une commande, c'est Kraken qui la rejoue ; la main la joue d'abord si on la lui prête, car en `acceptEdits`
+    // elle ne peut souvent pas la lancer sans ce prêt.
+    let preuve = match (verifier, pretee) {
+        (Some(commande), true) => format!(
+            "\n\nQuand tu auras fini, joue toi-même dans ton dossier : {commande}. Lance chaque morceau seul et tel \
+             qu'il est écrit, dans l'ordre (les morceaux sont ceux que joint ` && ` ; une commande sans ` && ` en a \
+             un seul), sans rien y ajouter avant ni après, ni `;`, ni `|`, ni redirection : c'est seul ainsi qu'un \
+             morceau t'est permis. Reprends ton travail jusqu'à ce qu'elle \
+             réussisse : Lydite la rejouera ensuite, et ton travail est pris si elle réussit."
+        ),
+        (Some(commande), false) => format!(
+            "\n\nQuand tu auras fini, Lydite jouera dans ton dossier : {commande}. Ton travail est pris si elle \
+             réussit."
+        ),
+        (None, _) => PREUVE.into(),
+    };
+    consigne_a_preuve(objectif, fichiers, exacts, poses, epingles, rouge, &preuve, precedente, socle, sans_a1, forme)
+}
+
+/// La [`consigne`] dont le paragraphe de la preuve, `preuve`, est déjà écrit.
+#[allow(clippy::too_many_arguments)]
+fn consigne_a_preuve(
+    objectif: &str,
+    fichiers: Option<&[String]>,
+    exacts: &[(String, String)],
+    poses: &[String],
+    epingles: &[(String, String)],
+    rouge: Option<&Rouge>,
+    preuve: &str,
+    precedente: Option<&str>,
+    socle: &str,
+    sans_a1: bool,
+    forme: Option<&str>,
+) -> String {
     let debut = match (sans_a1, fichiers) {
         (false, Some(fichiers)) => format!("{PERIMETRE} Your files: {}", fichiers.join(" ")),
         (false, None) => PERIMETRE.to_string(),
@@ -223,22 +257,6 @@ fn consigne(
     lignes.push(COMMIT.to_string());
     let perimetre = lignes.join("\n");
     let honnetete = if sans_a1 { String::new() } else { format!("{HONNETETE}\n\n") };
-    // Avec une commande, c'est Kraken qui la rejoue ; la main la joue d'abord si on la lui prête, car en `acceptEdits`
-    // elle ne peut souvent pas la lancer sans ce prêt.
-    let preuve = match (verifier, pretee) {
-        (Some(commande), true) => format!(
-            "\n\nQuand tu auras fini, joue toi-même dans ton dossier : {commande}. Lance chaque morceau seul et tel \
-             qu'il est écrit, dans l'ordre (les morceaux sont ceux que joint ` && ` ; une commande sans ` && ` en a \
-             un seul), sans rien y ajouter avant ni après, ni `;`, ni `|`, ni redirection : c'est seul ainsi qu'un \
-             morceau t'est permis. Reprends ton travail jusqu'à ce qu'elle \
-             réussisse : Lydite la rejouera ensuite, et ton travail est pris si elle réussit."
-        ),
-        (Some(commande), false) => format!(
-            "\n\nQuand tu auras fini, Lydite jouera dans ton dossier : {commande}. Ton travail est pris si elle \
-             réussit."
-        ),
-        (None, _) => PREUVE.into(),
-    };
     let apres = match forme {
         Some(commande) => format!(
             "\n\nAfter you, Lydite runs `{commande}` in your sandbox before replaying the proof: do not format \
@@ -247,6 +265,16 @@ fn consigne(
         None => String::new(),
     };
     format!("{socle}\n\n{}\n\n{honnetete}{perimetre}{preuve}{apres}", avec_precedente(objectif, precedente))
+}
+
+/// Ce qu'une main de la sorte `commande` lit de sa preuve : elle la joue elle-même, telle qu'elle est écrite, quelle
+/// que soit sa forme. Le tri de [`Profil::prete`] et ses morceaux seuls et tels quels sont une règle de Claude Code,
+/// que le mur rend inutile ici : il tient la main entière, et sa preuve avec elle.
+fn preuve_de_commande(commande: &str) -> String {
+    format!(
+        "\n\nWhen you are done, run this proof yourself, in your folder:\n{commande}\nFix your work until it passes: \
+         Lydite then runs it again, and takes your work only if it passes."
+    )
 }
 
 /// L'objectif, puis l'erreur de la tentative d'avant s'il y en a une. C'est toute la consigne d'une main jugée par
@@ -265,7 +293,9 @@ fn avec_precedente(objectif: &str, precedente: Option<&str>) -> String {
 /// (`place`, une ligne, avant les épingles ; rien sans `place`), ses épingles `sha256` (un couple
 /// fichier et empreinte chacune : celles de sa tâche, puis celles des autres tâches que ses `fichiers` couvrent), son
 /// `rouge` (les lignes du rouge d'abord, après les épingles ; sans `red`, la consigne ne change pas d'un octet), sa
-/// preuve, puis, avec `forme` (la commande de mise en forme du plan), la phrase qui la dit ; un juge n'en a jamais.
+/// preuve, puis, avec `forme` (la commande de mise en forme du plan), la phrase qui la dit ; un juge n'en a jamais. Une
+/// main de la sorte `commande`, jugée ou non, reçoit le socle qui nomme des gestes ([`socle_de_commande`]), et sa
+/// preuve se dit par [`preuve_de_commande`] ; tout le reste est le même pour les deux sortes.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn consigne_de(
     profil: &Profil,
@@ -281,13 +311,20 @@ pub(crate) fn consigne_de(
     forme: Option<&str>,
 ) -> String {
     let depart = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_secs();
-    let socle = socle(depart, profil.delai_main());
+    let dire = if profil.commande().is_some() { socle_de_commande } else { socle };
+    let socle = dire(depart, profil.delai_main());
     if juge {
         format!("{socle}\n\n{}", avec_precedente(objectif, precedente))
     } else {
         let sans_a1 = profil.mesure().sans_a1;
-        let pretee = profil.prete(verifier);
         let (avant, socle) = (precedente, socle.as_str());
+        if let Some(commande) = profil.commande().and(verifier) {
+            let preuve = preuve_de_commande(commande);
+            return consigne_a_preuve(
+                objectif, fichiers, exacts, poses, epingles, rouge, &preuve, avant, socle, sans_a1, forme,
+            );
+        }
+        let pretee = profil.prete(verifier);
         consigne(objectif, fichiers, exacts, poses, epingles, rouge, verifier, avant, pretee, socle, sans_a1, forme)
     }
 }
