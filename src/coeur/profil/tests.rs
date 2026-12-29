@@ -6,6 +6,8 @@ use std::env;
 use std::ffi::OsString;
 use std::fs;
 
+mod commande;
+
 /// Un chemin absolu pour le système qui joue le test ; il n'est jamais lu, ni créé.
 fn absolu(chemin: &str) -> PathBuf {
     PathBuf::from(if cfg!(windows) { r"C:\" } else { "/" }).join(chemin)
