@@ -107,7 +107,12 @@
 //!   clés de Claude Code (`outils`, `mcp`, `api_relecteur`, `decoupeur`, les efforts) y sont refusées. L'hôte de `api`
 //!   est un nom, ni une adresse IP ni la machine elle-même, et `reseau` ne nomme ni adresse IP ni cet hôte : la
 //!   preuve, qui rejoue ce que la main a écrit, joindrait le fournisseur. Ni l'environnement d'une main ni sa ligne de
-//!   commande ne portent rien de Claude Code : seule la variable de `cle` est retirée de la preuve.
+//!   commande ne portent rien de Claude Code : seule la variable de `cle` est retirée de la preuve. Cette main tient
+//!   la clé de son fournisseur et parle au réseau : le texte d'un tiers n'a rien à y faire, ni les clés d'un autre
+//!   agent, et un effort est un réglage de Claude Code, qu'elle ignorerait en silence. Sous cette sorte, Lydite
+//!   refuse donc le découpage d'un objectif et d'une issue (6042), un plan écrit d'un rapport (`report`, 6042), un
+//!   `effort` de tâche (6033), et une `lecture` dont un chemin est un fichier de clés, `.env` ou `auth.json`, ou en
+//!   porte un à sa racine (6009) ; un dossier nommé `.env` n'en est pas un.
 //! - L'empreinte d'un profil est le SHA-256 des octets de son fichier. `lydite accepter <nom>` l'écrit dans
 //!   `<dossier de Kraken>/profils/<nom>.empreinte`, en 64 hexadécimaux minuscules ; `lydite lancer` refuse un profil
 //!   dont l'empreinte n'est pas celle-là. Le profil intégré a l'empreinte de son texte, et s'accepte comme un fichier :
@@ -690,9 +695,11 @@ impl Profil {
     }
 
     /// Le profil permet cet effort à une tâche de plan (`efforts_permis`) : sans la clé, et pour une main brute, tout
-    /// effort est permis.
+    /// effort est permis. Sous la sorte `commande`, aucun : un effort est un réglage de Claude Code, qu'une main de
+    /// cette sorte ignorerait en silence, et `efforts_permis` n'est pas une clé de cette sorte.
     pub(crate) fn permet_l_effort(&self, effort: &str) -> bool {
         match &self.sorte {
+            Sorte::Claude(_) if self.commande().is_some() => false,
             Sorte::Claude(claude) => {
                 claude.efforts_permis.as_ref().is_none_or(|permis| permis.iter().any(|e| e == effort))
             }
@@ -1094,6 +1101,37 @@ impl Profil {
         }
         if let Some(bornes) = &mut claude.bornes {
             bornes.jetons = fermes;
+        }
+        Ok(())
+    }
+
+    /// Sous la sorte `commande` seulement, aucune entrée de `lecture` ne montre un fichier où un agent range ses clés
+    /// (`.env`, `auth.json`) : la main de cette sorte tient la clé de son fournisseur et parle au réseau, et ne lit
+    /// pas celles d'un autre agent. Chaque entrée, menée par `chemin_de_lecture` (`personnel` mène les `~/`), passe par
+    /// `montre`, que `preparer` fait chercher sur le disque (`dossier::fichier_de_cles`) ; le premier fichier trouvé
+    /// est le refus 6009, sur la ligne `lecture`, qui nomme l'entrée telle qu'écrite et le fichier. Un profil Claude
+    /// Code, et une main brute, n'ont rien à refuser ici.
+    pub(crate) fn sans_fichier_de_cles(
+        &self,
+        personnel: Option<&Path>,
+        montre: impl Fn(&Path) -> Option<PathBuf>,
+    ) -> Result<(), Refus> {
+        let Sorte::Claude(claude) = &self.sorte else { return Ok(()) };
+        if claude.conducteur.is_none() {
+            return Ok(());
+        }
+        let personnel = personnel.filter(|personnel| personnel.is_absolute());
+        for entree in &claude.lecture {
+            let Some(fichier) = chemin_de_lecture(entree, personnel).and_then(|chemin| montre(&chemin)) else {
+                continue;
+            };
+            let faute = format!(
+                "a hand of the kind `commande` does not read a file where an agent keeps its keys, and {entree} shows \
+                 {}: name the folders it needs, without that file",
+                fichier.display()
+            );
+            let (n, ligne) = &claude.ligne_lecture;
+            return Err(ligne_refusee(&claude.lieu(), &claude.nom, *n, ligne, &faute));
         }
         Ok(())
     }

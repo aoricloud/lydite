@@ -76,6 +76,9 @@ pub(crate) struct Lieu<'a> {
 ///    `jetons_de_cargo`) se ferment aux commandes de la main et de la preuve, même sous une `lecture` qui rouvre
 ///    leur dossier. Un chemin qui ne se ferme pas est le refus 6023, et une `lecture` qui nomme l'un de ces fichiers,
 ///    le refus 6009 (`Profil::fermer_les_jetons`) ;
+///    sous la sorte `commande`, une `lecture` qui montre un fichier où un agent range ses clés (`.env`, `auth.json`,
+///    à la racine de ce qu'elle nomme : `dossier::fichier_de_cles`) est de même le refus 6009
+///    (`Profil::sans_fichier_de_cles`), pour un lancement comme pour une épreuve ;
 /// 8. si le profil nomme un fournisseur, la variable d'environnement que `cle` nomme est posée et non vide (6027) : sa
 ///    valeur est la clé de ses mains, et n'est lue qu'ici ;
 /// 9. sous un mur exigé, avant toute main et avant l'épreuve de la base (6028, voir `srt::eprouver_le_mur`) :
@@ -116,6 +119,7 @@ fn preparer_pour(mains: bool, profil: &str, depot: Option<&Path>) -> Result<(Pro
         lydite,
     )?;
     profil.fermer_les_jetons(jetons_de_cargo(env::var_os("CARGO_HOME"), personnel.as_deref()), personnel.as_deref())?;
+    profil.sans_fichier_de_cles(personnel.as_deref(), dossier::fichier_de_cles)?;
     if mains {
         profil.fournir(|variable| env::var_os(variable))?;
     }
@@ -334,7 +338,10 @@ pub(crate) fn mener_sur(
     Ok(finir(code))
 }
 
-/// `lancer --decouper`, après `preparer` : avec `--issue`, avant tout bac, un profil dont le mur n'est pas exigé est le
+/// `lancer --decouper`, après `preparer` : sous un profil de la sorte `commande`, dont la main tient la clé de son
+/// fournisseur et parle au réseau, le texte d'un tiers n'a rien à y faire : un objectif (`--split`) comme une issue
+/// (`--issue`), qui passe par ce geste, est le refus 6042, tout premier, avant tout dépôt et tout bac. Sinon, avec
+/// `--issue`, avant tout bac, un profil dont le mur n'est pas exigé est le
 /// refus 6029, puis l'issue se lit sur le distant `origin` du dépôt visé (`github::lire_issue`). Avec `--pr`, la forge
 /// lit ensuite ce qu'il lui faut et la base est la tête distante, sinon le `HEAD` du dépôt visé ; avec `--pr` encore,
 /// l'objectif et la preuve que la PR portera se jugent avant le découpeur (8005, [`Proposition::entete_publiable`]) ;
@@ -346,6 +353,14 @@ pub(crate) fn mener_sur(
 /// `mener_sur` la mène comme celle d'un `--plan`, avec `--pr` jusqu'à sa PR, dont le corps ferme l'issue
 /// (`Closes #<n>`).
 pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Refus> {
+    if let Some(nom) = lieu.profil.commande() {
+        return Err(Refus::new(
+            Code::SorteRefusee,
+            format!("the profile {nom} is of the kind `commande`, and only a Claude Code hand splits an objective"),
+            "This kind of hand takes no --split, hence no --issue. Describe the work in a plan file and launch it with \
+             --plan <file>, or use a profile whose hands are Claude Code.",
+        ));
+    }
     let issue = match o.issue {
         Some(numero) => Some(lire_l_issue(lieu, &o.profil, numero)?),
         None => None,
@@ -425,10 +440,24 @@ fn lire_l_issue(lieu: &Lieu<'_>, nom: &str, numero: u64) -> Result<github::Issue
 
 /// Le refus 6037, avant tout bac et tout fil : un plan à `report` ne part que sous un profil qui exige le mur (`mur =
 /// exige` comme `mur = natif`, [`Profil::exige`]), car son texte vient d'un rapport qu'un autre outil a écrit du
-/// contenu du dépôt. Un plan sans `report` n'est pas jugé ici. `nom` est celui du profil, pour la preuve et la
-/// correction.
+/// contenu du dépôt. Sous un profil de la sorte `commande`, dont la main tient la clé d'un fournisseur et parle au
+/// réseau, un plan à `report` est le refus 6042 avant qu'on regarde le mur, que cette sorte exige toujours. Un plan
+/// sans `report` n'est pas jugé ici. `nom` est celui du profil, pour la preuve et la correction du refus 6037.
 pub(crate) fn exiger_le_mur_du_rapport(plan: &Plan, profil: &Profil, nom: &str) -> Result<(), Refus> {
-    if plan.rapport.is_none() || profil.exige() {
+    if plan.rapport.is_none() {
+        return Ok(());
+    }
+    if let Some(commande) = profil.commande() {
+        return Err(Refus::new(
+            Code::SorteRefusee,
+            format!(
+                "the profile {commande} is of the kind `commande`, and this plan was written from a report, whose \
+                 text comes from another tool"
+            ),
+            "Play this plan under a profile of the kind `claude` that requires the wall.",
+        ));
+    }
+    if profil.exige() {
         return Ok(());
     }
     Err(Refus::new(
