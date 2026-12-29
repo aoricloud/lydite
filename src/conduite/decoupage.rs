@@ -124,9 +124,11 @@ impl Source<'_> {
 }
 
 /// Le découpage de `objectif` sur `base`, un sha du dépôt visé, pour une vague de preuve `preuve` (voir l'en-tête du
-/// module) : l'épreuve de la base, le découpeur et son juge, puis, pris, la note et le retrait de son bac. Un refus
+/// module) : l'épreuve de la base, le découpeur et son juge, puis, pris, la note et le retrait de son bac. `pr` : la
+/// vague ira jusqu'à une PR, et la consigne du découpeur en porte une règle de plus ([`consigne`]). Un refus
 /// d'avant toute main sort en `Err`, et rien n'est parti : la base rouge (6022), un git qui ne lit pas l'arbre de la
 /// base ou un dossier de Kraken qui ne se crée pas (6006), ou un refus d'avant la vague du découpeur.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn decouper(
     depot: &Path,
     dossier: &Path,
@@ -135,14 +137,16 @@ pub(crate) fn decouper(
     preuve: &str,
     base: &str,
     bail: Duration,
+    pr: bool,
 ) -> Result<Decoupage, Refus> {
-    decouper_de(depot, dossier, profil, &Source::Objectif(objectif), preuve, base, bail)
+    decouper_de(depot, dossier, profil, &Source::Objectif(objectif), preuve, base, bail, pr)
 }
 
 /// Le découpage d'une issue, comme celui d'un objectif tapé ([`decouper`]), à trois choses près : l'objectif du
 /// plan, dans l'en-tête demandé, est `Issue #<n>`, des seuls mots de Kraken, que la `Demande` porte seuls ; le titre
 /// et le corps de l'issue ne vont qu'à la consigne du découpeur, cités comme une donnée ; et chaque tâche du plan pris
 /// est critique, quoi que le découpeur ait écrit. La note `vague.decoupage` reste la même.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn decouper_issue(
     depot: &Path,
     dossier: &Path,
@@ -151,11 +155,13 @@ pub(crate) fn decouper_issue(
     preuve: &str,
     base: &str,
     bail: Duration,
+    pr: bool,
 ) -> Result<Decoupage, Refus> {
-    decouper_de(depot, dossier, profil, &Source::Issue(issue), preuve, base, bail)
+    decouper_de(depot, dossier, profil, &Source::Issue(issue), preuve, base, bail, pr)
 }
 
 /// Le découpage de `source`, commun à [`decouper`] et à [`decouper_issue`].
+#[allow(clippy::too_many_arguments)]
 fn decouper_de(
     depot: &Path,
     dossier: &Path,
@@ -164,6 +170,7 @@ fn decouper_de(
     preuve: &str,
     base: &str,
     bail: Duration,
+    pr: bool,
 ) -> Result<Decoupage, Refus> {
     // L'épreuve de la base crée le dossier : le lancement le tient avant, pour lui seul (6032).
     tenir(dossier)?;
@@ -177,7 +184,7 @@ fn decouper_de(
     let tache = Tache {
         id: "decoupeur".into(),
         preuve: Some(PREUVE.into()),
-        objectif: consigne(source, preuve),
+        objectif: consigne(source, preuve, pr),
         modele: modele.clone(),
         relance: modele,
         ..Tache::default()
@@ -257,13 +264,21 @@ fn citer(issue: &Issue<'_>) -> String {
 
 /// La consigne du découpeur : un texte fixe de Kraken, où n'entrent que l'objectif et la preuve de l'humain, aux
 /// blancs du bord près, dans l'en-tête qu'il doit écrire tel quel. Pour une issue, l'objectif est `Issue #<n>`, et son
-/// titre et son corps viennent à part, cités ([`citer`]).
-fn consigne(source: &Source<'_>, preuve: &str) -> String {
+/// titre et son corps viennent à part, cités ([`citer`]). Avec `pr`, une règle de plus : aucun chemin sous `.github/`,
+/// que la PR ne publierait pas (8005), sauf si l'objectif le demande : taire cette part la perdrait, alors qu'un plan
+/// refusé se montre à l'humain.
+fn consigne(source: &Source<'_>, preuve: &str, pr: bool) -> String {
     let objectif = source.objectif();
     let (objectif, preuve) = (objectif.trim(), preuve.trim());
     let citation = match source {
         Source::Objectif(_) => String::new(),
         Source::Issue(issue) => citer(issue),
+    };
+    let sans_github = if pr {
+        "- aucun chemin de `fichiers` n'est sous `.github/`, sauf si l'objectif demande d'y changer un fichier : \
+         Lydite n'y publie rien, et rendrait alors le plan entier à l'humain ;\n"
+    } else {
+        ""
     };
     format!(
         "Découpe cet objectif en un plan de tâches pour Lydite, sans rien construire toi-même : d'autres mains feront \
@@ -289,6 +304,7 @@ fn consigne(source: &Source<'_>, preuve: &str) -> String {
          des noms séparés par `/`, sans `..`, hors de `.git/` et de `.claude/`. Des tâches aux chemins disjoints \
          tournent ensemble ; celles qui partagent un chemin passent en série. Une ligne `fichiers` a {FICHIERS_MAX} \
          chemins au plus : regroupe-les sous leurs dossiers ;\n\
+         {sans_github}\
          - chaque tâche a dans ses `fichiers` les tests qui vérifient ce qu'elle change, où qu'ils soient (un \
          module `#[cfg(test)]` dans `src/` compris) ;\n\
          - chaque tâche a `modele` : `haiku` ou `sonnet` pour l'essentiel, `opus` pour une tâche critique ;\n\
