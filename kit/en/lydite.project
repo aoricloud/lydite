@@ -3,7 +3,7 @@
 # What each line means: https://github.com/aoricloud/lydite/blob/main/docs/project-card.md
 
 # nom = [fill in: the name of the project]
-# The git repository: `.` is this folder; otherwise, the name of its folder inside this one.
+# The git repository: `.` is this folder; otherwise, the path of its folder inside this one.
 depot = .
 # The page that says where things stand.
 etat = STATE.md

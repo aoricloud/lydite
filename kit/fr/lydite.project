@@ -3,7 +3,7 @@
 # Ce que dit chaque ligne (en anglais) : https://github.com/aoricloud/lydite/blob/main/docs/project-card.md
 
 # nom = [à remplir : le nom du projet]
-# Le dépôt git : `.` est ce dossier-ci ; sinon, le nom de son dossier, dans celui-ci.
+# Le dépôt git : `.` est ce dossier-ci ; sinon, le chemin de son dossier, dans celui-ci.
 depot = .
 # La page qui dit où on en est.
 etat = ETAT.md
@@ -12,4 +12,4 @@ etat = ETAT.md
 # Un nom seulement : les limites sont dans ce profil de Lydite, pas ici.
 # profil = [à remplir : le nom du profil, par exemple first]
 # Où le travail doit se faire : une indication, pas une protection.
-# machine = [à remplir : un mot que tu reconnaîtras, ni un nom de machine ni une adresse]
+# machine = [à remplir : un mot que tu reconnaîtras, ni un nom d'hôte ni une adresse]

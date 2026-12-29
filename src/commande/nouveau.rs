@@ -288,9 +288,12 @@ fn poser(demande: &Demande) -> Result<String, Refus> {
                 ajouter += &format!("{dans}{nom}{la_preuve}{preuve}\n");
             }
         }
-        let l_inscrit =
-            |ligne: &str| ligne.split_once('=').is_some_and(|(c, v)| (c.trim(), v.trim()) == ("preuve", preuve));
-        if garde(4).is_some_and(|(_, texte)| !texte.lines().any(l_inscrit)) {
+        // Une seule ligne `preuve`, et celle-là : de deux, un lecteur ne prend aucune.
+        let l_inscrit = |texte: &str| {
+            let lignes = texte.trim_start_matches('\u{feff}').lines().filter_map(|ligne| ligne.split_once('='));
+            lignes.filter(|(cle, _)| cle.trim() == "preuve").map(|(_, valeur)| valeur.trim()).eq([preuve])
+        };
+        if garde(4).is_some_and(|(_, texte)| !l_inscrit(&texte)) {
             ajouter += &format!("{}{preuve}\n", INSCRIRE[langue]);
         }
     }

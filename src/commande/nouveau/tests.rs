@@ -111,7 +111,8 @@ fn un_dossier_sans_nom_lisible_n_en_donne_pas_a_la_fiche() {
 }
 
 /// Ce qu'une répétition et une vague rendent sur un dépôt qui porte cette fiche : un oui ou un non, ce que chaque tâche
-/// devient, et la dernière ligne dite. Aucune vraie main, et aucun profil à accepter.
+/// devient, et la dernière ligne dite. Ce sont les fonctions sous la ligne de commande : aucune vraie main, et aucun
+/// profil à accepter.
 fn joue_avec(fiche: Option<&str>) -> (bool, String, Vec<bool>) {
     let dir = racine("nouveau-fiche");
     let (depot, dossier) = (dir.join("depot"), dir.join("lydite"));
