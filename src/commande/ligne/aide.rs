@@ -55,10 +55,12 @@ each agent. Without a profile, it tries no sandbox.",
         detail: "\
 AGENTS.md holds what your agent must know, with brackets for you to fill in;
 CLAUDE.md sends to it; STATE.md says where things stand, and DECISIONS.md what
-you decided. With --verify, it also writes .github/workflows/check.yml, which
-makes GitHub run your test command on every pull request, on Linux with sh;
-GitHub reads it only when <folder> is the root of a repository. --lang fr writes
-them in French, with ETAT.md for STATE.md and preuve.yml for check.yml.
+you decided. lydite.project is a card, for a program that shows this project:
+nothing runs from it. With --verify, it also writes
+.github/workflows/check.yml, which makes GitHub run your test command on every
+pull request, on Linux with sh; GitHub reads it only when <folder> is the root
+of a repository. --lang fr writes them in French, with ETAT.md for STATE.md and
+preuve.yml for check.yml.
 If one of these files is already there, it writes nothing; with --keep, it
 writes only the missing ones. It never replaces a file.",
         exige: "nothing: no account, no profile, no git repository.",

@@ -1,0 +1,15 @@
+# La fiche de ce projet, pour un programme qui le montre. Elle ne fait que décrire : rien ne s'exécute d'après elle.
+# Une `clé = valeur` par ligne ; un commentaire a sa ligne à lui. Ni mot de passe, ni clé d'accès, ni chemin au-dehors.
+# Ce que dit chaque ligne (en anglais) : https://github.com/aoricloud/lydite/blob/main/docs/project-card.md
+
+# nom = [à remplir : le nom du projet]
+# Le dépôt git : `.` est ce dossier-ci ; sinon, le nom de son dossier, dans celui-ci.
+depot = .
+# La page qui dit où on en est.
+etat = ETAT.md
+# La preuve, la même que dans AGENTS.md : si l'une change, l'autre aussi.
+# preuve = [à remplir : la commande de la preuve, par exemple cargo test]
+# Un nom seulement : les limites sont dans ce profil de Lydite, pas ici.
+# profil = [à remplir : le nom du profil, par exemple first]
+# Où le travail doit se faire : une indication, pas une protection.
+# machine = [à remplir : un mot que tu reconnaîtras, ni un nom de machine ni une adresse]
