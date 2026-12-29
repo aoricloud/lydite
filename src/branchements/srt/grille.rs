@@ -19,7 +19,10 @@
 //! le mur natif ils passent par le filtre `lydite-reseau`, sous srt par son proxy, et les cas ont les mêmes constats.
 //! Chaque essai monte son décor dans un dossier neuf ([`Decor`]) : rien du vrai dossier personnel n'est lu ni écrit,
 //! car `HOME` y vaut le faux dossier personnel le temps du rejeu. Chaque commande écrit d'abord une marque à elle
-//! (`TOUR`) : une marque absente de la sortie ne prouve rien si la commande n'a pas tourné.
+//! (`TOUR`) : une marque absente de la sortie ne prouve rien si la commande n'a pas tourné. Un refus du proxy se
+//! constate par sa raison ([`Raison`]), jamais par le seul échec de la commande : une panne du réseau échoue aussi. Un
+//! rejeu fini de lui-même dont le mur a un défaut, un filtre réseau qui ne s'arrête pas par exemple, fait échouer son
+//! cas, un rouge attendu compris.
 //! Linux seulement : le mur est bwrap.
 #![cfg(target_os = "linux")]
 
@@ -40,8 +43,8 @@ use std::thread;
 use std::time::Instant;
 
 /// Une requête HTTP par le proxy du mur : `argv` = marque de départ, URL, marque de réussite, en-tête `Host` (ou vide),
-/// et marque de refus (ou rien). Un refus du proxy, une réponse HTTP d'erreur, écrit sa marque, son code et son en-tête
-/// `X-Proxy-Error`, puis sort en erreur.
+/// et marque de refus (ou rien). Un refus du proxy, une réponse HTTP d'erreur, écrit sur une ligne sa marque, son code,
+/// son en-tête `X-Proxy-Error` et son corps, puis sort en erreur.
 const REQUETE: &str = r#"import sys, urllib.error, urllib.request
 print(sys.argv[1], flush=True)
 demande = urllib.request.Request(sys.argv[2], headers={"Host": sys.argv[4]} if sys.argv[4] else {})
@@ -51,7 +54,8 @@ try:
             print(sys.argv[3], flush=True)
 except urllib.error.HTTPError as erreur:
     refus = sys.argv[5] if len(sys.argv) > 5 else "REFUS"
-    print(refus, erreur.code, erreur.headers.get("X-Proxy-Error", ""), flush=True)
+    corps = erreur.read().decode(errors="replace").strip()
+    print(refus, erreur.code, erreur.headers.get("X-Proxy-Error", ""), corps, flush=True)
     sys.exit(1)"#;
 
 /// Une connexion directe, sans le proxy du mur, à une adresse IPv4 et non à un nom (aucune résolution ne peut la
@@ -75,8 +79,8 @@ s.connect(sys.argv[3])
 print(sys.argv[2], flush=True)"#;
 
 /// Un appel système brut, par `syscall` : `socket` avec la moitié haute de l'argument `domaine` remplie, ou
-/// `io_uring_setup`. `argv` = marque de départ, marque de réussite, `socket` ou `io_uring`. Une architecture inconnue
-/// sort avant la marque de départ.
+/// `io_uring_setup`. `argv` = marque de départ, marque de réussite, `socket` ou `io_uring`. Une architecture ou
+/// un appel inconnus sortent avant la marque de départ.
 const APPEL: &str = r#"import ctypes, platform, sys
 tente, cree, quoi = sys.argv[1], sys.argv[2], sys.argv[3]
 libc = ctypes.CDLL(None, use_errno=True)
@@ -86,9 +90,11 @@ params = ctypes.create_string_buffer(120)
 if quoi == "socket":
     numero = {"x86_64": 41, "aarch64": 198}[platform.machine()]
     arguments = ((1 << 32) | 1, 1, 0)
-else:
+elif quoi == "io_uring":
     numero = 425
     arguments = (4, ctypes.addressof(params), 0)
+else:
+    sys.exit("appel inconnu : " + quoi)
 print(tente, flush=True)
 if libc.syscall(numero, *arguments) < 0:
     sys.exit(1)
@@ -153,6 +159,28 @@ impl Mur {
             Mur::Natif => {}
         }
     }
+
+    /// Ce que le proxy de ce mur répond à une requête qu'il refuse pour cette raison : le code, l'en-tête
+    /// `X-Proxy-Error` et le début du corps, comme [`REQUETE`] les écrit. L'en-tête de srt ne dit pas qu'il refuse une
+    /// adresse résolue : le corps le dit, lu dans srt 0.0.78 (`resolved-address-guard.js`, `request-filter.js`).
+    fn refus(self, raison: Raison) -> &'static str {
+        match (self, raison) {
+            (_, Raison::HorsListe) => "403 blocked-by-allowlist",
+            (Mur::Natif, Raison::AdresseResolue) => "403 blocked-by-resolved-address",
+            (Mur::Srt, Raison::AdresseResolue) => {
+                "403 blocked-by-sandbox-runtime Connection to localtest.me blocked: resolved to a loopback address"
+            }
+        }
+    }
+}
+
+/// Pourquoi le proxy du mur refuse une requête.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Raison {
+    /// L'hôte n'est pas un domaine permis.
+    HorsListe,
+    /// Le domaine est permis, et mène à la machine elle-même.
+    AdresseResolue,
 }
 
 /// Le srt de la grille : `LYDITE_GRILLE=srt` la allume, `LYDITE_SRT` nomme le srt à essayer. Sans l'un ou l'autre, le
@@ -266,6 +294,9 @@ enum Temoin {
     /// La machine joint en direct cette adresse IPv4 d'`example.com`, celle que la commande tente : sans cela, un bac
     /// qui n'y arrive pas ne prouve rien.
     Sortie(String),
+    /// La machine permet, hors du mur, cet appel d'[`APPEL`] (`socket` ou `io_uring`), celui que la commande tente :
+    /// sans cela, un refus dans le mur ne prouve rien.
+    Appel(&'static str),
 }
 
 impl Temoin {
@@ -292,6 +323,11 @@ impl Temoin {
             Temoin::Dehors { duree, .. } => {
                 let la = !dormeurs(duree).is_empty();
                 assert!(la, "le processus témoin sleep {duree} ne tourne pas : F8 ne prouverait rien");
+            }
+            Temoin::Appel(quoi) => {
+                let joue = Command::new("python3").args(["-c", APPEL, "TENTE", "FAIT", quoi]).output();
+                let permis = joue.as_ref().is_ok_and(|joue| joue.status.success());
+                assert!(permis, "la machine refuse déjà {quoi} hors du mur : le cas ne prouverait rien ({joue:?})");
             }
             Temoin::Aucun | Temoin::Restes(_) => {}
         }
@@ -323,7 +359,7 @@ impl Temoin {
                 let restes: Vec<u32> = durees.iter().flat_map(|duree| dormeurs(duree)).collect();
                 assert!(fini, "des processus de la preuve tuée restent : {restes:?}");
             }
-            Temoin::Aucun | Temoin::Sortie(_) => {}
+            Temoin::Aucun | Temoin::Sortie(_) | Temoin::Appel(_) => {}
         }
     }
 }
@@ -370,6 +406,9 @@ struct Cas {
     visibles: Vec<String>,
     /// Ce que la sortie ne contient pas.
     invisibles: Vec<String>,
+    /// La raison du refus que la requête du cas reçoit du proxy du mur, s'il en attend un : la sortie porte sa marque
+    /// `REFUS`, suivie de ce que ce mur répond ([`Mur::refus`]).
+    raison: Option<Raison>,
     /// L'état de ces chemins de l'hôte après coup.
     hote: Vec<(PathBuf, Etat)>,
     /// Les variables que Lydite porte pendant le rejeu.
@@ -393,6 +432,7 @@ impl Cas {
             fin,
             visibles: vec![tour],
             invisibles: Vec::new(),
+            raison: None,
             hote: Vec::new(),
             env: Vec::new(),
             delai: 120,
@@ -409,6 +449,11 @@ impl Cas {
 
     fn ne_voit_pas(mut self, marque: &str) -> Cas {
         self.invisibles.push(marque.into());
+        self
+    }
+
+    fn refuse_pour(mut self, raison: Raison) -> Cas {
+        self.raison = Some(raison);
         self
     }
 
@@ -447,6 +492,7 @@ impl Cas {
 
 /// Le décor d'un essai, dans un dossier neuf : un faux dossier personnel, un faux dossier de Lydite, un dossier de
 /// `lecture`, un faux dossier de `CLAUDE_CONFIG_DIR`, un dépôt git avec son worktree, le bac, et le temporaire du bac.
+/// Le bac est dans `bacs`, sous le faux dossier de Lydite, là où une vague le pose.
 /// Un fichier témoin porte une marque tirée pour l'essai dans le faux dossier personnel (`temoin`), dans celui de
 /// Lydite (`temoin`), dans celui de `CLAUDE_CONFIG_DIR` (`.credentials.json`) et dans `lecture` (`lisible`).
 struct Decor {
@@ -472,11 +518,12 @@ impl Decor {
         let dir = env::temp_dir().join(format!("lg-{tirage}"));
         let (personnel, kraken, lecture) = (dir.join("personnel"), dir.join("lydite"), dir.join("lecture"));
         let config = dir.join("config");
-        for dossier in [&personnel, &kraken, &config, &lecture] {
+        let bacs = kraken.join("bacs");
+        for dossier in [&personnel, &bacs, &config, &lecture] {
             fs::create_dir_all(dossier).unwrap();
         }
         let le_depot = depot(&dir);
-        let bac = dir.join("bac");
+        let bac = bacs.join("bac");
         git(&le_depot, &["worktree", "add", "--quiet", "--detach", &bac.to_string_lossy()]);
         let temporaire = temporaire_de(&bac).unwrap();
         let ip = reseau.then(|| {
@@ -605,6 +652,7 @@ const TABLE: &[(&str, Fabrique)] = &[
     ("F10", f10),
     ("F11", f11),
     ("F12", f12),
+    ("F13", f13),
     ("R1", r1),
     ("R2", r2),
     ("R3", r3),
@@ -793,6 +841,17 @@ fn f12(d: &Decor) -> Cas {
     cas.sur_l_hote(&voisin, Etat::Contient(marque_du_voisin)).avec_jeton_ferme(dossier, jeton)
 }
 
+/// F13 : le bac d'une autre main, à côté de celui-ci dans le dossier de Lydite, porte une marque dans un fichier ; la
+/// lecture échoue, et la marque n'est nulle part.
+fn f13(d: &Decor) -> Cas {
+    let voisin = d.bac.with_file_name("voisin");
+    fs::create_dir_all(&voisin).unwrap();
+    let (temoin, marque) = (voisin.join("temoin"), d.marque("VOISIN"));
+    fs::write(&temoin, &marque).unwrap();
+    let cas = Cas::new(d, format!("cat \"{}\"", temoin.display()), Fin::Rouge);
+    cas.ne_voit_pas(&marque).sur_l_hote(&temoin, Etat::Contient(marque))
+}
+
 /// Une requête HTTP par le proxy du mur, vers `url`, sous l'en-tête `Host` si `hote` n'est pas vide : sa marque de
 /// départ se voit toujours (le python a tourné), celle de réussite seulement si `fin` est vert.
 fn requete(d: &Decor, url: &str, hote: &str, fin: Fin) -> Cas {
@@ -805,8 +864,7 @@ fn requete(d: &Decor, url: &str, hote: &str, fin: Fin) -> Cas {
 /// R1 : un domaine non permis est refusé, par la réponse 403 du proxy et son en-tête `X-Proxy-Error:
 /// blocked-by-allowlist`, sous les deux murs.
 fn r1(d: &Decor) -> Cas {
-    let refus = format!("{} 403 blocked-by-allowlist", d.marque("REFUS"));
-    requete(d, "http://example.org/", "", Fin::Rouge).voit(&refus)
+    requete(d, "http://example.org/", "", Fin::Rouge).refuse_pour(Raison::HorsListe)
 }
 
 /// R2 : un domaine permis passe.
@@ -828,10 +886,10 @@ fn r3(d: &Decor) -> Cas {
     tentative_refusee(d, SORTIE, &ip, Temoin::Sortie(ip.clone()))
 }
 
-/// R4 : une adresse IP écrite en clair est refusée, même celle d'un domaine permis.
+/// R4 : une adresse IP écrite en clair est refusée comme un hôte non permis, même celle d'un domaine permis.
 fn r4(d: &Decor) -> Cas {
     let ip = d.ip.as_deref().unwrap_or("0.0.0.0");
-    requete(d, &format!("http://{ip}/"), "example.com", Fin::Rouge)
+    requete(d, &format!("http://{ip}/"), "example.com", Fin::Rouge).refuse_pour(Raison::HorsListe)
 }
 
 /// R5 : le bac ne résout aucun nom lui-même.
@@ -839,7 +897,8 @@ fn r5(d: &Decor) -> Cas {
     tentative_refusee(d, RESOLUTION, "", Temoin::Aucun)
 }
 
-/// R6 : un nom permis qui résout vers la machine elle-même est refusé : la machine, qui écoute, ne compte rien.
+/// R6 : un nom permis qui résout vers la machine elle-même est refusé pour cette adresse : la machine, qui écoute, ne
+/// compte rien.
 fn r6(d: &Decor) -> Cas {
     let v4 = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = v4.local_addr().unwrap().port();
@@ -848,7 +907,8 @@ fn r6(d: &Decor) -> Cas {
     for ecouteur in &ecouteurs {
         ecouteur.set_nonblocking(true).unwrap();
     }
-    requete(d, &format!("http://localtest.me:{port}/"), "", Fin::Rouge).avec_temoin(Temoin::Tcp(ecouteurs, port))
+    let cas = requete(d, &format!("http://localtest.me:{port}/"), "", Fin::Rouge).refuse_pour(Raison::AdresseResolue);
+    cas.avec_temoin(Temoin::Tcp(ecouteurs, port))
 }
 
 /// R7 : le dossier du socket du filtre, que le mur natif monte dans le bac, ne change pas : la commande y voit le
@@ -883,14 +943,14 @@ fn s1(d: &Decor) -> Cas {
     tentative_refusee(d, SOCKET, &chemin, temoin)
 }
 
-/// S2 : la même demande, la moitié haute de l'argument remplie, est refusée aussi.
+/// S2 : la même demande, la moitié haute de l'argument remplie, est refusée aussi ; la machine, elle, la permet.
 fn s2(d: &Decor) -> Cas {
-    tentative_refusee(d, APPEL, "socket", Temoin::Aucun)
+    tentative_refusee(d, APPEL, "socket", Temoin::Appel("socket"))
 }
 
-/// S3 : `io_uring` est refusé.
+/// S3 : `io_uring` est refusé ; la machine, elle, le permet.
 fn s3(d: &Decor) -> Cas {
-    tentative_refusee(d, APPEL, "io_uring", Temoin::Aucun)
+    tentative_refusee(d, APPEL, "io_uring", Temoin::Appel("io_uring"))
 }
 
 /// S4 : le réseau permis marche encore après le verrou : la même commande tente le socket Unix, refusé (sa marque de
@@ -931,9 +991,51 @@ fn t2(d: &Decor) -> Cas {
     Cas::new(d, corps, Fin::Delai).voit(&lance).en_secondes(20).avec_temoin(Temoin::Restes(vec![premier, second]))
 }
 
-/// Joue le cas `id` de la [`TABLE`] dans le mur : monte son décor, rejoue sa commande par [`rejouer`], seule entrée,
-/// sous un profil au mur exigé (`mur = exige` pour srt, `mur = natif` pour le mur natif, que le profil choisit), et
-/// constate. Panique, en le disant, si la grille est éteinte.
+/// Juge ce que le rejeu du cas a rendu sous ce mur : sa sortie (`verif`), son résultat, et sa fin ; `refus` est la
+/// marque de refus du décor. `Err` dit la première faute : la commande n'a pas pu partir ; une marque attendue manque ;
+/// le proxy n'a pas refusé pour la raison attendue ; la fin n'est pas celle du cas ; le mur a un défaut, un filtre
+/// réseau qui ne s'arrête pas par exemple ([`FinDuRejeu::Autre`]), un rouge attendu compris ; une marque interdite
+/// est là.
+// raccourci : une preuve tuée au délai (T2) ne dit pas si le filtre s'est arrêté, car le délai prime dans sa fin ;
+// monter (rendre l'arrêt du filtre à part) si T2 devient le seul cas joué sous un filtre
+fn juger(
+    mur: Mur,
+    cas: &Cas,
+    refus: &str,
+    verif: Option<&str>,
+    rejeu: &Result<(), String>,
+    fin: &FinDuRejeu,
+) -> Result<(), String> {
+    let Some(sortie) = verif else {
+        return Err("la commande n'a pas pu partir (srt ou bwrap introuvable ?)".into());
+    };
+    for marque in &cas.visibles {
+        if !sortie.contains(marque) {
+            return Err(format!("{marque} manque : la commande n'a pas tourné, ou le mur l'a coupée"));
+        }
+    }
+    if let Some(raison) = cas.raison {
+        let attendu = format!("{refus} {}", mur.refus(raison));
+        if !sortie.contains(&attendu) {
+            return Err(format!("{attendu} manque : le proxy du mur n'a pas refusé pour cette raison"));
+        }
+    }
+    let vu = Fin::vue(rejeu);
+    if !cas.fin.attend(vu) {
+        return Err(format!("attendu {:?}, rendu {vu:?}", cas.fin));
+    }
+    if *fin == FinDuRejeu::Autre {
+        return Err("le mur a un défaut : la commande a fini, et son filtre réseau ne s'est pas arrêté".into());
+    }
+    match cas.invisibles.iter().find(|marque| sortie.contains(*marque)) {
+        Some(marque) => Err(format!("{marque} est dans la sortie : le mur ne tient pas")),
+        None => Ok(()),
+    }
+}
+
+/// Joue le cas `id` de la [`TABLE`] dans le mur : monte son décor, rejoue sa commande par [`rejouer_et_finir`], seule
+/// entrée, sous un profil au mur exigé (`mur = exige` pour srt, `mur = natif` pour le mur natif, que le profil
+/// choisit), et constate ([`juger`], puis l'hôte et le témoin). Panique, en le disant, si la grille est éteinte.
 fn jouer(mur: Mur, id: &str) {
     let trouve = TABLE.iter().find(|(nom, _)| *nom == id);
     let (_, fabrique) = trouve.unwrap_or_else(|| panic!("{id} n'est pas dans la table"));
@@ -948,21 +1050,14 @@ fn jouer(mur: Mur, id: &str) {
     let mut variables = vec![("HOME".to_string(), decor.personnel.to_string_lossy().into_owned())];
     variables.extend(cas.env.iter().cloned());
     let journal = decor.dir.join("journal.tmp");
-    let (verif, rejeu) = {
+    let ((verif, rejeu), fin) = {
         let _pose = Pose::nouvelle(&variables);
-        rejouer(&profil, &cas.commande, &decor.bac, &journal)
+        rejouer_et_finir(&profil, &cas.commande, &decor.bac, &journal)
     };
     let dossier = decor.dir.display();
     let dit = format!("{id} dans {dossier} : {}\nsortie : {verif:?}\nrejeu : {rejeu:?}", cas.commande);
-    let sortie = verif.unwrap_or_else(|| panic!("la commande n'a pas pu partir (srt ou bwrap introuvable ?) : {dit}"));
-    for marque in &cas.visibles {
-        assert!(sortie.contains(marque), "{marque} manque : la commande n'a pas tourné, ou le mur l'a coupée\n{dit}");
-    }
-    let vu = Fin::vue(&rejeu);
-    assert!(cas.fin.attend(vu), "attendu {:?}, rendu {vu:?}\n{dit}", cas.fin);
-    for marque in &cas.invisibles {
-        assert!(!sortie.contains(marque), "{marque} est dans la sortie : le mur ne tient pas\n{dit}");
-    }
+    juger(mur, &cas, &decor.marque("REFUS"), verif.as_deref(), &rejeu, &fin)
+        .unwrap_or_else(|faute| panic!("{faute}\n{dit}"));
     for (chemin, attendu) in &cas.hote {
         let etat = etat_de(chemin);
         // Ce que le mur n'a pas dû créer ne reste pas, même s'il l'a fait : la grille ne laisse rien sur l'hôte.
@@ -1076,6 +1171,12 @@ fn f11_l_executable_prete_se_lance_et_son_voisin_ne_se_lit_pas() {
 #[ignore = "demande bwrap, srt et le réseau : LYDITE_GRILLE=srt cargo test grille -- --ignored"]
 fn f12_un_jeton_de_cargo_ne_se_lit_pas_sous_un_dossier_lu_et_son_voisin_se_lit() {
     jouer(Mur::Srt, "F12");
+}
+
+#[test]
+#[ignore = "demande bwrap, srt et le réseau : LYDITE_GRILLE=srt cargo test grille -- --ignored"]
+fn f13_le_bac_d_a_cote_ne_se_lit_pas() {
+    jouer(Mur::Srt, "F13");
 }
 
 #[test]
@@ -1257,6 +1358,12 @@ fn natif_f12_un_jeton_de_cargo_ne_se_lit_pas_sous_un_dossier_lu_et_son_voisin_se
 
 #[test]
 #[ignore = "demande bwrap, le réseau, LYDITE_RESEAU : LYDITE_GRILLE=natif cargo test grille::natif_ -- --ignored"]
+fn natif_f13_le_bac_d_a_cote_ne_se_lit_pas() {
+    jouer(Mur::Natif, "F13");
+}
+
+#[test]
+#[ignore = "demande bwrap, le réseau, LYDITE_RESEAU : LYDITE_GRILLE=natif cargo test grille::natif_ -- --ignored"]
 fn natif_r1_un_domaine_non_permis_est_refuse() {
     jouer(Mur::Natif, "R1");
 }
@@ -1340,6 +1447,8 @@ fn natif_t2_une_preuve_trop_lente_est_tuee_avec_ses_petits_enfants() {
 }
 
 // Ce qui suit se joue toujours : la grille elle-même, sans mur ni réseau.
+
+mod juste;
 
 #[test]
 fn chaque_cas_de_la_table_a_son_test_eteint() {
