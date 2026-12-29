@@ -19,6 +19,10 @@
 //! coupure de la même tâche la classe, la cause dite (« API outage (<statut>) »). Le fil la note après la fin de
 //! la tentative coupée (`main.coupure`).
 //!
+//! Une main de la sorte `commande` tient la clé de son fournisseur, que Lydite connaît : il la cherche dans tout ce
+//! qu'elle laisse, avant toute note et tout gel ([`Vague::sans_la_cle`]). Trouvée, la tâche est refusée sans relance
+//! (7023), et rien de ce que la main a écrit n'entre au fil ni dans un commit.
+//!
 //! Au plus [`MAINS_A_LA_FOIS`] mains tournent ensemble, copies de `--n` comprises : les tâches prêtes qui restent
 //! attendent qu'une main finisse, et partent dans l'ordre du plan. Chaque tâche a son profil, celui de la vague aux
 //! modèles de la tâche (`modele` et `relance` du plan, à défaut ceux du profil) et à son effort (`effort` du plan, à
@@ -36,7 +40,8 @@
 pub(crate) mod epreuve;
 
 use std::collections::HashMap;
-use std::io::{Write, stderr};
+use std::fs;
+use std::io::{self, Read, Write, stderr};
 use std::iter;
 use std::mem;
 use std::panic::{self, AssertUnwindSafe};
@@ -52,13 +57,14 @@ use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, OctetsGardes, emp
 use crate::branchements::git::{faire, geste, lecons_du_commit, racines};
 use crate::branchements::srt::FinDuRejeu;
 use crate::coeur::bail::Baux;
+use crate::coeur::cles::{porte_une_trace, traces_de};
 use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::fil::{Base, Couleur, Evenement, Foi, IssueVague, LancementVague, Verdict};
 use crate::coeur::fil::{Heures, Jouee, PreuveVague};
 use crate::coeur::fil::{Role, instant, lot, maintenant, refus_en_clair};
 use crate::coeur::lecons::{self, Lecon};
 use crate::coeur::plan::{Plan, Rouge, Tache, couvre, dossiers_sans_barre, hors_forme};
-use crate::coeur::profil::{Prix, Profil, empreinte};
+use crate::coeur::profil::{Fournisseur, Prix, Profil, empreinte};
 use crate::coeur::protocole::{Constat, Jetons, Usage, UsageModele};
 use crate::coeur::texte::en_ligne;
 use crate::conduite::assemblage::{self, Assemblage, Jouees};
@@ -162,6 +168,11 @@ const PAUSE: Duration = Duration::from_secs(60);
 const ARRET: &str = "The wave stops: no more notes, starts or merges, and its running hands finish. Make the thread \
                      writable, or the settings that the proof names readable, then run again in a fresh wave the \
                      tasks that are not assembled.";
+
+/// La correction du refus 7023.
+const CLE_A_REVOQUER: &str = "Revoke this key at your provider, set a new one in that variable, then run the task \
+                              again in a fresh wave. The task is refused without a retry, and nothing that this hand \
+                              wrote is noted or merged; its sandbox stays on this machine, and may hold the key.";
 
 /// La durée du bail de chaque main de la vague : le délai de la main, quatre délais de preuve (la preuve et le rouge,
 /// chacun rejoué une fois s'il est tué), et une minute de marge. Une tentative conclut donc avant son échéance, qui ne
@@ -660,6 +671,57 @@ fn textes_exacts(bac: &Path, tache: &Tache, pris: Pris) -> Result<Pris, String> 
         }
     }
     Ok(pris)
+}
+
+/// Un fichier que la main a changé se lit par morceaux de cette taille, en octets : un gros fichier ne tient pas en
+/// mémoire.
+const MORCEAU: u64 = 1 << 20;
+
+/// Ce que rend `flux` porte une de ces `traces`, même à cheval sur deux morceaux.
+fn flux_porte_une_trace(mut flux: impl Read, traces: &[String]) -> io::Result<bool> {
+    let garde = traces.iter().map(String::len).max().unwrap_or_default();
+    let mut vu = Vec::new();
+    while flux.by_ref().take(MORCEAU).read_to_end(&mut vu)? > 0 {
+        if porte_une_trace(&vu, traces) {
+            return Ok(true);
+        }
+        vu.drain(..vu.len().saturating_sub(garde));
+    }
+    Ok(false)
+}
+
+/// Où une de ces `traces` paraît dans ce que la main a changé dans son bac, parti de `depart`, et que le gel prendrait
+/// ([`assemblage::chemins_changes`]) : le nom d'un fichier, que le lieu ne redit pas, puis ce que porte un fichier, que
+/// le lieu nomme. `None` si nulle part. Aucune histoire n'est à lire : le mur de cette sorte ferme le git commun en
+/// écriture, et sa main ne commite pas. Un git qui ne dit pas ce qui a changé, ou un fichier qui ne se lit pas, est une
+/// erreur : rien ne montre alors que la clé n'y est pas.
+fn trace_dans_le_bac(
+    bac: &Path,
+    depart: &str,
+    proteges: &[String],
+    traces: &[String],
+) -> Result<Option<String>, String> {
+    let changes = assemblage::chemins_changes(bac, depart, proteges).map_err(|refus| en_erreur(&refus))?;
+    if changes.iter().any(|chemin| porte_une_trace(chemin.as_bytes(), traces)) {
+        return Ok(Some("the name of a file it changed".to_string()));
+    }
+    for chemin in changes {
+        let ici = bac.join(&chemin);
+        let porte = match fs::symlink_metadata(&ici) {
+            Ok(vu) if vu.is_file() => fs::File::open(&ici).and_then(|fichier| flux_porte_une_trace(fichier, traces)),
+            // D'un lien, git garde la cible, qui ne se suit pas.
+            Ok(vu) if vu.is_symlink() => {
+                fs::read_link(&ici).map(|cible| porte_une_trace(cible.as_os_str().as_encoded_bytes(), traces))
+            }
+            // Un fichier effacé n'est plus là, et le gel ne prend rien d'autre qu'un fichier ou un lien.
+            _ => Ok(false),
+        };
+        let nom = en_ligne(&chemin);
+        if porte.map_err(|vu| format!("the file {nom}, which the hand changed, cannot be read: {vu}"))? {
+            return Ok(Some(format!("the file {nom}, which it changed")));
+        }
+    }
+    Ok(None)
 }
 
 /// Ce que le constat du rouge d'une tentative prend de sa vague et de son bac.
@@ -1293,16 +1355,57 @@ impl<'a> Vague<'a> {
         });
     }
 
+    /// Ce que la main de la tâche `k` a rendu, une fois la clé de son fournisseur cherchée partout où elle a pu la
+    /// recopier ([`traces_de`]) : tout ce qu'elle dit et qui entrerait au fil (la sortie de sa preuve, celle de son
+    /// rouge d'abord, sa réponse ou son erreur, la version qu'elle donne), puis, tant que sa tâche court, son bac
+    /// ([`trace_dans_le_bac`]). Trouvée, rien de ce que la main a écrit n'en sort : restent les nombres de son constat,
+    /// les heures de ses preuves, et [`Echec::Cle`], qui nomme le lieu et la variable de la clé, jamais la clé. Un bac
+    /// qui ne se lit pas rougit une prise. Seule la sorte `commande` est cherchée : ce que rend toute autre main passe
+    /// tel quel.
+    fn sans_la_cle(&self, k: usize, rendu: Rendu) -> Rendu {
+        let Some(Fournisseur { cle, variable, .. }) = self.profil.commande().and(self.profil.fournisseur()) else {
+            return rendu;
+        };
+        let traces = traces_de(cle);
+        let (constat, verif, verdict, rouge, preuves) = rendu;
+        let du_rouge = match &rouge {
+            Some(Evenement::Rouge { verif, .. }) => Some(verif.as_str()),
+            _ => None,
+        };
+        let dits = [
+            ("the output of its proof", verif.as_deref()),
+            ("the output of its red-first test", du_rouge),
+            ("its answer or its error", Some(verdict.as_ref().map_or_else(Echec::texte, |pris| &pris.sortie))),
+            ("the version it gives", constat.as_ref().and_then(|constat| constat.version.as_deref())),
+        ];
+        let porte = |texte: &str| porte_une_trace(texte.as_bytes(), &traces);
+        let lieu = match (dits.iter().find(|(_, dit)| dit.is_some_and(porte)), &self.taches[k - 1]) {
+            (Some((lieu, _)), _) => Ok(Some(lieu.to_string())),
+            (None, Etat::Partie { bac, depart, .. }) => trace_dans_le_bac(bac, depart, self.profil.proteges(), &traces),
+            (None, _) => Ok(None),
+        };
+        match lieu {
+            Ok(None) => (constat, verif, verdict, rouge, preuves),
+            Ok(Some(lieu)) => {
+                let trouvee = format!("the provider's key, which {variable} holds, is in {lieu}, whole or masked");
+                let constat = constat.map(|constat| Constat { version: None, ..constat });
+                (constat, None, Err(Echec::Cle(trouvee)), None, preuves)
+            }
+            Err(vu) => (constat, verif, verdict.and(Err(Echec::Erreur(vu))), None, preuves),
+        }
+    }
+
     /// Reçoit le message d'une main. Son bail se conclut, ou son résultat est périmé ; puis son constat, s'il y en a
     /// un, sa fin et les heures de ses preuves se notent, et la suite dépend d'elle : rouge à la première tentative, la
     /// relance, si rien ne l'interdit ; rouge à la seconde, la tâche classée ; verte, la tâche prise, puis assemblée
-    /// pour un plan.
+    /// pour un plan. Avant tout cela, la clé de son fournisseur s'y cherche ([`Vague::sans_la_cle`]).
     fn recevoir<'s>(&mut self, s: &'s Scope<'s, '_>, envoi: &Sender<Message>, message: Message)
     where
         'a: 's,
     {
-        let Message { main: k, tentative, rendu: (constat, verif, verdict, rouge, preuves) } = message;
+        let Message { main: k, tentative, rendu } = message;
         self.en_vol.retain(|&vol| vol != (k, tentative));
+        let (constat, verif, verdict, rouge, preuves) = self.sans_la_cle(k, rendu);
         let (couleur, foi, texte) = match &verdict {
             Ok(Pris { sortie, prouve: true }) => (Couleur::Vert, Foi::Constate, sortie.clone()),
             Ok(Pris { sortie, prouve: false }) => (Couleur::Vert, Foi::Declare, sortie.clone()),
@@ -1311,9 +1414,13 @@ impl<'a> Vague<'a> {
             Err(Echec::Impossible(raison) | Echec::Contredite(raison)) => {
                 (Couleur::Rouge, Foi::Declare, raison.clone())
             }
-            Err(Echec::Erreur(erreur) | Echec::Coupure(_, erreur) | Echec::Tuee(erreur) | Echec::Plafond(erreur)) => {
-                (Couleur::Rouge, Foi::Constate, erreur.clone())
-            }
+            Err(
+                Echec::Erreur(erreur)
+                | Echec::Coupure(_, erreur)
+                | Echec::Tuee(erreur)
+                | Echec::Plafond(erreur)
+                | Echec::Cle(erreur),
+            ) => (Couleur::Rouge, Foi::Constate, erreur.clone()),
         };
         let vague = self.id.clone();
         // Le jeton : seul se prend un résultat qui porte la tentative du bail ouvert de sa tâche. Un résultat périmé
@@ -1389,6 +1496,12 @@ impl<'a> Vague<'a> {
                                   raise `plafond` in the profile, accept it (`lydite accept`), then run the task \
                                   again in a fresh wave, or leave it.";
                 self.refuser(k, Refus::new(Code::PlafondAtteint, preuve, correction), None);
+            }
+            // La clé du fournisseur dans ce que la main a laissé, à toute tentative : refusée sans relance (7023), la
+            // vague continue pour ses autres tâches.
+            Err(Echec::Cle(trouvee)) => {
+                let preuve = format!("{} ({}) : {trouvee}", self.main(k), self.plan.taches[k - 1].id);
+                self.refuser(k, Refus::new(Code::CleTrouvee, preuve, CLE_A_REVOQUER), None);
             }
             // La première coupure de la tâche repart, après une pause, sans compter comme une relance, avec l'erreur
             // que portait la tentative coupée ; la seconde la classe, la cause dite.

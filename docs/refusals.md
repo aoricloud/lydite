@@ -79,6 +79,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 7020 | `vague.bloquante_hors_de_portee` | A blocking remark targets a file that the correction cannot touch; the wave stops before any correction and nothing is pushed. |
 | 7021 | `vague.ouverture_executable` | A hand adds or changes no file that runs when the branch is next opened (.mcp.json, .vscode, .idea, a shell or git configuration file); the freeze that carries one is refused before the merge. |
 | 7022 | `vague.empreinte_differente` | A file that the plan pins by `sha256` has that SHA-256 in the commit Lydite freezes; otherwise the task is refused without a retry, and nothing of it is merged. |
+| 7023 | `vague.cle_trouvee` | A hand of the kind `commande` leaves its provider's key nowhere, neither whole nor masked (its first eight characters, `...`, its last four): not in what it says, not in the output of its proofs, not in the files it changed or their names. Lydite looks for it there before it notes or merges anything; found, the task is refused without a retry, and the key is to be revoked. This catches an accident: a key that is cut or disguised otherwise is not seen. |
 | 8001 | `forge.distant_illisible` | With `--pr`, the target repository has a remote `origin` whose URL names a host, an owner and a repository. |
 | 8002 | `forge.base_inconnue` | The base that `--pr` names is a branch of the remote, which Lydite fetches before the wave. |
 | 8003 | `forge.gh_injoignable` | `gh` starts and says it is logged in to the remote's host before the wave. |

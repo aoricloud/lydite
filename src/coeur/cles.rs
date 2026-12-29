@@ -1,5 +1,8 @@
 //! La seule liste des formes de clés de Lydite : [`forme_de_cle`] rend le nom de la première forme que porte une ligne.
 //! Le relevé des points à justifier et le refus de publication (8005) la lisent, et aucun des deux n'a sa propre liste.
+//!
+//! À part, une clé dont Lydite connaît la valeur, celle du fournisseur d'une main de la sorte `commande` : ses traces
+//! ([`traces_de`]) se cherchent telles quelles ([`porte_une_trace`]) dans ce que cette main laisse (7023).
 
 /// Le début d'un en-tête PEM : cinq tirets, `BEGIN`, un blanc.
 const DEBUT_PEM: &str = "-----BEGIN ";
@@ -65,4 +68,27 @@ pub(crate) fn forme_de_cle(texte: &str) -> Option<&'static str> {
     }
     let pem = texte.find(DEBUT_PEM).is_some_and(|i| texte[i + DEBUT_PEM.len()..].contains(FIN_PEM));
     pem.then_some("PEM private key")
+}
+
+/// Ce qui trahit la clé `cle` dans un texte : elle-même, entière, sans les blancs de ses bords ; et, à plus de douze
+/// signes, la forme masquée que Hermes Agent en écrit dans la copie d'une demande ratée (1.0.8,
+/// `agent/api_error_summary.py`), ses huit premiers signes, `...`, ses quatre derniers. Les huit premiers seuls n'en
+/// sont pas une : un fournisseur ouvre souvent toutes ses clés de même (`sk-or-v1-`), et un travail honnête peut parler
+/// de ce préfixe. D'une clé de douze signes ou moins, Hermes ne montre rien.
+// raccourci : une clé coupée, encodée ou masquée autrement n'est pas vue, comme ce que Hermes laisse d'une clé qu'il
+// caviarde dans un texte (six premiers signes, ou quatre) ; monter si ce reste doit refuser aussi
+pub(crate) fn traces_de(cle: &str) -> Vec<String> {
+    let cle = cle.trim();
+    let mut traces = vec![cle.to_string()];
+    let signes: Vec<char> = cle.chars().collect();
+    if signes.len() > 12 {
+        let [debut, fin] = [&signes[..8], &signes[signes.len() - 4..]].map(|bout| bout.iter().collect::<String>());
+        traces.push(format!("{debut}...{fin}"));
+    }
+    traces
+}
+
+/// `octets` porte une de ces `traces`, telle quelle ; aucune n'est vide.
+pub(crate) fn porte_une_trace(octets: &[u8], traces: &[String]) -> bool {
+    traces.iter().any(|trace| octets.windows(trace.len()).any(|fenetre| fenetre == trace.as_bytes()))
 }

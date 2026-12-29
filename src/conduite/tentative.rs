@@ -55,8 +55,21 @@ pub(crate) enum Echec {
     /// La main a atteint son plafond de dépense (`protocole::plafond_atteint`) ; le texte de son erreur. Refusée sans
     /// relance, à toute tentative : la suite revient à l'humain.
     Plafond(String),
+    /// La clé du fournisseur est dans ce qu'une main de la sorte `commande` a laissé (`Vague::sans_la_cle`) ; le texte
+    /// dit où, sans la clé. Refusée sans relance, à toute tentative.
+    Cle(String),
     /// Toute autre erreur, dite en texte. Suit la relance.
     Erreur(String),
+}
+
+impl Echec {
+    /// Le texte de l'échec, quel qu'il soit : la raison de la main, ou une erreur.
+    pub(crate) fn texte(&self) -> &str {
+        match self {
+            Self::Impossible(texte) | Self::Contredite(texte) | Self::Coupure(_, texte) | Self::Tuee(texte) => texte,
+            Self::Plafond(texte) | Self::Cle(texte) | Self::Erreur(texte) => texte,
+        }
+    }
 }
 
 /// La raison de la dernière ligne non vide du texte d'une main si elle commence par `IMPOSSIBLE`, suivi de blancs
@@ -349,8 +362,8 @@ pub(crate) fn tenter(
         effort: d.effort.as_deref(),
         mcp: d.mcp.as_deref(),
     });
-    // raccourci : ce que la main écrit entre au fil tel quel, et une main qui y recopierait sa clé l'y écrirait ;
-    // monter (masquer la valeur de la clé dans ce qu'elle rend) si une main d'un fournisseur la répète
+    // raccourci : ce qu'une main Claude Code écrit entre au fil tel quel, et une main qui y recopierait sa clé l'y
+    // écrirait ; monter (la chercher, comme pour la sorte `commande`, 7023) si une main d'un fournisseur la répète
     let fournisseur = profil.environnement();
     // Sous un mur exigé seul, le dossier temporaire est recréé vide avant la main ([`temporaire`]).
     let (constat, jeu) = match profil.exige().then(|| temporaire(bac, true)).transpose() {
