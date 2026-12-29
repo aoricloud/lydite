@@ -285,6 +285,13 @@ impl Fil {
         self.noter("main.usage", vague, &corps)
     }
 
+    /// Le `main.duree` d'une tentative ; `duree_ms` et `tours` sont écrits tels quels, `null` compris.
+    fn duree(&mut self, vague: &str, main: usize, tentative: usize, duree_ms: &str, tours: &str) -> &mut Fil {
+        let corps =
+            format!(r#""main":{main},"tentative":{tentative},"duree_ms":{duree_ms},"tours":{tours},"foi":"declare""#);
+        self.noter("main.duree", vague, &corps)
+    }
+
     /// La fin d'une tentative : `texte` est écrit tel quel entre guillemets.
     fn finie(&mut self, vague: &str, main: usize, tentative: usize, couleur: &str, foi: &str, texte: &str) -> &mut Fil {
         let corps = format!(
@@ -410,7 +417,7 @@ fn lancement_fini(nom: &str) -> Fil {
     fil.depart(V, 1, 1, "haiku", LOIN);
     fil.noter("main.fournisseur", V, r#""main":1,"tentative":1,"fournisseur":"api.exemple.test","foi":"declare""#);
     fil.noter("main.constat", V, r#""main":1,"tentative":1,"version":"2.1.317","mur_actif":true,"foi":"constate""#);
-    fil.usage(V, 1, 1, 700, "estime").finie(V, 1, 1, "vert", "constate", "fait");
+    fil.usage(V, 1, 1, 700, "estime").duree(V, 1, 1, "93400", "12").finie(V, 1, 1, "vert", "constate", "fait");
     let rouge = format!(r#""main":1,"tentative":1,"base":"{SHA}","fichiers":"tests/a.rs {HACHE}","verif":"FAILED""#);
     fil.noter("main.rouge", V, &rouge);
     fil.preuve(V, "tache", ("1", "1"), ["2026-10-31T21:00:12.001Z", "2026-10-31T21:00:12.002Z"]);
@@ -523,6 +530,42 @@ fn une_vague_finie_se_dit_en_entier() {
 }
 
 #[test]
+fn chaque_tentative_dit_ses_jetons_sa_duree_et_ses_tours_ou_null() {
+    let mut fil = Fil::neuf("jetons");
+    fil.copie(V).lancement(V, None);
+    let usage = |modele: &str, [entree, sortie, ecrit, lu]: [u64; 4]| {
+        format!(
+            concat!(
+                r#""main":1,"tentative":1,"modele":"{}","entree":{},"sortie":{},"cache_ecrit":{},"cache_lu":{},"#,
+                r#""reflexion":9,"micro_dollars":0,"base":"inconnu","foi":"declare""#
+            ),
+            modele, entree, sortie, ecrit, lu
+        )
+    };
+    fil.depart(V, 1, 1, "opus", LOIN);
+    fil.noter("main.usage", V, &usage("claude-haiku-5-5", [1, 2, 3, 4]));
+    fil.noter("main.usage", V, &usage("claude-opus-5-6", [10, 20, 30, 4_000_000]));
+    // Un message sans aucun jeton : l'objet ne le dit pas comme un modèle qui n'a rien consommé.
+    fil.noter("main.usage", V, &usage("<synthetic>", [0; 4]).replace(r#""reflexion":9"#, r#""reflexion":0"#));
+    fil.duree(V, 1, 1, "93400", "null").finie(V, 1, 1, "rouge", "constate", "raté");
+    // La seconde est tuée avant son résultat : rien au fil, et rien ne se dit nul.
+    fil.depart(V, 1, 2, "opus", LOIN).finie(V, 1, 2, "rouge", "constate", "hand: timed out");
+    fil.verdict(V, 1, "classee", "constate").fin(V, 1);
+    let (objet, _, erreur) = fil.objet();
+    assert_eq!(erreur, "");
+    let tentatives = &objet["launches"][0]["waves"][0]["tasks"][0]["attempts"];
+    let jetons = |modele: &str, [entree, sortie, ecrit, lu]: [u64; 4]| {
+        let nombres = [("input", entree), ("output", sortie), ("cache_write", ecrit), ("cache_read", lu)];
+        let nombres = nombres.map(|(cle, n)| (cle.to_string(), Json::Entier(n)));
+        Json::Objet(nombres.into_iter().chain([("model".to_string(), texte(modele))]).collect())
+    };
+    let attendus = vec![jetons("claude-haiku-5-5", [1, 2, 3, 4]), jetons("claude-opus-5-6", [10, 20, 30, 4_000_000])];
+    let dit = |rang: usize| ["tokens", "duration_ms", "turns"].map(|cle| &tentatives[rang][cle]);
+    assert_eq!(dit(0), [&Json::Liste(attendus), &Json::Entier(93_400), &Json::Nul]);
+    assert_eq!(dit(1), [&Json::Nul; 3]);
+}
+
+#[test]
 fn chaque_preuve_rejouee_se_dit_avec_ses_heures() {
     let (objet, _, erreur) = lancement_fini("preuves").objet();
     assert_eq!(erreur, "");
@@ -622,7 +665,11 @@ fn l_objet_n_a_que_les_cles_de_la_page_et_les_a_toutes() {
                 for tache in vague["tasks"].liste() {
                     assert_eq!(tache.cles(), dites("A task"));
                     assert_eq!(tache["cost"].cles(), dites("A cost"));
-                    assert!(tache["attempts"].liste().iter().all(|jouee| jouee.cles() == dites("An attempt")));
+                    for jouee in tache["attempts"].liste() {
+                        assert_eq!(jouee.cles(), dites("An attempt"));
+                        let jetons = if jouee["tokens"] == Json::Nul { &[] } else { jouee["tokens"].liste() };
+                        assert!(jetons.iter().all(|modele| modele.cles() == dites("The tokens of a model")));
+                    }
                 }
             }
         }
@@ -630,6 +677,7 @@ fn l_objet_n_a_que_les_cles_de_la_page_et_les_a_toutes() {
     let taches = &plein["launches"][0]["waves"][0]["tasks"];
     assert_eq!(taches[0]["card"].cles(), dites("A card"));
     assert_eq!(taches[1]["refusal"].cles(), dites("A refusal"));
+    assert_eq!(taches[0]["attempts"][0]["tokens"].liste().len(), 1, "les clés d'un modèle se vérifient");
     // Ce que le fil troué ne dit pas vaut `null`, jamais un texte vide.
     let lancement = &troue["launches"][0];
     assert_eq!(lancement["state"].mot(), "unknown");
@@ -644,6 +692,9 @@ fn l_objet_n_a_que_les_cles_de_la_page_et_les_a_toutes() {
         assert_eq!(tache[cle], Json::Nul, "{cle}");
     }
     for cle in ["deadline", "ended", "outcome", "faith", "reason", "outage", "model", "effort", "wall_active"] {
+        assert_eq!(tache["attempts"][0][cle], Json::Nul, "{cle}");
+    }
+    for cle in ["tokens", "duration_ms", "turns"] {
         assert_eq!(tache["attempts"][0][cle], Json::Nul, "{cle}");
     }
 }

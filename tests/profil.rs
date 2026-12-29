@@ -1408,10 +1408,11 @@ fn le_fil_inscrit_le_lancement_et_le_constat_de_chaque_tentative() {
     let stderr = String::from_utf8_lossy(&sortie.stderr);
     assert!(stderr.contains(&format!("taken: main-{}-1", essai.vague())), "{}", dit(&sortie));
     // Dans chaque tentative : le bail et le début, le lancement et la consigne avant que la main parte, le constat à
-    // son retour, puis la fin.
+    // son retour, la durée qu'elle annonce, puis la fin.
     let fil = essai.fil();
     let genres: Vec<&str> = fil.lines().map(genre).collect();
-    let tentative = ["main.bail", "main.debut", "main.lancement", "main.consigne", "main.constat", "main.fin"];
+    let tentative =
+        ["main.bail", "main.debut", "main.lancement", "main.consigne", "main.constat", "main.duree", "main.fin"];
     // Puis le sceau de fin, sans PR à qui le citer, et la fin du lancement. Le lancement de la vague suit l'ouverture.
     // Seule la seconde tentative, verte, a une preuve rejouée, dont les heures suivent la fin.
     let attendu: Vec<&str> = ["vague.ouverte", "vague.lancement"]
@@ -1439,6 +1440,15 @@ fn le_fil_inscrit_le_lancement_et_le_constat_de_chaque_tentative() {
         for champ in champs {
             assert!(ligne.contains(&champ), "{champ} manque : {ligne}");
         }
+    }
+    // Une durée par tentative : la fausse claude dit ses tours et tait son temps, qui reste absent, jamais nul. Elle
+    // est déclarée, et porte l'origine de la séance.
+    let durees = lignes_de(&fil, "main.duree");
+    assert_eq!(durees.len(), 2);
+    for (ligne, n) in durees.iter().zip(1..) {
+        assert!(ligne.contains(r#""origine":"humain","origine_foi":"declare","type":"main.duree""#), "{ligne}");
+        let corps = format!(r#""main":1,"tentative":{n},"duree_ms":null,"tours":1,"foi":"declare"}}"#);
+        assert!(ligne.ends_with(&corps), "{ligne}");
     }
     // Un constat par tentative : la version que la fausse claude a dite à son ouverture, et le mur que Claude Code a
     // dit inactif. Il est constaté, et porte l'origine de la séance.
@@ -1509,9 +1519,10 @@ fn une_main_dont_les_reglages_n_ont_pas_pris_est_tuee_avant_la_consigne() {
     assert_eq!(etat.status.code(), Some(1), "{}", dit(&etat));
     let etat = String::from_utf8_lossy(&etat.stdout).into_owned();
     assert!(etat.contains(" : set aside: hand: settings not applied: get_settings : "), "{etat}");
-    // Le reçu : deux lignes, le coût, puis l'effort.
+    // Le reçu : trois lignes, le coût, les jetons, puis l'effort.
     let lignes: Vec<&str> = etat.trim_end().lines().collect();
-    let [.., derniere_de_la_main, cout, effort] = &lignes[..] else { panic!("{etat}") };
+    let [.., derniere_de_la_main, cout, jetons, effort] = &lignes[..] else { panic!("{etat}") };
+    assert_eq!(*jetons, "Tokens: unknown", "{etat}");
     assert!(derniere_de_la_main.ends_with(" · wall inactive (observed)"), "{etat}");
     assert!(cout.starts_with("Cost: unknown · "), "{etat}");
     assert_eq!(*effort, "Effort: hand: Claude Code's default", "{etat}");
@@ -1868,8 +1879,16 @@ fn la_main_d_un_fournisseur_recoit_son_url_et_sa_cle_et_sa_preuve_ne_les_recoit_
     // Au fil, dans chaque tentative, le fournisseur déclaré suit le lancement ; il porte l'origine de la séance, comme
     // lui.
     let genres: Vec<&str> = fil.lines().map(genre).collect();
-    let tentative =
-        ["main.bail", "main.debut", "main.lancement", "main.fournisseur", "main.consigne", "main.constat", "main.fin"];
+    let tentative = [
+        "main.bail",
+        "main.debut",
+        "main.lancement",
+        "main.fournisseur",
+        "main.consigne",
+        "main.constat",
+        "main.duree",
+        "main.fin",
+    ];
     let attendu: Vec<&str> = ["vague.ouverte", "vague.lancement"]
         .into_iter()
         .chain(tentative)
@@ -1901,7 +1920,8 @@ fn la_main_d_un_fournisseur_recoit_son_url_et_sa_cle_et_sa_preuve_ne_les_recoit_
     assert_eq!(etat.status.code(), Some(0), "{}", dit(&etat));
     let ligne = format!("main-{}-1 : taken · wall inactive (observed) · provider {HOTE} (declared)", essai.vague());
     let attendu = format!(
-        "{OBJECTIF}\n{ligne}\nCost: unknown · 2 hands, 1 retry, 0 set aside\nEffort: hand: Claude Code's default"
+        "{OBJECTIF}\n{ligne}\nCost: unknown · 2 hands, 1 retry, 0 set aside\n\
+         Tokens: unknown\nEffort: hand: Claude Code's default"
     );
     assert_eq!(etat_sans_duree(&etat), attendu);
     // Une autre clé sous le même nom ne change pas le profil : il repart sans être réaccepté, avec la clé du moment.
@@ -2054,7 +2074,7 @@ fn kraken_etat_dit_le_mur() {
     assert_eq!(etat.status.code(), Some(0), "{}", dit(&etat));
     let attendu = format!(
         "{OBJECTIF}\nmain-{}-1 : taken · wall inactive (observed)\nCost: unknown · 2 hands, 1 retry, 0 set aside\n\
-         Effort: hand: Claude Code's default",
+         Tokens: unknown\nEffort: hand: Claude Code's default",
         essai.vague()
     );
     assert_eq!(etat_sans_duree(&etat), attendu);
@@ -2121,7 +2141,7 @@ fn un_mur_exige_se_constate_actif_ou_la_main_est_tuee() {
     assert_eq!(etat.status.code(), Some(0), "{}", dit(&etat));
     let attendu = format!(
         "{OBJECTIF}\nmain-{}-1 : taken · wall active (observed)\nCost: unknown · 2 hands, 1 retry, 0 set aside\n\
-         Effort: hand: Claude Code's default",
+         Tokens: unknown\nEffort: hand: Claude Code's default",
         essai.vague()
     );
     assert_eq!(etat_sans_duree(&etat), attendu);
@@ -2155,7 +2175,7 @@ fn un_mur_exige_se_constate_actif_ou_la_main_est_tuee() {
     assert_eq!(etat.status.code(), Some(1), "{}", dit(&etat));
     let etat = etat_sans_duree(&etat);
     let attendu = " · wall inactive (observed)\nCost: unknown · 2 hands, 1 retry, 1 set aside\n\
-                   Effort: hand: Claude Code's default";
+                   Tokens: unknown\nEffort: hand: Claude Code's default";
     assert!(etat.contains(ecart) && etat.ends_with(attendu), "{etat}");
     essai.nettoyer();
 }
@@ -2352,7 +2372,8 @@ fn sans_verification_la_prise_d_une_main_declaree_reste_declaree() {
     assert_eq!(etat.status.code(), Some(1), "{}", dit(&etat));
     let ligne = format!("main-{vague}-1 : taken, declared, not proven · wall inactive (observed)");
     let attendu = format!(
-        "{OBJECTIF}\n{ligne}\nCost: unknown · 2 hands, 1 retry, 0 set aside\nEffort: hand: Claude Code's default"
+        "{OBJECTIF}\n{ligne}\nCost: unknown · 2 hands, 1 retry, 0 set aside\n\
+         Tokens: unknown\nEffort: hand: Claude Code's default"
     );
     assert_eq!(etat_sans_duree(&etat), attendu);
     essai.nettoyer();

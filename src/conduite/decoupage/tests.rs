@@ -379,7 +379,12 @@ fn observer_montre_le_plan_sans_rien_construire() {
     // `lydite etat` ne dit que la ligne du découpage, et le code est 0.
     let dit = rendu(&etat(&evenements), PLUS_TARD);
     let ligne = format!("Split: 2 tasks · main-{d}-1 · taken (observed)");
-    assert_eq!(dit, format!("{ligne}\nCost: unknown · 1 hand, 0 retries, 0 set aside\nEffort: Claude Code's default"));
+    assert_eq!(
+        dit,
+        format!(
+            "{ligne}\nCost: unknown · 1 hand, 0 retries, 0 set aside\nTokens: unknown\nEffort: Claude Code's default"
+        )
+    );
     assert_eq!(etat_dans(&essai.kraken), Ok(ExitCode::SUCCESS));
     let _ = fs::remove_dir_all(&essai.racine);
 }
@@ -419,7 +424,7 @@ fn avec_pr_la_vague_d_un_plan_decoupe_va_jusqu_a_sa_pr() {
     assert_eq!(sceaux.len(), 2, "{sceaux:?}");
     let (octets, empreinte) = (sceaux[0].octets, &sceaux[0].empreinte);
     let recu = format!(
-        "Receipt\n- Cost: unknown\n- 3 hands, 0 retries, 0 set aside\n\
+        "Receipt\n- Cost: unknown\n- Tokens: unknown\n- 3 hands, 0 retries, 0 set aside\n\
          - Effort: splitter: Claude Code's default; hand: Claude Code's default\n\
          - Thread sealed at {octets} bytes: sha256 {empreinte}.\n\
          - Proof settings changed: none\n\n"
@@ -435,8 +440,9 @@ fn avec_pr_la_vague_d_un_plan_decoupe_va_jusqu_a_sa_pr() {
     assert!(pr && ci, "{evenements:?}");
     // `lydite etat` dit toute la chaîne : le découpage, la vague, sa PR verte ; le code est 0.
     let dit = rendu(&etat(&evenements), PLUS_TARD);
-    // Les lignes de reçu (le coût, l'effort) ont leurs propres essais : ici, le reste du texte.
-    let recu = |ligne: &&str| ligne.starts_with("Cost: ") || ligne.starts_with("Effort: ");
+    // Les lignes de reçu (coût, jetons, effort) ont leurs propres essais : ici, le reste du texte.
+    let recu =
+        |ligne: &&str| ligne.starts_with("Cost: ") || ligne.starts_with("Tokens: ") || ligne.starts_with("Effort: ");
     let dit = dit.lines().filter(|ligne| !recu(ligne)).collect::<Vec<_>>().join("\n");
     assert!(dit.starts_with(&format!("Split: 2 tasks · main-{d}-1 · taken (observed)\n")), "{dit}");
     assert!(dit.ends_with(&format!("PR 12 · {PR} · CI green (observed)")), "{dit}");

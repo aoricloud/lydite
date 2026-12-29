@@ -189,8 +189,9 @@ pub(crate) struct UsageModele {
 pub(crate) struct Usage {
     pub(crate) jetons: Jetons,
     pub(crate) micro_dollars: u64,
-    pub(crate) duree_ms: u64,
-    pub(crate) tours: u64,
+    /// `duration_ms` et `num_turns` du résultat, `None` quand il ne les dit pas : une absence n'est pas un zéro.
+    pub(crate) duree_ms: Option<u64>,
+    pub(crate) tours: Option<u64>,
     pub(crate) modeles: Vec<UsageModele>,
 }
 
@@ -394,8 +395,8 @@ pub(crate) fn source_cle(ouverture: &Json) -> Option<String> {
 }
 
 /// L'usage d'une ligne `result` : les totaux de `usage` et `total_cost_usd`, `duration_ms`, `num_turns`, puis le détail
-/// de `modelUsage`, dans l'ordre des noms. Un champ absent ou mal typé vaut zéro, ou « absent » pour une base : jamais
-/// une erreur, et jamais un effet sur le verdict.
+/// de `modelUsage`, dans l'ordre des noms. Un champ absent ou mal typé vaut zéro, ou « absent » pour une base, la durée
+/// et les tours : jamais une erreur, et jamais un effet sur le verdict.
 pub(crate) fn usage_du_resultat(ligne: &Json) -> Usage {
     let modeles = match champ(ligne, "modelUsage") {
         Some(Json::Objet(modeles)) => modeles
@@ -424,8 +425,8 @@ pub(crate) fn usage_du_resultat(ligne: &Json) -> Usage {
             reflexion: entier(ligne, "usage.output_tokens_details.thinking_tokens"),
         },
         micro_dollars: micro_dollars(ligne, "total_cost_usd"),
-        duree_ms: entier(ligne, "duration_ms"),
-        tours: entier(ligne, "num_turns"),
+        duree_ms: entier_dit(ligne, "duration_ms"),
+        tours: entier_dit(ligne, "num_turns"),
         modeles,
     }
 }
@@ -470,7 +471,8 @@ pub(crate) fn cumuler(cumul: &mut Usage, vus: &mut Messages, ligne: &Json) {
     }
 }
 
-fn ajouter(total: &mut Jetons, de: &Jetons) {
+/// Ajoute à `total` les jetons de `de`, compteur par compteur, sans jamais déborder.
+pub(crate) fn ajouter(total: &mut Jetons, de: &Jetons) {
     total.entree = total.entree.saturating_add(de.entree);
     total.sortie = total.sortie.saturating_add(de.sortie);
     total.cache_ecrit = total.cache_ecrit.saturating_add(de.cache_ecrit);
@@ -486,9 +488,14 @@ fn flottant(json: &Json, chemin: &str) -> Option<f64> {
     }
 }
 
-/// Un entier à ce chemin, arrondi au plus proche ; zéro s'il manque ou est mal typé.
+/// Un entier à ce chemin, arrondi au plus proche ; `None` s'il manque ou est mal typé.
+fn entier_dit(json: &Json, chemin: &str) -> Option<u64> {
+    flottant(json, chemin).map(|n| n.round() as u64)
+}
+
+/// Un entier à ce chemin, comme [`entier_dit`] ; zéro s'il manque ou est mal typé.
 fn entier(json: &Json, chemin: &str) -> u64 {
-    flottant(json, chemin).map_or(0, |n| n.round() as u64)
+    entier_dit(json, chemin).unwrap_or(0)
 }
 
 /// Un coût en dollars à ce chemin, en micro-dollars arrondis à l'entier le plus proche ; zéro s'il manque.
