@@ -2,17 +2,25 @@
 
 use std::io::{self, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
+use std::sync::{Arc, mpsc};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::adresses::normaliser_hote;
 use crate::decision::{Refus, Verdict, decider};
-use crate::flux::{Flux, tunnel};
+use crate::flux::{BORNES, Bornes, Flux, tunnel};
 use crate::journal::Journal;
 
 /// La taille maximale de l'en-tête lu, terminaison comprise.
 const ENTETE_MAX: usize = 8 * 1024;
-/// Le délai de lecture de l'en-tête et de connexion sortante.
+/// Le délai de lecture de l'en-tête, et de connexion sortante vers une adresse.
 pub const DELAI: Duration = Duration::from_secs(5);
+/// Le délai de la résolution d'un nom : le double des 5 secondes que le résolveur de la machine donne d'habitude à un
+/// serveur de noms, pour qu'une réponse perdue se redemande une fois.
+pub const DELAI_RESOLUTION: Duration = Duration::from_secs(10);
+/// Le délai de connexion d'un nom, toutes ses adresses comprises : trois adresses y ont chacune `DELAI`, le temps d'une
+/// seule jusqu'ici ; au-delà de trois, elles se partagent ce temps, pour que la dernière s'essaie aussi.
+pub const DELAI_CONNEXION: Duration = Duration::from_secs(15);
 
 /// Le résolveur injecté : un nom → ses adresses. Les tests n'appellent jamais le DNS.
 pub type Resolveur = dyn Fn(&str) -> io::Result<Vec<IpAddr>> + Send + Sync;
@@ -20,7 +28,7 @@ pub type Resolveur = dyn Fn(&str) -> io::Result<Vec<IpAddr>> + Send + Sync;
 /// La liste et le résolveur, séparés des sockets.
 pub struct Decideur {
     domaines: Vec<String>,
-    resoudre: Box<Resolveur>,
+    resoudre: Arc<Resolveur>,
 }
 
 impl Decideur {
@@ -33,7 +41,7 @@ impl Decideur {
             };
             normalises.push(domaine);
         }
-        Ok(Self { domaines: normalises, resoudre })
+        Ok(Self { domaines: normalises, resoudre: resoudre.into() })
     }
 
     /// Décide pour un hôte, en résolvant les noms. L'IP écrite en clair est permise si elle est listée, sans DNS.
@@ -48,10 +56,23 @@ impl Decideur {
         if hote.parse::<IpAddr>().is_ok() {
             return decider(&self.domaines, &hote, &[]);
         }
-        match (self.resoudre)(&hote) {
+        match self.resoudre_a_temps(&hote) {
             Ok(adresses) => decider(&self.domaines, &hote, &adresses),
             Err(_) => Verdict::Refuse(Refus::ResolutionImpossible),
         }
+    }
+
+    /// Les adresses de `hote`, ou une erreur passé `DELAI_RESOLUTION` : la place du plafond se rend alors, sans
+    /// attendre le résolveur.
+    // raccourci : le fil du résolveur en retard finit seul, quand le système renonce ; monter avec un résolveur qui
+    // s'interrompt si ces fils s'accumulent
+    fn resoudre_a_temps(&self, hote: &str) -> io::Result<Vec<IpAddr>> {
+        let (envoi, reponse) = mpsc::channel();
+        let (resoudre, hote) = (Arc::clone(&self.resoudre), hote.to_string());
+        thread::Builder::new().spawn(move || {
+            let _ = envoi.send(resoudre(&hote));
+        })?;
+        reponse.recv_timeout(DELAI_RESOLUTION).unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
     }
 }
 
@@ -68,9 +89,20 @@ enum Requete {
 }
 
 /// Sert une connexion : lit l'en-tête, décide, répond ou relaie. Générique sur le flux pour être testé sur TCP.
-pub fn servir<S: Flux>(mut client: S, decideur: &Decideur, journal: &Journal, delai: Duration) -> io::Result<()> {
+pub fn servir<S: Flux>(client: S, decideur: &Decideur, journal: &Journal, delai: Duration) -> io::Result<()> {
+    servir_sous(client, decideur, journal, delai, BORNES)
+}
+
+/// [`servir`], avec ces bornes pour le tunnel d'une connexion permise.
+pub fn servir_sous<S: Flux>(
+    mut client: S,
+    decideur: &Decideur,
+    journal: &Journal,
+    delai: Duration,
+    bornes: Bornes,
+) -> io::Result<()> {
     let lu = lire_entete(&mut client, delai);
-    client.delai_lecture(None);
+    let _ = client.delai_lecture(None);
     let (entete, reste) = match lu {
         Ok(entete) => entete,
         Err(erreur) => {
@@ -96,7 +128,7 @@ pub fn servir<S: Flux>(mut client: S, decideur: &Decideur, journal: &Journal, de
             journaliser(journal, &verdict, &hote, port);
             match verdict {
                 Verdict::Refuse(refus) => repondre_refus(&mut client, refus),
-                Verdict::Permis { adresse } => match connecter(adresse, port) {
+                Verdict::Permis { adresses } => match connecter(&adresses, port) {
                     Ok(mut amont) => {
                         client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")?;
                         client.flush()?;
@@ -104,7 +136,7 @@ pub fn servir<S: Flux>(mut client: S, decideur: &Decideur, journal: &Journal, de
                             amont.write_all(&reste)?;
                             amont.flush()?;
                         }
-                        tunnel(client, amont)
+                        relayer(client, amont, bornes, journal, &hote, port)
                     }
                     Err(_) => {
                         journal_echec(journal, &hote, port);
@@ -118,7 +150,7 @@ pub fn servir<S: Flux>(mut client: S, decideur: &Decideur, journal: &Journal, de
             journaliser(journal, &verdict, &hote, port);
             match verdict {
                 Verdict::Refuse(refus) => repondre_refus(&mut client, refus),
-                Verdict::Permis { adresse } => match connecter(adresse, port) {
+                Verdict::Permis { adresses } => match connecter(&adresses, port) {
                     Ok(mut amont) => {
                         let ipv6 = hote.parse::<IpAddr>().is_ok_and(|adresse| adresse.is_ipv6());
                         let hote_entete = if ipv6 { format!("[{hote}]") } else { hote.clone() };
@@ -136,7 +168,7 @@ pub fn servir<S: Flux>(mut client: S, decideur: &Decideur, journal: &Journal, de
                             amont.write_all(&reste)?;
                             amont.flush()?;
                         }
-                        tunnel(client, amont)
+                        relayer(client, amont, bornes, journal, &hote, port)
                     }
                     Err(_) => {
                         journal_echec(journal, &hote, port);
@@ -148,8 +180,39 @@ pub fn servir<S: Flux>(mut client: S, decideur: &Decideur, journal: &Journal, de
     }
 }
 
-fn connecter(adresse: IpAddr, port: u16) -> io::Result<TcpStream> {
-    TcpStream::connect_timeout(&SocketAddr::new(adresse, port), DELAI)
+/// Le tunnel d'une connexion permise. Coupé parce que plus rien ne passait, il l'écrit au journal.
+fn relayer<S: Flux>(
+    client: S,
+    amont: TcpStream,
+    bornes: Bornes,
+    journal: &Journal,
+    hote: &str,
+    port: u16,
+) -> io::Result<()> {
+    let fini = tunnel(client, amont, bornes);
+    if fini.as_ref().is_err_and(|erreur| erreur.kind() == io::ErrorKind::TimedOut) {
+        journal.noter(&format!("coupe {} {port} muette", hote_journal(hote)));
+    }
+    fini
+}
+
+/// Joint la première de ces adresses, toutes vérifiées, qui répond : chacune à son tour, `DELAI` chacune au plus, et
+/// `DELAI_CONNEXION` en tout, dont ce qui reste se partage entre celles qui restent. L'erreur rendue est celle de la
+/// dernière essayée.
+fn connecter(adresses: &[IpAddr], port: u16) -> io::Result<TcpStream> {
+    let debut = Instant::now();
+    let mut echec = io::ErrorKind::TimedOut.into();
+    for (adresse, restantes) in adresses.iter().zip((1..=adresses.len() as u32).rev()) {
+        let part = DELAI_CONNEXION.saturating_sub(debut.elapsed()) / restantes;
+        if part.is_zero() {
+            break;
+        }
+        match TcpStream::connect_timeout(&SocketAddr::new(*adresse, port), part.min(DELAI)) {
+            Ok(amont) => return Ok(amont),
+            Err(erreur) => echec = erreur,
+        }
+    }
+    Err(echec)
 }
 
 fn lire_entete<S: Flux>(client: &mut S, delai: Duration) -> Result<(Vec<u8>, Vec<u8>), ErreurEntete> {
@@ -173,7 +236,7 @@ fn lire_entete<S: Flux>(client: &mut S, delai: Duration) -> Result<(Vec<u8>, Vec
         if restant.is_zero() {
             return Err(ErreurEntete::Delai);
         }
-        client.delai_lecture(Some(restant));
+        let _ = client.delai_lecture(Some(restant));
         let n = client.read(&mut morceau).map_err(|erreur| match erreur.kind() {
             io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => ErreurEntete::Delai,
             _ => ErreurEntete::Io,
@@ -318,7 +381,11 @@ fn journaliser(journal: &Journal, verdict: &Verdict, hote: &str, port: u16) {
     // Jamais les octets bruts du client : un LF dans l'hôte fabriquerait une seconde ligne de journal.
     let hote = hote_journal(hote);
     match verdict {
-        Verdict::Permis { adresse } => journal.noter(&format!("permis {hote} {port} {adresse} liste")),
+        Verdict::Permis { adresses } => {
+            // Toutes les adresses que le filtre peut joindre, dans l'ordre où il les essaie.
+            let adresses = adresses.iter().map(IpAddr::to_string).collect::<Vec<_>>().join(",");
+            journal.noter(&format!("permis {hote} {port} {adresses} liste"));
+        }
         Verdict::Refuse(refus) => journal.noter(&format!("refuse {hote} {port} {}", nom_refus(*refus))),
     }
 }
@@ -373,7 +440,7 @@ fn repondre<S: Flux>(client: &mut S, code: u16) -> io::Result<()> {
     client.flush()?;
     // Ferme l'écriture, puis lit et jette une courte suite : le noyau ne coupe pas la réponse par un RST.
     client.fin_ecriture();
-    client.delai_lecture(Some(Duration::from_millis(50)));
+    let _ = client.delai_lecture(Some(Duration::from_millis(50)));
     let mut tampon = [0u8; 512];
     for _ in 0..4 {
         match client.read(&mut tampon) {

@@ -19,11 +19,12 @@ pub enum Refus {
 }
 
 /// Le verdict de la décision.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
-    /// L'hôte est permis ; la connexion sortante doit viser cette adresse, sans seconde résolution.
+    /// L'hôte est permis ; la connexion sortante doit viser une de ces adresses, dans leur ordre, sans seconde
+    /// résolution. Il y en a une au moins, et toutes sont vérifiées.
     Permis {
-        adresse: IpAddr,
+        adresses: Vec<IpAddr>,
     },
     Refuse(Refus),
 }
@@ -33,8 +34,9 @@ pub enum Verdict {
 /// L'hôte est mis en forme. Il doit être exactement dans la liste : pas de joker, pas de sous-domaine implicite. Une
 /// adresse IP écrite en clair et listée telle quelle est permise sans résolution ni contrôle de classe ; une IP non
 /// listée est hors liste. Pour un nom listé, toutes les adresses résolues sont contrôlées, sauf une adresse résolue qui
-/// est elle-même une IP listée : elle est permise par exception, la liste est l'autorité. La connexion se fera vers la
-/// première, jamais par une seconde résolution.
+/// est elle-même une IP listée : elle est permise par exception, la liste est l'autorité. Une seule adresse refusée
+/// fait refuser le nom. La connexion se fera vers l'une d'elles, dans l'ordre du résolveur, jamais par une seconde
+/// résolution.
 pub fn decider(domaines: &[String], hote: &str, adresses: &[IpAddr]) -> Verdict {
     let Some(hote) = normaliser_hote(hote) else {
         return Verdict::Refuse(Refus::HoteInvalide);
@@ -44,7 +46,7 @@ pub fn decider(domaines: &[String], hote: &str, adresses: &[IpAddr]) -> Verdict 
     }
     if let Ok(adresse) = hote.parse::<IpAddr>() {
         // L'exception de l'IP listée telle quelle : aucune résolution, aucun contrôle de classe.
-        return Verdict::Permis { adresse };
+        return Verdict::Permis { adresses: vec![adresse] };
     }
     if adresses.is_empty() {
         return Verdict::Refuse(Refus::ResolutionImpossible);
@@ -52,23 +54,10 @@ pub fn decider(domaines: &[String], hote: &str, adresses: &[IpAddr]) -> Verdict 
     // L'exception « adresse IP listée telle quelle » vaut aussi pour une adresse résolue : l'opérateur a
     // explicitement autorisé cette IP. Une adresse résolue non listée et de classe refusée fait refuser le nom.
     let listees: Vec<IpAddr> = domaines.iter().filter_map(|domaine| domaine.parse().ok()).collect();
-    let mut permise = None;
-    for adresse in adresses {
-        if listees.contains(adresse) {
-            permise.get_or_insert(*adresse);
-            continue;
-        }
-        if adresse_refusee(*adresse) {
-            return Verdict::Refuse(Refus::AdresseRefusee);
-        }
-        permise.get_or_insert(*adresse);
+    if adresses.iter().any(|adresse| !listees.contains(adresse) && adresse_refusee(*adresse)) {
+        return Verdict::Refuse(Refus::AdresseRefusee);
     }
-    let Some(adresse) = permise else {
-        return Verdict::Refuse(Refus::ResolutionImpossible);
-    };
-    // raccourci : une seule adresse vérifiée est rendue et essayée ; monter avec la liste vérifiée si un double pile
-    // doit basculer vers la seconde quand la première ne répond pas.
-    Verdict::Permis { adresse }
+    Verdict::Permis { adresses: adresses.to_vec() }
 }
 
 #[cfg(test)]
@@ -99,7 +88,7 @@ mod tests {
     fn un_nom_exact_est_permis() {
         assert_eq!(
             decider(&liste(&["example.com"]), "example.com", &[publique()]),
-            Verdict::Permis { adresse: publique() }
+            Verdict::Permis { adresses: vec![publique()] }
         );
     }
 
@@ -107,7 +96,7 @@ mod tests {
     fn la_casse_et_le_point_final_sont_ignores() {
         assert_eq!(
             decider(&liste(&["example.com"]), "EXAMPLE.COM.", &[publique()]),
-            Verdict::Permis { adresse: publique() }
+            Verdict::Permis { adresses: vec![publique()] }
         );
     }
 
@@ -123,8 +112,8 @@ mod tests {
     fn une_ip_listee_est_permise_sans_controle_de_classe() {
         let privee = v4(10, 0, 0, 1);
         let domaines = liste(&["127.0.0.1", &privee]);
-        assert_eq!(decider(&domaines, "127.0.0.1", &[]), Verdict::Permis { adresse: ip("127.0.0.1") });
-        assert_eq!(decider(&domaines, &privee, &[]), Verdict::Permis { adresse: ip(&privee) });
+        assert_eq!(decider(&domaines, "127.0.0.1", &[]), Verdict::Permis { adresses: vec![ip("127.0.0.1")] });
+        assert_eq!(decider(&domaines, &privee, &[]), Verdict::Permis { adresses: vec![ip(&privee)] });
     }
 
     #[test]
@@ -184,7 +173,10 @@ mod tests {
     #[test]
     fn une_adresse_resolue_listee_est_permise_par_exception() {
         let domaines = liste(&["example.com", "127.0.0.1"]);
-        assert_eq!(decider(&domaines, "example.com", &[ip("127.0.0.1")]), Verdict::Permis { adresse: ip("127.0.0.1") });
+        assert_eq!(
+            decider(&domaines, "example.com", &[ip("127.0.0.1")]),
+            Verdict::Permis { adresses: vec![ip("127.0.0.1")] }
+        );
     }
 
     #[test]
@@ -199,6 +191,9 @@ mod tests {
     #[test]
     fn une_adresse_publique_passe() {
         let adresse = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
-        assert_eq!(decider(&liste(&["example.com"]), "example.com", &[adresse]), Verdict::Permis { adresse });
+        assert_eq!(
+            decider(&liste(&["example.com"]), "example.com", &[adresse]),
+            Verdict::Permis { adresses: vec![adresse] }
+        );
     }
 }

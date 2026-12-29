@@ -17,6 +17,10 @@ impl Plafond {
         Self { max, courant: Arc::new(AtomicUsize::new(0)) }
     }
 
+    pub fn max(&self) -> usize {
+        self.max
+    }
+
     /// Prend une place, ou rend `None` quand le plafond est atteint. Le garde rend la place en tombant.
     pub fn prendre(&self) -> Option<Garde> {
         let pris = self.courant.fetch_add(1, Ordering::SeqCst);
