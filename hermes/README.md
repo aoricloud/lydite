@@ -208,8 +208,9 @@ hermes config set tools.tool_search.enabled off
   with `lydite_etat`.
 - The pull request body opens with a receipt written when the pull request is opened, and again after the retry of a red
   CI: the cost and the tokens *(not in 0.5.3)* so far, the hands, the retries, the set-aside tasks and the
-  proof-setting files the diff changed; then the proof result and the review outcome. `lydite_etat` returns what `lydite etat` prints, which has the same cost and hands line plus the wave's
-  duration. The cost is an estimate, a flat-rate approximation or `unknown`, never an invoice.
+  proof-setting files the diff changed; then the proof result and the review outcome. `lydite_etat` returns what
+  `lydite etat` prints, which has the same cost, tokens and hands, plus the wave's duration. The cost is an estimate, a
+  flat-rate approximation or `unknown`, never an invoice.
 
 ## What it does on your machine (disclosures)
 

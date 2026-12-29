@@ -478,6 +478,12 @@ fn le_recu_dit_les_jetons_de_chaque_modele_cache_compris_et_ce_qu_il_ne_sait_pas
         base: fil::Base::Inconnu,
     };
     let duree = |main, duree_ms, tours| Evenement::Duree { vague: v.into(), main, tentative: 1, duree_ms, tours };
+    let a_la_relance = |mut evenement: Evenement| {
+        if let Evenement::Usage { tentative, .. } | Evenement::Duree { tentative, .. } = &mut evenement {
+            *tentative = 2;
+        }
+        evenement
+    };
     let ligne = |evenements: &[Evenement]| recu_de(&etat(evenements), &notes_de(evenements), v).ligne_des_jetons();
     // Deux mains, deux modèles : chaque modèle une fois, dans l'ordre des noms, ses quatre compteurs sommés.
     let connus = [
@@ -496,14 +502,24 @@ fn le_recu_dit_les_jetons_de_chaque_modele_cache_compris_et_ce_qu_il_ne_sait_pas
     assert_eq!(ligne(&[&connus[..], &[debut(3)]].concat()), format!("{dite} + unknown"));
     // De même une main tuée avant son résultat, qui n'a pas de durée : elle n'a dit qu'une part de ses jetons.
     assert_eq!(ligne(&connus[..6]), format!("{dite} + unknown"));
+    // Une relance complète n'efface pas ce que la première tentative n'a pas dit : chaque tentative compte.
+    let relance = [
+        debut(1),
+        usage(1, "m", [1; 4]),
+        Evenement::Debut { vague: v.into(), main: 1, tentative: 2 },
+        a_la_relance(usage(1, "m", [2; 4])),
+        a_la_relance(duree(1, Some(900), Some(2))),
+    ];
+    let somme = "Tokens: `m`: 3 input, 3 output, 3 cache read, 3 cache write";
+    assert_eq!(ligne(&relance), format!("{somme} + unknown"));
     // Et une main dont tous les compteurs sont nuls : rien n'est compté.
     let vide = [debut(3), usage(3, "<synthetic>", [0; 4]), duree(3, Some(5), Some(1))];
     assert_eq!(ligne(&[&connus[..], &vide].concat()), format!("{dite} + unknown"));
     assert_eq!(ligne(&vide), "Tokens: unknown");
     // Rien au fil : inconnu, jamais zéro.
     assert_eq!(ligne(&[debut(1)]), "Tokens: unknown");
-    // Le nom d'un modèle vient d'une main ou de son fournisseur : un nom qui porterait un numéro de compte, une
-    // adresse ou de quoi sortir du code, ou trop long, ne part pas dans une PR ; ses jetons se comptent quand même.
+    // Le nom d'un modèle vient d'une main ou de son fournisseur : trop long, ou avec un caractère hors de la liste
+    // (`:`, `/`, `@`, une apostrophe inverse, `?`), il ne part pas dans une PR ; ses jetons se comptent quand même.
     let arn = "arn:aws:bedrock:eu-west-1:123456789012:inference-profile/x";
     let long = "m".repeat(65);
     let hostiles = [arn, "https://exemple.test", "projects/prive/models/m", "nom@exemple.test", "a`b", "?", &long];

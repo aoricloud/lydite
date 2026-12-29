@@ -1193,9 +1193,10 @@ pub(crate) struct Recu {
     inconnu: bool,
     /// La somme des jetons des mêmes `main.usage`, par modèle, sous le nom que [`nom_publiable`] lui donne.
     jetons: BTreeMap<String, Jetons>,
-    /// La somme des jetons est partielle : une tentative au moins n'en a aucun au fil, ou n'a pas de `main.duree`, donc
-    /// pas de résultat lu, et ses jetons ne sont que ceux qu'elle avait dits avant d'être tuée. Un fil d'avant
-    /// `main.duree` ne le dit d'aucune tentative : sa somme passe pour partielle.
+    /// La somme des jetons se dit partielle : une tentative au moins n'en a aucun au fil, ou n'a ni durée ni tours. Une
+    /// main sans résultat lu est de ce cas, et ses jetons ne sont que ceux qu'elle avait dits ; toute tentative d'un
+    /// fil d'avant `main.duree` aussi. L'inverse n'est pas vrai : un résultat sans usage garde le cumul de la main sous sa
+    /// durée, et un compteur que Claude Code tait vaut 0, sans que la somme se dise partielle.
     jetons_partiels: bool,
     /// Les tentatives, dont les secondes (et au-delà) sont des relances ; les mains classées.
     mains: usize,
@@ -1560,9 +1561,9 @@ impl Recu {
 }
 
 /// Le nom d'un modèle dans le reçu, en code. Il vient de la main ou de son fournisseur, et le reçu part dans une PR :
-/// un nom de plus de 64 caractères, ou qui porte autre chose que des lettres et des chiffres ASCII et `. _ - [ ]` (une
-/// adresse, l'identifiant d'une ressource d'un nuage, qui porte un compte ou un projet), s'y compte sous
-/// `other models`. Le fil garde le nom entier.
+/// un nom de plus de 64 caractères, ou qui porte autre chose que des lettres et des chiffres ASCII et `. _ - [ ]`, s'y
+/// compte sous `other models`. Seuls les caractères se jugent, pas ce que le nom veut dire : le `:`, le `/` et le `@`
+/// d'une adresse ou d'un identifiant de nuage suffisent à l'écarter. Le fil garde le nom entier.
 fn nom_publiable(modele: &str) -> String {
     let lisible = modele.len() <= 64
         && !modele.is_empty()

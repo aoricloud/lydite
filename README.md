@@ -625,8 +625,8 @@ one skill:
 
 - `lydite_lancer` starts a wave from an issue, an objective or a plan file, with your proof command. Hermes shows you
   the repository, the work, the proof and the profile, and waits for your approval before anything starts.
-- `lydite_etat` reads back what Lydite recorded: tasks, proofs, pull request, CI, and the receipt (cost, hands,
-  retries). A fact a worker only declared is shown as declared.
+- `lydite_etat` reads back what Lydite recorded: tasks, proofs, pull request, CI, and the receipt (cost, tokens
+  *(not in 0.5.3)*, hands, retries). A fact a worker only declared is shown as declared.
 - `lydite_lecons` returns the lessons Lydite keeps for a repository, the written rules it gives to its
   workers (`.agents/skills/<name>/SKILL.md`): the list, or one lesson in full. It is read-only, and Lydite
   checks the lessons first.
@@ -797,10 +797,11 @@ the way `modele` and `relance` replace its models. The profile must allow it (`e
 example `- Effort: hand: low, high; reviewer: Claude Code's default` (a role with no declared effort shows
 `Claude Code's default`). The `Tokens:` line above it *(not in 0.5.3)* adds up, for each model, the tokens that Claude Code
 says the hands of the wave used: `input` (without the cache), `output`, `cache read` and `cache write`. It ends with
-`+ unknown` when the sum may be short: an attempt has no count, its hand was killed before its result (it counts for what it
-had said), or Lydite 0.5.3 or earlier noted it. It is `Tokens: unknown` when no attempt has a count. Since the receipt goes
-into a pull request, a model whose name is over 64 characters, or has other characters than ASCII letters, digits and
-`._-[]`, is counted under `other models`.
+`+ unknown` when an attempt has no count, or has neither a duration nor turns: its hand still works, or ended without a
+result (only what it had said is counted), or Lydite 0.5.3 or earlier noted it. It is `Tokens: unknown` when no attempt has a
+count. Two gaps show no `+ unknown`: a counter that Claude Code did not give counts as 0, and when a result comes without its
+counts, only what the hand had said before it is counted. Since the receipt goes into a pull request, a model whose name is
+over 64 characters, or has other characters than ASCII letters, digits and `._-[]`, is counted under `other models`.
 
 The repeatable task key `sha256 : <file> : <hash>` pins a whole file by the SHA-256 of the bytes git keeps of it (in a
 repository that normalizes line endings, these are not the bytes on disk); a file has one hash per plan. Lydite checks

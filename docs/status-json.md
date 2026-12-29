@@ -45,7 +45,8 @@ Control characters, and the marks U+202A to U+202E and U+2066 to U+2069 that reo
 The object is as private as the thread: do not publish it. It leaves out most of what the hands, the proofs and the
 reviewers wrote, but not all: `reason` and `seen` may quote the answer of a hand or the end of the output of a proof;
 `seen` and `objective`, the text of a remark; `red_seen` may list paths that a hand named; and in a plan that Lydite
-split, the ids, the titles and the paths of the tasks are what the splitter wrote.
+split, the ids, the titles and the paths of the tasks are what the splitter wrote. The `model` of `tokens` is the name that
+Claude Code or the provider gives: a cloud provider can name a model by an identifier that holds an account number.
 
 ## The object
 
@@ -142,13 +143,13 @@ A card is what the plan and the profile ask, not what the hand did. The files th
 | `wall_asked` | text or `null` | `required`, `native` or `requested` |
 | `wall_active` | boolean or `null` | whether Claude Code answered that its wall is on; known when the attempt ends |
 | `red_seen` | list | the files with which Lydite saw the proof fail on the base: the tests and what they read |
-| `tokens` | list or `null` | the tokens it used, one entry per model; see [below](#the-tokens-of-a-model). `null` when the thread has none for it, for example while the hand works, or when it did not say |
+| `tokens` | list or `null` | the tokens it used, one entry per model; see [below](#the-tokens-of-a-model). `null` when the thread has none for it, for example while the hand works, or when Claude Code did not say |
 | `duration_ms` | integer or `null` | how long the hand took, in milliseconds, as Claude Code says in its result; Lydite did not time it. What Lydite runs after the hand, such as the proof, is not in it |
 | `turns` | integer or `null` | how many turns it took, as Claude Code counts them in its result |
 
 `model` and `effort` are what the plan and the profile declare; `provider` and `wall_asked`, what the profile declares.
 `tokens`, `duration_ms` and `turns` are what Claude Code declares; Lydite notes them when the attempt ends. A `null` there is
-unknown, not zero: a hand killed before its result has no `duration_ms` and no `turns`, and neither has an attempt noted by
+unknown, not zero: a hand that ended without a result has no `duration_ms` and no `turns`, and neither has an attempt noted by
 Lydite 0.5.3 or earlier. The `status --json` of 0.5.3 does not have these three keys.
 
 ### The tokens of a model
@@ -161,8 +162,9 @@ Lydite 0.5.3 or earlier. The `status --json` of 0.5.3 does not have these three 
 | `cache_read` | integer | input tokens read from the cache |
 | `cache_write` | integer | input tokens written to the cache |
 
-A counter that Claude Code did not give is 0; a model whose counters are all 0 is not listed. For a hand killed before its
-result, these are the tokens it had said it used, which can be fewer than it did.
+A counter that Claude Code did not give is 0; a model whose counters are all 0 is not listed. When a hand ended without a
+result, or its result came without its counts, these are the tokens it had said it used until then, which can be fewer than
+it did.
 
 ### A proof run
 
