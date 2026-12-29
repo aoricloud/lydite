@@ -76,6 +76,7 @@ const TABLE: &[(u16, &str)] = &[
     (6039, "lancer.reference_refusee"),
     (6040, "lancer.compilation_partagee"),
     (6041, "lancer.fichier_deja_la"),
+    (6042, "lancer.sorte_refusee"),
     // --- 7000 : vague ---
     (7001, "vague.bac_impossible"),
     (7002, "vague.main_active"),

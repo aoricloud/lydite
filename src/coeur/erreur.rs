@@ -22,7 +22,7 @@
 //! donc pas.
 //!
 //! L'énumération ne tient que les codes que le programme construit : 1001, 1002, 1005, 1006, 1009 et 1010 du bloc
-//! 1000, 6001 à 6041 du bloc 6000, 7001 à 7022 du bloc 7000, 8001 à 8013 du bloc 8000. Les autres lignes du
+//! 1000, 6001 à 6042 du bloc 6000, 7001 à 7022 du bloc 7000, 8001 à 8013 du bloc 8000. Les autres lignes du
 //! bloc 1000 de passerelle (1003, 1004, 1007, 1008 et 1011) n'y sont pas ; `tests::copie_du_bloc_1000` en garde la
 //! copie entière, sous `#[cfg(test)]` comme `Code::TOUS` : chaque code de 1000 à 5999 et de 9000 à 9999 en est une
 //! ligne, et ceux de ce dépôt vivent dans 6000 à 8999.
@@ -139,7 +139,7 @@ codes! {
         "Each line of the profile is `key = value` for a known key, its value in its domain, each key once; no \
          budget.";
     ProfilIncomplet = 6010, "lancer.profil_incomplet",
-        "A profile says its kind.";
+        "A profile says its kind, and gives every key that its kind requires.";
     ProfilNonAccepte = 6011, "lancer.profil_non_accepte",
         "A profile, in a file or built in, is launched only once its fingerprint is accepted.";
     ProfilChange = 6012, "lancer.profil_change",
@@ -234,6 +234,9 @@ codes! {
     FichierDejaLa = 6041, "lancer.fichier_deja_la",
         "`lydite new` replaces no file: when one of those it would write is already there, in either language, it \
          writes none; with `--keep`, it writes only the missing ones.";
+    SorteRefusee = 6042, "lancer.sorte_refusee",
+        "In this version, a profile of the kind `commande` is only read, accepted, shown and rehearsed: no hand of \
+         this kind starts, and none splits an objective or works from an issue or a report.";
     // --- 7000 : vague ---
     VagueBacImpossible = 7001, "vague.bac_impossible",
         "Each task has its own worktree, which git creates just before its hand; a task without a worktree is \
