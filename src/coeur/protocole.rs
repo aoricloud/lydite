@@ -161,6 +161,9 @@ pub(crate) struct Constat {
     pub(crate) coupure: Option<u16>,
     /// La ligne `result` dit que la main a atteint son plafond de dépense ([`plafond_atteint`]).
     pub(crate) plafond: bool,
+    /// La ligne `result` dit le compte de la main ([`compte_lisible`]) ; faux sans cette ligne. Seule la sorte
+    /// `commande` s'y fie : sans compte, sa main vaut son plafond entier (`Profil::plancher`).
+    pub(crate) compte: bool,
 }
 
 /// Les jetons d'une main, ou d'un de ses modèles.
@@ -384,6 +387,19 @@ pub(crate) fn coupure(ligne: &Json) -> Option<u16> {
 /// `error_max_budget_usd` (Claude Code 2.1.317), un résultat en erreur que [`resultat`] rend de même.
 pub(crate) fn plafond_atteint(ligne: &Json) -> bool {
     texte_de(ligne, "subtype") == Some("error_max_budget_usd")
+}
+
+/// Une ligne `result` dit le compte de la main : ses jetons d'entrée et de sortie y sont des nombres, zéro compris, au
+/// total (`usage`) et pour chaque modèle du détail (`modelUsage`), s'il est là. [`usage_du_resultat`] rend zéro d'un
+/// compte à zéro comme d'un compte perdu, et [`Usage::est_vide`] ne regarde que ces zéros : ceci les sépare. Un cache
+/// sans nombre n'est pas un compte perdu : il ne dit que l'absence de cache.
+pub(crate) fn compte_lisible(ligne: &Json) -> bool {
+    let nombres = |json: &Json, chemins: [&str; 2]| chemins.iter().all(|chemin| flottant(json, chemin).is_some());
+    let detail = match champ(ligne, "modelUsage") {
+        Some(Json::Objet(modeles)) => modeles.values().all(|modele| nombres(modele, ["inputTokens", "outputTokens"])),
+        autre => autre.is_none(),
+    };
+    detail && nombres(ligne, ["usage.input_tokens", "usage.output_tokens"])
 }
 
 /// `apiKeySource` de l'ouverture : une clé (`ANTHROPIC_API_KEY`, `apiKeyHelper`, `/login managed key`), ou `none` quand

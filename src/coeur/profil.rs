@@ -103,7 +103,8 @@
 //!   (6042, `mener::preparer`). Elle n'a aucun défaut de Claude Code : elle donne toujours `programme`, `conducteur`,
 //!   `api`, `cle`, `modele`, `prix`, `plafond` et `mur = natif`, sinon c'est le refus 6010, qui les dit tous d'un
 //!   coup. `relance` et `relecteur` valent `modele` quand ils se taisent, et le découpeur aussi. Un modèle s'y écrit
-//!   en `[A-Za-z0-9._:/-]`, comme son fournisseur le donne, et chacun de ceux que le profil nomme a son `prix`. Les
+//!   en `[A-Za-z0-9._:/-]`, comme son fournisseur le donne, et chacun de ceux que le profil nomme a son `prix`, qui
+//!   n'est jamais nul à la fois à l'entrée et à la sortie : le plafond et le quota n'y compteraient rien. Les
 //!   clés de Claude Code (`outils`, `mcp`, `api_relecteur`, `decoupeur`, les efforts) y sont refusées. L'hôte de `api`
 //!   est un nom, ni une adresse IP ni la machine elle-même, et `reseau` ne nomme ni adresse IP ni cet hôte : la
 //!   preuve, qui rejoue ce que la main a écrit, joindrait le fournisseur. Ni l'environnement d'une main ni sa ligne de
@@ -593,6 +594,12 @@ impl Profil {
         }
     }
 
+    /// Ce que compte au moins une main de ce profil qui est partie, en micro-dollars : son plafond entier tant que son
+    /// compte n'est pas lu (`Constat::compte`), car rien ne dit ce qui manque ; zéro une fois lu.
+    pub(crate) fn plancher(&self, compte_lu: bool) -> u64 {
+        if compte_lu { 0 } else { self.plafond.saturating_mul(10_000) }
+    }
+
     /// Ce que `lydite profil` dit de ce profil, une rangée par ligne, dans l'ordre : le nom et sa source, l'empreinte,
     /// le modèle et la relance, le relecteur chez Anthropic sous `api_relecteur` seulement, l'effort de chaque rôle, le
     /// mur, la preuve, le plafond par main, les deux délais. Tout vient du profil lu, et rien d'autre n'est lu. Une
@@ -848,6 +855,12 @@ impl Profil {
     /// main brute comprise, et pour le relecteur sous `api_relecteur`.
     pub(crate) fn parle_a_un_fournisseur(&self) -> bool {
         matches!(&self.sorte, Sorte::Claude(claude) if claude.fournisseur.is_some())
+    }
+
+    /// L'hôte du fournisseur que le profil nomme (`api`), port compris ; `None` s'il n'en nomme aucun.
+    pub(crate) fn hote_du_fournisseur(&self) -> Option<&str> {
+        let Sorte::Claude(claude) = &self.sorte else { return None };
+        claude.fournisseur.as_ref().map(|fournisseur| fournisseur.hote.as_str())
     }
 
     /// Le nom de la variable d'environnement qui tient la clé du fournisseur, `None` si le profil n'en nomme aucun : la
@@ -1574,7 +1587,8 @@ pub(crate) struct ListesDuMur {
 ///
 /// La sorte `commande` se reconnaît avant la première ligne jugée : celle dont la clé est `sorte`, où qu'elle soit,
 /// donne sa valeur, et chaque ligne se juge selon elle, même écrite avant. Sous cette sorte, une clé de Claude Code
-/// (`DE_CLAUDE_CODE`) est le refus 6009 de sa ligne, comme un modèle hors de `[A-Za-z0-9._:/-]`, un `mur` autre que
+/// (`DE_CLAUDE_CODE`) est le refus 6009 de sa ligne, comme un modèle hors de `[A-Za-z0-9._:/-]`, un prix nul à
+/// l'entrée et à la sortie, un `mur` autre que
 /// `natif`, un hôte de `api` qui est une adresse IP ou la machine elle-même (6027), et un `reseau` qui nomme une
 /// adresse IP ou l'hôte de `api`. Après la lecture, les clés de `DE_COMMANDE` que le texte ne donne pas sont le refus
 /// 6010, toutes d'un coup, puis le modèle sans prix de `modele`, de `relance` et de `relecteur`. `conducteur` ne va
@@ -1743,6 +1757,12 @@ pub(crate) fn lire(
                     };
                     if prix.iter().any(|(deja, _)| deja == nom_prix) {
                         return refus("un modèle n'a qu'un prix");
+                    }
+                    if commande && (un_prix.entree, un_prix.sortie) == (0, 0) {
+                        return refus(
+                            "under `sorte = commande`, a model is not free: with 0 for both its input and its output, \
+                             neither `plafond` nor the day's quota would count anything",
+                        );
                     }
                     prix.push((nom_prix.into(), un_prix));
                 }

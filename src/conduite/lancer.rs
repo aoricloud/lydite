@@ -23,7 +23,8 @@
 //! attendent qu'une main finisse, et partent dans l'ordre du plan. Chaque tâche a son profil, celui de la vague aux
 //! modèles de la tâche (`modele` et `relance` du plan, à défaut ceux du profil) et à son effort (`effort` du plan, à
 //! défaut ceux du profil), que reçoivent sa main et son `main.lancement`. Avant toute main, un `effort` de tâche que le
-//! profil ne permet pas (`efforts_permis`) refuse la vague en 6033. Une tâche qui a des `fichiers` ne reste prise que
+//! profil ne permet pas (`efforts_permis`) refuse la vague en 6033, et, sous la sorte `commande`, un modèle de tâche
+//! que le profil laisse sans prix (`modeles_a_prix`), en 6010. Une tâche qui a des `fichiers` ne reste prise que
 //! si sa main n'a changé que ces chemins (7013), à la fin de sa tentative comme au gel. Un fichier que le plan épingle
 //! par `sha256` n'est tenu que si git le garde sous cette empreinte, à la fin de la tentative (elle est rouge sinon)
 //! puis au gel (7022) ; la consigne de la main les lui dit.
@@ -302,8 +303,10 @@ pub(crate) fn lancer_avec(
     base: &str,
     liens: Liens<'_>,
 ) -> Result<Menee, Refus> {
-    // Un effort de tâche que le profil ne permet pas : le refus 6033, avant tout le reste, et rien ne part.
+    // Un effort de tâche que le profil ne permet pas : le refus 6033, avant tout le reste, et rien ne part. Puis, sous
+    // la sorte `commande`, un modèle de tâche sans prix : le refus 6010.
     efforts_permis(profil, plan)?;
+    modeles_a_prix(profil, plan)?;
     // Les leçons du commit de base, lues par git avant toute main : une leçon fausse refuse la vague. Une suite de
     // vague reçoit celles de la vague première, et ne lit pas son commit de départ.
     let lecons = match liens.lecons {
@@ -422,6 +425,33 @@ fn efforts_permis(profil: &Profil, plan: &Plan) -> Result<(), Refus> {
             "Choose, in the plan, on the `effort` line, an effort that the profile allows, or widen `efforts_permis` \
              in the profile and accept it again: lydite accept <profile>.",
         ));
+    }
+    Ok(())
+}
+
+/// Sous la sorte `commande`, chaque modèle que nomme une tâche du plan (`modele`, `relance`) a son prix au profil,
+/// qu'un quota soit posé ou non : sans prix, ni le plafond que la main se tient ni le quota ne compteraient rien. Sinon
+/// le refus 6010, celui d'un modèle du profil sans prix, qui nomme la première tâche, sa clé et le modèle. Un modèle
+/// que le profil nomme a le sien dès la lecture (`profil::lire`). Un profil Claude Code n'est pas jugé ici : sans
+/// `api`, il n'a pas de `prix` à donner.
+fn modeles_a_prix(profil: &Profil, plan: &Plan) -> Result<(), Refus> {
+    let Some(nom) = profil.commande() else { return Ok(()) };
+    for tache in &plan.taches {
+        for (cle, modele) in [("modele", &tache.modele), ("relance", &tache.relance)] {
+            let Some(modele) = modele.as_deref().filter(|modele| profil.prix(modele).is_none()) else { continue };
+            return Err(Refus::new(
+                Code::ProfilIncomplet,
+                format!(
+                    "task {} names the model {modele} (`{cle}`), and the profile {nom} has no price for it in `prix`",
+                    tache.id
+                ),
+                format!(
+                    "Add `{modele} <input> <output>`, in dollars per million tokens, to the `prix` line of the \
+                     profile {nom}, then accept it: lydite accept {nom}. Or name, in the plan, a model that has a \
+                     price there."
+                ),
+            ));
+        }
     }
     Ok(())
 }
@@ -1662,17 +1692,16 @@ impl<'a> Vague<'a> {
     /// sans fichier, rien ne se vérifie. Sinon la main ne part pas si son profil a une `api` sans `prix` pour son
     /// modèle de cette tentative, ni si la dépense estimée du jour UTC (`depense_du_jour`) atteint le quota, ni si le
     /// fichier ou le fil ne se lisent pas : un refus 6030 ou celui du fil. Le forfait et l'inconnu ne comptent pas.
+    /// Sous la sorte `commande`, [`modeles_a_prix`] a déjà jugé chaque modèle avant la vague, quota ou non.
     fn sous_le_quota(&self, profil: &Profil, bac: &Path, verifier: Option<&str>, relance: bool) -> Result<(), Refus> {
         let kraken = self.fil.dossier();
         let Some(quota) = lire_quota(kraken)? else { return Ok(()) };
-        if let Some(declaration) = profil.demande(bac, verifier, relance).declaration
-            && declaration.fournisseur.is_some()
-            && profil.prix(&declaration.modele).is_none()
+        if let Some((Some(fournisseur), modele)) = hote_et_modele(profil, bac, verifier, relance)
+            && profil.prix(&modele).is_none()
         {
             let preuve = format!(
-                "the profile names the provider {}, with no `prix` for the hand's model {}, under a set quota",
-                declaration.fournisseur.unwrap_or_default(),
-                declaration.modele
+                "the profile names the provider {fournisseur}, with no `prix` for the hand's model {modele}, under a \
+                 set quota"
             );
             let correction = "Add this model and its prices to the profile's `prix` line, then accept the profile \
                               (lydite accept <profile>); or remove the quota file.";
@@ -1696,17 +1725,17 @@ impl<'a> Vague<'a> {
     }
 
     /// Les `main.usage` de la tentative `tentative` de la tâche `k`, dans `bac` : voir [`usages_de`], sous le modèle et
-    /// le profil de la tâche ; puis son `main.duree`, s'il y en a une ([`duree_de`]). Aucun si le profil ne déclare
-    /// rien (une main brute) : elle n'a ni modèle ni usage.
+    /// le profil de la tâche ; puis son `main.duree`, s'il y en a une ([`duree_de`]). Aucun pour une main brute : elle
+    /// n'a ni modèle ni usage.
     fn usages(&self, k: usize, tentative: usize, bac: &Path, constat: &Constat) -> Vec<Evenement> {
         let tache = &self.plan.taches[k - 1];
         let verifier = tache.preuve.as_deref().or(self.plan.preuve.as_deref());
         let profil = profil_de(self.profil, tache);
         // Une relance porte l'erreur d'avant ; une tentative qui repart sur une coupure n'en est pas une.
         let relance = self.precedentes[k - 1].is_some();
-        match profil.demande(bac, verifier, relance).declaration {
-            Some(declaration) => {
-                let mut notes = usages_de(&self.id, k, tentative, &declaration.modele, &profil, constat);
+        match hote_et_modele(&profil, bac, verifier, relance) {
+            Some((_, modele)) => {
+                let mut notes = usages_de(&self.id, k, tentative, &modele, &profil, constat);
                 notes.extend(duree_de(&self.id, k, tentative, constat));
                 notes
             }
@@ -1779,6 +1808,22 @@ impl<'a> Vague<'a> {
     }
 }
 
+/// L'hôte du fournisseur, s'il y en a un, et le modèle d'une tentative : ceux que la main déclare, ou ceux que dit son
+/// profil pour une main de la sorte `commande`, qui ne déclare rien. `None` pour une main brute.
+fn hote_et_modele(
+    profil: &Profil,
+    bac: &Path,
+    verifier: Option<&str>,
+    relance: bool,
+) -> Option<(Option<String>, String)> {
+    if let Some(declaration) = profil.demande(bac, verifier, relance).declaration {
+        return Some((declaration.fournisseur, declaration.modele));
+    }
+    let modele = if relance { profil.relance() } else { profil.modele() };
+    let hote = profil.hote_du_fournisseur().map(str::to_string);
+    profil.commande().and(modele).map(|modele| (hote, modele.to_string()))
+}
+
 /// Les `main.usage` d'une tentative : une ligne par modèle du détail de l'usage du `constat`, ou, sans détail, une
 /// ligne du total sous `modele`, le modèle de la tentative ; aucune si l'usage est vide ([`Usage::est_vide`]). La base
 /// de chaque ligne : quand Claude Code dit la sienne `list`, `Forfait` sous l'abonnement (`apiKeySource` `none`) et
@@ -1787,6 +1832,11 @@ impl<'a> Vague<'a> {
 /// appelle aussi des modèles que la main ne nomme pas, que le fournisseur sert et facture), la ligne gardant son propre
 /// nom (voir [`estimer`]) ; sinon `Inconnu`, à 0 : jamais le coût de Claude Code quand sa base n'est pas `list`. Un nom
 /// de modèle que le fil ne lirait pas (vide, ou avec un blanc ou un caractère hors de l'ASCII) s'écrit `?`.
+///
+/// Une main de la sorte `commande` qui a un constat est tenue pour partie : sans compte lisible, elle vaut son plafond
+/// entier ([`Profil::plancher`]), une ligne sans jeton sous `modele`, `Estime` pour que le quota la compte. Un compte
+/// lisible à zéro ne coûte rien ; une main jamais partie n'a pas de constat, et n'arrive pas ici. Un nom de modèle que
+/// son profil ne connaît pas s'écrit `modele`, dont il prend le prix.
 fn usages_de(
     vague: &str,
     main: usize,
@@ -1796,6 +1846,22 @@ fn usages_de(
     constat: &Constat,
 ) -> Vec<Evenement> {
     let Usage { jetons, micro_dollars, modeles, .. } = &constat.usage;
+    let plancher = if profil.commande().is_some() { profil.plancher(constat.compte) } else { 0 };
+    if plancher > 0 {
+        return vec![Evenement::Usage {
+            vague: vague.into(),
+            main,
+            tentative,
+            modele: modele.into(),
+            entree: 0,
+            sortie: 0,
+            cache_ecrit: 0,
+            cache_lu: 0,
+            reflexion: 0,
+            micro_dollars: plancher,
+            base: Base::Estime,
+        }];
+    }
     if constat.usage.est_vide() {
         return Vec::new();
     }
@@ -1819,13 +1885,16 @@ fn usages_de(
             } else {
                 (Base::Inconnu, 0)
             };
-            let valide = !ligne.modele.is_empty() && ligne.modele.bytes().all(|octet| octet.is_ascii_graphic());
+            // Une main de la sorte `commande` écrit elle-même ces noms : seul un nom de son profil entre au fil.
+            let etranger = profil.commande().is_some() && profil.prix(&ligne.modele).is_none();
+            let nom = if etranger { modele } else { &ligne.modele };
+            let valide = !nom.is_empty() && nom.bytes().all(|octet| octet.is_ascii_graphic());
             let Jetons { entree, sortie, cache_ecrit, cache_lu, reflexion } = ligne.jetons;
             Evenement::Usage {
                 vague: vague.into(),
                 main,
                 tentative,
-                modele: if valide { ligne.modele.clone() } else { "?".into() },
+                modele: if valide { nom.into() } else { "?".into() },
                 entree,
                 sortie,
                 cache_ecrit,
