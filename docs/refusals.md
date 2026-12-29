@@ -24,7 +24,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 6007 | `lancer.profil_nom_refuse` | A profile name is made of ASCII letters, digits, `_` and `-`. |
 | 6008 | `lancer.profil_illisible` | A profile file is read as UTF-8 (BOM and carriage return tolerated); otherwise its refusal names its path. |
 | 6009 | `lancer.profil_ligne_refusee` | Each line of the profile is `key = value` for a known key, its value in its domain, each key once; no budget. |
-| 6010 | `lancer.profil_incomplet` | A profile says its kind. |
+| 6010 | `lancer.profil_incomplet` | A profile says its kind, and gives every key that its kind requires. |
 | 6011 | `lancer.profil_non_accepte` | A profile, in a file or built in, is launched only once its fingerprint is accepted. |
 | 6012 | `lancer.profil_change` | The launched profile has the accepted fingerprint; a new fingerprint is accepted again by `lydite accept`. |
 | 6013 | `lancer.profil_sans_fichier` | Retired: the built-in profile is accepted like a profile in a file (6011, 6012). |
@@ -56,6 +56,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 6039 | `lancer.reference_refusee` | A rehearsal's reference is a commit that descends from the base, and each file it changes is one a task may write. |
 | 6040 | `lancer.compilation_partagee` | Retired: neither a hand nor a replayed proof gets the cargo variables that send every sandbox's build to one folder. |
 | 6041 | `lancer.fichier_deja_la` | `lydite new` replaces no file: when one of those it would write is already there, in either language, it writes none; with `--keep`, it writes only the missing ones. |
+| 6042 | `lancer.sorte_refusee` | In this version, a profile of the kind `commande` is only read, accepted, shown and rehearsed: no hand of this kind starts, and none splits an objective or works from an issue or a report. |
 | 7001 | `vague.bac_impossible` | Each task has its own worktree, which git creates just before its hand; a task without a worktree is refused, and the others go on. |
 | 7002 | `vague.main_active` | A task never has two active hands: a hand starts only on a task with no lease, open or expired. |
 | 7003 | `vague.resultat_perime` | A result is taken only if it carries the attempt of its task's open lease; any other is stale. |

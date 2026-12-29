@@ -79,7 +79,9 @@ pub(crate) struct Lieu<'a> {
 /// 8. si le profil nomme un fournisseur, la variable d'environnement que `cle` nomme est posée et non vide (6027) : sa
 ///    valeur est la clé de ses mains, et n'est lue qu'ici ;
 /// 9. sous un mur exigé, avant toute main et avant l'épreuve de la base (6028, voir `srt::eprouver_le_mur`) :
-///    srt (`LYDITE_SRT` s'il est posé, lu ici) joue `true` sous des réglages de rejeu.
+///    srt (`LYDITE_SRT` s'il est posé, lu ici) joue `true` sous des réglages de rejeu ;
+/// 10. un profil de la sorte `commande` (`Profil::commande`) est le refus 6042, en tout dernier : tout ce qui garde un
+///     profil Claude Code l'a gardé avant, et aucune main de cette sorte ne part dans cette version.
 ///
 /// Le profil se lit après le dépôt : il vit dans le dossier de Kraken, qu'on sait alors hors du dépôt visé.
 ///
@@ -92,13 +94,13 @@ pub(crate) fn preparer(profil: &str, depot: Option<&Path>) -> Result<(Profil, Pa
     preparer_pour(true, profil, depot)
 }
 
-/// [`preparer`] pour l'épreuve d'un plan, qui ne lance aucune main : l'étape 8 en moins, la clé du fournisseur ne se
-/// lit pas, et son absence n'est pas un refus.
+/// [`preparer`] pour l'épreuve d'un plan, qui ne lance aucune main : les étapes 8 et 10 en moins, la clé du
+/// fournisseur ne se lit pas, son absence n'est pas un refus, et un profil de la sorte `commande` reste ouvert.
 pub(crate) fn preparer_sans_main(profil: &str, depot: Option<&Path>) -> Result<(Profil, PathBuf, PathBuf), Refus> {
     preparer_pour(false, profil, depot)
 }
 
-/// Les étapes de [`preparer`], la huitième pour des `mains` seulement.
+/// Les étapes de [`preparer`], la huitième et la dixième pour des `mains` seulement.
 fn preparer_pour(mains: bool, profil: &str, depot: Option<&Path>) -> Result<(Profil, PathBuf, PathBuf), Refus> {
     let config = env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
     let gh = dossier_de_gh(|nom| env::var_os(nom));
@@ -121,6 +123,17 @@ fn preparer_pour(mains: bool, profil: &str, depot: Option<&Path>) -> Result<(Pro
         profil.avec_srt(srt);
     }
     srt::eprouver_le_mur(&profil, &dossier)?;
+    // raccourci : aucune main d'un profil de la sorte `commande` ne part dans cette version ; la porte s'ouvrira quand
+    // le mur, la clé et les comptes de Lydite tiendront aussi cette sorte, et `tests/porte.rs` s'effacera alors
+    if let Some(nom) = profil.commande().filter(|_| mains) {
+        let preuve =
+            format!("the profile {nom} is of the kind `commande`, and this version starts no hand of this kind");
+        let correction = format!(
+            "Launch under a profile of the kind `claude`. With this one, `lydite profile {nom}` shows what a hand \
+             would get, and `lydite rehearse {nom} --plan <file> --reference <commit>` plays a plan without a hand."
+        );
+        return Err(Refus::new(Code::SorteRefusee, preuve, correction));
+    }
     Ok((profil, depot, dossier))
 }
 

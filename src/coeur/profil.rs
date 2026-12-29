@@ -15,9 +15,11 @@
 //!   `reseau` et `lecture` sont des listes à virgules, des blancs tolérés autour de chaque élément, qui suit la même
 //!   règle.
 //! - Les clés, et aucune autre, `budget` compris :
-//!   - `sorte`, la seule obligatoire : `claude`, une main Claude Code ;
+//!   - `sorte`, la seule obligatoire : `claude`, une main Claude Code, ou `commande`, une main qui n'est pas Claude
+//!     Code (voir plus bas) ;
 //!   - `programme` : un nom nu, que le système cherche, ou un chemin absolu ; par défaut `LYDITE_CLAUDE`, sinon
 //!     `claude` ;
+//!   - `conducteur`, de la sorte `commande` seulement : le chemin absolu du script que `programme` fait tourner ;
 //!   - `modele`, et `relance` pour la seconde tentative : `sonnet` par défaut, en `[a-z0-9.-]`, un alias (`sonnet`,
 //!     `haiku`, `opus`) ou un nom complet (`claude-sonnet-5-5`) ;
 //!   - `decoupeur` : le modèle de la main qui découpe un objectif (`--decouper`), pour ses deux tentatives : `opus` par
@@ -96,6 +98,16 @@
 //!     Claude Code l'arrête, et sa tâche est refusée sans relance (7019). Un plafond, non un budget : haut, il ne
 //!     bride pas une main normale ; il arrête une main qui s'emballe, sous-agents compris, et rend la décision à
 //!     l'humain. Une valeur nulle, négative ou mal formée est un refus de profil.
+//! - La sorte `commande` décrit une main qui n'est pas Claude Code, chez le fournisseur de son choix. Dans cette
+//!   version, Lydite la lit, l'accepte, la montre et éprouve un plan sous elle : aucune main de cette sorte ne part
+//!   (6042, `mener::preparer`). Elle n'a aucun défaut de Claude Code : elle donne toujours `programme`, `conducteur`,
+//!   `api`, `cle`, `modele`, `prix`, `plafond` et `mur = natif`, sinon c'est le refus 6010, qui les dit tous d'un
+//!   coup. `relance` et `relecteur` valent `modele` quand ils se taisent, et le découpeur aussi. Un modèle s'y écrit
+//!   en `[A-Za-z0-9._:/-]`, comme son fournisseur le donne, et chacun de ceux que le profil nomme a son `prix`. Les
+//!   clés de Claude Code (`outils`, `mcp`, `api_relecteur`, `decoupeur`, les efforts) y sont refusées. L'hôte de `api`
+//!   est un nom, ni une adresse IP ni la machine elle-même, et `reseau` ne nomme ni adresse IP ni cet hôte : la
+//!   preuve, qui rejoue ce que la main a écrit, joindrait le fournisseur. Ni l'environnement d'une main ni sa ligne de
+//!   commande ne portent rien de Claude Code : seule la variable de `cle` est retirée de la preuve.
 //! - L'empreinte d'un profil est le SHA-256 des octets de son fichier. `lydite accepter <nom>` l'écrit dans
 //!   `<dossier de Kraken>/profils/<nom>.empreinte`, en 64 hexadécimaux minuscules ; `lydite lancer` refuse un profil
 //!   dont l'empreinte n'est pas celle-là. Le profil intégré a l'empreinte de son texte, et s'accepte comme un fichier :
@@ -149,7 +161,7 @@ const INTEGRE: &str =
     "sorte = claude\nmodele = sonnet\nrelance = sonnet\nmur = exige\ndelai_main = 3600\ndelai_preuve = 300\n";
 
 /// Les clés d'un profil, et aucune autre.
-const CLES: [&str; 25] = [
+const CLES: [&str; 26] = [
     "sorte",
     "programme",
     "modele",
@@ -175,6 +187,32 @@ const CLES: [&str; 25] = [
     "delai_preuve",
     "plafond",
     "mesure",
+    "conducteur",
+];
+
+/// Les clés qu'un profil de la sorte `commande` ne donne pas : elles ne parlent qu'à Claude Code.
+const DE_CLAUDE_CODE: [&str; 9] = [
+    "outils",
+    "mcp",
+    "api_relecteur",
+    "decoupeur",
+    "effort",
+    "effort_relance",
+    "effort_decoupeur",
+    "effort_relecteur",
+    "efforts_permis",
+];
+
+/// Les clés qu'un profil de la sorte `commande` donne toujours, chacune avec la ligne qu'un refus montre.
+const DE_COMMANDE: [(&str, &str); 8] = [
+    ("programme", "programme = <name or absolute path>"),
+    ("conducteur", "conducteur = <absolute path>"),
+    ("api", "api = https://<host>/<path>"),
+    ("cle", "cle = <NAME_OF_THE_VARIABLE>"),
+    ("modele", "modele = <model>"),
+    ("prix", "prix = <model> <input> <output>"),
+    ("plafond", "plafond = <dollars>"),
+    ("mur", "mur = natif"),
 ];
 
 /// Les valeurs d'un effort, celles que Claude Code accepte pour `--effort`.
@@ -311,9 +349,10 @@ pub(crate) const LECONS: &str = ".agents/skills/";
 
 #[derive(Clone)]
 enum Sorte {
-    /// Une main brute : sa commande telle quelle, rien de prêté ni de déclaré (`faux`).
-    // raccourci : seul `Profil::faux`, des tests, la construit ; la première main qui n'est pas Claude Code (Hermes)
-    // la construira pour de bon, et rustc dira alors cette attente inutile
+    /// Une main brute : sa commande telle quelle, rien de prêté ni de déclaré (`faux`). La main d'un profil qui n'est
+    /// pas Claude Code n'est pas celle-ci : c'est une [`Claude`] de la sorte `commande`, que son `conducteur` dit.
+    // raccourci : seul `Profil::faux`, des tests, la construit ; une main brute lancée pour de bon la construirait, et
+    // rustc dira alors cette attente inutile
     #[cfg_attr(not(test), expect(dead_code))]
     Brute(Vec<String>),
     /// Une main Claude Code, que son profil déclare.
@@ -331,6 +370,9 @@ struct Claude {
     /// Le SHA-256 du fichier, ou du texte intégré, en 64 hexadécimaux minuscules.
     empreinte: String,
     programme: String,
+    /// Le script que `programme` fait tourner (`conducteur`) : `Some`, la main est de la sorte `commande`, et non
+    /// Claude Code. Ce champ dit la sorte à lui seul ([`Profil::commande`]).
+    conducteur: Option<String>,
     modele: String,
     relance: String,
     /// Le modèle du découpeur, pour ses deux tentatives.
@@ -416,7 +458,9 @@ pub(crate) enum Environnement<'a> {
     /// `ANTHROPIC_AUTH_TOKEN` hérité lui sont retirés.
     Fournisseur(Fournisseur<'a>),
     /// La main parle chez Anthropic, sous la connexion de l'humain, sous un profil qui nomme un fournisseur (le
-    /// relecteur sous `api_relecteur`) : seule la variable que `cle` nomme lui est retirée.
+    /// relecteur sous `api_relecteur`) : seule la variable que `cle` nomme lui est retirée. Une main de la sorte
+    /// `commande` n'a ni l'URL ni la clé de Claude Code à recevoir : elle n'a que cette variable à perdre, que sa clé
+    /// soit lue ou non.
     SansLaCle(&'a str),
 }
 
@@ -547,7 +591,10 @@ impl Profil {
     /// Ce que `lydite profil` dit de ce profil, une rangée par ligne, dans l'ordre : le nom et sa source, l'empreinte,
     /// le modèle et la relance, le relecteur chez Anthropic sous `api_relecteur` seulement, l'effort de chaque rôle, le
     /// mur, la preuve, le plafond par main, les deux délais. Tout vient du profil lu, et rien d'autre n'est lu. Une
-    /// main brute n'a pas de fichier : une seule rangée.
+    /// main brute n'a pas de fichier : une seule rangée. Un profil de la sorte `commande` garde le nom, l'empreinte,
+    /// la preuve, le plafond et les délais, et dit à leur place de ceux de Claude Code, après l'empreinte, cinq
+    /// rangées : sa sorte, son programme et son conducteur, son fournisseur et le nom de sa clé, ses trois modèles,
+    /// son mur exigé ; ni effort ni bac à sable de Claude Code.
     pub(crate) fn rangees(&self) -> Vec<String> {
         let Sorte::Claude(claude) = &self.sorte else { return vec!["raw hand: no profile to read".into()] };
         let source = claude.fichier.as_ref().map_or_else(|| "built-in".to_string(), |f| f.display().to_string());
@@ -569,11 +616,24 @@ impl Profil {
         let relecteur = chez_anthropic.map(|fournisseur| {
             format!("reviewer: {}, at Anthropic (the hands at {})", claude.relecteur, fournisseur.hote)
         });
-        let tete = [
-            format!("profile: {} ({source})", claude.nom),
-            format!("fingerprint: {}", claude.empreinte),
-            format!("model: {}; retry: {}", claude.modele, claude.relance),
+        let nom = [format!("profile: {} ({source})", claude.nom), format!("fingerprint: {}", claude.empreinte)];
+        let fin = [
+            format!("proof: {preuve}"),
+            format!("ceiling per hand: ${}", self.plafond()),
+            format!("hand timeout: {} s", self.delai_main.as_secs()),
+            format!("proof timeout: {} s", self.delai_preuve.as_secs()),
         ];
+        if let (Some(conducteur), Some(fournisseur)) = (&claude.conducteur, &claude.fournisseur) {
+            let sorte = [
+                "kind: `commande`, not Claude Code: no hand of this kind starts in this version".to_string(),
+                format!("program: {}; conductor: {conducteur}", claude.programme),
+                format!("provider: {}, its key in {}", fournisseur.hote, fournisseur.cle),
+                format!("model: {}; retry: {}; reviewer: {}", claude.modele, claude.relance, claude.relecteur),
+                "wall: required".to_string(),
+            ];
+            return nom.into_iter().chain(sorte).chain(fin).collect();
+        }
+        let modeles = format!("model: {}; retry: {}", claude.modele, claude.relance);
         let reste = [
             format!(
                 "effort: {}; retry: {}; splitter: {}; reviewer: {}",
@@ -584,12 +644,8 @@ impl Profil {
             ),
             format!("allowed efforts: {}", claude.efforts_permis.as_ref().map_or("any".into(), |e| e.join(", "))),
             format!("wall: {mur}"),
-            format!("proof: {preuve}"),
-            format!("ceiling per hand: ${}", self.plafond()),
-            format!("hand timeout: {} s", self.delai_main.as_secs()),
-            format!("proof timeout: {} s", self.delai_preuve.as_secs()),
         ];
-        tete.into_iter().chain(relecteur).chain(reste).collect()
+        nom.into_iter().chain([modeles]).chain(relecteur).chain(reste).chain(fin).collect()
     }
 
     /// Les réglages de mesure du profil (clé `mesure`) ; aucun pour une main brute.
@@ -756,10 +812,24 @@ impl Profil {
         })
     }
 
+    /// Le nom de ce profil s'il est de la sorte `commande`, une main qui n'est pas Claude Code ; `None` pour tout
+    /// autre, une main brute comprise. Le reste du code reconnaît cette sorte par là.
+    pub(crate) fn commande(&self) -> Option<&str> {
+        match &self.sorte {
+            Sorte::Claude(claude) if claude.conducteur.is_some() => Some(claude.nom.as_str()),
+            Sorte::Claude(_) | Sorte::Brute(_) => None,
+        }
+    }
+
     /// Ce que l'environnement de la main reçoit et perd du fournisseur du profil : son URL, sa clé et la variable qui
     /// la tient, à retirer, si elle lui parle ([`Profil::fournisseur`]) ; la seule variable à retirer si elle parle
-    /// chez Anthropic sous un profil qui nomme un fournisseur (le relecteur sous `api_relecteur`) ; `None` sinon.
+    /// chez Anthropic sous un profil qui nomme un fournisseur (le relecteur sous `api_relecteur`) ; `None` sinon. Une
+    /// main de la sorte `commande` ne reçoit ni `ANTHROPIC_BASE_URL` ni `ANTHROPIC_API_KEY` : elle perd seulement la
+    /// variable que `cle` nomme, que sa clé soit lue ou non.
     pub(crate) fn environnement(&self) -> Option<Environnement<'_>> {
+        if self.commande().is_some() {
+            return self.variable_de_la_cle().map(Environnement::SansLaCle);
+        }
         if let Some(fournisseur) = self.fournisseur() {
             return Some(Environnement::Fournisseur(fournisseur));
         }
@@ -1179,7 +1249,10 @@ impl Profil {
     /// main brute part telle quelle, sans rien déclarer. Une main Claude que `borner` n'a pas bornée ne part pas : son
     /// argv est vide ; ni celle d'un profil qui nomme un fournisseur, tant que `fournir` n'a pas lu sa clé. Le
     /// fournisseur ne change ni l'argv ni les réglages : la main parle à l'URL de son `api` par son environnement
-    /// (voir [`Profil::fournisseur`]), et sa déclaration en dit l'hôte. Une main Claude bornée :
+    /// (voir [`Profil::fournisseur`]), et sa déclaration en dit l'hôte. Une main de la sorte `commande` rend ce que
+    /// rend une main sans bornes, un argv vide et aucune déclaration, même bornée et sa clé lue : Lydite ne sait pas
+    /// la lancer, et la porte de `mener::preparer` la refuse avant (6042) ; `partir` ne lance pas une ligne vide, et
+    /// c'est la seconde barrière. Une main Claude bornée :
     ///
     /// `<programme> -p --input-format stream-json --output-format stream-json --verbose --permission-mode acceptEdits
     /// --permission-prompts none --strict-mcp-config [--mcp-config <mcp>] --setting-sources user --model <m>
@@ -1260,6 +1333,9 @@ impl Profil {
             Sorte::Brute(argv) => return Demande { argv: argv.clone(), declaration: None },
             Sorte::Claude(claude) => claude,
         };
+        if claude.conducteur.is_some() {
+            return Demande { argv: Vec::new(), declaration: None };
+        }
         // Sans la clé de son fournisseur, une main parlerait à son URL avec les identifiants de l'humain : elle ne
         // part pas.
         let sans_cle = claude.fournisseur.as_ref().is_some_and(|fournisseur| fournisseur.valeur.is_none());
@@ -1457,6 +1533,14 @@ pub(crate) struct ListesDuMur {
 /// n'est pas en https, un nom hors de `[A-Z0-9_]`, une des deux clés seule, `prix` ou `api_relecteur` sans elles. Il
 /// ne lit pas l'environnement : la clé se
 /// lit au lancement, par [`Profil::fournir`].
+///
+/// La sorte `commande` se reconnaît avant la première ligne jugée : celle dont la clé est `sorte`, où qu'elle soit,
+/// donne sa valeur, et chaque ligne se juge selon elle, même écrite avant. Sous cette sorte, une clé de Claude Code
+/// (`DE_CLAUDE_CODE`) est le refus 6009 de sa ligne, comme un modèle hors de `[A-Za-z0-9._:/-]`, un `mur` autre que
+/// `natif`, un hôte de `api` qui est une adresse IP ou la machine elle-même (6027), et un `reseau` qui nomme une
+/// adresse IP ou l'hôte de `api`. Après la lecture, les clés de `DE_COMMANDE` que le texte ne donne pas sont le refus
+/// 6010, toutes d'un coup, puis le modèle sans prix de `modele`, de `relance` et de `relecteur`. `conducteur` ne va
+/// qu'avec cette sorte, et seul il la dit à la structure.
 pub(crate) fn lire(
     nom: &str,
     texte: &str,
@@ -1469,6 +1553,7 @@ pub(crate) fn lire(
         garde_integree: None,
         empreinte: empreinte(texte),
         programme: kraken_claude.unwrap_or("claude").into(),
+        conducteur: None,
         modele: "sonnet".into(),
         relance: "sonnet".into(),
         decoupeur: "opus".into(),
@@ -1505,7 +1590,17 @@ pub(crate) fn lire(
     let mut ligne_api_relecteur = 0;
     let mut proteges = vec![LECONS.to_string()];
     let mut mesure = Mesure::default();
-    for (i, ligne) in texte.strip_prefix('\u{feff}').unwrap_or(texte).split('\n').enumerate() {
+    // La ligne de `reseau`, son numéro et son texte, jugée après la lecture sous la sorte `commande`.
+    let mut ligne_reseau = (0, "");
+    let corps = texte.strip_prefix('\u{feff}').unwrap_or(texte);
+    let commande = corps
+        .split('\n')
+        .find_map(|ligne| {
+            let (cle, valeur) = ligne.strip_suffix('\r').unwrap_or(ligne).split_once('=')?;
+            (cle.trim() == "sorte").then(|| valeur.trim() == "commande")
+        })
+        .unwrap_or(false);
+    for (i, ligne) in corps.split('\n').enumerate() {
         let (n, ligne) = (i + 1, ligne.strip_suffix('\r').unwrap_or(ligne));
         let refus = |regle: &str| Err(refusee(n, ligne, regle));
         if ligne.trim().is_empty() || ligne.trim_start().starts_with('#') {
@@ -1523,24 +1618,43 @@ pub(crate) fn lire(
             return refus("chaque clé s'écrit une fois");
         }
         vues.push(cle);
+        if commande && DE_CLAUDE_CODE.contains(&cle) {
+            return refus(&format!(
+                "`{cle}` is a key of Claude Code, which a hand of the kind `commande` does not run"
+            ));
+        }
+        if cle == "reseau" {
+            ligne_reseau = (n, ligne);
+        }
         let elements: Vec<&str> =
             if LISTES.contains(&cle) { valeur.split(',').map(str::trim).collect() } else { vec![valeur] };
         if elements.iter().any(|element| element.is_empty() || element.starts_with('-')) {
             return refus("une valeur n'est ni vide ni en « - »");
         }
         let liste = || elements.iter().map(|element| element.to_string()).collect::<Vec<_>>();
-        let modele =
-            |modele: &str| modele.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b".-".contains(&c));
+        let modele = |modele: &str| nom_de_modele(modele, commande);
         let domaine = |domaine: &&str| domaine.bytes().all(|c| c.is_ascii_alphanumeric() || b".-".contains(&c));
         match cle {
-            "sorte" if valeur == "claude" => sorte = true,
-            "sorte" => return refus("la sorte d'une main est claude"),
+            "sorte" if valeur == "claude" || valeur == "commande" => sorte = true,
+            "sorte" => return refus("la sorte d'une main est claude ou commande"),
             "programme" if nom_nu(valeur) || Path::new(valeur).is_absolute() => claude.programme = valeur.into(),
             "programme" => return refus("un programme est un nom nu ou un chemin absolu"),
+            "conducteur" if !commande => return refus("`conducteur` goes only with `sorte = commande`"),
+            "conducteur" if Path::new(valeur).is_absolute() => claude.conducteur = Some(valeur.into()),
+            "conducteur" => {
+                return refus(
+                    "`conducteur` is the absolute path of the script that `programme` runs: a relative one would \
+                     name a file of the sandbox, which the hand can change",
+                );
+            }
             "modele" if modele(valeur) => claude.modele = valeur.into(),
             "relance" if modele(valeur) => claude.relance = valeur.into(),
             "decoupeur" if modele(valeur) => claude.decoupeur = valeur.into(),
             "relecteur" if modele(valeur) => claude.relecteur = valeur.into(),
+            "modele" | "relance" | "decoupeur" | "relecteur" if commande => {
+                let ecriture = ecriture_du_modele(commande);
+                return refus(&format!("a model name is written in {ecriture}, as its provider gives it"));
+            }
             "modele" | "relance" | "decoupeur" | "relecteur" => {
                 return refus(
                     "un modèle s'écrit en [a-z0-9.-] : un alias (sonnet, haiku, opus) ou un nom complet \
@@ -1559,6 +1673,11 @@ pub(crate) fn lire(
             }
             "efforts_permis" => claude.efforts_permis = Some(liste()),
             "api" => match hote_de(valeur) {
+                Some(hote) if commande && hote_de_la_machine_ou_ip(nom_d_hote(hote)) => {
+                    let regle = "under `sorte = commande`, the provider is a host name, neither an IP address nor \
+                                 `localhost`";
+                    return Err(fournisseur_refuse(&lieu, nom, n, "api", regle));
+                }
                 Some(hote) => api = Some((n, valeur, hote)),
                 None => {
                     let regle = "l'URL d'une API s'écrit https://<hôte>[:<port>][/<chemin>], l'hôte en [A-Za-z0-9.-] \
@@ -1577,11 +1696,12 @@ pub(crate) fn lire(
                 let mut prix: Vec<(String, Prix)> = Vec::new();
                 for element in &elements {
                     let Some((nom_prix, un_prix)) = prix_de(element).filter(|(m, _)| modele(m)) else {
-                        return refus(
+                        return refus(&format!(
                             "un prix s'écrit <modèle> <entrée> <sortie> [<cache lu> [<cache écrit>]] : le modèle en \
-                             [a-z0-9.-], puis de deux à quatre décimaux positifs en dollars par million de jetons, \
-                             six décimales au plus",
-                        );
+                             {}, puis de deux à quatre décimaux positifs en dollars par million de jetons, six \
+                             décimales au plus",
+                            ecriture_du_modele(commande)
+                        ));
                     };
                     if prix.iter().any(|(deja, _)| deja == nom_prix) {
                         return refus("un modèle n'a qu'un prix");
@@ -1605,6 +1725,9 @@ pub(crate) fn lire(
                     "une configuration MCP est un objet JSON sur la ligne, sans clé redite, qui porte l'objet \
                      mcpServers",
                 );
+            }
+            "mur" if commande && valeur != "natif" => {
+                return refus("a hand of the kind `commande` runs only under `mur = natif`");
             }
             "mur" if valeur == "exige" => claude.mur = Mur::Exige,
             "mur" if valeur == "demande" => claude.mur = Mur::Demande,
@@ -1666,6 +1789,58 @@ pub(crate) fn lire(
     if claude.mcp.is_none() && claude.outils.iter().any(|outil| outil.starts_with("mcp__")) {
         let (n, ligne) = ligne_outils;
         return Err(refusee(n, ligne, "un serveur mcp__<serveur> ne se déclare qu'avec sa configuration, mcp"));
+    }
+    if commande {
+        // Les clés que la sorte exige et que le texte ne donne pas, toutes d'un coup.
+        let absentes: Vec<&(&str, &str)> = DE_COMMANDE.iter().filter(|(cle, _)| !vues.contains(cle)).collect();
+        if !absentes.is_empty() {
+            let cles: Vec<String> = absentes.iter().map(|(cle, _)| format!("`{cle}`")).collect();
+            let lignes: Vec<String> = absentes.iter().map(|(_, ligne)| format!("`{ligne}`")).collect();
+            return Err(Refus::new(
+                Code::ProfilIncomplet,
+                format!("{lieu} is of the kind `commande`, and does not give {}", cles.join(", ")),
+                format!("Add {} to {lieu}, then accept the profile: lydite accept {nom}.", lignes.join(", ")),
+            ));
+        }
+        // Rien de Claude Code ne revient : ce que le profil se tait sur un rôle, ce rôle prend `modele`.
+        claude.decoupeur = claude.modele.clone();
+        if !vues.contains(&"relance") {
+            claude.relance = claude.modele.clone();
+        }
+        if !vues.contains(&"relecteur") {
+            claude.relecteur = claude.modele.clone();
+        }
+        let nommes = [("modele", &claude.modele), ("relance", &claude.relance), ("relecteur", &claude.relecteur)];
+        for (cle, modele) in nommes {
+            if claude.prix.iter().all(|(nom_prix, _)| nom_prix != modele) {
+                return Err(Refus::new(
+                    Code::ProfilIncomplet,
+                    format!("{lieu}:{ligne_prix}: `prix` has no price for {modele}, which `{cle}` names"),
+                    format!(
+                        "Add `{modele} <input> <output>`, in dollars per million tokens, to the line {ligne_prix} of \
+                         {lieu}, then accept the profile: lydite accept {nom}."
+                    ),
+                ));
+            }
+        }
+        let (n, ligne) = ligne_reseau;
+        if claude.reseau.iter().any(|hote| adresse_ecrite(nom_d_hote(hote)).is_some()) {
+            return Err(refusee(
+                n,
+                ligne,
+                "under `sorte = commande`, `reseau` gives host names, not IP addresses: the network filter lets a \
+                 written address through without checking where it leads",
+            ));
+        }
+        let hote_de_api = api.map(|(_, _, hote)| nom_d_hote(hote));
+        if claude.reseau.iter().any(|hote| hote_de_api.is_some_and(|api| nom_d_hote(hote).eq_ignore_ascii_case(api))) {
+            return Err(refusee(
+                n,
+                ligne,
+                "the host of `api` does not go in `reseau`: the proof, which runs what the hand wrote, would reach \
+                 the provider",
+            ));
+        }
     }
     // Un fournisseur se donne par `api` et `cle` ensemble : l'une seule est le refus 6027, sur sa ligne.
     let seule = |n: usize, cle: &str, manque: &str| {
@@ -1807,6 +1982,31 @@ fn hote_de(api: &str) -> Option<&str> {
     let port_permis = port.is_none_or(|port| (1..=5).contains(&port.len()) && port.bytes().all(|c| c.is_ascii_digit()));
     let chemin_permis = chemin.bytes().all(|c| c.is_ascii_alphanumeric() || b"._~/-".contains(&c));
     (nom_permis && port_permis && chemin_permis).then_some(hote)
+}
+
+/// Un nom de modèle : en `[a-z0-9.-]` pour Claude Code (un alias ou un nom complet), et, quand `large` (la sorte
+/// `commande`), en `[A-Za-z0-9._:/-]`, comme son fournisseur le donne. Le `-` de tête se juge à part : chaque valeur
+/// du profil le refuse, et `plan::modele_permis` le refuse aussi.
+pub(crate) fn nom_de_modele(nom: &str, large: bool) -> bool {
+    let petit = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || b".-".contains(&c);
+    let large_en_plus = |c: u8| c.is_ascii_uppercase() || b"_:/".contains(&c);
+    nom.bytes().all(|c| petit(c) || (large && large_en_plus(c)))
+}
+
+/// L'écriture que [`nom_de_modele`] permet, telle qu'un refus la dit.
+pub(crate) fn ecriture_du_modele(large: bool) -> &'static str {
+    if large { "[A-Za-z0-9._:/-]" } else { "[a-z0-9.-]" }
+}
+
+/// L'hôte d'une URL sans son port, puis sans le point final de la racine : le nom que deux hôtes se comparent.
+fn nom_d_hote(hote: &str) -> &str {
+    let sans_port = hote.split_once(':').map_or(hote, |(nom, _)| nom);
+    sans_port.strip_suffix('.').unwrap_or(sans_port)
+}
+
+/// Vrai si `hote`, sans son port, est une adresse écrite ou mène à la machine elle-même.
+fn hote_de_la_machine_ou_ip(hote: &str) -> bool {
+    adresse_ecrite(hote).is_some() || mene_a_la_machine(hote)
 }
 
 /// L'adresse IPv4 que `hote` écrit en entier, lue par la bibliothèque standard, un point final toléré :
