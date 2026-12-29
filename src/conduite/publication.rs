@@ -44,7 +44,7 @@ use crate::coeur::remarques::lire_fichier;
 use crate::coeur::texte::en_ligne;
 use crate::conduite::alarmes;
 use crate::conduite::lancer::{Issues, Menee};
-use crate::conduite::relecture::{avec_les_rouges, empreintes_de, exacts_de};
+use crate::conduite::relecture::{avec_les_rouges, diff_coupe, empreintes_de, exacts_de};
 
 /// La correction du refus 8011.
 const ROUGE: &str = "The PR stays open and red, and Lydite does not retry it twice: read its CI, then fix it yourself.";
@@ -292,7 +292,7 @@ pub(crate) fn corps(
     };
     let epingles = fichiers_epingles(plan);
     let lignes = recu.lignes_de_pr(epingles.len()).join("\n");
-    let recu = format!("Receipt\n{lignes}\n- Proof settings changed: {changes}");
+    let en_tete = format!("Receipt\n{lignes}\n- Proof settings changed: {changes}");
     let a_justifier = if points.is_empty() {
         String::new()
     } else {
@@ -303,9 +303,9 @@ pub(crate) fn corps(
         }
         lignes.join("\n")
     };
-    let portee = portee_de_la_relecture(plan, vague, issue.is_some());
+    let portee = portee_de_la_relecture(plan, vague, issue.is_some(), recu.diff_coupe);
     let paragraphes =
-        [recu, plan.objectif.clone(), preuve, assemblees.join("\n"), dehors.join("\n"), a_justifier, relue, portee];
+        [en_tete, plan.objectif.clone(), preuve, assemblees.join("\n"), dehors.join("\n"), a_justifier, relue, portee];
     let mut corps: Vec<String> = paragraphes.into_iter().filter(|paragraphe| !paragraphe.is_empty()).collect();
     // Elle ne ferme l'issue que si chaque tâche du plan est assemblée : sinon la fusion la laisserait fermée sur du
     // travail qui manque.
@@ -314,25 +314,33 @@ pub(crate) fn corps(
     corps.join("\n\n") + "\n"
 }
 
-/// Le paragraphe du corps de la PR qui dit ce que la relecture a reçu, vide si la vague n'a pas de verdict de relecture
-/// (`Vague::jugement`) : `Review scope: the changes in the files of <n> of <m> merged tasks.`, où `<n>` est le nombre
-/// des tâches critiques assemblées et `<m>` celui de toutes les tâches assemblées ; ou `Review scope: every change of
-/// the merged tasks.` si l'une des critiques n'a pas de `fichiers` : rien ne borne alors le diff que le relecteur a
-/// reçu. Pour une PR d'issue (`issue`), une ligne de plus dit que le relecteur n'a pas reçu le texte de l'issue.
-/// Des nombres et des mots de Lydite : aucun texte d'une main ni du relecteur.
-fn portee_de_la_relecture(plan: &Plan, vague: &Vague, issue: bool) -> String {
-    if vague.jugement.is_none() {
-        return String::new();
-    }
+/// Les tâches critiques de `plan` que la vague a assemblées, dans l'ordre du plan : le travail que son relecteur
+/// reçoit.
+fn critiques_assemblees<'p>(plan: &'p Plan, vague: &Vague) -> Vec<&'p Tache> {
     let assemblee =
         |k: usize| matches!(vague.mains.get(&k).and_then(|main| main.issue.as_ref()), Some(fil::Issue::Assemblee));
-    let assemblees: Vec<&Tache> =
-        (1..).zip(&plan.taches).filter(|(k, _)| assemblee(*k)).map(|(_, tache)| tache).collect();
-    let critiques: Vec<&&Tache> = assemblees.iter().filter(|tache| tache.critique).collect();
+    (1..).zip(&plan.taches).filter(|(k, tache)| tache.critique && assemblee(*k)).map(|(_, tache)| tache).collect()
+}
+
+/// Le paragraphe du corps de la PR qui dit ce que la relecture a reçu, vide si la vague n'a pas de verdict de relecture
+/// (`Vague::jugement`) ou aucune tâche critique assemblée : rien d'elle n'a alors été relu. `Review scope: the changes
+/// in the files of <n> of <m> merged tasks.`, où `<n>` est le nombre des tâches critiques assemblées et `<m>` celui de
+/// toutes les tâches assemblées ; ou `Review scope: every change of the merged tasks.` si l'une des critiques n'a pas
+/// de `fichiers` : rien ne borne alors le diff que le relecteur a reçu. L'une et l'autre finissent par `(cut at
+/// 1 MB: the reviewer did not get the rest)` quand ce diff l'a été (`coupe`). Pour une PR d'issue (`issue`), une ligne
+/// de plus dit que le relecteur n'a pas reçu le texte de l'issue. Des nombres et des mots de Lydite : aucun texte d'une
+/// main ni du relecteur.
+fn portee_de_la_relecture(plan: &Plan, vague: &Vague, issue: bool, coupe: bool) -> String {
+    let critiques = critiques_assemblees(plan, vague);
+    if vague.jugement.is_none() || critiques.is_empty() {
+        return String::new();
+    }
+    let assemblees = vague.mains.values().filter(|main| main.issue == Some(fil::Issue::Assemblee)).count();
+    let coupe = if coupe { " (cut at 1 MB: the reviewer did not get the rest)" } else { "" };
     let mut lignes = vec![if critiques.iter().any(|tache| tache.fichiers.is_none()) {
-        "Review scope: every change of the merged tasks.".to_string()
+        format!("Review scope: every change of the merged tasks{coupe}.")
     } else {
-        format!("Review scope: the changes in the files of {} of {} merged tasks.", critiques.len(), assemblees.len())
+        format!("Review scope: the changes in the files of {} of {assemblees} merged tasks{coupe}.", critiques.len())
     }];
     if issue {
         lignes.push(SANS_ISSUE.to_string());
@@ -629,7 +637,8 @@ pub(crate) struct Proposition<'a> {
     branche: String,
     /// Sa tête distante, lue avant la vague : la base de la vague et de sa PR.
     pub(crate) base: String,
-    /// L'issue que la PR ferme à sa fusion (`Closes #<n>` dans son corps), `None` hors de la source « issue ».
+    /// L'issue que le corps de la PR nomme (`Closes #<n>` ou `Part of #<n>`, [`corps`]), `None` hors de la source
+    /// « issue ».
     issue: Option<u64>,
     /// Les chemins protégés du profil de la vague ([`Proposition::proteger`]), dont [`Proposition::ranger`] efface les
     /// butées du mur ; vide tant que l'appelant ne les a pas donnés.
@@ -703,7 +712,8 @@ fn noter(fil: &Fil, evenement: &Evenement) -> Result<(), String> {
 }
 
 impl Proposition<'_> {
-    /// La PR fermera l'issue `numero` à sa fusion : son corps porte `Closes #<numero>` ([`corps`]).
+    /// La PR est celle de l'issue `numero`, que son corps nomme : `Closes #<numero>`, que sa fusion ferme, si chaque
+    /// tâche du plan est assemblée, sinon `Part of #<numero>` ([`corps`]).
     pub(crate) fn fermer_l_issue(&mut self, numero: u64) {
         self.issue = Some(numero);
     }
@@ -872,9 +882,19 @@ impl Proposition<'_> {
             .sceller(&menee.id)
             .map_err(|e| Arret::Net(format!("the seal of the thread cannot be written: {e}")))?;
         recu.sceau = Some(sceau);
+        recu.diff_coupe = self.diff_du_relecteur_coupe(plan, &vague).map_err(Arret::Net)?;
         recu.selon_le_plan(plan, &rouges);
         let corps = corps(plan, &vague, relecture.as_deref(), self.issue, &recu, &reglages, &points);
         Ok((corps, rouges))
+    }
+
+    /// Le diff que le relecteur de la tête jugée a reçu a été coupé ([`diff_coupe`]) ; non sans verdict de relecture,
+    /// ou sans tâche critique assemblée. Un git qui ne le relit pas est une erreur : le corps ne tait pas une coupe.
+    fn diff_du_relecteur_coupe(&self, plan: &Plan, vague: &Vague) -> Result<bool, String> {
+        let critiques = critiques_assemblees(plan, vague);
+        let Some(jugement) = vague.jugement.as_ref().filter(|_| !critiques.is_empty()) else { return Ok(false) };
+        diff_coupe(self.forge.depot, &self.base, &jugement.sha, &critiques)
+            .map_err(|refus| format!("the diff that the review received cannot be read: {}", refus.preuve))
     }
 
     /// Note `forge.pr` sous `vague` : la PR de `publication` porte `sha` dans sa branche.
@@ -935,8 +955,8 @@ impl Proposition<'_> {
     /// - la règle de publication sur toute la PR, jusqu'à la nouvelle tête (8005) ; `forge.poussee` ; le push de la
     ///   nouvelle tête dans la branche de la PR, en avance rapide et sans force (8006) ; la branche locale de la vague
     ///   avance de l'ancienne tête à la nouvelle ; `forge.pr`, la même PR, puis la CI relue et notée (`forge.ci`) ;
-    /// - une fois la CI relue, quelle que soit son issue sauf un arrêt net et un 8010, le corps de la PR se refait sur
-    ///   la nouvelle tête (`refaire_le_corps`) ;
+    /// - une fois la CI relue, quelle que soit son issue sauf un arrêt net, un 8010 et un 8008, le corps de la PR se
+    ///   refait sur la nouvelle tête (`refaire_le_corps`) ;
     /// - rouge encore, 8011. Une seule relance.
     fn relancer(
         &self,
@@ -997,11 +1017,16 @@ impl Proposition<'_> {
         eprintln!("PR {numero} · {}: {branche} advances to {nouvelle}", publication.pr.url);
         self.noter_la_pr(&suite.fil, &id, publication, &nouvelle)?;
         let lue = self.lire_la_ci(suite, &id, publication, &nouvelle, Some(tete));
-        // Le corps se refait une fois la CI relue, quelle que soit son issue, sauf un arrêt net ou un 8010, où la PR
-        // n'est plus celle de Lydite. Pas juste après le push : changer la description annulerait, chez qui relance
-        // les contrôles à chaque changement, ceux que ce push vient de lancer.
+        // Le corps se refait une fois la CI relue, quelle que soit son issue, sauf un arrêt net, un 8010, où la PR
+        // n'est plus celle de Lydite, ou un 8008, où des contrôles peuvent encore tourner. Pas juste après le push :
+        // changer la description annulerait, chez qui relance les contrôles à chaque changement, ceux que ce push vient
+        // de lancer.
         let a_refaire = match &lue {
             Err(Arret::Net(_)) => false,
+            Err(Arret::Refus(refus)) if refus.code == Code::CiMuette => {
+                eprintln!("the body of PR {numero} is not remade on {nouvelle}: checks may still run there");
+                false
+            }
             Err(Arret::Refus(refus)) => refus.code != Code::PrChangee,
             Ok(_) => true,
         };
@@ -1227,6 +1252,9 @@ pub(crate) struct Recu {
     duree: Option<u128>,
     /// Le sceau du fil noté juste avant le corps de la PR ; `None` hors d'une PR (`recu_de` n'en lit aucun).
     sceau: Option<SceauVague>,
+    /// Le diff que le relecteur de la vague a reçu a été coupé ; toujours faux hors d'une PR (`recu_de` ne lit pas
+    /// git).
+    diff_coupe: bool,
     /// Les réglages de mesure (`main.consigne.mesure`) que les mains de ces vagues ont reçus, sans doublon, dans
     /// l'ordre `sans-lecture`, `sans-a1`. Vide pour une vraie vague.
     mesure: Vec<&'static str>,
@@ -1370,7 +1398,7 @@ fn sous_mur_demande(main: &fil::Main) -> bool {
 
 /// La main est prise, et l'une de ses tentatives a fini rouge et `declare` : elle s'est dite impossible
 /// (`IMPOSSIBLE: …`), puis a fini sans le redire. Ce que sa raison disait n'est pas lu.
-fn reprise(main: &fil::Main) -> bool {
+pub(crate) fn reprise(main: &fil::Main) -> bool {
     let prise = matches!(main.verdict, Some((fil::Verdict::Prise, _)));
     prise && main.tentatives.values().any(|tentative| tentative.couleur == Some((Couleur::Rouge, Foi::Declare)))
 }
