@@ -207,8 +207,8 @@ hermes config set tools.tool_search.enabled off
 - Nothing comes back into the chat by itself: the plugin does not notify Hermes when a wave ends. Ask for the state
   with `lydite_etat`.
 - The pull request body opens with a receipt written when the pull request is opened, and again after the retry of a red
-  CI: the cost and the tokens *(not in 0.5.3)* so far, the hands, the retries, the set-aside tasks and the
-  proof-setting files the diff changed; then the proof result and the review outcome. `lydite_etat` returns what
+  CI, unless the CI of the new head gave no verdict in time *(not in 0.5.3, which writes it then too)*: the
+  cost and the tokens *(not in 0.5.3)* so far, the hands, the retries, the set-aside tasks and the proof-setting files the diff changed; then the proof result and the review outcome. `lydite_etat` returns what
   `lydite etat` prints, which has the same cost, tokens and hands, plus the wave's duration. The cost is an estimate, a
   flat-rate approximation or `unknown`, never an invoice.
 

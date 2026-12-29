@@ -111,13 +111,15 @@ into its branch; a pull request from any other branch passes it unchecked. And t
 
 The body also says more about what was not checked. After a review, `Review scope` says which changes
 the reviewer was given: those in the files of the critical tasks (`1 of 2 merged tasks`), or those of all the merged
-tasks (past 1 MB, they are cut: see "The cut", below). For an issue, it says that the reviewer did not receive its text,
+tasks. When their diff weighed more than 1 MB, the reviewer got it cut, and that line ends with
+`(cut at 1 MB: the reviewer did not get the rest)` *(not in 0.5.3)*. For an issue, it says that the reviewer did not receive its text,
 so compare the merged tasks with it; and the last line is `Closes #<n>` only if every task was merged, else
 `Part of #<n>`, which leaves the issue open. The receipt has a `Wall:` line when the profile only requested the wall, and a `Took back` line when a hand said `IMPOSSIBLE`, was asked once more
 and finished without that word: read its task closely.
 And when a hand has corrected a red CI, Lydite reads the CI of the new head, then writes the body again for it.
 When it does not, for example because someone else changed the text or the head, or closed the pull request,
-stderr says why, and the body stays as it was, for the commit before.
+or because the CI of the new head gave no verdict in time and may still run (8008) *(not in 0.5.3, which writes the
+body again then)*, stderr says why, and the body stays as it was, for the commit before.
 
 As of 11 November 2026, 23:40 UTC, on our own repositories:
 
@@ -257,7 +259,8 @@ model, what follows; it refuses nothing for it, except an added line that has th
   a test, or an example in documentation, that has the shape is flagged and refused, because Lydite does not judge.
 - **The cut.** The pull request and the reviewer's brief name twenty points at most, sorted by path then by line, then
   "… and <n> more" in the pull request: an added marker, a key point or a file point can fall into that rest. A diff
-  of more than 1000000 bytes is read cut, and its points with it, without the pull request saying so.
+  of more than 1000000 bytes is read cut, and its points with it. The pull request does not say so of its points; of
+  the diff that the last reviewer got, `Review scope` says it *(not in 0.5.3)*.
 - **What stays out of reach.** The number of tests before and after is not compared; an assertion weakened without a
   line removed (a `return` added before it) is not seen.
 
@@ -285,11 +288,25 @@ rule.
    latest GitHub Actions run of each workflow and event. A skipped run does not hide one that ran. A
    cancelled run does not count when it ended within the six minutes after a later run of its workflow, not a skipped
    one, started: that is what a `concurrency` rule leaves. Any other cancelled run is a failure, unless a later run of the
-   same workflow and event replaces it: GitHub also calls cancelled a run stopped at its `timeout-minutes`. Of the runs,
+   same workflow and event replaces it: GitHub also calls cancelled a run stopped at its `timeout-minutes`.
+   Lydite cannot tell such a run apart when it ends within those six minutes: then it does not count. Of the runs,
    0.5.2 reads only the latest of each workflow name, skipped or not. A green with no Actions run, or only skipped ones, is
    believed only when the next read says it again. Lydite reads no check run: neither those of another
    application, nor one that a step adds by itself. If the CI is red and no task was marked critical, one hand corrects
    what the CI reported, once; otherwise the pull request stays open and red (8011).
+
+   A push, or the opening of the pull request, that fails is tried twice more, after 10 then 60 seconds, unless git or
+   `gh` reports a refusal that Lydite knows time will not change, such as a missing right or a remote branch that moved
+   *(not in 0.5.3, which tries once)*. Before it opens again, it reads the branch, and opens only if `gh` says that the
+   branch has no pull request. When that is not enough, the last step is yours:
+
+   - after a refused push (8006), fix what the refusal says, then `git push origin lydite/vague-<id>` and open the pull
+     request: Lydite keeps no body for it. If the refused push was the one of a corrected red CI, the pull request is
+     already open, and the command is
+     `git push origin lydite/vague-<retry>:lydite/vague-<id>`, `<retry>` being the id of the wave that corrected it;
+   - after a pull request that did not open, or that could not be read back (8007), look whether the branch has one. If
+     not, `gh pr create --base main --head lydite/vague-<id> --title "<title>" --body-file <file>`, with the file that
+     the refusal names: it is the body, receipt included *(not in 0.5.3, which keeps no body)*.
 
 Each step of a wave is noted in a journal outside the repository (the *thread*) before Lydite acts, and the journal
 is sealed by its SHA-256 before the pull request is written. What a hand does in its own session is not in it.
@@ -417,7 +434,9 @@ The built-in `claude` profile (Sonnet, the wall required) needs no file, but it 
 and leaves nothing there for git to see, runs one hand that splits the objective into tasks, prints
 the plan, and stops. The base is a commit: your `HEAD`
 here, the head of `main` on `origin` with `--pr main`. What the hands need must be in that commit. `launch` names the
-changes that are not committed, three paths at most, and goes on.
+changes that are not committed, three paths at most, and goes on. With `--pr` too, `--dry-run` shows the plan even
+when Lydite would not publish it, and stderr then says, after the split, the refusal (8005) that a launch of this plan
+would meet *(not in 0.5.3)*.
 
 ```bash
 lydite launch first "Add a test for the empty-input case of parse()" --split --verify "cargo test" --dry-run
@@ -778,7 +797,11 @@ a folder ends in `/` (`src/`). Two more kinds of plan are refused before any tas
 - with `--pr`, one that names what Lydite does not publish (8005): a task lists a path under `.github/` in its
   `fichiers`, or what the pull request quotes from the plan (its objective, its proof, the `forme` command, the id of
   each task and, in a plan you wrote, its first line) has a line of your `garde` file, or the path of your home folder,
-  of Lydite's folder or of the target folder (`--repo`, or the current one).
+  of Lydite's folder or of the target folder (`--repo`, or the current one). A plan from `--split` that is refused this
+  way is printed on stdout, so that you can correct it and launch it with `--plan` *(not in 0.5.3)*. If it came from an
+  issue, `--plan` does not require what `--issue` does: take a Claude Code profile that requires the wall, write
+  `critique : oui` in each task, and close the issue yourself, because the pull request then has neither `Closes #<n>`
+  nor `Part of #<n>`. Read the first line of each task too: the pull request then quotes it.
 
 The optional task key `preuve : <command>` gives a task its own proof, which Lydite plays in its sandbox in place of the
 wave's; a plan split by a hand never carries it. After each merge, Lydite replays the wave's proof, then
@@ -952,11 +975,12 @@ does not cover lines appended after it.
 - **Plans, reviews.** An objective (or an issue) is split into tasks by a hand, and Lydite reads the plan itself;
   critical tasks are reviewed by another hand, and its blocking remarks trigger a correction. The reviewer gets, next
   to the diff, `PREUVE.lydite`: the wave's proof command, the commit where Lydite replayed it green, and its output
-  as the journal keeps it. Its file (`remarques 2`) ends with two mandatory blocks, `rejoue` (what the replayed proof
-  shows) and `non rejoue` (what the work claims and nothing replayed here shows: another platform, the network, a path
+  as the journal keeps it. When the hand of a merged critical task first said `IMPOSSIBLE`, then finished without that
+  word, the reviewer is told so, with the reason that hand gave, cut to 200 characters *(not in 0.5.3)*. Its file
+  (`remarques 2`) ends with two mandatory blocks, `rejoue` (what the replayed proof shows) and `non rejoue` (what the work claims and nothing replayed here shows: another platform, the network, a path
   no test plays); the pull request body repeats the lines of the second under `Not replayed (from the review):`,
-  ten lines at most, each cut to 200 characters. `launch` prints the text of each remark on stderr when
-  it takes the review, except a line that has the shape of a key. The thread keeps that text; of the remarks, the pull
+  ten lines at most, each cut to 200 characters; Lydite asks the reviewer to write them in English *(not in 0.5.3)*.
+  `launch` prints the text of each remark on stderr when it takes the review, except a line that has the shape of a key. The thread keeps that text; of the remarks, the pull
   request gives only how many there are, and how many were blocking.
 
 ## Develop
