@@ -142,8 +142,27 @@ A card is what the plan and the profile ask, not what the hand did. The files th
 | `wall_asked` | text or `null` | `required`, `native` or `requested` |
 | `wall_active` | boolean or `null` | whether Claude Code answered that its wall is on; known when the attempt ends |
 | `red_seen` | list | the files with which Lydite saw the proof fail on the base: the tests and what they read |
+| `tokens` | list or `null` | the tokens it used, one entry per model; see [below](#the-tokens-of-a-model). `null` when the thread has none for it, for example while the hand works, or when it did not say |
+| `duration_ms` | integer or `null` | how long the hand took, in milliseconds, as Claude Code says in its result; Lydite did not time it. What Lydite runs after the hand, such as the proof, is not in it |
+| `turns` | integer or `null` | how many turns it took, as Claude Code counts them in its result |
 
 `model` and `effort` are what the plan and the profile declare; `provider` and `wall_asked`, what the profile declares.
+`tokens`, `duration_ms` and `turns` are what Claude Code declares; Lydite notes them when the attempt ends. A `null` there is
+unknown, not zero: a hand killed before its result has no `duration_ms` and no `turns`, and neither has an attempt noted by
+Lydite 0.5.3 or earlier. The `status --json` of 0.5.3 does not have these three keys.
+
+### The tokens of a model
+
+| Key | Value | Meaning |
+|---|---|---|
+| `model` | text | the model, as Claude Code names it, or the model of the attempt when Claude Code gives no detail by model; `?` if its name cannot be written in the thread |
+| `input` | integer | input tokens, without those of the cache |
+| `output` | integer | output tokens, thinking included |
+| `cache_read` | integer | input tokens read from the cache |
+| `cache_write` | integer | input tokens written to the cache |
+
+A counter that Claude Code did not give is 0; a model whose counters are all 0 is not listed. For a hand killed before its
+result, these are the tokens it had said it used, which can be fewer than it did.
 
 ### A proof run
 

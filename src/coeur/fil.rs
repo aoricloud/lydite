@@ -120,6 +120,12 @@
 //!   Seules les lignes `estime` comptent pour le quota du jour (`quota`, voir `lancer.rs`). `foi` vaut toujours
 //!   `declare` : c'est ce que la main a compté, au prix du profil ou à celui que Claude Code annonce. Elle porte
 //!   l'origine de la séance.
+//! - `main.duree {vague, main, tentative, duree_ms, tours, foi}` : ce que Claude Code annonce de la tentative dans son
+//!   résultat : le temps qu'il dit avoir pris, en millisecondes (`duration_ms`), et ses tours (`num_turns`), des
+//!   entiers sans la borne de 10 000, chacun `null` quand il ne le dit pas. Aucune ligne quand il ne dit ni l'un ni
+//!   l'autre, ni pour une main tuée avant son résultat : ces nombres sont alors inconnus, et non zéro. `foi` vaut
+//!   toujours `declare` : Kraken ne les a pas mesurés. Elle porte l'origine de la séance. Type neuf, il ne change pas
+//!   `v` : les champs de `main.usage` ne changent pas, et un fil sans cette ligne se lit comme avant.
 //! - `main.fin {vague, main, tentative, couleur, foi, texte, verif}` : la tentative finit `vert` ou `rouge`. Vert et
 //!   `constate`, la vérification que Kraken a jouée a réussi ; vert et `declare`, sans vérification, la main a fini sur
 //!   `PREUVE: vert` ; rouge, Kraken l'a vu, et écrit `constate` ; rouge et `declare`, la main a fini sur
@@ -351,12 +357,12 @@
 //! Toute main, quel que soit l'appelant, est précédée de son `main.lancement` : si la note échoue, elle ne part pas.
 //! Dans une tentative, l'ordre est `main.bail`, `main.debut`, `main.lancement`, `main.fournisseur` s'il y en a un,
 //! `main.consigne` (toujours, main nue comprise, avant que la main parte), `main.constat` s'il y en a un,
-//! `main.usage` (une ligne par modèle) s'il y a un usage, puis `main.fin`, puis `main.coupure` si la tentative finit
-//! sur une coupure de l'API. Le lancement, le fournisseur, la consigne, le constat, l'usage et la coupure ne changent
-//! pas `v` : un lecteur qui ne connaît pas ces lignes les ignore, et leur `seq`
-//! compte quand même dans leur séance. Le résultat périmé d'une main qui a dépassé son bail note de même son
-//! `main.usage` (une ligne par modèle), juste avant son `main.perimee` : cette main a dépensé, et sa dépense compte
-//! pour le quota des départs qui suivent.
+//! `main.usage` (une ligne par modèle) s'il y a un usage, `main.duree` s'il y en a une, puis `main.fin`, puis
+//! `main.coupure` si la tentative finit sur une coupure de l'API. Le lancement, le fournisseur, la consigne, le
+//! constat, l'usage, la durée et la coupure ne changent pas `v` : un lecteur qui ne connaît pas ces lignes les ignore,
+//! et leur `seq` compte quand même dans leur séance. Le résultat périmé d'une main qui a dépassé son bail note de même
+//! son `main.usage` (une ligne par modèle) et son `main.duree`, juste avant son `main.perimee` : cette main a dépensé,
+//! et sa dépense compte pour le quota des départs qui suivent.
 //!
 //! L'écriture :
 //!
@@ -400,9 +406,9 @@
 //!
 //! - Des copies (les `main.bail`, `main.lancement` et `main.constat` de chaque tentative sont omis ; de la seconde
 //!   séance, celle d'une vague sans vérification, seule la fin déclarée de sa main est montrée ; d'une troisième, celle
-//!   d'une main d'un fournisseur (`prix = deepseek-flash 0.15 0.60 0.015`), seul le `main.usage` de sa tentative est
-//!   montré : 12 000 jetons d'entrée à 0,15 $ le million, 40 000 de cache lu à 0,015 $, 800 de sortie,
-//!   réflexion comprise, à 0,60 $, soit 1 800 + 600 + 480 = 2 880 micro-dollars).
+//!   d'une main d'un fournisseur (`prix = deepseek-flash 0.15 0.60 0.015`), seuls le `main.usage` et le `main.duree` de
+//!   sa tentative sont montrés : 12 000 jetons d'entrée à 0,15 $ le million, 40 000 de cache lu à 0,015 $, 800 de
+//!   sortie, réflexion comprise, à 0,60 $, soit 1 800 + 600 + 480 = 2 880 micro-dollars).
 //! - Une vague à plan (les `main.debut`, `main.lancement`, `main.constat`, `main.fin` et `main.verdict` de chaque
 //!   tentative sont omis) : la tâche `a` est fusionnée ; `b`, qui dépend d'elle, expire (sa tentative s'arrête à son
 //!   `main.lancement`), et son résultat tardif est périmé.
@@ -432,7 +438,7 @@ use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::json::{self, Valeur};
 use crate::coeur::plan::{DECLARE, Rouge};
 use crate::coeur::profil::EFFORTS;
-use crate::coeur::protocole::statut_de_coupure;
+use crate::coeur::protocole::{Jetons, statut_de_coupure};
 
 /// La version du fil que Kraken écrit, et la seule qu'il lit.
 const VERSION: u64 = 2;
@@ -629,6 +635,9 @@ pub(crate) enum Evenement {
         micro_dollars: u64,
         base: Base,
     },
+    /// `main.duree` : la durée, en millisecondes, et les tours que Claude Code annonce de la tentative, `None` pour ce
+    /// qu'il ne dit pas. Toujours déclaré : la ligne porte `foi: declare`, qui n'est pas un champ.
+    Duree { vague: String, main: usize, tentative: usize, duree_ms: Option<u64>, tours: Option<u64> },
 }
 
 /// D'où vient la dépense d'une ligne `main.usage`.
@@ -1613,6 +1622,18 @@ fn note(objet: &BTreeMap<String, Option<Valeur>>) -> Result<Option<Lue>, String>
                 base: jeton(&Base::TOUTES, Base::mot, "base", texte("base")?)?,
             }
         }
+        "main.duree" => {
+            foi_fixe(Foi::Declare)?;
+            let entier_ou_nul =
+                |cle: &str| if matches!(valeur(cle), Some(Valeur::Nul)) { Ok(None) } else { entier(cle).map(Some) };
+            Evenement::Duree {
+                vague: texte("vague")?.into(),
+                main: nombre("main")?,
+                tentative: nombre("tentative")?,
+                duree_ms: entier_ou_nul("duree_ms")?,
+                tours: entier_ou_nul("tours")?,
+            }
+        }
         IssueVague::GENRE => {
             let issue = IssueVague { vague: texte("vague")?.into(), issue: numero_de_pr("issue")? };
             en_trop(&issue.champs())?;
@@ -1939,6 +1960,11 @@ pub(crate) struct Tentative {
     pub(crate) rouges: Vec<String>,
     /// La base et les micro-dollars de chacun de ses `main.usage`.
     pub(crate) usages: Vec<(Base, u64)>,
+    /// Le modèle et les jetons des mêmes `main.usage`, dans le même ordre, sans ceux qui les disent tous nuls.
+    pub(crate) jetons: Vec<(String, Jetons)>,
+    /// La durée, en millisecondes, et les tours de son `main.duree`, `None` pour ce que le fil ne dit pas.
+    pub(crate) duree_ms: Option<u64>,
+    pub(crate) tours: Option<u64>,
     /// Les instants de son `main.debut` et de la fin que le rejeu a prise ; [`dater`] les pose.
     pub(crate) debut: Option<String>,
     pub(crate) fin: Option<String>,
@@ -2080,9 +2106,15 @@ pub(crate) fn etat(evenements: &[Evenement]) -> Vec<Vague> {
                 vague.mains.entry(*main).or_default().coupures.insert(*tentative, *statut);
             }
             Evenement::Consigne { role, .. } => vague.role = Some(*role),
-            Evenement::Usage { main, tentative, base, micro_dollars, .. } => {
+            Evenement::Usage { main, tentative, modele, base, micro_dollars, .. } => {
                 if let Some(menee) = vague.tentative(*main, *tentative) {
                     menee.usages.push((*base, *micro_dollars));
+                    menee.jetons.extend(evenement.jetons().map(|jetons| (modele.clone(), jetons)));
+                }
+            }
+            Evenement::Duree { main, tentative, duree_ms, tours, .. } => {
+                if let Some(menee) = vague.tentative(*main, *tentative) {
+                    (menee.duree_ms, menee.tours) = (*duree_ms, *tours);
                 }
             }
         }
@@ -2206,6 +2238,7 @@ impl Evenement {
             Evenement::Fournisseur { .. } => "main.fournisseur",
             Evenement::Consigne { .. } => "main.consigne",
             Evenement::Usage { .. } => "main.usage",
+            Evenement::Duree { .. } => "main.duree",
         }
     }
 
@@ -2242,7 +2275,8 @@ impl Evenement {
         | Evenement::Coupure { vague, .. }
         | Evenement::Fournisseur { vague, .. }
         | Evenement::Consigne { vague, .. }
-        | Evenement::Usage { vague, .. }) = self;
+        | Evenement::Usage { vague, .. }
+        | Evenement::Duree { vague, .. }) = self;
         vague
     }
 
@@ -2509,6 +2543,26 @@ impl Evenement {
                 ("base", texte(base.mot())),
                 ("foi", texte(Foi::Declare.mot())),
             ],
+            Evenement::Duree { vague, main, tentative, duree_ms, tours } => vec![
+                ("vague", texte(vague)),
+                ("main", entier(*main)),
+                ("tentative", entier(*tentative)),
+                ("duree_ms", duree_ms.map_or(Valeur::Nul, Valeur::Entier)),
+                ("tours", tours.map_or(Valeur::Nul, Valeur::Entier)),
+                ("foi", texte(Foi::Declare.mot())),
+            ],
+        }
+    }
+
+    /// Les jetons d'un `main.usage`, `None` pour tout autre événement, et quand il les dit tous nuls : un
+    /// message sans aucun jeton n'a rien compté, et son absence n'est pas une consommation nulle.
+    pub(crate) fn jetons(&self) -> Option<Jetons> {
+        match *self {
+            Evenement::Usage { entree, sortie, cache_ecrit, cache_lu, reflexion, .. } => {
+                Some(Jetons { entree, sortie, cache_ecrit, cache_lu, reflexion })
+                    .filter(|jetons| *jetons != Jetons::default())
+            }
+            _ => None,
         }
     }
 }

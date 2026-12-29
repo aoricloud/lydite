@@ -99,7 +99,7 @@ fn kraken_etat_affiche_la_derniere_vague() {
          main-{V2}-4 : running, attempt 2\n\
          main-{V2}-5 : waiting\n\
          Cost: unknown · 6 hands, 2 retries, 1 set aside\n\
-         Effort: Claude Code's default"
+         Tokens: unknown\nEffort: Claude Code's default"
     );
     assert_eq!(rendu(&etat(&exemple()), MAINTENANT), attendu);
 }
@@ -226,6 +226,7 @@ fn kraken_etat_affiche_une_vague_a_plan() {
         format!("main-{V2}-9 i : waiting"),
         format!("main-{V2}-10 j : waiting for f, e"),
         "Cost: unknown · 8 hands, 2 retries, 1 set aside, 2 refused".to_string(),
+        "Tokens: unknown".to_string(),
         "Effort: Claude Code's default".to_string(),
     ];
     assert_eq!(rendu(&etat(&evenements), MAINTENANT), attendu.join("\n"));
@@ -357,6 +358,7 @@ fn des_copies_refusees_ou_sans_nouvelles_le_disent() {
         format!("main-{V1}-5 : taken"),
         format!("main-{V1}-6 : waiting"),
         "Cost: unknown · 5 hands, 0 retries, 1 set aside, 1 refused".to_string(),
+        "Tokens: unknown".to_string(),
         "Effort: Claude Code's default".to_string(),
     ];
     assert_eq!(rendu(&etat(&evenements), MAINTENANT), attendu.join("\n"));
@@ -491,7 +493,7 @@ fn kraken_etat_dit_le_mur() {
          main-{V2}-6 : running, attempt 2 · wall requested, not required (declared)\n\
          main-{V2}-7 : running, attempt 2\n\
          Cost: unknown · 9 hands, 2 retries, 1 set aside\n\
-         Effort: Claude Code's default"
+         Tokens: unknown\nEffort: Claude Code's default"
     );
     let vagues = etat(&evenements);
     assert_eq!(rendu(&vagues, MAINTENANT), attendu);
@@ -587,10 +589,14 @@ fn etat_du_fil(evenements: &[Evenement]) -> (String, ExitCode) {
     assert_eq!(lus, evenements, "le fil rend ce qu'on y a écrit");
     let code = etat_dans(&dossier).unwrap();
     let _ = fs::remove_dir_all(&dossier);
-    // Les lignes de reçu de chaque vague (le coût, l'effort) ont leurs propres essais : ici, le reste du texte.
+    // Les lignes de reçu de chaque vague (coût, jetons, effort) ont leurs propres essais : ici, le reste du texte.
     let texte = rendu(&etat(&lus), MAINTENANT);
-    let sans_recu: Vec<&str> =
-        texte.lines().filter(|ligne| !ligne.starts_with("Cost: ") && !ligne.starts_with("Effort: ")).collect();
+    let sans_recu: Vec<&str> = texte
+        .lines()
+        .filter(|ligne| {
+            !ligne.starts_with("Cost: ") && !ligne.starts_with("Tokens: ") && !ligne.starts_with("Effort: ")
+        })
+        .collect();
     (sans_recu.join("\n"), code)
 }
 
@@ -1231,7 +1237,7 @@ fn kraken_etat_ne_panique_pas_sur_un_nombre_demesure() {
         rendu(&etat(&evenements), MAINTENANT),
         format!(
             "deux mains\nmain-{V1}-1 : taken\nmain-{V1}-2 : taken\nCost: unknown · 0 hands, 0 retries, 0 set aside\n\
-             Effort: Claude Code's default"
+             Tokens: unknown\nEffort: Claude Code's default"
         ),
     );
     let _ = fs::remove_dir_all(&dossier);
@@ -1339,6 +1345,9 @@ fn le_recu_de_kraken_etat_somme_les_usages_meles_la_vague_et_ses_vagues_liees() 
     let derniere = sans_la_ligne_d_effort(&texte).lines().last().unwrap();
     assert_eq!(derniere, "Cost: $1.84 estimated + unknown · 4 hands, 1 retry, 1 set aside · 41 min", "{texte}");
     assert_eq!(texte.lines().filter(|ligne| ligne.starts_with("Cost")).count(), 1, "{texte}");
+    // Les jetons, sous le coût : la vague et sa correction, et la seconde main, sans usage au fil, est inconnue.
+    let jetons = "\nTokens: `sonnet`: 4 input, 4 output, 0 cache read, 0 cache write + unknown\nEffort: ";
+    assert!(texte.contains(&format!("{derniere}{jetons}")), "{texte}");
 
     // Tout au forfait : « subscription, ≈ $… », sans « estimated » ni « unknown » ; sans notes lues, pas de durée.
     let evenements = [
@@ -1377,10 +1386,12 @@ fn le_recu_de_kraken_etat_somme_les_usages_meles_la_vague_et_ses_vagues_liees() 
     assert_eq!(cout, "Cost: unknown · 1 hand, 0 retries, 0 set aside · 30 s", "{texte}");
 }
 
-/// Le texte sans sa dernière ligne : le reçu de `lydite etat` finit par le coût, puis par l'effort.
+/// Le texte sans ses deux dernières lignes : le reçu de `lydite etat` finit par le coût, les jetons, puis l'effort.
 fn sans_la_ligne_d_effort(texte: &str) -> &str {
     let (reste, effort) = texte.rsplit_once('\n').expect("plusieurs lignes");
     assert!(effort.starts_with("Effort: "), "{texte}");
+    let (reste, jetons) = reste.rsplit_once('\n').expect("plusieurs lignes");
+    assert!(jetons.starts_with("Tokens: "), "{texte}");
     reste
 }
 
@@ -1451,7 +1462,7 @@ fn le_recu_de_kraken_etat_dit_la_mesure_sur_une_ligne_a_part_quand_un_reglage_es
         let notes = notes_de(&evenements, "2026-10-31T21:00:00.000Z", "2026-10-31T21:00:30.000Z");
         rendu_avec(&etat(&evenements), &notes, MAINTENANT)
     };
-    let cout = "Cost: unknown · 1 hand, 0 retries, 0 set aside · 30 s";
+    let cout = "Cost: unknown · 1 hand, 0 retries, 0 set aside · 30 s\nTokens: unknown";
     // Une vraie vague ne porte aucune ligne de mesure.
     let effort = "Effort: hand: Claude Code's default";
     let vraie = rendu_de("");
@@ -1816,8 +1827,12 @@ fn status_de(dossier: &Path) -> (String, String, ExitCode) {
 
 /// Le texte sans les lignes de reçu (`Cost:` et `Effort:`), qui ont leurs propres essais.
 fn sans_les_recus(texte: &str) -> String {
-    let lignes: Vec<&str> =
-        texte.lines().filter(|ligne| !ligne.starts_with("Cost: ") && !ligne.starts_with("Effort: ")).collect();
+    let lignes: Vec<&str> = texte
+        .lines()
+        .filter(|ligne| {
+            !ligne.starts_with("Cost: ") && !ligne.starts_with("Tokens: ") && !ligne.starts_with("Effort: ")
+        })
+        .collect();
     lignes.join("\n")
 }
 

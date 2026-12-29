@@ -475,6 +475,24 @@ What an attempt used, one line per model. An attempt with no usage has none.
 | `base` | `forfait`, `estime` or `inconnu` | where the spend comes from: the equivalent that Claude Code announces when it names no API key (a subscription, but also a bearer token or a cloud provider); an estimate, at the profile's `prix` or, on an Anthropic API key, at the list price that Claude Code announces; or unknown (the spend is then 0). The day's quota counts `estime` alone |
 | `foi` | `declare` | always declared: what the hand counted |
 
+A counter that Claude Code did not give is 0. `reflexion` is always 0 for a hand killed before its result.
+
+### `main.duree`
+
+How long the hand of an attempt took, and in how many turns, as Claude Code says in its result. It comes after the
+`main.usage` lines of the attempt, and before its `main.fin` or its `main.perimee`. An attempt has none when Claude Code says
+neither, as when the hand is killed before its result; nor has one that Lydite 0.5.3 or earlier noted. Such a number is
+unknown, not zero.
+
+| Field | Value | Meaning |
+|---|---|---|
+| `vague` | text | the wave |
+| `main` | integer, 1 to 10,000 | the hand |
+| `tentative` | integer, 1 to 10,000 | the attempt |
+| `duree_ms` | integer or `null` | the time it took, in milliseconds (`duration_ms` in Claude Code's result), without what Lydite runs after the hand, such as the proof |
+| `tours` | integer or `null` | its turns (`num_turns` in Claude Code's result) |
+| `foi` | `declare` | always declared: Lydite did not measure them |
+
 ### `main.fin`
 
 The attempt ends.

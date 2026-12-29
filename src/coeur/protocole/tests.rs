@@ -574,12 +574,12 @@ fn l_usage_se_lit_des_lignes_result_reelles() {
     let jetons = Jetons { entree: 2, sortie: 4, cache_ecrit: 11436, cache_lu: 11382, reflexion: 0 };
     let haiku =
         UsageModele { modele: "claude-haiku-5-5".into(), jetons, micro_dollars: 2403, base: Some("list".into()) };
-    let attendu = Usage { jetons, micro_dollars: 2403, duree_ms: 1114, tours: 1, modeles: vec![haiku] };
+    let attendu = Usage { jetons, micro_dollars: 2403, duree_ms: Some(1114), tours: Some(1), modeles: vec![haiku] };
     assert_eq!(usage_du_resultat(&ligne_json(RESULT_ABONNEMENT)), attendu);
     let jetons = Jetons { entree: 11234, sortie: 2, ..Jetons::default() };
     let flash =
         UsageModele { modele: "deepseek-flash".into(), jetons, micro_dollars: 44976, base: Some("unknown".into()) };
-    let attendu = Usage { jetons, micro_dollars: 44976, duree_ms: 1049, tours: 1, modeles: vec![flash] };
+    let attendu = Usage { jetons, micro_dollars: 44976, duree_ms: Some(1049), tours: Some(1), modeles: vec![flash] };
     assert_eq!(usage_du_resultat(&ligne_json(RESULT_DEEPSEEK)), attendu);
     // Le résultat se juge comme avant : l'usage n'y change rien.
     assert_eq!(resultat(&ligne_json(RESULT_DEEPSEEK)), Ok("OK".into()));
@@ -587,7 +587,7 @@ fn l_usage_se_lit_des_lignes_result_reelles() {
 
 #[test]
 fn l_usage_absent_ou_mal_type_est_vide() {
-    assert_eq!(usage_du_resultat(&ligne_json(RESULTAT)), Usage { tours: 1, ..Usage::default() });
+    assert_eq!(usage_du_resultat(&ligne_json(RESULTAT)), Usage { tours: Some(1), ..Usage::default() });
     let faux = concat!(
         r#"{"type":"result","usage":"x","modelUsage":{"m":{"inputTokens":"2","costUSD":-1,"costBasis":3}},"#,
         r#""num_turns":null}"#,
@@ -595,6 +595,18 @@ fn l_usage_absent_ou_mal_type_est_vide() {
     let usage = usage_du_resultat(&ligne_json(faux));
     assert_eq!(usage.modeles, vec![UsageModele { modele: "m".into(), ..UsageModele::default() }]);
     assert_eq!(Usage { modeles: Vec::new(), ..usage }, Usage::default());
+}
+
+#[test]
+fn une_duree_ou_des_tours_que_le_resultat_ne_dit_pas_sont_absents_et_non_nuls() {
+    let lus = |champs: &str| {
+        let usage = usage_du_resultat(&ligne_json(&format!(r#"{{"type":"result"{champs}}}"#)));
+        (usage.duree_ms, usage.tours)
+    };
+    assert_eq!(lus(""), (None, None));
+    assert_eq!(lus(r#","duration_ms":0,"num_turns":0"#), (Some(0), Some(0)), "un zéro annoncé reste un zéro");
+    assert_eq!(lus(r#","duration_ms":"900","num_turns":-1"#), (None, None), "mal typé ou négatif");
+    assert_eq!(lus(r#","num_turns":12"#), (None, Some(12)), "l'un sans l'autre");
 }
 
 #[test]
@@ -657,7 +669,10 @@ fn deux_lignes_assistant_de_meme_id_ne_comptent_qu_une_fois() {
 #[test]
 fn un_usage_est_vide_sans_jeton_ni_depense_ni_modele() {
     assert!(Usage::default().est_vide());
-    assert!(Usage { duree_ms: 900, tours: 2, ..Usage::default() }.est_vide(), "la durée et les tours n'y comptent pas");
+    assert!(
+        Usage { duree_ms: Some(900), tours: Some(2), ..Usage::default() }.est_vide(),
+        "la durée et les tours n'y comptent pas"
+    );
     let jeton = Jetons { reflexion: 1, ..Jetons::default() };
     assert!(!Usage { jetons: jeton, ..Usage::default() }.est_vide());
     assert!(!Usage { micro_dollars: 1, ..Usage::default() }.est_vide());

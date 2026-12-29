@@ -795,7 +795,12 @@ line) sets Claude Code's effort for both attempts of the task, in place of the p
 the way `modele` and `relance` replace its models. The profile must allow it (`efforts_permis`, otherwise 6033 at launch).
 `lydite status` and the Receipt of the pull request say the effort of each role of the wave on an `Effort:` line, for
 example `- Effort: hand: low, high; reviewer: Claude Code's default` (a role with no declared effort shows
-`Claude Code's default`).
+`Claude Code's default`). The `Tokens:` line above it *(not in 0.5.3)* adds up, for each model, the tokens that Claude Code
+says the hands of the wave used: `input` (without the cache), `output`, `cache read` and `cache write`. It ends with
+`+ unknown` when the sum may be short: an attempt has no count, its hand was killed before its result (it counts for what it
+had said), or Lydite 0.5.3 or earlier noted it. It is `Tokens: unknown` when no attempt has a count. Since the receipt goes
+into a pull request, a model whose name is over 64 characters, or has other characters than ASCII letters, digits and
+`._-[]`, is counted under `other models`.
 
 The repeatable task key `sha256 : <file> : <hash>` pins a whole file by the SHA-256 of the bytes git keeps of it (in a
 repository that normalizes line endings, these are not the bytes on disk); a file has one hash per plan. Lydite checks

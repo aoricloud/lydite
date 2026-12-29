@@ -11,6 +11,7 @@ use crate::coeur::fil::{
 };
 use crate::coeur::json::{chaine_visible as texte, objet};
 use crate::coeur::plan::Rouge;
+use crate::coeur::protocole::Jetons;
 
 /// La version de la forme : elle monte si une clé change de nom, de type ou de sens, ou disparaît. Une clé ou un mot
 /// neuf ne la change pas.
@@ -237,6 +238,7 @@ fn dire_la_tentative(main: &Main, n: usize, tentative: &Tentative) -> String {
         Mur::Demande => "requested",
         Mur::Natif => "native",
     });
+    let jetons = (!tentative.jetons.is_empty()).then(|| liste(tentative.jetons.iter().map(jetons_dits)));
     let rouges = tentative.rouges.iter().map(|vu| texte(vu.rsplit_once(' ').map_or(vu, |(fichier, _)| fichier)));
     objet(&[
         ("n", n.to_string()),
@@ -253,6 +255,21 @@ fn dire_la_tentative(main: &Main, n: usize, tentative: &Tentative) -> String {
         ("wall_asked", ou_nul(mur, texte)),
         ("wall_active", ou_nul(tentative.mur_actif, |actif| actif.to_string())),
         ("red_seen", liste(rouges)),
+        ("tokens", ou_nul(jetons, |jetons| jetons)),
+        ("duration_ms", ou_nul(tentative.duree_ms, |ms| ms.to_string())),
+        ("turns", ou_nul(tentative.tours, |tours| tours.to_string())),
+    ])
+}
+
+/// Les jetons d'un modèle de la tentative (`main.usage`). La réflexion n'y est pas : la sortie la contient déjà, et le
+/// fil la dit nulle quand il l'ignore (une main tuée avant son résultat).
+fn jetons_dits((modele, jetons): &(String, Jetons)) -> String {
+    objet(&[
+        ("model", texte(modele)),
+        ("input", jetons.entree.to_string()),
+        ("output", jetons.sortie.to_string()),
+        ("cache_read", jetons.cache_lu.to_string()),
+        ("cache_write", jetons.cache_ecrit.to_string()),
     ])
 }
 

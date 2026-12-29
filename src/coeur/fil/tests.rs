@@ -1285,6 +1285,20 @@ fn chaque_type_fait_l_aller_retour() {
             Evenement::Coupure { vague: "v".into(), main: 2, tentative: 2, statut: 429 },
             r#""type":"main.coupure","vague":"v","main":2,"tentative":2,"statut":429"#,
         ),
+        (
+            Evenement::Duree { vague: "v".into(), main: 2, tentative: 1, duree_ms: Some(93_400), tours: Some(12_000) },
+            concat!(
+                r#""type":"main.duree","vague":"v","main":2,"tentative":1,"duree_ms":93400,"tours":12000,"#,
+                r#""foi":"declare""#,
+            ),
+        ),
+        (
+            Evenement::Duree { vague: "v".into(), main: 2, tentative: 1, duree_ms: None, tours: Some(0) },
+            concat!(
+                r#""type":"main.duree","vague":"v","main":2,"tentative":1,"duree_ms":null,"tours":0,"#,
+                r#""foi":"declare""#,
+            ),
+        ),
     ];
     let dir = dossier("types");
     let fil = Fil::seance(&dir, "humain");
@@ -1678,6 +1692,83 @@ fn un_usage_hors_domaine_est_mal_forme() {
     let Evenement::Usage { modele, micro_dollars, base, .. } = &notes[0].evenement else { panic!("{notes:?}") };
     assert_eq!((modele.as_str(), *micro_dollars, *base), ("deepseek-flash", 6, Base::Estime));
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Une ligne `main.duree` bien formée, écrite à la main, de la séance `seance` au `seq` donné.
+fn duree_ecrite(seance: &str, seq: u64) -> String {
+    format!(
+        concat!(
+            r#"{{"v":2,"seance":"{seance}","seq":{seq},"instant":"2026-10-31T21:03:00.123Z","or"#,
+            r#"igine":"humain","origine_foi":"declare","type":"main.duree","vague":"v","main":1,"#,
+            r#""tentative":1,"duree_ms":93400,"tours":null,"foi":"declare"}}"#,
+        ),
+        seance = seance,
+        seq = seq,
+    )
+}
+
+#[test]
+fn une_duree_hors_domaine_est_mal_formee() {
+    let dir = dossier("duree-hors-domaine");
+    let mauvaises = [
+        (r#""foi":"declare"}"#, r#""foi":"constate"}"#, "foi"),
+        (r#""duree_ms":93400"#, r#""duree_ms":"93400""#, "duree_ms"),
+        (r#""duree_ms":93400"#, r#""duree_ms":93.4"#, "duree_ms"),
+        (r#""duree_ms":93400,"#, "", "duree_ms"),
+        (r#""tours":null"#, r#""tours":-1"#, "tours"),
+        (r#""tours":null"#, r#""tours":false"#, "tours"),
+        (r#""tentative":1"#, r#""tentative":0"#, "tentative"),
+        (r#""main":1"#, r#""main":1,"essai":2"#, "essai"),
+    ];
+    let mut lignes = vec![duree_ecrite("s", 1)];
+    for (seq, (de, par, _)) in (2..).zip(&mauvaises) {
+        let bonne = duree_ecrite("s", seq);
+        assert!(bonne.contains(de), "{de} ne s'y trouve pas : {bonne}");
+        lignes.push(bonne.replacen(de, par, 1));
+    }
+    poser(&dir, &lignes.iter().map(String::as_str).collect::<Vec<_>>());
+    let Lecture { notes, ecarts } = lire(&dir).unwrap();
+    let attendue = Evenement::Duree { vague: "v".into(), main: 1, tentative: 1, duree_ms: Some(93_400), tours: None };
+    assert_eq!(notes.iter().map(|note| &note.evenement).collect::<Vec<_>>(), [&attendue]);
+    assert_eq!(codes(&ecarts), (2..=lignes.len()).map(|ligne| (ligne, 1009)).collect::<Vec<_>>(), "et aucun 1010");
+    for ((_, refus), (.., champ)) in ecarts.iter().zip(&mauvaises) {
+        assert!(refus.preuve.contains(&format!("« {champ} »")), "{champ} attendu : {}", refus.preuve);
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn le_rejeu_garde_les_jetons_et_la_duree_sur_leur_tentative_sans_en_ouvrir_une() {
+    let debut = |tentative| Evenement::Debut { vague: "v".into(), main: 1, tentative };
+    let duree =
+        |tentative, duree_ms, tours| Evenement::Duree { vague: "v".into(), main: 1, tentative, duree_ms, tours };
+    let usage = |modele: &str, entree| Evenement::Usage {
+        vague: "v".into(),
+        main: 1,
+        tentative: 1,
+        modele: modele.into(),
+        entree,
+        sortie: 2,
+        cache_ecrit: 3,
+        cache_lu: 4,
+        reflexion: 5,
+        micro_dollars: 6,
+        base: Base::Forfait,
+    };
+    let vagues = etat(&[
+        debut(1),
+        usage("a", 1),
+        usage("b", 10),
+        duree(1, Some(900), Some(2)),
+        debut(2),
+        duree(3, Some(1), Some(1)),
+    ]);
+    let tentatives = &vagues[0].mains[&1].tentatives;
+    assert_eq!(tentatives.keys().collect::<Vec<_>>(), [&1, &2], "la durée d'une tentative inconnue n'en ouvre pas");
+    let jetons = |entree| Jetons { entree, sortie: 2, cache_ecrit: 3, cache_lu: 4, reflexion: 5 };
+    assert_eq!(tentatives[&1].jetons, [("a".to_string(), jetons(1)), ("b".to_string(), jetons(10))]);
+    assert_eq!((tentatives[&1].duree_ms, tentatives[&1].tours), (Some(900), Some(2)));
+    assert_eq!((&tentatives[&2].jetons, tentatives[&2].duree_ms, tentatives[&2].tours), (&Vec::new(), None, None));
 }
 
 /// Une ligne `main.coupure` bien formée, écrite à la main, de la séance `seance` au `seq` donné.
@@ -3384,10 +3475,10 @@ fn les_exemples_du_fil_se_relisent_sans_trou_ni_doublon() {
         // Le gel d'une main prise, dans une séance à lui.
         ("1761902100000_14_1", vec!["main.gel"]),
         // Les copies : la première séance va jusqu'au verdict de sa main, la seconde jusqu'à sa fin déclarée, la
-        // troisième jusqu'à l'usage de sa tentative, qui suit le constat et précède la fin.
+        // troisième jusqu'à l'usage et à la durée de sa tentative, qui suivent le constat et précèdent la fin.
         ("1761901200000_7_1", [&["vague.ouverte"][..], &tentative].concat()),
         ("1761901200500_8_1", [&["vague.ouverte"][..], &tentative[..5], &["main.fin", "main.verdict"]].concat()),
-        ("1761901300000_10_1", [&["vague.ouverte"][..], &tentative[..4], &["main.usage"]].concat()),
+        ("1761901300000_10_1", [&["vague.ouverte"][..], &tentative[..4], &["main.usage", "main.duree"]].concat()),
         // La vague à plan : deux tâches ; la première s'assemble, la seconde expire à son lancement, et son résultat
         // tardif est périmé.
         (

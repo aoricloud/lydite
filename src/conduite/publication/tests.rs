@@ -203,8 +203,12 @@ fn le_recu_d_une_pr_dit_not_proved_pour_un_plan_a_report_et_rien_pour_un_autre()
     let (vagues, notes) = (etat(&evenements), notes_de(&evenements));
     let mut recu = recu_de(&vagues, &notes, v);
     recu.selon_le_plan(&sans_report, &RougesTenus::default());
-    let attendu =
-        ["- Cost: unknown", "- 1 hand, 0 retries, 0 set aside, 1 impossible", "- Effort: Claude Code's default"];
+    let attendu = [
+        "- Cost: unknown",
+        "- Tokens: unknown",
+        "- 1 hand, 0 retries, 0 set aside, 1 impossible",
+        "- Effort: Claude Code's default",
+    ];
     assert_eq!(recu.lignes_de_pr(0), attendu);
     let vague = vagues.iter().find(|vague| vague.id == v).unwrap();
     assert!(!corps(&sans_report, vague, None, None, &recu, &[], &[]).contains("Not proved"));
@@ -457,6 +461,61 @@ fn le_cout_du_corps_de_la_pr_se_dit_en_anglais() {
 }
 
 #[test]
+fn le_recu_dit_les_jetons_de_chaque_modele_cache_compris_et_ce_qu_il_ne_sait_pas() {
+    let v = "1761901500000_11_0";
+    let debut = |main| Evenement::Debut { vague: v.into(), main, tentative: 1 };
+    let usage = |main, modele: &str, [entree, sortie, cache_lu, cache_ecrit]: [u64; 4]| Evenement::Usage {
+        vague: v.into(),
+        main,
+        tentative: 1,
+        modele: modele.into(),
+        entree,
+        sortie,
+        cache_ecrit,
+        cache_lu,
+        reflexion: 0,
+        micro_dollars: 0,
+        base: fil::Base::Inconnu,
+    };
+    let duree = |main, duree_ms, tours| Evenement::Duree { vague: v.into(), main, tentative: 1, duree_ms, tours };
+    let ligne = |evenements: &[Evenement]| recu_de(&etat(evenements), &notes_de(evenements), v).ligne_des_jetons();
+    // Deux mains, deux modèles : chaque modèle une fois, dans l'ordre des noms, ses quatre compteurs sommés.
+    let connus = [
+        debut(1),
+        usage(1, "claude-sonnet-5-6", [1_000, 999, 1_234_567, 12]),
+        usage(1, "claude-haiku-5-5", [1, 2, 3, 4]),
+        duree(1, Some(900), None),
+        debut(2),
+        usage(2, "claude-sonnet-5-6", [200, 1, 0, 100_000]),
+        duree(2, None, Some(2)),
+    ];
+    let dite = "Tokens: `claude-haiku-5-5`: 1 input, 2 output, 3 cache read, 4 cache write; \
+                `claude-sonnet-5-6`: 1,200 input, 1,000 output, 1,234,567 cache read, 100,012 cache write";
+    assert_eq!(ligne(&connus), dite);
+    // Une main de plus, sans usage au fil : la somme est partielle, et le dit.
+    assert_eq!(ligne(&[&connus[..], &[debut(3)]].concat()), format!("{dite} + unknown"));
+    // De même une main tuée avant son résultat, qui n'a pas de durée : elle n'a dit qu'une part de ses jetons.
+    assert_eq!(ligne(&connus[..6]), format!("{dite} + unknown"));
+    // Et une main dont tous les compteurs sont nuls : rien n'est compté.
+    let vide = [debut(3), usage(3, "<synthetic>", [0; 4]), duree(3, Some(5), Some(1))];
+    assert_eq!(ligne(&[&connus[..], &vide].concat()), format!("{dite} + unknown"));
+    assert_eq!(ligne(&vide), "Tokens: unknown");
+    // Rien au fil : inconnu, jamais zéro.
+    assert_eq!(ligne(&[debut(1)]), "Tokens: unknown");
+    // Le nom d'un modèle vient d'une main ou de son fournisseur : un nom qui porterait un numéro de compte, une
+    // adresse ou de quoi sortir du code, ou trop long, ne part pas dans une PR ; ses jetons se comptent quand même.
+    let arn = "arn:aws:bedrock:eu-west-1:123456789012:inference-profile/x";
+    let long = "m".repeat(65);
+    let hostiles = [arn, "https://exemple.test", "projects/prive/models/m", "nom@exemple.test", "a`b", "?", &long];
+    let mut evenements = vec![debut(1), duree(1, Some(900), Some(2))];
+    evenements.extend(hostiles.iter().map(|nom| usage(1, nom, [1, 1, 1, 1])));
+    assert_eq!(ligne(&evenements), "Tokens: other models: 7 input, 7 output, 7 cache read, 7 cache write");
+    for nom in ["claude-opus-5-6[1m]", "deepseek-flash", "a_b.c", &long[1..]] {
+        assert!(ligne(&[debut(1), usage(1, nom, [1; 4])]).starts_with(&format!("Tokens: `{nom}`: 1 input")), "{nom}");
+    }
+}
+
+#[test]
 fn les_mains_du_corps_de_la_pr_s_accordent_comme_en_anglais() {
     let v = "1761901500000_11_0";
     let refus = |main| Evenement::Refus {
@@ -607,7 +666,9 @@ fn le_corps_dit_le_plan_sans_sortie_de_main_ni_chemin() {
             evenement: evenement.clone(),
         })
         .collect();
-    let recu = "Receipt\n- Cost: $0.84 estimated + unknown\n- 3 hands, 1 retry, 1 set aside, 3 refused";
+    let recu = "Receipt\n- Cost: $0.84 estimated + unknown\n\
+                - Tokens: `sonnet`: 3 input, 3 output, 0 cache read, 0 cache write + unknown\n\
+                - 3 hands, 1 retry, 1 set aside, 3 refused";
     let attendu = format!(
         "{recu}\n- Effort: Claude Code's default\n- Proof settings changed: none\n\nCinq fichiers\n\n\
          Proof: cargo test → green\n\na: Ecrire a.txt,\n\nb: set aside\nc: refused (7011): {}\n\
@@ -698,7 +759,8 @@ fn le_corps_d_une_vague_decoupee_nomme_ses_taches_par_leur_id_et_dit_la_relectur
         corps_sans_reglage(&plan, &vagues, v, ligne_de_relecture(&vagues, v).as_deref(), None, &[])
     };
     let fin = "\n";
-    let entete = "Receipt\n- Cost: unknown\n- 0 hands, 0 retries, 1 set aside\n- Effort: Claude Code's default\n\
+    let entete = "Receipt\n- Cost: unknown\n- Tokens: unknown\n\
+            - 0 hands, 0 retries, 1 set aside\n- Effort: Claude Code's default\n\
                   - Proof settings changed: none\n\nTrois fichiers\n\nProof: cargo test → green\n\n";
     // Découpée, relue, corrigée : les ids seuls, ce qui est dehors dit son état, puis la relecture en nombres.
     let notes = [ouverte.clone(), joue.clone(), fusion(1), fusion(2), classee.clone(), relecture(3, 1), correction];
@@ -975,7 +1037,7 @@ fn le_corps_dit_les_fichiers_verifies_par_sha256_sur_ceux_que_le_plan_epingle() 
         refus(3),
     ];
     let texte = corps_de(&plan, &notes);
-    let recu = "Receipt\n- Cost: unknown\n- 0 hands, 0 retries, 0 set aside, 1 refused\n\
+    let recu = "Receipt\n- Cost: unknown\n- Tokens: unknown\n- 0 hands, 0 retries, 0 set aside, 1 refused\n\
                 - Effort: Claude Code's default\n- Files verified by SHA-256: 2 of 3\n\
                 - Proof settings changed: none\n\nTrois fichiers\n\n";
     assert!(texte.starts_with(recu), "{texte}");
@@ -995,7 +1057,8 @@ fn le_corps_dit_les_fichiers_verifies_par_sha256_sur_ceux_que_le_plan_epingle() 
     // Un plan sans épingle rend le corps d'aujourd'hui, à l'octet, quoi que le fil porte.
     let sans =
         Plan::lire(b"plan 1\nobjectif : Trois fichiers\npreuve : cargo test\n\ntache a\n    Ecrire a\n").unwrap();
-    let attendu = "Receipt\n- Cost: unknown\n- 0 hands, 0 retries, 0 set aside\n- Effort: Claude Code's default\n\
+    let attendu = "Receipt\n- Cost: unknown\n- Tokens: unknown\n\
+            - 0 hands, 0 retries, 0 set aside\n- Effort: Claude Code's default\n\
                    - Proof settings changed: none\n\nTrois fichiers\n\nProof: cargo test → green\n\na: Ecrire a\n";
     assert_eq!(corps_de(&sans, &[ouverte, empreintes(v, 1, "src/a.rs", &ha), fusion(v, 1)]), attendu);
     // Le reçu d'une PR dit la ligne entre la mesure et le sceau ; sans épingle au plan, il n'en dit rien.
@@ -1309,8 +1372,10 @@ impl Lieu {
     /// Ce que `lydite etat` dit de ce fil, et son code de sortie.
     fn etat(&self) -> (String, ExitCode) {
         let dit = crate::commande::etat::rendu(&etat(&self.fil()), "2099-01-01T00:00:00.000Z");
-        // Les lignes de reçu (le coût, l'effort) ont leurs propres essais : ici, le reste du texte.
-        let recu = |ligne: &&str| ligne.starts_with("Cost: ") || ligne.starts_with("Effort: ");
+        // Les lignes de reçu (coût, jetons, effort) ont leurs propres essais : ici, le reste du texte.
+        let recu = |ligne: &&str| {
+            ligne.starts_with("Cost: ") || ligne.starts_with("Tokens: ") || ligne.starts_with("Effort: ")
+        };
         let dit = dit.lines().filter(|ligne| !recu(ligne)).collect::<Vec<_>>().join("\n");
         (dit, crate::commande::etat::etat_dans(&self.kraken).unwrap())
     }
@@ -1361,7 +1426,7 @@ fn une_pr_verte_part_de_la_base_distante_puis_range_ses_bacs() {
     assert_eq!(sceaux.len(), 1, "{sceaux:?}");
     let (octets, empreinte) = (sceaux[0].octets, &sceaux[0].empreinte);
     let corps = format!(
-        "Receipt\n- Cost: unknown\n- 2 hands, 0 retries, 0 set aside\n\
+        "Receipt\n- Cost: unknown\n- Tokens: unknown\n- 2 hands, 0 retries, 0 set aside\n\
          - Effort: hand: Claude Code's default\n\
          - Thread sealed at {octets} bytes: sha256 {empreinte}.\n\
          - Proof settings changed: none\n\n\
@@ -1678,7 +1743,9 @@ fn une_tache_dehors_garde_le_code_1_meme_quand_la_relance_rend_la_ci_verte() {
     assert_eq!(mots(&lieu.forge_du_fil(&relance)), ["poussée", "pr 12", "ci Vert", "rangement"]);
     assert!(lieu.gh.entree(2).contains("\n\nb: set aside\n"), "{}", lieu.gh.entree(2));
     // Le reçu de la PR compte les mains de la vague, sa relance, sa tâche classée.
-    assert!(lieu.gh.entree(2).starts_with("Receipt\n- Cost: unknown\n- 3 hands, 1 retry, 1 set aside\n"));
+    assert!(
+        lieu.gh.entree(2).starts_with("Receipt\n- Cost: unknown\n- Tokens: unknown\n- 3 hands, 1 retry, 1 set aside\n")
+    );
     // a est rangée, et rien de b ne se range : il garde son bac avec son travail, son dossier temporaire et sa
     // branche.
     let bacs = lieu.kraken.join("bacs");
@@ -3017,8 +3084,9 @@ fn le_recu_dit_le_rouge_d_abord_avant_le_sceau_et_rien_sans_red() {
         ..Recu::default()
     };
     let lignes = avec.lignes_de_pr(3);
-    let [cout, mains, effort, fichiers, rouge, sceau] = &lignes[..] else { panic!("{lignes:?}") };
-    assert_eq!((cout.as_str(), mains.as_str()), ("- Cost: unknown", "- 0 hands, 0 retries, 0 set aside"));
+    let [cout, jetons, mains, effort, fichiers, rouge, sceau] = &lignes[..] else { panic!("{lignes:?}") };
+    assert_eq!((cout.as_str(), jetons.as_str()), ("- Cost: unknown", "- Tokens: unknown"));
+    assert_eq!(mains, "- 0 hands, 0 retries, 0 set aside");
     assert_eq!(effort, "- Effort: Claude Code's default");
     assert_eq!(fichiers, "- Files verified by SHA-256: 1 of 3");
     assert_eq!(rouge, "- Red first: 1 of 2 tasks (the proof failed on the base plus only their test files)");
@@ -3029,7 +3097,15 @@ fn le_recu_dit_le_rouge_d_abord_avant_le_sceau_et_rien_sans_red() {
     assert_eq!(rouge, "- Red first: 0 of 1 tasks (the proof failed on the base plus only their test files)");
     // Un plan sans `red` garde ses lignes d'aujourd'hui, à l'octet.
     let sans = Recu { sceau: None, ..Recu::default() }.lignes_de_pr(0);
-    assert_eq!(sans, ["- Cost: unknown", "- 0 hands, 0 retries, 0 set aside", "- Effort: Claude Code's default"]);
+    assert_eq!(
+        sans,
+        [
+            "- Cost: unknown",
+            "- Tokens: unknown",
+            "- 0 hands, 0 retries, 0 set aside",
+            "- Effort: Claude Code's default"
+        ]
+    );
     let mut recu = Recu::default();
     recu.selon_le_plan(&plan_de_a(), &RougesTenus::default());
     assert_eq!(recu.rouge, None);
@@ -3245,7 +3321,8 @@ fn le_corps_dit_la_portee_de_la_relecture_le_mur_demande_et_les_mains_reprises_e
     // mur de la main 1 est seulement demandé, et les mains 1 et 3 ont dit IMPOSSIBLE avant de finir.
     let tout = trois_taches(v, fil::Mur::Demande, &[1, 3], None, true);
     let corps = corps_de_trois(&plan, &tout, v, true, true);
-    let attendu = "Receipt\n- Cost: unknown\n- 5 hands, 2 retries, 0 set aside\n- Effort: Claude Code's default\n\
+    let attendu = "Receipt\n- Cost: unknown\n- Tokens: unknown\n\
+            - 5 hands, 2 retries, 0 set aside\n- Effort: Claude Code's default\n\
                    - Wall: only requested by the profile, not required: the proof ran outside it\n\
                    - Took back `IMPOSSIBLE`: a, c (the hand first said that its task was impossible, then finished \
                    without that word)\n- Proof settings changed: none\n\n\

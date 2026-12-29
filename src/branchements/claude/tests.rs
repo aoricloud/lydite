@@ -245,7 +245,7 @@ fn une_main_claude_rend_son_resultat_et_son_constat() {
         Some(Constat {
             version: Some("2.1.312".into()),
             mur_actif: Some(false),
-            usage: Usage { tours: 1, ..Usage::default() },
+            usage: Usage { tours: Some(1), ..Usage::default() },
             ..Constat::default()
         })
     );
@@ -305,7 +305,7 @@ fn une_main_claude_remplit_son_usage_avec_assistant_puis_result() {
     let jetons = Jetons { entree: 10, sortie: 20, cache_ecrit: 30, cache_lu: 40, reflexion: 50 };
     let haiku =
         UsageModele { modele: "claude-haiku-5-5".into(), jetons, micro_dollars: 2500, base: Some("list".into()) };
-    let attendu = Usage { jetons, micro_dollars: 2500, duree_ms: 900, tours: 2, modeles: vec![haiku] };
+    let attendu = Usage { jetons, micro_dollars: 2500, duree_ms: Some(900), tours: Some(2), modeles: vec![haiku] };
     assert_eq!(constat.usage, attendu, "le résultat remplace le cumul");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -323,7 +323,7 @@ fn un_result_sans_usage_garde_le_cumul_des_lignes_assistant() {
         jouer(&fausse_claude(&dir, &gestes), &bac, "consigne", DELAI, Some(&attendu()), false, None);
     assert_eq!(sortie, Ok("fait\nPREUVE: vert".into()));
     let Some(constat) = constat else { panic!("un constat") };
-    let attendu = Usage { duree_ms: 700, tours: 3, ..cumul_de_deux() };
+    let attendu = Usage { duree_ms: Some(700), tours: Some(3), ..cumul_de_deux() };
     assert_eq!(constat.usage, attendu, "un result sans usage garde le cumul, et prend sa durée et ses tours");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -487,7 +487,7 @@ fn les_reglages_d_un_vrai_profil_se_jugent_pris_par_une_main_fidele() {
         Some(Constat {
             version: Some("2.1.312".into()),
             mur_actif: Some(true),
-            usage: Usage { tours: 1, ..Usage::default() },
+            usage: Usage { tours: Some(1), ..Usage::default() },
             ..Constat::default()
         })
     );
@@ -606,7 +606,7 @@ fn une_main_qui_sort_en_erreur_apres_son_resultat_est_rouge() {
         Some(Constat {
             version: Some("2.1.312".into()),
             mur_actif: Some(false),
-            usage: Usage { tours: 1, ..Usage::default() },
+            usage: Usage { tours: Some(1), ..Usage::default() },
             ..Constat::default()
         })
     );
@@ -680,7 +680,7 @@ fn une_main_qui_ne_sort_pas_apres_son_resultat_est_tuee_et_son_resultat_compte()
         Some(Constat {
             version: Some("2.1.312".into()),
             mur_actif: Some(false),
-            usage: Usage { tours: 1, ..Usage::default() },
+            usage: Usage { tours: Some(1), ..Usage::default() },
             ..Constat::default()
         })
     );
@@ -723,7 +723,7 @@ fn les_reponses_s_apparient_par_leur_id_dans_n_importe_quel_ordre() {
         Some(Constat {
             version: Some("2.1.312".into()),
             mur_actif: Some(false),
-            usage: Usage { tours: 1, ..Usage::default() },
+            usage: Usage { tours: Some(1), ..Usage::default() },
             ..Constat::default()
         })
     );
