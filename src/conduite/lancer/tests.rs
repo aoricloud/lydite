@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::process::Command;
 
+mod cle;
+mod comptes;
 mod preuves;
 
 /// Les notes du fil du dossier de Kraken, lues par `dossier::lire` : toutes ses lignes se lisent, sans écart, et aucune
@@ -1426,6 +1428,42 @@ fn profil_declare(texte: &str, kraken: &Path, depot: &Path) -> Profil {
     let (config, personnel) = (kraken.with_file_name("config"), kraken.with_file_name("personnel"));
     profil.borner(kraken, &depot.join(".git"), Some(&config), None, Some(&personnel)).unwrap();
     profil
+}
+
+/// Une vague d'une copie que rien ne mène : un essai fait partir sa main, ou lui donne un message, lui-même. Elle n'a
+/// ni assemblage ni pause, et sa tâche attend.
+fn vague_d_une_copie<'a>(
+    id: &str,
+    depot: &'a Path,
+    kraken: &Path,
+    profil: &'a Profil,
+    plan: &'a Plan,
+    base: &str,
+) -> Vague<'a> {
+    Vague {
+        id: id.into(),
+        base: base.into(),
+        depot,
+        profil,
+        plan,
+        duree: BAIL,
+        fil: Fil::seance(kraken, "humain"),
+        assemblage: None,
+        juge: None,
+        lecons: Vec::new(),
+        corrige: false,
+        role: Role::Main,
+        preparation: None,
+        poses: &[],
+        baux: Baux::new(),
+        rangs: HashMap::new(),
+        taches: vec![Etat::Attente],
+        pause: Duration::ZERO,
+        coupures: vec![0],
+        precedentes: vec![None],
+        en_vol: Vec::new(),
+        arret: None,
+    }
 }
 
 /// Un programme qui dort 30 s sans rien répondre, que le système lance lui-même : le `programme` d'un profil
