@@ -1,0 +1,37 @@
+{
+  "request": {
+    "consigne": "Fix the parser, then run the test.",
+    "modele": "Vendor/Model-1",
+    "api": "https://provider.example/v1",
+    "cle": "the-key-itself",
+    "prix": {"entree": 0.3, "sortie": 1.2, "cache_lu": 0.006, "cache_ecrit": 0.3},
+    "plafond": 0.5
+  },
+  "result": {
+    "type": "result",
+    "subtype": "success",
+    "is_error": false,
+    "result": "The parser reads an empty line.\n\nPREUVE: vert",
+    "api_error_status": null,
+    "duration_ms": 12000,
+    "num_turns": 2,
+    "total_cost_usd": 0.00405,
+    "usage": {
+      "input_tokens": 3000,
+      "output_tokens": 1500,
+      "cache_read_input_tokens": 100000,
+      "cache_creation_input_tokens": 2500,
+      "output_tokens_details": {"thinking_tokens": 400}
+    },
+    "modelUsage": {
+      "Vendor/Model-1": {
+        "inputTokens": 3000,
+        "outputTokens": 1500,
+        "cacheReadInputTokens": 100000,
+        "cacheCreationInputTokens": 2500,
+        "thinkingTokens": 400,
+        "costUSD": 0.00405
+      }
+    }
+  }
+}
