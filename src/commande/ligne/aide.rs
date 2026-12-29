@@ -161,7 +161,12 @@ any, the branch with its proof, the review, the pull request and its CI.
 what Claude Code answered about its sandbox, not a test of it.
 --json prints all the waves in one JSON object, for a program.
 Exit code: 0 if green or no wave, 1 if red, running or failed, 2 if the journal
-cannot be read or a seal in it is broken, 3 if the launch was interrupted.",
+cannot be read or a seal in it is broken, 3 if the launch was interrupted.
+--live says what the running launch is doing now, without reading the journal:
+the proof on the base, each hand at work or its proof, a merge, the CI. Lydite
+writes it in a file as it goes: it is a hint, not a proof. Exit code: 0 if it
+says where the launch stands, 1 if no launch is running, or its file is missing
+or cannot be read, 2 if it refuses.",
         exige: "nothing. Before the first wave, it says `no wave`.",
         exemple: "lydite status",
     },

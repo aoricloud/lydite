@@ -240,6 +240,12 @@ fn un_objectif_decoupe_se_construit_et_s_assemble() {
     // Le bac du découpeur s'est retiré, son plan étant au fil ; le dépôt visé n'a rien vu.
     decoupeur_retire(&essai, d);
     rien_derriere(&essai);
+    // Le direct a dit le découpage, puis la vague, sans les ids de tâche que le découpeur, une main, a écrits.
+    let etapes = direct::etapes(&essai.kraken);
+    let attendues = ["preparing", "split base_proof", "split preparing", "split hands", "preparing", "plan base_proof"];
+    assert_eq!(etapes[..6], attendues, "{etapes:?}");
+    let mains: Vec<_> = direct::ecrits(&essai.kraken).into_iter().flat_map(|direct| direct.mains).collect();
+    assert!(mains.iter().any(|main| main.nom.contains(v.as_str())) && mains.iter().all(|main| main.id.is_none()));
     // La consigne du découpeur : l'objectif, l'en-tête à écrire tel quel, la preuve.
     let consigne = essai.garde("consigne-1.txt");
     let attendus =

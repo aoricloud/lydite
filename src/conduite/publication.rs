@@ -28,6 +28,7 @@ use std::process::{Command, ExitCode};
 use std::time::Duration;
 
 use crate::branchements::bac::{butees_du_bac, retirer, temporaire_de};
+use crate::branchements::direct;
 use crate::branchements::dossier::{self, Fil};
 use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, empreinte_gardee, faire_borne, racines};
 use crate::branchements::github::{Ci, Forge, GIT_FORGE, PrOuverte, a_pousser, distant, en_echec};
@@ -821,6 +822,7 @@ impl Proposition<'_> {
         personnel: Option<&Path>,
         ci: (Duration, Duration),
     ) -> Result<(), Arret> {
+        direct::changer(self.forge.dossier, |direct| direct.hors_vague(direct::PUBLIE));
         if menee.arretee {
             return Err(Arret::Net("the wave stopped (7012), and nothing is pushed".into()));
         }
@@ -903,8 +905,10 @@ impl Proposition<'_> {
     ) -> Result<Option<Rouge>, Arret> {
         let (intervalle, delai) = publication.ci;
         let numero = publication.pr.numero;
-        let Ci { couleur, mut texte } =
-            self.forge.lire_ci(numero, sha, avant, intervalle, delai).map_err(Arret::Refus)?;
+        direct::changer(self.forge.dossier, |direct| direct.hors_vague(direct::CI));
+        let lue = self.forge.lire_ci(numero, sha, avant, intervalle, delai);
+        direct::changer(self.forge.dossier, |direct| direct.hors_vague(direct::PUBLIE));
+        let Ci { couleur, mut texte } = lue.map_err(Arret::Refus)?;
         let rouge = (couleur == Couleur::Rouge)
             .then(|| Rouge { echecs: en_echec(&texte), journal: self.forge.journal_rouge(sha) });
         if let Some(rouge) = rouge.as_ref().filter(|rouge| !rouge.journal.is_empty()) {
@@ -958,7 +962,9 @@ impl Proposition<'_> {
         for tache in &mut relance.taches {
             avec_les_rouges(plan, &mut tache.empreintes, &publication.rouges);
         }
-        let ouverte = lancer(&relance, tete).map_err(|echec| {
+        let ouverte = lancer(&relance, tete);
+        direct::changer(self.forge.dossier, |direct| direct.hors_vague(direct::PUBLIE));
+        let ouverte = ouverte.map_err(|echec| {
             refus(format!("the retry wave of PR {numero} does not open, {}: {}", echec.code, echec.preuve))
         })?;
         let (id, nouvelle) = (ouverte.id.clone(), ouverte.tete.clone().filter(|nouvelle| nouvelle != tete));
@@ -1452,12 +1458,7 @@ impl Recu {
 
     /// `41 min` ; `None` sans instants.
     fn duree(&self) -> Option<String> {
-        let secondes = self.duree? / 1000;
-        Some(match secondes {
-            0..60 => format!("{secondes} s"),
-            60..3600 => format!("{} min", secondes / 60),
-            _ => format!("{} h {:02} min", secondes / 3600, secondes % 3600 / 60),
-        })
+        self.duree.map(duree_dite)
     }
 
     /// La ligne de `lydite etat` : `Cost: $0.84 estimated · 7 hands, 2 retries, 1 set aside · 41 min`, sans la durée
@@ -1594,9 +1595,19 @@ fn dollars_de_pr(micro: u64) -> String {
     format!("{}.{:02}", centimes / 100, centimes % 100)
 }
 
+/// Une durée en millisecondes, telle qu'une personne la lit : `41 min`.
+pub(crate) fn duree_dite(ms: u128) -> String {
+    let secondes = ms / 1000;
+    match secondes {
+        0..60 => format!("{secondes} s"),
+        60..3600 => format!("{} min", secondes / 60),
+        _ => format!("{} h {:02} min", secondes / 3600, secondes % 3600 / 60),
+    }
+}
+
 /// Les millisecondes de l'époque Unix d'un instant que le fil écrit (`2026-10-31T21:03:00.123Z`), `None` s'il n'est pas
 /// de cette forme. Le contraire de `fil::instant`.
-fn millisecondes(instant: &str) -> Option<u128> {
+pub(crate) fn millisecondes(instant: &str) -> Option<u128> {
     let nombre = |de: usize, a: usize| instant.get(de..a)?.parse::<u128>().ok();
     let (annee, mois, jour) = (nombre(0, 4)?, nombre(5, 7)?, nombre(8, 10)?);
     let (h, m, s) = (nombre(11, 13)?, nombre(14, 16)?, nombre(17, 19)?);

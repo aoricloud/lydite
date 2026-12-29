@@ -38,6 +38,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use self::ligne::{Commande, options};
+use crate::branchements::direct;
 use crate::branchements::dossier;
 use crate::branchements::git::{self, faire, geste};
 use crate::branchements::github;
@@ -58,6 +59,7 @@ use crate::conduite::relecture;
 use crate::conduite::relecture::Origine;
 
 pub(crate) mod doctor;
+pub(crate) mod en_direct;
 pub(crate) mod etat;
 pub(crate) mod ligne;
 pub(crate) mod memoire;
@@ -74,7 +76,8 @@ pub fn principal() -> ExitCode {
 /// À la sortie, pour toutes les sorties en un seul endroit : si ce processus a ouvert au moins une vague, il note au
 /// fil le `vague.fin` de la dernière, avec le code qu'il rend (0, 1, ou 2 pour un refus). `ExitCode` ne dit pas son
 /// nombre : il se compare à `SUCCESS` et à `FAILURE`, et tout autre est le 2 d'un refus. Une commande qui n'ouvre
-/// aucune vague ne note rien. Une fin qui ne s'écrit pas se dit sur stderr et fait rendre 1 à la place de 0.
+/// aucune vague ne note rien. Une fin qui ne s'écrit pas se dit sur stderr et fait rendre 1 à la place de 0. Le direct
+/// du lancement, s'il en a un, se retire ensuite : il ne vaut que tant que le lancement court.
 fn avec_sa_fin(sortie: ExitCode) -> ExitCode {
     let code: u8 = if sortie == ExitCode::SUCCESS {
         0
@@ -83,7 +86,9 @@ fn avec_sa_fin(sortie: ExitCode) -> ExitCode {
     } else {
         2
     };
-    match dossier::noter_la_fin(code) {
+    let notee = dossier::noter_la_fin(code);
+    direct::finir();
+    match notee {
         Ok(()) => sortie,
         Err(e) => {
             eprintln!("the end of the launch is not written to the thread: {e}");
@@ -118,6 +123,7 @@ fn executer() -> Result<ExitCode, Refus> {
         Commande::Profil(nom) => return profil_cmd(&nom),
         Commande::Doctor(nom) => return doctor::doctor_cmd(nom.as_deref()),
         Commande::Etat(forme) => return etat_cmd(forme),
+        Commande::Direct => return en_direct::direct_cmd(),
         Commande::Attendre(forme) => return attendre_cmd(forme),
         Commande::Memoire => return memoire::memoire_cmd(),
         Commande::Rappel(texte) => return memoire::rappel_cmd(&texte),
