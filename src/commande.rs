@@ -105,7 +105,7 @@ fn executer() -> Result<ExitCode, Refus> {
         }
         Commande::Plan { profil: nom, plan, depot, pr } => {
             let (profil, depot, dossier) = preparer(&nom, depot.as_deref())?;
-            let (plan, _, empreinte, posees) = lire_plan(&plan, plan::Mode::Main)?;
+            let (plan, _, empreinte, posees) = lire_plan(&plan, mode_du_plan(&profil))?;
             // Comme `--issue` (6029) : avant tout bac et tout fil, un plan de rapport veut le mur exigé.
             exiger_le_mur_du_rapport(&plan, &profil, &nom)?;
             (profil, depot, dossier, plan, pr, None, Some(empreinte), posees)
@@ -188,12 +188,18 @@ fn non_commites(depot: &Path) -> Option<String> {
     })
 }
 
-/// `lydite rehearse` : les refus de `launch --plan`, sauf celui de la clé du fournisseur, qu'aucune main ne demande ;
-/// puis l'épreuve, dite sur stdout. Le code est 0 si chaque tâche passe et que la branche finit sur la référence, 1
-/// sinon.
+/// Le mode où se lit le plan écrit à la main sous ce profil : celui de sa sorte, car un modèle s'y écrit comme son
+/// fournisseur le donne. `lydite plan`, qui n'a pas de profil, lit en [`plan::Mode::Main`].
+fn mode_du_plan(profil: &crate::coeur::profil::Profil) -> plan::Mode<'static> {
+    if profil.commande().is_some() { plan::Mode::Commande } else { plan::Mode::Main }
+}
+
+/// `lydite rehearse` : les refus de `launch --plan`, sauf celui de la clé du fournisseur et celui de la sorte
+/// `commande` (6042), qu'aucune main ne demande ; puis l'épreuve, dite sur stdout. Le code est 0 si chaque tâche
+/// passe et que la branche finit sur la référence, 1 sinon.
 fn epreuve_cmd(nom: &str, fichier: &Path, depot: Option<&Path>, reference: &str) -> Result<ExitCode, Refus> {
     let (profil, depot, dossier) = preparer_sans_main(nom, depot)?;
-    let (plan, _, empreinte, poses) = lire_plan(fichier, plan::Mode::Main)?;
+    let (plan, _, empreinte, poses) = lire_plan(fichier, mode_du_plan(&profil))?;
     exiger_le_mur_du_rapport(&plan, &profil, nom)?;
     let base = base_du_depot(&depot)?;
     // Une sortie fermée (`| head`) n'arrête pas l'épreuve, qui doit encore retirer ce qu'elle a posé.
