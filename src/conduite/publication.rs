@@ -1195,8 +1195,8 @@ pub(crate) struct Recu {
     jetons: BTreeMap<String, Jetons>,
     /// La somme des jetons se dit partielle : une tentative au moins n'en a aucun au fil, ou n'a ni durée ni tours. Une
     /// main sans résultat lu est de ce cas, et ses jetons ne sont que ceux qu'elle avait dits ; toute tentative d'un
-    /// fil d'avant `main.duree` aussi. L'inverse n'est pas vrai : un résultat sans usage garde le cumul de la main sous sa
-    /// durée, et un compteur que Claude Code tait vaut 0, sans que la somme se dise partielle.
+    /// fil d'avant `main.duree` aussi. L'inverse n'est pas vrai : un résultat sans usage garde le cumul de la main sous
+    /// sa durée, et un compteur que Claude Code tait vaut 0, sans que la somme se dise partielle.
     jetons_partiels: bool,
     /// Les tentatives, dont les secondes (et au-delà) sont des relances ; les mains classées.
     mains: usize,
