@@ -27,7 +27,8 @@ pub struct Banc {
     pub racine: PathBuf,
     /// Ce que Lydite reçoit, et rien d'autre.
     pub donnees: Variables,
-    reference: String,
+    /// Le commit de référence du plan.
+    pub reference: String,
 }
 
 /// Ce que les faux ont noté pendant une épreuve.
@@ -224,7 +225,7 @@ fn poser_les_faux(dir: &Path) {
 /// Lance ce faux une fois (`--version`), jusqu'à ce que son `exec` parte : un autre essai qui lance un processus au
 /// même instant tient un moment le descripteur d'écriture du script, et son `exec` rend alors « Text file busy ». Le
 /// délai est un garde-fou, non une attente.
-fn chauffer(faux: &Path) {
+pub fn chauffer(faux: &Path) {
     let debut = Instant::now();
     loop {
         match Command::new(faux).args(["--version", "--", "true"]).stdin(Stdio::null()).output() {
