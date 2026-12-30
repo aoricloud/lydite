@@ -54,11 +54,11 @@ fn les_deux_langues_posent_le_meme_kit() {
             assert_eq!(titres(anglais), titres(francais), "{nom}");
         }
     }
-    // Le relevé voit quelque chose : quatre crochets et six titres dans AGENTS.md ; la vérification se joue à chaque
+    // Le relevé voit quelque chose : sept crochets et sept titres dans AGENTS.md ; la vérification se joue à chaque
     // demande de fusion, par `sh`, la coquille de Lydite sans mur et sous le mur natif : `bash`, que GitHub prend
     // d'office, peut passer où Lydite rougit.
-    assert_eq!(KIT[0].texte[0].matches(OUVRE[0]).count(), 4);
-    assert_eq!(titres(KIT[0].texte[0]).len(), 6);
+    assert_eq!(KIT[0].texte[0].matches(OUVRE[0]).count(), 7);
+    assert_eq!(titres(KIT[0].texte[0]).len(), 7);
     let jouees = lignes_jouees(KIT[4].texte[0]);
     for ligne in ["  pull_request:", "  contents: read", "        shell: sh", "        run: |"] {
         assert!(jouees.contains(&ligne), "{ligne:?} manque : {jouees:?}");

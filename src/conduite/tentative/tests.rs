@@ -178,7 +178,7 @@ fn tenter(
     lecons: Option<&Path>,
     forme: Option<&str>,
 ) -> (Option<Constat>, Option<String>, Result<Pris, Echec>, Option<Heures>) {
-    super::tenter(profil, bac, consigne, verifier, precedente, journal, juge, lecons, forme, None)
+    super::tenter(profil, bac, consigne, verifier, precedente, journal, juge, lecons, forme, None, &|| ())
 }
 
 #[test]
@@ -718,19 +718,42 @@ fn une_main_qui_n_a_rien_change_est_rouge_avant_la_mise_en_forme_et_la_preuve() 
     let rien = || Err("rien de changé".to_string());
     let change = || Ok(());
     // Rien de changé : l'erreur du contrôle, ni mise en forme ni preuve (ni leur fin, ni leurs heures).
-    let (_, verif, verdict, heures) =
-        super::tenter(&main, &bac, "o", Some(preuve), None, &journal, None, None, Some(POSE_FORME), Some(&rien));
+    let (_, verif, verdict, heures) = super::tenter(
+        &main,
+        &bac,
+        "o",
+        Some(preuve),
+        None,
+        &journal,
+        None,
+        None,
+        Some(POSE_FORME),
+        Some(&rien),
+        &|| (),
+    );
     assert_eq!(erreur(verdict), "rien de changé");
     assert!(verif.is_none() && heures.is_none(), "{verif:?}");
     assert!(!bac.join("forme.txt").exists() && !bac.join("preuve.txt").exists());
     // Changé : la mise en forme et la preuve se jouent, et la recherche des deux fichiers les trouve.
-    let (_, verif, verdict, heures) =
-        super::tenter(&main, &bac, "o", Some(preuve), None, &journal, None, None, Some(POSE_FORME), Some(&change));
+    let (_, verif, verdict, heures) = super::tenter(
+        &main,
+        &bac,
+        "o",
+        Some(preuve),
+        None,
+        &journal,
+        None,
+        None,
+        Some(POSE_FORME),
+        Some(&change),
+        &|| (),
+    );
     assert!(matches!(verdict, Ok(Pris { prouve: true, .. })), "{verdict:?}");
     assert!(verif.is_some() && heures.is_some());
     assert!(bac.join("forme.txt").is_file() && bac.join("preuve.txt").is_file());
     // Sans preuve à rejouer, la main n'a que sa parole : le contrôle ne se joue pas.
-    let (_, _, verdict, _) = super::tenter(&main, &bac, "o", None, None, &journal, None, None, None, Some(&rien));
+    let (_, _, verdict, _) =
+        super::tenter(&main, &bac, "o", None, None, &journal, None, None, None, Some(&rien), &|| ());
     assert!(matches!(&verdict, Err(Echec::Erreur(texte)) if texte.contains("PREUVE: vert")), "{verdict:?}");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -806,7 +829,7 @@ fn la_preuve_d_une_main_qui_se_dit_impossible_se_rejoue_sauf_aux_cas_ou_elle_est
         let _ = fs::remove_file(bac.join("forme.txt"));
         let main = main_qui_dit(dit);
         let (_, verif, verdict, heures) =
-            super::tenter(&main, &bac, "o", preuve, precedente, &journal, None, None, Some(POSE_FORME), change);
+            super::tenter(&main, &bac, "o", preuve, precedente, &journal, None, None, Some(POSE_FORME), change, &|| ());
         assert_eq!(issue_de(&verdict), attendu, "{nom}");
         assert_eq!(bac.join("preuve.txt").exists(), joue, "{nom} : la preuve a joué");
         assert_eq!(bac.join("forme.txt").exists(), joue, "{nom} : la mise en forme a joué");

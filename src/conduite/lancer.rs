@@ -51,6 +51,7 @@ use std::thread::{self, Scope};
 use std::time::{Duration, Instant};
 
 use crate::branchements::bac::{bac, chemins_sous_claude, poser, reglages_du_bac, retirer_de_force, sans_claude};
+use crate::branchements::direct;
 use crate::branchements::dossier::{Fil, depense_du_jour, ecrire_consigne, lire_quota, retenir_la_vague, tenir};
 use crate::branchements::git::octets_gardes;
 use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, OctetsGardes, empreinte_gardee, entree_de_l_index};
@@ -339,6 +340,24 @@ pub(crate) fn lancer_avec(
     };
     // Le dossier se crée ici, et le lancement le tient pour lui seul (6032) ; ses autres vagues le trouvent tenu.
     tenir(dossier)?;
+    direct::commencer(dossier);
+    let role = match (liens.relance_ci, liens.corrige, liens.juge, liens.relit) {
+        (true, ..) => Role::Relance,
+        (_, Some(_), ..) => Role::Correction,
+        (_, _, Some(_), Some(_)) => Role::Relecteur,
+        (_, _, Some(_), None) => Role::Decoupeur,
+        _ => Role::Main,
+    };
+    // Le genre de la vague, comme `status --json` le dit.
+    let genre = match role {
+        Role::Relance => "ci_retry",
+        Role::Correction => "correction",
+        Role::Relecteur => "review",
+        Role::Decoupeur => "split",
+        Role::Main if plan.preuve.is_some() => "plan",
+        Role::Main => "copies",
+    };
+    direct::changer(dossier, |direct| direct.preparer(genre, plan.preuve.is_some()));
     // Une vague par lancement, nommée par son lot : les ids de ses mains et de ses bacs en sont faits.
     let id = lot();
     let assemblage = match &plan.preuve {
@@ -392,13 +411,8 @@ pub(crate) fn lancer_avec(
         juge: liens.juge,
         lecons,
         corrige: liens.corrige.is_some() || liens.relance_ci,
-        role: match (liens.relance_ci, liens.corrige, liens.juge, liens.relit) {
-            (true, ..) => Role::Relance,
-            (_, Some(_), ..) => Role::Correction,
-            (_, _, Some(_), Some(_)) => Role::Relecteur,
-            (_, _, Some(_), None) => Role::Decoupeur,
-            _ => Role::Main,
-        },
+        role,
+        ids_au_direct: plan.preuve.is_some() && liens.decoupage.is_none(),
         preparation: liens.preparation,
         poses: liens.poses,
         baux: Baux::new(),
@@ -410,7 +424,9 @@ pub(crate) fn lancer_avec(
         en_vol: Vec::new(),
         arret: None,
     };
+    direct::changer(dossier, |direct| direct.ouvrir(&vague.id));
     let issues = thread::scope(|s| vague.mener(s));
+    direct::changer(dossier, |direct| direct.hors_vague(direct::PREPARE));
     let tete = vague.assemblage.as_ref().map(|assemblage| assemblage.tete().to_string());
     Ok(Menee { id: vague.id, branche, tete, arretee: vague.arret.is_some(), issues, lecons: vague.lecons })
 }
@@ -1043,6 +1059,9 @@ struct Vague<'a> {
     corrige: bool,
     /// Le rôle de ses mains, que dit leur `main.consigne`.
     role: Role,
+    /// Le direct dit les ids de ses tâches : pas ceux de copies, que `status --json` tait aussi, ni ceux d'un plan
+    /// découpé, qu'une main a écrits.
+    ids_au_direct: bool,
     /// Ce qui se pose dans le bac de chaque main avant son premier départ ([`Preparation`]).
     preparation: Option<Preparation<'a>>,
     /// Le contenu des fichiers que le plan pose, que chaque tentative pose dans le bac de sa tâche ([`Liens::poses`]).
@@ -1271,6 +1290,9 @@ impl<'a> Vague<'a> {
         }
         self.taches[k - 1] = Etat::Partie { bac: bac.clone(), depart: depart.clone(), echeance };
         self.en_vol.push((k, tentative));
+        let id = self.ids_au_direct.then_some(tache.id.as_str());
+        let etape = if pause.is_zero() { direct::AU_TRAVAIL } else { direct::EN_PAUSE };
+        direct::changer(self.fil.dossier(), |direct| direct.partir(self.main(k), id, tentative, etape));
         self.precedentes[k - 1] = precedente.clone();
         let envoi = envoi.clone();
         // Hors du dépôt visé et du bac : la fin de la sortie entre au fil, le fichier s'efface.
@@ -1295,8 +1317,10 @@ impl<'a> Vague<'a> {
         let journal_du_rouge = self.fil.dossier().join(format!("verif-{}-{k}-{tentative}-rouge.tmp", self.id));
         s.spawn(move || {
             // La pause d'une tentative qui repart sur une coupure de l'API se passe ici, hors de la vague.
+            let avancer = |etape: &str| direct::changer(&dossier, |direct| direct.avancer(&main_id, etape));
             if !pause.is_zero() {
                 thread::sleep(pause);
+                avancer(direct::AU_TRAVAIL);
             }
             let rendu = en_message(|| {
                 // Le premier des deux moments où le changement se juge : `tenter` le joue avant la mise en forme et la
@@ -1313,6 +1337,7 @@ impl<'a> Vague<'a> {
                     gardees.fichier.as_deref(),
                     forme,
                     doit_changer.then_some(&avant as &dyn Fn() -> Result<(), String>),
+                    &|| avancer(direct::PREUVE),
                 );
                 let mut preuves = Vec::from_iter(heures.map(|heures| (Jouee::Tache { main: k, tentative }, heures)));
                 let verdict = verdict.and_then(|pris| {
@@ -1348,6 +1373,7 @@ impl<'a> Vague<'a> {
                             journal: &journal_du_rouge,
                         };
                         let mut heures = Vec::new();
+                        avancer(direct::ROUGE);
                         let constate = constater_le_rouge(&jeu, demande, &pris.sortie, &mut heures);
                         // Une ligne par rejeu : celui de tous les fichiers, puis celui de chaque ligne `red` seule.
                         preuves.extend(
@@ -1365,6 +1391,8 @@ impl<'a> Vague<'a> {
                 };
                 (constat, verif, verdict, rouge, preuves)
             });
+            // Avant son message : la vague, qui le reçoit, retire la main du direct.
+            avancer(direct::RENDUE);
             // La vague lit le canal jusqu'au dernier message qu'elle attend : celui-ci ne se perd pas.
             let _ = envoi.send(Message { main: k, tentative, rendu });
         });
@@ -1427,6 +1455,7 @@ impl<'a> Vague<'a> {
     {
         let Message { main: k, tentative, rendu } = message;
         self.en_vol.retain(|&vol| vol != (k, tentative));
+        direct::changer(self.fil.dossier(), |direct| direct.recevoir(&self.main(k)));
         let (constat, verif, verdict, rouge, preuves) = self.sans_la_cle(k, rendu);
         let (couleur, foi, texte) = match &verdict {
             Ok(Pris { sortie, prouve: true }) => (Couleur::Vert, Foi::Constate, sortie.clone()),
@@ -1638,6 +1667,7 @@ impl<'a> Vague<'a> {
             self.taches[k - 1] = Etat::Finie(Ok(pris));
             return;
         };
+        direct::changer(fil.dossier(), |direct| direct.fusionner(&format!("main-{vague}-{k}")));
         let (jouees, issue) = assemblage.fusionner_et_noter_le_gel(
             bac,
             depart,
@@ -1654,6 +1684,7 @@ impl<'a> Vague<'a> {
                 fil.noter(&Evenement::Fusion { vague: vague.into(), main: k, sha: sha.into(), verif: verif.into() })
             },
         );
+        direct::changer(fil.dossier(), |direct| direct.passer(direct::MAINS));
         let Jouees { verif, heures } = jouees;
         match issue {
             Ok(_) => self.taches[k - 1] = Etat::Finie(Ok(pris)),

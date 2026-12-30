@@ -380,6 +380,9 @@ pub(crate) fn consigne_de(
 /// la rougit pas : elle est crue sur parole (`Echec::Impossible`), et c'est la preuve verte, avec un changement que git
 /// voit, qui la contredit. Sans preuve à rejouer, ni pour un juge, il ne se joue pas ; le jugement d'après la preuve
 /// est celui de l'appelant.
+///
+/// `a_la_preuve` se joue juste avant la mise en forme et la preuve, si elles se jouent : de quoi dire où en est la
+/// main.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tenter(
     profil: &Profil,
@@ -392,6 +395,7 @@ pub(crate) fn tenter(
     lecons: Option<&Path>,
     forme: Option<&str>,
     change: Option<&dyn Fn() -> Result<(), String>>,
+    a_la_preuve: &dyn Fn(),
 ) -> (Option<Constat>, Option<String>, Result<Pris, Echec>, Option<Heures>) {
     let (mut verif, mut heures) = (None, None);
     let Demande { argv, declaration } = profil.demande_avec(bac, verifier, precedente.is_some(), lecons);
@@ -431,6 +435,7 @@ pub(crate) fn tenter(
                 if let Some(erreur) = change.and_then(|change| change().err()) {
                     return Err(declaree.map_or(Echec::Erreur(erreur), Echec::Impossible));
                 }
+                a_la_preuve();
                 // La mise en forme du plan, juste avant la preuve, dans le même bac et de la même façon ; ratée, elle
                 // n'arrête rien : la preuve juge.
                 let ratee = forme.and_then(|forme| mettre_en_forme(profil, forme, bac, journal));

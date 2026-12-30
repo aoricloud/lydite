@@ -1622,6 +1622,11 @@ fn une_ci_rouge_vaut_une_relance_qui_avance_la_branche_de_la_pr() {
     let runs = vec![run("test (windows)", "completed", "success")];
     let verte = lieu.relance_et_sa_pr(main_de_vague(&lieu.racine), 9, runs, Some((12, &ouverte)));
     assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &verte, Duration::from_secs(60)), ExitCode::SUCCESS);
+    // Le direct a dit chaque étape, la relance comprise (l'aide la lance sans son drapeau : son genre est `plan`).
+    let etapes = direct::etapes(&lieu.kraken).join(", ");
+    let relance = "plan base_proof, plan hands, plan merge, plan hands, preparing";
+    let attendu = format!(", preparing, publishing, ci, publishing, {relance}, publishing, ci, publishing");
+    assert!(etapes.ends_with(&attendu), "{etapes}");
     // Une seule relance : une vague neuve, partie de la tête poussée, d'une tâche ci dont l'objectif porte le
     // contexte, le check en échec puis la fin du journal, et non le check qui passe.
     let vagues = lieu.vagues();
