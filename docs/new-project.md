@@ -9,8 +9,8 @@ lydite new my-project --verify "cargo test"
 
 `--verify` gives the command that proves your project works. The files call it *the check*; Lydite's other pages call it
 *your proof*. Leave it out if the project is not code, or if the command does not exist yet: you get the first five
-files. The last can come later, with `lydite new . --keep --verify "<the command>"` from the project folder (add
-`--lang fr` if your files are in French).
+files (four in 0.5.3, which writes no card). The last can come later, with
+`lydite new . --keep --verify "<the command>"` from the project folder (add `--lang fr` if your files are in French).
 
 | File | What it holds |
 |---|---|
@@ -41,9 +41,9 @@ Lydite then writes nothing, and names the files it found (6041). `ETAT.md` count
 missing ones are written.
 
 Lydite then looks for three things in yours, and says which ones it did not find: `AGENTS.md` named in `CLAUDE.md`;
-`STATE.md` and `DECISIONS.md` named in `AGENTS.md`; your check in `AGENTS.md`, in the GitHub file and in the card. In
-`AGENTS.md` and in the GitHub file, it recognizes the check only between backticks, alone on its line, or at the end of
-a line after a colon; in the card, only on a `preuve =` line.
+`STATE.md` and `DECISIONS.md` named in `AGENTS.md`; your check in `AGENTS.md`, in the GitHub file and in the card *(not
+in 0.5.3)*. In `AGENTS.md` and in the GitHub file, it recognizes the check only between backticks, alone on its line, or
+at the end of a line after a colon; in the card, only on a `preuve =` line.
 
 Files from an older version stay as they are too, and Lydite does not say which newer parts they lack. To take only a
 part of the texts, copy it from [kit/en](../kit/en) or [kit/fr](../kit/fr). If GitHub already runs your

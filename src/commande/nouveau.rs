@@ -288,10 +288,11 @@ fn poser(demande: &Demande) -> Result<String, Refus> {
                 ajouter += &format!("{dans}{nom}{la_preuve}{preuve}\n");
             }
         }
-        // Une seule ligne `preuve`, et celle-là : de deux, un lecteur ne prend aucune.
+        // Une seule ligne `preuve` qui dise quelque chose, et celle-là : de deux, un lecteur ne prend aucune.
         let l_inscrit = |texte: &str| {
             let lignes = texte.trim_start_matches('\u{feff}').lines().filter_map(|ligne| ligne.split_once('='));
-            lignes.filter(|(cle, _)| cle.trim() == "preuve").map(|(_, valeur)| valeur.trim()).eq([preuve])
+            let dites = lignes.filter(|(cle, _)| cle.trim() == "preuve").map(|(_, valeur)| valeur.trim());
+            dites.filter(|valeur| !valeur.is_empty()).eq([preuve])
         };
         if garde(4).is_some_and(|(_, texte)| !l_inscrit(&texte)) {
             ajouter += &format!("{}{preuve}\n", INSCRIRE[langue]);
@@ -310,7 +311,9 @@ fn nom_du_projet(dossier: &Path) -> Option<String> {
     // `.` et `..` n'ont pas de nom par eux-mêmes.
     let entier = fs::canonicalize(dossier).unwrap_or_default();
     let nom = dossier.file_name().or(entier.file_name())?.to_str()?;
-    (!nom.trim().is_empty() && !nom.contains(a_ecrire)).then(|| nom.to_string())
+    // Les caractères que `docs/project-card.md` demande à un lecteur de masquer.
+    let cache = |c| a_ecrire(c) || matches!(c, '\u{61C}' | '\u{200E}' | '\u{200F}' | '\u{2028}' | '\u{2029}');
+    (!nom.trim().is_empty() && !nom.contains(cache)).then(|| nom.to_string())
 }
 
 /// Le texte d'un fichier du kit, la preuve à la place de son crochet : entre accents graves dans `AGENTS.md`, telle

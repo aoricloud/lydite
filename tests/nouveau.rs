@@ -1,7 +1,7 @@
 //! `lydite new`, joué sur le binaire lui-même : ce qu'il pose dans le dossier d'une personne, ce qu'il refuse, et ce
 //! qu'il ne touche pas. Aucun essai ne sort du dossier temporaire du système.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -281,7 +281,8 @@ fn la_page_du_contrat_dit_les_cles_de_la_fiche_et_aucune_autre() {
     let table = page.lines().filter_map(|ligne| ligne.strip_prefix("| `")?.split_once('`'));
     assert_eq!(table.map(|(cle, _)| cle).collect::<Vec<_>>(), CLES);
     let exemple = page.split("```").nth(1).and_then(|bloc| bloc.strip_prefix("text\n")).expect("l'exemple");
-    assert_eq!(fiche(exemple).into_keys().collect::<BTreeSet<_>>(), BTreeSet::from(CLES));
+    let cles = exemple.lines().filter_map(|ligne| ligne.split_once(" = "));
+    assert_eq!(cles.map(|(cle, _)| cle).collect::<Vec<_>>(), CLES);
     for langue in ["en", "fr"] {
         let kit = texte(&lu(&racine.join("kit").join(langue).join("lydite.project")));
         // Une clé, dite ou en commentaire : un seul mot devant ` = `, ce qu'aucune phrase du kit n'a.
@@ -412,10 +413,12 @@ fn keep_dit_ce_qui_manque_a_chaque_fichier_garde_et_rien_de_plus() {
         // La ligne dite, mise dans la fiche avec d'autres blancs, y est reconnue.
         ecrire(&ici, "lydite.project", &format!("nom = x\r\n  preuve={longue} \r\n"));
         assert_eq!(garder(longue), [format!("{consignes}{longue}")]);
-        // Une marque d'ordre des octets en tête n'y change rien. Une ligne en commentaire ne dit pas la preuve, et deux
-        // lignes non plus : un lecteur n'en prendrait aucune.
-        ecrire(&ici, "lydite.project", &format!("\u{feff}preuve = {longue}\n"));
-        assert_eq!(garder(longue), [format!("{consignes}{longue}")]);
+        // Une marque d'ordre des octets en tête n'y change rien, ni une ligne sans valeur. Une ligne en commentaire ne
+        // dit pas la preuve, et deux lignes non plus : un lecteur n'en prendrait aucune.
+        for juste in [format!("\u{feff}preuve = {longue}\n"), format!("preuve =\npreuve = {longue}\n")] {
+            ecrire(&ici, "lydite.project", &juste);
+            assert_eq!(garder(longue), [format!("{consignes}{longue}")], "{juste}");
+        }
         for fausse in [format!("# preuve = {longue}\n"), format!("preuve = {courte}\npreuve = {longue}\n")] {
             ecrire(&ici, "lydite.project", &fausse);
             assert_eq!(garder(longue), [format!("{consignes}{longue}"), format!("{inscrite}{longue}")], "{fausse}");

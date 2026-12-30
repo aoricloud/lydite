@@ -103,8 +103,11 @@ fn un_dossier_sans_nom_lisible_n_en_donne_pas_a_la_fiche() {
     fs::create_dir(dossier.join("dedans")).unwrap();
     assert_eq!(nom_du_projet(&dossier.join("dedans").join("..")).as_deref(), Some(nom));
     // Une ligne de plus dans la fiche, sous l'air d'un nom ; un nom qui se lit à l'envers ; aucun nom.
-    for faux in ["a\nprofil = b", "a\u{202e}b", " "] {
+    for faux in ["a\nprofil = b", " "] {
         assert_eq!(nom_du_projet(Path::new(faux)), None, "{faux:?}");
+    }
+    for cache in ['\u{202E}', '\u{61C}', '\u{200E}', '\u{200F}', '\u{2028}', '\u{2029}'] {
+        assert_eq!(nom_du_projet(Path::new(&format!("a{cache}b"))), None, "{cache:?}");
     }
     assert_eq!(nom_du_projet(dossier.ancestors().last().unwrap()), None);
     let _ = fs::remove_dir_all(&dossier);

@@ -26,7 +26,7 @@ is optional.
 |---|---|---|
 | `nom` | the name of the project | the name of the folder |
 | `depot` | where the git repository is: `.` for this folder, otherwise the path of a folder inside it | `.`, without looking for a repository |
-| `etat` | the page that says where things stand | `STATE.md`, or `ETAT.md` in French |
+| `etat` | the page that says where things stand | `STATE.md`, or `ETAT.md` in French, or the one you already have |
 | `preuve` | the check: one command, the same as in `AGENTS.md` | the command given to `--verify` |
 | `profil` | the name of a Lydite profile, and nothing more: the limits are in the profile | nothing: it does not know |
 | `machine` | where the work is meant to run: a hint for people, not a protection | nothing: it does not know |
