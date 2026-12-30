@@ -56,8 +56,8 @@ jobs:
           persist-credentials: false
       - run: python3 -I .github/garde_test.py
       - run: python3 -I .github/tete_test.py
-  # ruff relit le Python du dépôt (le plugin hermes/ et la garde de .github/) et vérifie sa mise en forme, à une version
-  # épinglée ; rien ne s'installe ailleurs que sur le runner.
+  # ruff relit le Python du dépôt (le plugin hermes/, conducteurs/ et la garde de .github/) et vérifie sa mise en forme, à
+  # une version épinglée ; rien ne s'installe ailleurs que sur le runner.
   ruff:
     runs-on: ubuntu-latest
     env:
@@ -66,7 +66,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - run: pipx run --spec "$RUFF" ruff check hermes .github
+      - run: pipx run --spec "$RUFF" ruff check hermes conducteurs .github
       # La mise en forme se vérifie même quand le lint a rougi : un passage dit les deux.
       - if: ${{ !cancelled() }}
-        run: pipx run --spec "$RUFF" ruff format --check --diff hermes .github
+        run: pipx run --spec "$RUFF" ruff format --check --diff hermes conducteurs .github

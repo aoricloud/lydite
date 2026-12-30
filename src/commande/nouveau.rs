@@ -15,6 +15,7 @@ use std::process::ExitCode;
 
 use super::memoire::ecrire_d_un_bloc;
 use crate::coeur::erreur::{Code, Refus};
+use crate::coeur::texte::a_ecrire;
 
 /// Ce que la ligne de commande demande.
 #[derive(Debug, PartialEq)]
@@ -45,8 +46,8 @@ struct Fichier {
 }
 
 /// Le kit. Le dernier fichier, la vérification de GitHub, ne se pose qu'avec une preuve. [`poser`] en lit les rangs :
-/// 0 les consignes, 1 le renvoi, 2 la page d'état, 4 la vérification.
-const KIT: [Fichier; 5] = [
+/// 0 les consignes, 1 le renvoi, 2 la page d'état, 4 la fiche, 5 la vérification.
+const KIT: [Fichier; 6] = [
     Fichier {
         place: ["AGENTS.md"; 2],
         role: [
@@ -71,6 +72,13 @@ const KIT: [Fichier; 5] = [
         role: ["what you decided, in your own words", "tes décisions, avec tes mots"],
         texte: [include_str!("../../kit/en/DECISIONS.md"), include_str!("../../kit/fr/DECISIONS.md")],
     },
+    // La fiche décrit le projet à un programme qui le montre. Aucune commande de Lydite ne la lit, sauf celle-ci quand
+    // elle la garde : une commande ou une limite tirée d'elle serait hors de tout accord.
+    Fichier {
+        place: ["lydite.project"; 2],
+        role: ["a card, for a program that shows this project", "une fiche, pour un programme qui montre ce projet"],
+        texte: [include_str!("../../kit/en/lydite.project"), include_str!("../../kit/fr/lydite.project")],
+    },
     Fichier {
         place: [".github/workflows/check.yml", ".github/workflows/preuve.yml"],
         role: [
@@ -87,7 +95,10 @@ const CROCHET_DES_CONSIGNES: [&str; 2] = [
     "[à remplir : une commande exacte, un total à recompter, ou « je relis et je dis oui »]",
 ];
 
-/// Le crochet de la preuve dans la vérification de GitHub.
+/// Le nom du projet dans la fiche, tant que personne ne l'a dit : un commentaire, que personne ne prend pour un nom.
+const NOM_A_DIRE: [&str; 2] = ["# nom = [fill in: the name of the project]", "# nom = [à remplir : le nom du projet]"];
+
+/// Le crochet de la preuve dans la vérification de GitHub, et dans la fiche, où il est en commentaire.
 const CROCHET_DE_LA_VERIFICATION: [&str; 2] = [
     "[fill in: the command of the check, for example cargo test]",
     "[à remplir : la commande de la preuve, par exemple cargo test]",
@@ -112,6 +123,8 @@ const LIRE: [&str; 2] = [
     "- dans AGENTS.md, cette ligne : Au début d'une séance, lis `ETAT.md` et `DECISIONS.md`, et tiens-les à jour.\n",
 ];
 const PORTER: [[&str; 2]; 2] = [["- in ", ", the check: "], ["- dans ", ", la preuve : "]];
+const INSCRIRE: [&str; 2] =
+    ["- in lydite.project, this line: preuve = ", "- dans lydite.project, cette ligne : preuve = "];
 
 /// Ce qui reste à la personne, code ou pas.
 const RESTE: [&str; 2] = [
@@ -225,9 +238,12 @@ fn poser(demande: &Demande) -> Result<String, Refus> {
         let parent = chemin.parent().unwrap_or(&demande.dossier);
         fs::create_dir_all(parent).map_err(|e| ratee("creating the folder", parent, &e))?;
     }
+    let nom = nom_du_projet(&demande.dossier).map(|nom| format!("nom = {nom}"));
+    let nom = nom.as_deref().unwrap_or(NOM_A_DIRE[langue]);
     for fichier in a_poser() {
         let chemin = place(fichier.place[langue]);
-        let texte = remplir(&nommer(fichier.texte[langue]), langue, demande.preuve.as_deref());
+        let texte = nommer(fichier.texte[langue]).replace(NOM_A_DIRE[langue], nom);
+        let texte = remplir(&texte, langue, demande.preuve.as_deref());
         ecrire(&chemin, &texte).map_err(|e| ratee("writing", &chemin, &e))?;
     }
 
@@ -267,10 +283,19 @@ fn poser(demande: &Demande) -> Result<String, Refus> {
         // `run: cargo test`. Pas n'importe où : `npm ci && npm test` contient `npm test`, et c'est une autre preuve.
         let au_bout = format!(": {preuve}");
         let la_porte = |ligne: &str| ligne.trim() == preuve || ligne.trim_end().ends_with(&au_bout);
-        for (nom, texte) in [garde(0), garde(4)].into_iter().flatten() {
+        for (nom, texte) in [garde(0), garde(5)].into_iter().flatten() {
             if !texte.contains(&format!("`{preuve}`")) && !texte.lines().any(la_porte) {
                 ajouter += &format!("{dans}{nom}{la_preuve}{preuve}\n");
             }
+        }
+        // Une seule ligne `preuve` qui dise quelque chose, et celle-là : de deux, un lecteur ne prend aucune.
+        let l_inscrit = |texte: &str| {
+            let lignes = texte.trim_start_matches('\u{feff}').lines().filter_map(|ligne| ligne.split_once('='));
+            let dites = lignes.filter(|(cle, _)| cle.trim() == "preuve").map(|(_, valeur)| valeur.trim());
+            dites.filter(|valeur| !valeur.is_empty()).eq([preuve])
+        };
+        if garde(4).is_some_and(|(_, texte)| !l_inscrit(&texte)) {
+            ajouter += &format!("{}{preuve}\n", INSCRIRE[langue]);
         }
     }
     if !ajouter.is_empty() {
@@ -280,12 +305,25 @@ fn poser(demande: &Demande) -> Result<String, Refus> {
     Ok(dit + &nommer(&[RESTE[langue], suite[langue], GUIDE[langue]].concat()))
 }
 
+/// Le nom du projet : celui de son dossier, qui existe déjà. Rien s'il n'en a pas (la racine d'un disque) ou s'il ne
+/// tient pas en clair sur une ligne : il ferait une ligne de plus dans la fiche.
+fn nom_du_projet(dossier: &Path) -> Option<String> {
+    // `.` et `..` n'ont pas de nom par eux-mêmes.
+    let entier = fs::canonicalize(dossier).unwrap_or_default();
+    let nom = dossier.file_name().or(entier.file_name())?.to_str()?;
+    // Les caractères que `docs/project-card.md` demande à un lecteur de masquer.
+    let cache = |c| a_ecrire(c) || matches!(c, '\u{61C}' | '\u{200E}' | '\u{200F}' | '\u{2028}' | '\u{2029}');
+    (!nom.trim().is_empty() && !nom.contains(cache)).then(|| nom.to_string())
+}
+
 /// Le texte d'un fichier du kit, la preuve à la place de son crochet : entre accents graves dans `AGENTS.md`, telle
-/// quelle dans la vérification, où le bloc littéral de YAML n'a besoin d'aucun échappement.
+/// quelle dans la fiche, dont la ligne n'est plus un commentaire, et dans la vérification, où le bloc littéral de YAML
+/// n'a besoin d'aucun échappement.
 fn remplir(texte: &str, langue: usize, preuve: Option<&str>) -> String {
     let Some(preuve) = preuve else { return texte.to_string() };
     texte
         .replace(CROCHET_DES_CONSIGNES[langue], &format!("`{preuve}`"))
+        .replace(&format!("# preuve = {}", CROCHET_DE_LA_VERIFICATION[langue]), &format!("preuve = {preuve}"))
         .replace(CROCHET_DE_LA_VERIFICATION[langue], preuve)
 }
 

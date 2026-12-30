@@ -282,7 +282,7 @@ fn un_jeton_de_cargo_se_ferme_sous_les_trois_murs_et_aucune_lecture_ne_le_nomme(
             let refus = preparer(mur, &format!("~/.rustup, {entree}"), &[&jeton]).err().expect("nommé");
             assert_eq!(refus.code, Code::ProfilLigneRefusee, "{refus}");
             let faute = format!("une lecture ne nomme pas {absolue}, où cargo garde tes jetons, et {entree} le nomme");
-            assert!(refus.preuve.ends_with(&faute), "{refus}");
+            assert!(refus.preuve.ends_with(&format!(":3 : « lecture » : {faute}")), "{refus}");
         }
         assert!(preparer(mur, "~/.cargo/config.toml", &[&jeton]).is_ok());
     }

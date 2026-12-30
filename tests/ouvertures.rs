@@ -96,7 +96,7 @@ fn reseau_ne_nomme_pas_la_machine_elle_meme() {
         let ligne = format!("reseau = {hotes}");
         let sortie = essai.accepter(&ligne);
         refuse(&sortie, "6009", "reseau ne nomme pas la machine elle-même (localhost, 127.x, 0.x)");
-        refuse(&sortie, "6009", &format!("« {ligne} »"));
+        refuse(&sortie, "6009", "essai.profil:2 : « reseau » : ");
     }
     // Un nom qui commence comme une adresse de la machine n'en est pas une, et une adresse d'ailleurs passe. Une valeur
     // hors de la forme garde son refus.

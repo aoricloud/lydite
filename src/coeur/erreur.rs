@@ -139,7 +139,8 @@ codes! {
         "Each line of the profile is `key = value` for a known key, its value in its domain, each key once; no \
          budget.";
     ProfilIncomplet = 6010, "lancer.profil_incomplet",
-        "A profile says its kind, and gives every key that its kind requires.";
+        "A profile says its kind, and gives every key that its kind requires; under the kind `commande`, `prix` has a \
+         price for each model that the profile names.";
     ProfilNonAccepte = 6011, "lancer.profil_non_accepte",
         "A profile, in a file or built in, is launched only once its fingerprint is accepted.";
     ProfilChange = 6012, "lancer.profil_change",
@@ -211,7 +212,8 @@ codes! {
         "A launch holds Lydite's folder for itself until its process ends: a second launch on the same folder \
          is refused, because they would write the same thread and read the same quota.";
     EffortNonPermis = 6033, "lancer.effort_non_permis",
-        "A plan asks only for an effort that the profile allows (`efforts_permis`).";
+        "A plan asks only for an effort that the profile allows (`efforts_permis`). A profile of the kind \
+         `commande` allows none.";
     MemoireTexteAbsent = 6034, "lancer.memoire_texte_absent",
         "A memory recall names a line that the thread carries, by its address `<session>/<seq>` or by its \
          SHA-256; otherwise nothing is recalled.";
@@ -235,8 +237,9 @@ codes! {
         "`lydite new` replaces no file: when one of those it would write is already there, in either language, it \
          writes none; with `--keep`, it writes only the missing ones.";
     SorteRefusee = 6042, "lancer.sorte_refusee",
-        "In this version, a profile of the kind `commande` is only read, accepted, shown and rehearsed: no hand of \
-         this kind starts, and none splits an objective or works from an issue or a report.";
+        "In this version, a profile of the kind `commande` is only read, accepted and shown, and a plan is rehearsed \
+         under it unless it was written from a report: no hand of this kind starts, and none splits an objective or \
+         works from an issue or a report.";
     ArretAvantLaVague = 6043, "lancer.arret_demande",
         "Once `lydite stop` has asked a launch to stop, it opens no new wave, except to review or correct what its \
          hands have already done.";
