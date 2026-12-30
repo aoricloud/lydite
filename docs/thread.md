@@ -547,9 +547,10 @@ Lydite saw the test of the task fail on the base with only the test files added.
 ### `main.coupure`
 
 The attempt ended on an outage of the API. After the first outage of a task the hand starts again, and that attempt is not
-a retry; a second outage sets the task aside. After a `lydite stop`, the hand does not start again, and the task is refused
-(7024). If the stop comes while the next attempt waits, that attempt is in the thread, from its `main.bail` to a red
-`main.fin`, although its hand never started.
+a retry; a second outage sets the task aside. After a `lydite stop`, or once the API has refused the key or the login of
+another hand, the hand does not start again, and the task is refused (7024, or 7025 for the key). If this comes while the
+next attempt waits, that attempt is in the thread, from its `main.bail` to a red `main.fin`, although its hand never
+started.
 
 | Field | Value | Meaning |
 |---|---|---|

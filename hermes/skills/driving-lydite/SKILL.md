@@ -130,8 +130,10 @@ critique : oui
   with `--pr` it pushes nothing of a wave that changes `.github/`.
 - `red` (the test first), to fix a defect, or when the user wants a test that fails first: the file of the new test,
   apart from the code, where the proof already runs tests (`tests/` in Rust, `test_*.py` in Python), and named in
-  `fichiers` too. Lydite adds that file alone to the code as it is and requires the proof to fail, then to pass with the
-  whole change.
+  `fichiers` too. One `red` line per test: its file first, then, separated by blanks, the changed files it reads, even
+  when another test reads them too; a test is named on one line only. Lydite adds the files of these lines alone to the
+  code as it is and requires the proof to fail, then the same with each line alone if there are several, then the proof
+  to pass with the whole change.
 - `critique : oui` (critical: yes): another hand reviews this task's work. Put it on each task that touches what the
   user, or the repository's `AGENTS.md` or `CLAUDE.md`, calls critical; in doubt, ask. If no task has it, nothing is
   reviewed: tell the user.

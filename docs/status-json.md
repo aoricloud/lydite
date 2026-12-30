@@ -120,7 +120,7 @@ Claude Code or the provider gives: a cloud provider can name a model by an ident
 | `effort` | text or `null` | the effort of the first attempt; `null`: Claude Code's default |
 | `retry_effort` | text or `null` | the effort of the retry |
 | `red_first` | boolean | whether its test must fail before the fix |
-| `red_files` | list | the files of the `red` lines: the tests and what they read; empty with `red_first`: the hand names them |
+| `red_files` | list | the files of the `red` lines, each once: the tests and what they read; empty with `red_first`: the hand names them |
 | `pins` | list | the files the plan pins: `file` and `sha256` |
 
 A card is what the plan and the profile ask, not what the hand did. The files that a hand did change are not in the object.
@@ -201,7 +201,7 @@ plan's formatting command and, in the attempt that follows an `outage`, the minu
 |---|---|---|
 | `estimated_micro_dollars` | integer | the attempts priced with the profile's `prix` or, on an Anthropic API key, at the list price that Claude Code announces |
 | `subscription_micro_dollars` | integer | the equivalent that Claude Code announces when it names no API key: a subscription, but also a bearer token or a cloud provider |
-| `unknown_attempts` | integer | the attempts with no usage in the thread, or a part of it without a price, the running ones included, and so is one that a stop held back while it waited after an outage, although it spent nothing |
+| `unknown_attempts` | integer | the attempts with no usage in the thread, or a part of it without a price, the running ones included, and so is one that a stop or a refused key held back while it waited after an outage, although it spent nothing |
 
 If `unknown_attempts` is not 0, the two sums are partial. They can be short by a little even when it is 0: a killed hand
 that is priced with `prix` is counted only for what it had said it used.
