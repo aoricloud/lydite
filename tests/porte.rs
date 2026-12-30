@@ -188,10 +188,11 @@ fn aucune_main_de_cette_sorte_ne_part_et_rien_ne_reste() {
         let (preuve, correction) = refuse(&mut essai.lydite(geste), 6042);
         let vu = "the profile hermes is of the kind `commande`, and this version starts no hand of this kind";
         assert_eq!(preuve, vu, "{geste:?}");
-        // Ce qui reste possible : une autre sorte, ou l'épreuve du plan sous ce profil-ci.
-        assert!(
-            correction.contains("`claude`") && correction.contains("lydite rehearse hermes --plan"),
-            "{correction}"
+        // Ce qui reste possible : une autre sorte, ou, sous ce profil-ci, le relire et éprouver un plan.
+        assert_eq!(
+            correction,
+            "Launch under a profile of the kind `claude`. With this one, `lydite profile hermes` shows its main \
+             settings, and `lydite rehearse hermes --plan <file> --reference <commit>` plays a plan without a hand."
         );
         essai.rien_n_est_parti();
     }
@@ -217,7 +218,19 @@ fn la_porte_vient_apres_tout_ce_que_le_lancement_garde() {
     refuse(&mut essai.lydite(&lancer), 6009);
     // La clé absente, puis un mur qui ne part pas.
     essai.accepter("hermes", &essai.commande(""));
-    refuse(essai.lydite(&lancer).env_remove(CLE), 6027);
+    let (preuve, correction) = refuse(essai.lydite(&lancer).env_remove(CLE), 6027);
+    assert!(preuve.contains(CLE), "{preuve}");
+    // Poser la clé ne suffirait pas : la correction le dit, et dit ce qui se joue sans elle.
+    assert_eq!(
+        correction,
+        format!(
+            "Launch under a profile of the kind `claude`. Setting {CLE} would not start a hand: this version starts \
+             none of the kind `commande` (6042). `lydite rehearse hermes --plan <file> --reference <commit>` plays a \
+             plan without a hand, and without the key."
+        )
+    );
+    // Posée mais blanche, de même.
+    assert_eq!(refuse(essai.lydite(&lancer).env(CLE, " "), 6027).1, correction);
     refuse(essai.lydite(&lancer).env("LYDITE_BWRAP", essai.racine.join("bwrap-absent")), 6028);
     refuse(&mut essai.lydite(&lancer), 6042);
     essai.rien_n_est_parti();

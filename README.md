@@ -676,7 +676,7 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 | `lydite doctor [<profile>]` | checks this machine, and the wall when a profile is named | 0 if ready, 1 if something is missing |
 | `lydite memory` | prints an index of the thread, one line per line the reader took from it; read-only (see [Memory](#memory-read-only)) | 0; 2 if a seal is broken or the thread is refused |
 | `lydite memory recall <address>` | prints that exact line of the thread; read-only; its help is `lydite memory --help` *(not in 0.5.3)* | 0; 2 if a seal is broken, or if the address is refused (6034, 6035) |
-| `lydite plan [--split] <file>` | reads a plan as `launch` would, and runs nothing | 0 |
+| `lydite plan [--split] <file>` | reads a plan as `launch` would under a `sorte = claude` profile, and runs nothing | 0 |
 | `lydite rehearse <profile> --plan <file> --reference <commit>` | plays the wave of a plan without any hand, with the files of a commit in place of their work (see [Rehearsing a plan](#rehearsing-a-plan)) | 0 if every task passes and each file the reference changes ends on the branch as it is in the reference; 1 otherwise |
 | `lydite remarks <file>` | reads a reviewer's remarks file | 0 |
 | `lydite lessons <folder>` | reads a repository's lessons; a subfolder with no `.agents/skills` of its own stands for the repository | 0 |

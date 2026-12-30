@@ -15,8 +15,8 @@
 //!   `reseau` et `lecture` sont des listes à virgules, des blancs tolérés autour de chaque élément, qui suit la même
 //!   règle.
 //! - Les clés, et aucune autre, `budget` compris :
-//!   - `sorte`, la seule obligatoire : `claude`, une main Claude Code, ou `commande`, une main qui n'est pas Claude
-//!     Code (voir plus bas) ;
+//!   - `sorte`, la seule que tout profil donne : `claude`, une main Claude Code, ou `commande`, une main qui n'est pas
+//!     Claude Code, et qui en demande d'autres (voir plus bas) ;
 //!   - `programme` : un nom nu, que le système cherche, ou un chemin absolu ; par défaut `LYDITE_CLAUDE`, sinon
 //!     `claude` ;
 //!   - `conducteur`, de la sorte `commande` seulement : le chemin absolu du script que `programme` fait tourner ;
@@ -41,10 +41,12 @@
 //!     un port et un chemin facultatifs, le chemin en `[A-Za-z0-9._~/-]`, ni identifiants ni requête. `cle` est le
 //!     *nom* de la variable d'environnement de Kraken qui tient la clé, en `[A-Z0-9_]`, jamais la clé elle-même :
 //!     l'empreinte du profil porte ce nom, jamais la valeur. Au lancement, la variable est posée et non blanche
-//!     ([`Profil::fournir`]), sinon la main ne part pas. Une faute est le refus 6027, qui ne reprend jamais la valeur
-//!     d'une de ces lignes. Seule la main reçoit le fournisseur, `ANTHROPIC_BASE_URL` et `ANTHROPIC_API_KEY`, un
-//!     `ANTHROPIC_AUTH_TOKEN` hérité retiré : sa preuve n'a ni ces deux variables ni celle que `cle` nomme. Le fil
-//!     note l'hôte de `api` à chaque lancement. Le mur, les réglages et les règles de la main ne changent pas ;
+//!     ([`Profil::fournir`]), sinon la main ne part pas. Une faute est le refus 6027. À la lecture du profil, il ne
+//!     reprend jamais la valeur d'une de ces lignes, pas plus que le 6009 d'une ligne vide, en `-` ou redite ; au
+//!     lancement, il nomme la variable, et l'hôte de `api` sous `sorte = claude`. Seule la main reçoit le fournisseur,
+//!     `ANTHROPIC_BASE_URL` et `ANTHROPIC_API_KEY`, un `ANTHROPIC_AUTH_TOKEN` hérité retiré : sa preuve n'a ni ces deux
+//!     variables ni celle que `cle` nomme. Le fil note l'hôte de `api` à chaque lancement. Le mur, les réglages et les
+//!     règles de la main ne changent pas ;
 //!   - `api_relecteur`, avec `api` et `cle` seulement, de seule valeur `anthropic` : le relecteur (ses deux
 //!     tentatives, à la première relecture comme à la seconde) parle chez Anthropic, sous la connexion Claude Code de
 //!     l'humain, comme la main d'un profil sans `api` ; `relecteur` nomme alors un modèle de Claude. Sa main ne reçoit
@@ -107,13 +109,14 @@
 //!   en `[A-Za-z0-9._:/-]`, comme son fournisseur le donne, et chacun de ceux que le profil nomme a son `prix`. Les
 //!   clés de Claude Code (`outils`, `mcp`, `api_relecteur`, `decoupeur`, les efforts) y sont refusées. L'hôte de `api`
 //!   est un nom, ni une adresse IP ni la machine elle-même, et `reseau` ne nomme ni adresse IP ni cet hôte : la
-//!   preuve, qui rejoue ce que la main a écrit, joindrait le fournisseur. Ni l'environnement d'une main ni sa ligne de
-//!   commande ne portent rien de Claude Code : seule la variable de `cle` est retirée de la preuve. Cette main tient
-//!   la clé de son fournisseur et parle au réseau : le texte d'un tiers n'a rien à y faire, ni les clés d'un autre
-//!   agent, et un effort est un réglage de Claude Code, qu'elle ignorerait en silence. Sous cette sorte, Lydite
-//!   refuse donc le découpage d'un objectif et d'une issue (6042), un plan écrit d'un rapport (`report`, 6042), un
-//!   `effort` de tâche (6033), et une `lecture` dont un chemin est un fichier de clés, `.env` ou `auth.json`, ou en
-//!   porte un à sa racine (6009) ; un dossier nommé `.env` n'en est pas un.
+//!   preuve, qui rejoue ce que la main a écrit, joindrait le fournisseur. La ligne de commande de sa main reste vide
+//!   ([`Profil::demande_avec`]), Lydite ne lui pose ni `ANTHROPIC_BASE_URL` ni `ANTHROPIC_API_KEY`, et la variable que
+//!   `cle` nomme est retirée de sa main comme de la preuve. Cette main tiendra la clé de son fournisseur et parlera
+//!   au réseau : le texte d'un tiers n'a rien à y faire, ni les clés d'un autre agent, et un effort est un réglage de
+//!   Claude Code, qu'elle ignorerait en silence. Sous cette sorte, Lydite refuse donc le découpage d'un objectif et
+//!   d'une issue (6042), un plan écrit d'un rapport (`report`, 6042), un `effort` de tâche (6033), et une `lecture`
+//!   dont un chemin est un fichier de clés, `.env` ou `auth.json`, ou en porte un à sa racine (6009) ; un dossier nommé
+//!   `.env` n'en est pas un.
 //! - L'empreinte d'un profil est le SHA-256 des octets de son fichier. `lydite accepter <nom>` l'écrit dans
 //!   `<dossier de Kraken>/profils/<nom>.empreinte`, en 64 hexadécimaux minuscules ; `lydite lancer` refuse un profil
 //!   dont l'empreinte n'est pas celle-là. Le profil intégré a l'empreinte de son texte, et s'accepte comme un fichier :
@@ -361,7 +364,7 @@ enum Sorte {
     // rustc dira alors cette attente inutile
     #[cfg_attr(not(test), expect(dead_code))]
     Brute(Vec<String>),
-    /// Une main Claude Code, que son profil déclare.
+    /// Une main que son profil déclare : Claude Code, ou, si `conducteur` est posé, une main de la sorte `commande`.
     Claude(Box<Claude>),
 }
 
@@ -411,8 +414,8 @@ struct Claude {
     mcp: Option<String>,
     reseau: Vec<String>,
     lecture: Vec<String>,
-    /// La ligne `lecture`, son numéro et son texte, que nomme un refus de `borner`.
-    ligne_lecture: (usize, String),
+    /// Le numéro de la ligne `lecture`, que nomme un refus de `borner`.
+    ligne_lecture: usize,
     /// Ce que `borner` a posé ; sans lui, la main ne part pas.
     bornes: Option<Bornes>,
     /// Le programme qui rejoue la preuve sous un mur exigé : `srt`, ou ce que pose [`Profil::avec_srt`].
@@ -1047,8 +1050,7 @@ impl Profil {
                 }
                 None => format!("{entree} mène par ~/ au dossier personnel, qui n'est pas connu en chemin absolu"),
             };
-            let (n, ligne) = &claude.ligne_lecture;
-            return Err(ligne_refusee(&claude.lieu(), &claude.nom, *n, ligne, &faute));
+            return Err(ligne_refusee(&claude.lieu(), &claude.nom, claude.ligne_lecture, Some("lecture"), &faute));
         }
         claude.bornes = Some(Bornes {
             dossier: dossier.to_string_lossy().into_owned(),
@@ -1097,8 +1099,7 @@ impl Profil {
                 "une lecture ne nomme pas {}, où cargo garde tes jetons, et {entree} le nomme",
                 jeton.display()
             );
-            let (n, ligne) = &claude.ligne_lecture;
-            return Err(ligne_refusee(&claude.lieu(), &claude.nom, *n, ligne, &faute));
+            return Err(ligne_refusee(&claude.lieu(), &claude.nom, claude.ligne_lecture, Some("lecture"), &faute));
         }
         if let Some(bornes) = &mut claude.bornes {
             bornes.jetons = fermes;
@@ -1127,12 +1128,12 @@ impl Profil {
                 continue;
             };
             let faute = format!(
-                "a hand of the kind `commande` does not read a file where an agent keeps its keys, and {entree} shows \
-                 {}: name the folders it needs, without that file",
+                "under `sorte = commande`, `lecture` names neither a file called `.env` or `auth.json`, where agents \
+                 keep keys, nor a folder with one at its root, and {entree} shows {}: name the folders the hand needs, \
+                 without that file (Lydite looks for these two names only, and no deeper)",
                 fichier.display()
             );
-            let (n, ligne) = &claude.ligne_lecture;
-            return Err(ligne_refusee(&claude.lieu(), &claude.nom, *n, ligne, &faute));
+            return Err(ligne_refusee(&claude.lieu(), &claude.nom, claude.ligne_lecture, Some("lecture"), &faute));
         }
         Ok(())
     }
@@ -1140,22 +1141,30 @@ impl Profil {
     /// Lit au lancement la clé du fournisseur du profil, dans la variable d'environnement que `cle` nomme : `lire` la
     /// cherche par son nom, que `preparer` fait lire dans l'environnement, pour qu'aucun test n'y touche. Absente, qui
     /// n'est pas de l'UTF-8, vide ou blanche, c'est le refus 6027, dont la preuve nomme la variable et jamais sa
-    /// valeur. Tant que la clé n'est pas lue, la main d'un profil qui nomme un fournisseur ne part pas (voir
+    /// valeur ; sous la sorte `commande`, dont aucune main ne part, la correction dit que la poser ne suffirait pas.
+    /// Tant que la clé n'est pas lue, la main d'un profil qui nomme un fournisseur ne part pas (voir
     /// [`Profil::demande`]). Sans fournisseur, comme pour une main brute, il n'y a rien à lire.
     pub(crate) fn fournir(&mut self, lire: impl Fn(&str) -> Option<OsString>) -> Result<(), Refus> {
         let Sorte::Claude(claude) = &mut self.sorte else { return Ok(()) };
         let lieu = claude.lieu();
         let Some(fournisseur) = &mut claude.fournisseur else { return Ok(()) };
         let (nom, hote) = (fournisseur.cle.clone(), fournisseur.hote.clone());
-        let refus = |motif: &str| {
-            Refus::new(
-                Code::Fournisseur,
-                format!("{lieu} : la variable d'environnement {nom}, que cle nomme, {motif}"),
-                format!(
-                    "Pose {nom} dans l'environnement de Lydite, à la clé du fournisseur {hote} (sa valeur ne s'écrit \
-                     jamais dans le profil), puis relance."
-                ),
+        let correction = if claude.conducteur.is_some() {
+            format!(
+                "Launch under a profile of the kind `claude`. Setting {nom} would not start a hand: this version \
+                 starts none of the kind `commande` (6042). `lydite rehearse {} --plan <file> --reference <commit>` \
+                 plays a plan without a hand, and without the key.",
+                claude.nom
             )
+        } else {
+            format!(
+                "Pose {nom} dans l'environnement de Lydite, à la clé du fournisseur {hote} (sa valeur ne s'écrit \
+                 jamais dans le profil), puis relance."
+            )
+        };
+        let refus = |motif: &str| {
+            let preuve = format!("{lieu} : la variable d'environnement {nom}, que cle nomme, {motif}");
+            Refus::new(Code::Fournisseur, preuve, correction.as_str())
         };
         let Some(valeur) = lire(&nom) else { return Err(refus("n'est pas posée")) };
         let Ok(valeur) = valeur.into_string() else { return Err(refus("n'est pas de l'UTF-8")) };
@@ -1567,11 +1576,11 @@ pub(crate) struct ListesDuMur {
 
 /// Le profil `nom` lu de son texte, au format de l'en-tête, sans rien lire d'autre : `chemin` est son fichier, `None`
 /// pour le profil intégré, et `kraken_claude` la valeur de `LYDITE_CLAUDE`, programme d'un profil qui n'en nomme
-/// pas. Une ligne fausse est le refus 6009, qui la nomme par `<chemin>:<n>` avec la règle de son cas ; un profil qui
-/// ne dit pas sa sorte, le refus 6010. Un fournisseur mal donné (voir `api` et `cle`) est le refus 6027 : une URL qui
-/// n'est pas en https, un nom hors de `[A-Z0-9_]`, une des deux clés seule, `prix` ou `api_relecteur` sans elles. Il
-/// ne lit pas l'environnement : la clé se
-/// lit au lancement, par [`Profil::fournir`].
+/// pas. Une ligne fausse est le refus 6009, qui la nomme par `<chemin>:<n>` et sa clé, avec la règle de son cas, sans
+/// la recopier (voir [`ligne_refusee`]) ; un profil qui ne dit pas sa sorte, le refus 6010. Un fournisseur mal donné
+/// (voir `api` et `cle`) est le refus 6027 : une URL qui n'est pas en https, un nom hors de `[A-Z0-9_]`, une des deux
+/// clés seule, `prix` ou `api_relecteur` sans elles. Il ne lit pas l'environnement : la clé se lit au lancement, par
+/// [`Profil::fournir`].
 ///
 /// La sorte `commande` se reconnaît avant la première ligne jugée : celle dont la clé est `sorte`, où qu'elle soit,
 /// donne sa valeur, et chaque ligne se juge selon elle, même écrite avant. Sous cette sorte, une clé de Claude Code
@@ -1611,17 +1620,17 @@ pub(crate) fn lire(
         mcp: None,
         reseau: Vec::new(),
         lecture: Vec::new(),
-        ligne_lecture: (0, String::new()),
+        ligne_lecture: 0,
         bornes: None,
         srt: "srt".into(),
         lydite: None,
     };
     let lieu = claude.lieu();
-    let refusee = |n: usize, ligne: &str, regle: &str| ligne_refusee(&lieu, nom, n, ligne, regle);
+    let refusee = |n: usize, cle: Option<&'static str>, regle: &str| ligne_refusee(&lieu, nom, n, cle, regle);
     let (mut delai_main, mut delai_preuve, mut sorte) = (DELAI_MAIN, DELAI_PREUVE, false);
     let mut plafond = PLAFOND_MAIN;
     let mut vues: Vec<&str> = Vec::new();
-    let mut ligne_outils = (0, "");
+    let mut ligne_outils = 0;
     // `api` (sa ligne, sa valeur, son hôte) et `cle` (sa ligne, sa valeur), réunies après la lecture.
     let (mut api, mut variable) = (None, None);
     let mut ligne_prix = 0;
@@ -1629,8 +1638,8 @@ pub(crate) fn lire(
     let mut ligne_api_relecteur = 0;
     let mut proteges = vec![LECONS.to_string()];
     let mut mesure = Mesure::default();
-    // La ligne de `reseau`, son numéro et son texte, jugée après la lecture sous la sorte `commande`.
-    let mut ligne_reseau = (0, "");
+    // La ligne de `reseau`, jugée après la lecture sous la sorte `commande`.
+    let mut ligne_reseau = 0;
     let corps = texte.strip_prefix('\u{feff}').unwrap_or(texte);
     let commande = corps
         .split('\n')
@@ -1641,18 +1650,20 @@ pub(crate) fn lire(
         .unwrap_or(false);
     for (i, ligne) in corps.split('\n').enumerate() {
         let (n, ligne) = (i + 1, ligne.strip_suffix('\r').unwrap_or(ligne));
-        let refus = |regle: &str| Err(refusee(n, ligne, regle));
         if ligne.trim().is_empty() || ligne.trim_start().starts_with('#') {
             continue;
         }
-        let Some((cle, valeur)) = ligne.split_once('=') else { return refus("une ligne vaut « clé = valeur »") };
+        let Some((cle, valeur)) = ligne.split_once('=') else {
+            return Err(refusee(n, None, "une ligne vaut « clé = valeur »"));
+        };
         let (cle, valeur) = (cle.trim(), valeur.trim());
         if cle == "budget" {
-            return refus("aucun budget : il rendrait la main sous-productive");
+            return Err(refusee(n, Some("budget"), "aucun budget : il rendrait la main sous-productive"));
         }
         let Some(cle) = CLES.into_iter().find(|connue| *connue == cle) else {
-            return refus(&format!("la clé est une de celles-ci : {}", CLES.join(", ")));
+            return Err(refusee(n, None, &format!("la clé est une de celles-ci : {}", CLES.join(", "))));
         };
+        let refus = |regle: &str| Err(refusee(n, Some(cle), regle));
         if vues.contains(&cle) {
             return refus("chaque clé s'écrit une fois");
         }
@@ -1663,7 +1674,7 @@ pub(crate) fn lire(
             ));
         }
         if cle == "reseau" {
-            ligne_reseau = (n, ligne);
+            ligne_reseau = n;
         }
         let elements: Vec<&str> =
             if LISTES.contains(&cle) { valeur.split(',').map(str::trim).collect() } else { vec![valeur] };
@@ -1750,7 +1761,7 @@ pub(crate) fn lire(
                 (claude.prix, ligne_prix) = (prix, n);
             }
             "outils" if elements.iter().all(|outil| SORTANTS.contains(outil) || serveur_mcp(outil)) => {
-                (claude.outils, ligne_outils) = (liste(), (n, ligne));
+                (claude.outils, ligne_outils) = (liste(), n);
             }
             "outils" => {
                 return refus(&format!(
@@ -1787,7 +1798,7 @@ pub(crate) fn lire(
             }
             "reseau" => claude.reseau = liste(),
             "lecture" if elements.iter().all(|chemin| lecture_permise(chemin)) => {
-                (claude.lecture, claude.ligne_lecture) = (liste(), (n, ligne.to_string()));
+                (claude.lecture, claude.ligne_lecture) = (liste(), n);
             }
             "lecture" => return refus("une lecture est un chemin absolu ou en ~/…, sans .. ni joker (* ? [ ] { })"),
             "mesure" => match Mesure::lire(&elements) {
@@ -1800,15 +1811,16 @@ pub(crate) fn lire(
                 }
             },
             "proteges" => {
-                for chemin in &elements {
+                for (i, chemin) in elements.iter().enumerate() {
                     let faute = hors_forme(chemin).map(String::from).or_else(|| {
                         chemin.chars().find(|c| "()*?[]{}\"\\".contains(*c)).map(|c| format!("porte « {c} »"))
                     });
                     if let Some(faute) = faute {
                         return refus(&format!(
                             "un chemin protégé est relatif à la racine du dépôt, en noms séparés par /, un / final \
-                             pour un dossier, sans ( ) * ? [ ] {{ }} ni guillemet, hors de .git/ et de .claude/ : \
-                             {chemin} {faute}"
+                             pour un dossier, sans ( ) * ? [ ] {{ }} ni guillemet, hors de .git/ et de .claude/ : le \
+                             chemin n° {} {faute}",
+                            i + 1
                         ));
                     }
                 }
@@ -1830,8 +1842,8 @@ pub(crate) fn lire(
         }
     }
     if claude.mcp.is_none() && claude.outils.iter().any(|outil| outil.starts_with("mcp__")) {
-        let (n, ligne) = ligne_outils;
-        return Err(refusee(n, ligne, "un serveur mcp__<serveur> ne se déclare qu'avec sa configuration, mcp"));
+        let regle = "un serveur mcp__<serveur> ne se déclare qu'avec sa configuration, mcp";
+        return Err(refusee(ligne_outils, Some("outils"), regle));
     }
     if commande {
         // Les clés que la sorte exige et que le texte ne donne pas, toutes d'un coup.
@@ -1866,11 +1878,10 @@ pub(crate) fn lire(
                 ));
             }
         }
-        let (n, ligne) = ligne_reseau;
         if claude.reseau.iter().any(|hote| adresse_ecrite(nom_d_hote(hote)).is_some()) {
             return Err(refusee(
-                n,
-                ligne,
+                ligne_reseau,
+                Some("reseau"),
                 "under `sorte = commande`, `reseau` gives host names, not IP addresses: the network filter lets a \
                  written address through without checking where it leads",
             ));
@@ -1878,8 +1889,8 @@ pub(crate) fn lire(
         let hote_de_api = api.map(|(_, _, hote)| nom_d_hote(hote));
         if claude.reseau.iter().any(|hote| hote_de_api.is_some_and(|api| nom_d_hote(hote).eq_ignore_ascii_case(api))) {
             return Err(refusee(
-                n,
-                ligne,
+                ligne_reseau,
+                Some("reseau"),
                 "the host of `api` does not go in `reseau`: the proof, which runs what the hand wrote, would reach \
                  the provider",
             ));
@@ -1978,11 +1989,16 @@ pub(crate) fn integre(nom: &str) -> Option<&'static str> {
     (nom == "claude").then_some(INTEGRE)
 }
 
-/// Le refus 6009 d'une ligne du profil : `<chemin>:<n>`, la ligne, et la règle de son cas.
-fn ligne_refusee(lieu: &str, nom: &str, n: usize, ligne: &str, regle: &str) -> Refus {
+/// Le refus 6009 d'une ligne du profil : `<chemin>:<n>`, sa clé, et la règle de son cas. La ligne ne s'y recopie pas,
+/// car elle peut porter un secret : la valeur (une clé dans `mcp`), ou le début même d'une ligne que Lydite ne
+/// reconnaît pas (une clé collée seule). `cle` est donc un nom que le code écrit, jamais un texte lu dans le profil ;
+/// `None` pour une ligne sans clé connue, que son numéro dit seul. De ce que la ligne porte, une règle ne dit que le
+/// chemin en cause de `lecture`, dans un profil déjà accepté, et le signe fautif de `proteges`.
+fn ligne_refusee(lieu: &str, nom: &str, n: usize, cle: Option<&'static str>, regle: &str) -> Refus {
+    let cle = cle.map_or(String::new(), |cle| format!("« {cle} » : "));
     Refus::new(
         Code::ProfilLigneRefusee,
-        format!("{lieu}:{n} : « {ligne} » : {regle}"),
+        format!("{lieu}:{n} : {cle}{regle}"),
         format!("Corrige la ligne {n} de {lieu}, puis accepte le profil : lydite accepter {nom}."),
     )
 }

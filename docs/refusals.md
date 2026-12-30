@@ -24,7 +24,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 6007 | `lancer.profil_nom_refuse` | A profile name is made of ASCII letters, digits, `_` and `-`. |
 | 6008 | `lancer.profil_illisible` | A profile file is read as UTF-8 (BOM and carriage return tolerated); otherwise its refusal names its path. |
 | 6009 | `lancer.profil_ligne_refusee` | Each line of the profile is `key = value` for a known key, its value in its domain, each key once; no budget. |
-| 6010 | `lancer.profil_incomplet` | A profile says its kind, and gives every key that its kind requires. |
+| 6010 | `lancer.profil_incomplet` | A profile says its kind, and gives every key that its kind requires; under the kind `commande`, `prix` has a price for each model that the profile names. |
 | 6011 | `lancer.profil_non_accepte` | A profile, in a file or built in, is launched only once its fingerprint is accepted. |
 | 6012 | `lancer.profil_change` | The launched profile has the accepted fingerprint; a new fingerprint is accepted again by `lydite accept`. |
 | 6013 | `lancer.profil_sans_fichier` | Retired: the built-in profile is accepted like a profile in a file (6011, 6012). |
@@ -47,7 +47,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 6030 | `lancer.quota` | Under a daily quota that is set (`profils/quota`, in dollars), a hand does not start when the estimated spend of the UTC day reaches it, when the file cannot be read, or when its profile with `api` has no `prix` for its model; spending beyond it is for the human. |
 | 6031 | `lancer.lecon_mal_formee` | A lesson is a `.agents/skills/<name>/SKILL.md` of 4096 bytes at most, in UTF-8: a header `name` (the folder) and `description` (one line), then `## What happened`, `## Why`, `## How it is checked`, `## Pitfall`, `## Files` (lines `- <path>`) and `## Falls when`, each once, in order, with text. A `SKILL.md` with a `---` header and none of the titles `What happened`, `How it is checked` and `Falls when` is an ordinary skill: Lydite does not check it and gives it to no hand. |
 | 6032 | `lancer.dossier_pris` | A launch holds Lydite's folder for itself until its process ends: a second launch on the same folder is refused, because they would write the same thread and read the same quota. |
-| 6033 | `lancer.effort_non_permis` | A plan asks only for an effort that the profile allows (`efforts_permis`). |
+| 6033 | `lancer.effort_non_permis` | A plan asks only for an effort that the profile allows (`efforts_permis`). A profile of the kind `commande` allows none. |
 | 6034 | `lancer.memoire_texte_absent` | A memory recall names a line that the thread carries, by its address `<session>/<seq>` or by its SHA-256; otherwise nothing is recalled. |
 | 6035 | `lancer.memoire_empreinte_fausse` | A memory recall by hash gives 64 lowercase hexadecimal digits; any other text without `/` is refused before the thread is read. |
 | 6036 | `lancer.fichier_pose_refuse` | A file that a plan places is a regular file next to the plan, of at most 4 MiB, whose SHA-256 is the one the plan writes. |
@@ -56,7 +56,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 6039 | `lancer.reference_refusee` | A rehearsal's reference is a commit that descends from the base, and each file it changes is one a task may write. |
 | 6040 | `lancer.compilation_partagee` | Retired: neither a hand nor a replayed proof gets the cargo variables that send every sandbox's build to one folder. |
 | 6041 | `lancer.fichier_deja_la` | `lydite new` replaces no file: when one of those it would write is already there, in either language, it writes none; with `--keep`, it writes only the missing ones. |
-| 6042 | `lancer.sorte_refusee` | In this version, a profile of the kind `commande` is only read, accepted, shown and rehearsed: no hand of this kind starts, and none splits an objective or works from an issue or a report. |
+| 6042 | `lancer.sorte_refusee` | In this version, a profile of the kind `commande` is only read, accepted and shown, and a plan is rehearsed under it unless it was written from a report: no hand of this kind starts, and none splits an objective or works from an issue or a report. |
 | 7001 | `vague.bac_impossible` | Each task has its own worktree, which git creates just before its hand; a task without a worktree is refused, and the others go on. |
 | 7002 | `vague.main_active` | A task never has two active hands: a hand starts only on a task with no lease, open or expired. |
 | 7003 | `vague.resultat_perime` | A result is taken only if it carries the attempt of its task's open lease; any other is stale. |

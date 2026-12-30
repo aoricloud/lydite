@@ -985,25 +985,25 @@ fn un_profil_faux_est_refuse_a_l_acceptation_comme_au_lancement() {
             "budget",
             b"sorte = claude\nbudget = 5\n",
             "6009 lancer.profil_ligne_refusee",
-            "budget.profil:2 : « budget = 5 » : aucun budget",
+            "budget.profil:2 : « budget » : aucun budget",
         ),
         (
             "decoupeur",
             b"sorte = claude\ndecoupeur = Opus\n",
             "6009 lancer.profil_ligne_refusee",
-            "decoupeur.profil:2 : « decoupeur = Opus » : un modèle s'écrit en [a-z0-9.-]",
+            "decoupeur.profil:2 : « decoupeur » : un modèle s'écrit en [a-z0-9.-]",
         ),
         (
             "relecteur",
             b"sorte = claude\nrelecteur = Opus\n",
             "6009 lancer.profil_ligne_refusee",
-            "relecteur.profil:2 : « relecteur = Opus » : un modèle s'écrit en [a-z0-9.-]",
+            "relecteur.profil:2 : « relecteur » : un modèle s'écrit en [a-z0-9.-]",
         ),
         (
             "relecteur-redit",
             b"sorte = claude\nrelecteur = opus\nrelecteur = haiku\n",
             "6009 lancer.profil_ligne_refusee",
-            "relecteur-redit.profil:3 : « relecteur = haiku » : chaque clé s'écrit une fois",
+            "relecteur-redit.profil:3 : « relecteur » : chaque clé s'écrit une fois",
         ),
         ("sans-sorte", b"modele = opus\n", "6010 lancer.profil_incomplet", "sans-sorte.profil ne dit pas sa sorte"),
         ("utf16", b"\xFF\xFEs\x00", "6008 lancer.profil_illisible", "utf16.profil: invalid UTF-8 after byte 0"),
@@ -1132,7 +1132,7 @@ fn lydite_profil_dit_l_effort_de_chaque_role_et_refuse_un_effort_inconnu() {
     // Un effort hors du domaine : le refus 6009, que `lydite profil` rend comme `lancer`, avec sa ligne et sa règle.
     for cle in ["effort", "effort_relance", "effort_decoupeur", "effort_relecteur"] {
         essai.profil("veille", &format!("{cle} = ultra\n"));
-        let regle = format!("« {cle} = ultra » : un effort vaut low, medium, high, xhigh ou max");
+        let regle = format!("« {cle} » : un effort vaut low, medium, high, xhigh ou max");
         for commande in ["profil", "accepter"] {
             let refus = lire_refus(essai.kraken().args([commande, "veille"]));
             assert_eq!(refus.code, "lydite : 6009 lancer.profil_ligne_refusee", "{cle} : {commande}");
@@ -2335,7 +2335,7 @@ fn un_dossier_de_connexion_au_chemin_refuse_ne_lance_rien() {
     essai.profil_accepte("lecteur", "lecture = ~/.claude\n");
     let refus = lire_refus(essai.kraken().args(["lancer", "lecteur", OBJECTIF, "--verifier", VERIFIER]));
     assert_eq!(refus.code, "lydite : 6009 lancer.profil_ligne_refusee");
-    assert!(refus.preuve.contains("« lecture = ~/.claude » : une lecture ne recouvre pas"), "{refus:?}");
+    assert!(refus.preuve.contains("« lecture » : une lecture ne recouvre pas"), "{refus:?}");
     assert!(refus.preuve.ends_with("et ~/.claude le recouvre"), "{refus:?}");
     essai.rien_ne_part();
     essai.nettoyer();

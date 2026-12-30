@@ -175,6 +175,22 @@ fn chaque_code_a_sa_regle() {
     }
 }
 
+#[test]
+fn les_regles_disent_ce_que_la_sorte_commande_change() {
+    // Un plan s'éprouve, et non un profil ; un plan né d'un rapport ne s'éprouve pas sous cette sorte.
+    let sorte = Code::SorteRefusee.regle();
+    assert!(sorte.contains("a plan is rehearsed under it unless it was written from a report"), "{sorte}");
+    assert!(!sorte.contains("shown and rehearsed"), "{sorte}");
+    // Aucun effort sous elle, et un prix pour chaque modèle nommé.
+    let effort = Code::EffortNonPermis.regle();
+    assert!(effort.contains("A profile of the kind `commande` allows none"), "{effort}");
+    let incomplet = Code::ProfilIncomplet.regle();
+    assert!(
+        incomplet.contains("under the kind `commande`, `prix` has a price for each model that the profile names"),
+        "{incomplet}"
+    );
+}
+
 /// L'en-tête de `docs/refusals.md` : ce qui précède la table.
 const ENTETE_DE_LA_PAGE: &str = "# Lydite refusals
 
