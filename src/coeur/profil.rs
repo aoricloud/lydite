@@ -125,6 +125,11 @@
 //!   `lydite accepter claude` l'écrit au même chemin, et le lancement le refuse sans cet accord (6011) ou si le texte
 //!   intégré de ce binaire a changé depuis (6012). Le programme désigné n'est pas empreint, pas plus que le mur : ce
 //!   sont des briques externes.
+//! - Sous la sorte `commande`, l'accord couvre aussi le contenu du conducteur, qui recevra la clé : `lydite accepter
+//!   <nom>` écrit le SHA-256 de ses octets dans `<nom>.conducteur.empreinte`, à côté de l'empreinte du profil, qui ne
+//!   change pas, ou dit que ce fichier ne se lit pas, et n'est donc pas accepté. `lydite lancer` refuse un conducteur
+//!   sans cet accord (6011), ou changé depuis (6012). L'accord ne couvre que ce fichier : ni ce qu'il charge lui-même,
+//!   ni `programme`.
 //!
 //! ```text
 //! # La main des corrections : Opus, Sonnet à la relance, le mur exigé.
@@ -231,6 +236,10 @@ pub(crate) const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 /// Ce que `lydite profil` dit d'un effort que le profil ne pose pas.
 pub(crate) const EFFORT_PAR_DEFAUT: &str = "Claude Code's default";
+
+/// L'extension du fichier où `lydite accept` écrit l'empreinte du conducteur, à côté de `<nom>.profil`. Un nom que
+/// personne ne donnerait à un script : le conducteur peut vivre dans ce dossier, et l'accord ne doit pas l'écraser.
+pub(crate) const ACCORD_DU_CONDUCTEUR: &str = "conducteur.empreinte";
 
 /// Les clés dont la valeur est une liste à virgules.
 const LISTES: [&str; 7] = ["prix", "outils", "reseau", "lecture", "proteges", "mesure", "efforts_permis"];
@@ -1181,6 +1190,50 @@ impl Profil {
         }
         fournisseur.valeur = Some(valeur);
         Ok(())
+    }
+
+    /// Le script d'une main de la sorte `commande` ; `None` pour toute autre main.
+    pub(crate) fn conducteur(&self) -> Option<&Path> {
+        let Sorte::Claude(claude) = &self.sorte else { return None };
+        claude.conducteur.as_deref().map(Path::new)
+    }
+
+    /// Sous la sorte `commande`, le conducteur est celui que l'humain a accepté : `accepte` lit le SHA-256 que `lydite
+    /// accept` a écrit à côté du profil ([`ACCORD_DU_CONDUCTEUR`], `None` s'il est absent), `vu` celui du fichier
+    /// d'aujourd'hui. Sans accord, ou sans fichier de profil à côté duquel le lire, c'est le refus 6011 ; changé, ou
+    /// illisible, le refus 6012. Rien à garder pour toute autre main.
+    pub(crate) fn garder_le_conducteur(
+        &self,
+        accepte: impl Fn(&Path) -> Result<Option<String>, Refus>,
+        vu: impl Fn(&Path) -> Result<String, String>,
+    ) -> Result<(), Refus> {
+        let Sorte::Claude(claude) = &self.sorte else { return Ok(()) };
+        let Some(conducteur) = &claude.conducteur else { return Ok(()) };
+        let accepter = format!(
+            "then accept the profile again: lydite accept {}. This version still starts no hand of the kind \
+             `commande` (6042).",
+            claude.nom
+        );
+        let relire = format!("Read {conducteur}, the script that is to receive your provider's key, {accepter}");
+        let garde = claude.fichier.as_ref().map(|fichier| fichier.with_extension(ACCORD_DU_CONDUCTEUR));
+        let Some(accepte) = garde.map_or(Ok(None), |garde| accepte(&garde))? else {
+            let preuve =
+                format!("the conductor {conducteur} of the profile {} has no accepted fingerprint", claude.nom);
+            return Err(Refus::new(Code::ProfilNonAccepte, preuve, relire));
+        };
+        let (change, correction) = match vu(Path::new(conducteur)) {
+            Ok(vu) if vu == accepte => return Ok(()),
+            Ok(vu) => (format!("has changed: accepted fingerprint {accepte}, fingerprint read {vu}"), relire),
+            // Accepter de nouveau effacerait un accord encore bon : le remettre suffit.
+            Err(vu) => (
+                format!("cannot be read: {vu}"),
+                format!(
+                    "Put {conducteur} back as it was, or make it readable: what you accepted still holds. If another \
+                     script is to take its place, read it, {accepter}"
+                ),
+            ),
+        };
+        Err(Refus::new(Code::ProfilChange, format!("the conductor {conducteur} {change}"), correction))
     }
 
     /// La preuve est prêtée à la main, qui peut la jouer elle-même : voir `pret`. Une main brute n'a rien de prêté.

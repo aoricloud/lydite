@@ -216,8 +216,11 @@ fn la_porte_vient_apres_tout_ce_que_le_lancement_garde() {
     // Une lecture qui montrerait le dossier de Lydite à la main.
     essai.accepter("hermes", &essai.commande(&format!("lecture = {}\n", essai.racine.display())));
     refuse(&mut essai.lydite(&lancer), 6009);
-    // La clé absente, puis un mur qui ne part pas.
+    // La clé absente, même sous un conducteur changé ; celui-ci, avant un mur qui ne part pas ; puis ce mur.
     essai.accepter("hermes", &essai.commande(""));
+    let conducteur = essai.racine.join("conducteur");
+    let accepte = fs::read(&conducteur).unwrap();
+    fs::write(&conducteur, "autre").unwrap();
     let (preuve, correction) = refuse(essai.lydite(&lancer).env_remove(CLE), 6027);
     assert!(preuve.contains(CLE), "{preuve}");
     // Poser la clé ne suffirait pas : la correction le dit, et dit ce qui se joue sans elle.
@@ -231,6 +234,8 @@ fn la_porte_vient_apres_tout_ce_que_le_lancement_garde() {
     );
     // Posée mais blanche, de même.
     assert_eq!(refuse(essai.lydite(&lancer).env(CLE, " "), 6027).1, correction);
+    refuse(essai.lydite(&lancer).env("LYDITE_BWRAP", essai.racine.join("bwrap-absent")), 6012);
+    fs::write(&conducteur, accepte).unwrap();
     refuse(essai.lydite(&lancer).env("LYDITE_BWRAP", essai.racine.join("bwrap-absent")), 6028);
     refuse(&mut essai.lydite(&lancer), 6042);
     essai.rien_n_est_parti();
