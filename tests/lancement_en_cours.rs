@@ -312,6 +312,40 @@ fn status_live_dit_ou_en_est_le_lancement_puis_perime_ce_qu_un_mort_a_laisse() {
 }
 
 #[test]
+fn stop_arrete_le_lancement_en_cours_et_lui_seul() {
+    let racine = racine("stop");
+    depot(&racine);
+    let stop = || {
+        let sortie = lydite(&racine, &["stop"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&sortie.stderr), "");
+        (String::from_utf8(sortie.stdout).unwrap(), sortie.status.code())
+    };
+    let ordre = racine.join("lydite").join("profils").join("arret");
+    // Sans lancement, rien ne se pose.
+    let (dit, code) = stop();
+    assert!(code == Some(1) && dit.starts_with("No launch holds this state folder: nothing to stop."), "{dit}");
+    assert!(!racine.join("lydite").exists());
+
+    let enfant = lancement_tenu(&racine);
+    let (dit, code) = stop();
+    assert!(code == Some(0) && dit.starts_with("Stop asked. ") && ordre.exists(), "{dit}");
+    // La preuve sur la base joue jusqu'au bout, puis la tâche ne part pas : l'arrêt ne tue rien, et n'attend rien.
+    finir(&racine, enfant);
+    let (dit, _) = status(&racine, &[]);
+    assert!(dit.contains("refused (7024)"), "{dit}");
+
+    // Le lancement d'après oublie l'ordre : sa tâche part, et c'est son `claude` absent qui la classe.
+    fs::remove_file(racine.join("libre")).unwrap();
+    fs::remove_file(racine.join("demarre")).unwrap();
+    let enfant = lancement_tenu(&racine);
+    assert!(!ordre.exists());
+    finir(&racine, enfant);
+    let (dit, _) = status(&racine, &[]);
+    assert!(dit.contains("set aside") && !dit.contains("refused (7024)"), "{dit}");
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
 fn un_fil_vide_et_un_lancement_en_cours_disent_no_wave_puis_la_ligne() {
     let racine = racine("fil-vide");
     depot(&racine);

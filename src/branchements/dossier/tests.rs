@@ -509,3 +509,26 @@ fn valeur(chemin: &str) -> Option<OsString> {
 
 // Les tests du fil de ce dossier, à part : `dossier` y nomme l'aide des tests (un dossier neuf), pas `dossier()`.
 mod fil;
+
+#[test]
+fn un_ordre_d_arret_d_avant_s_oublie_quand_un_lancement_prend_le_dossier() {
+    let racine = racine("arret");
+    let dir = racine.join("kraken");
+    assert!(!arret_demande(&dir), "sans dossier, aucun ordre");
+    demander_l_arret(&dir).unwrap();
+    demander_l_arret(&dir).unwrap();
+    assert!(arret_demande(&dir));
+    tenir(&dir).unwrap();
+    assert!(!arret_demande(&dir), "l'ordre n'était pas pour ce lancement");
+    // Le sien reste : ses vagues d'après redemandent le dossier.
+    demander_l_arret(&dir).unwrap();
+    tenir(&dir).unwrap();
+    assert!(arret_demande(&dir));
+    lacher_sous(&racine);
+    // Un ordre qui ne s'efface pas arrêterait un lancement que personne n'arrête : il se dit, et rien ne part.
+    fs::remove_file(chemin_de_l_arret(&dir)).unwrap();
+    fs::create_dir(chemin_de_l_arret(&dir)).unwrap();
+    let refus = tenir(&dir).unwrap_err();
+    assert!(refus.code == Code::EntreeSortie && refus.preuve.contains("removing the stop order"), "{refus}");
+    let _ = fs::remove_dir_all(&racine);
+}

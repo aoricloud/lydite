@@ -47,7 +47,12 @@ Without the Hermes plugin, the tools below are commands: `lydite_lancer` is `lyd
    launch holds the folder, and 1 while a launch holds it, even before that launch opens a wave. A launch refused before
    it opened one leaves nothing in the record: `lydite status` then says the wave before. Read that launch's own exit
    code.
-7. Your environment goes to the hands, their commands and the proof, but for the `CLAUDE*` variables (not
+7. If the user asks to stop a launch, run `lydite stop`: no new task starts and the hands at work finish. The merged tasks
+   that the plan marks critical are still reviewed and corrected; with `--pr`, what is merged is published, unless the
+   review stops it. The launch can take hours to end: keep waiting for it (step 5, or step 6 if you did not start it).
+   Never kill the `lydite` process instead: its hands may go on without it, and spend. Version 0.5.3 and earlier have no
+   `stop`.
+8. Your environment goes to the hands, their commands and the proof, but for the `CLAUDE*` variables (not
    `CLAUDE_CONFIG_DIR`), GitHub tokens, SSH agent variables, git's repository variables, cargo's registry tokens and the
    variables that move cargo's build folder. Tell the user if your shell holds a key for another service.
 
