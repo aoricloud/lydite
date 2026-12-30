@@ -34,6 +34,11 @@ def jetons(entree=0, sortie=0, cache_lu=0, cache_ecrit=0, reflexion=0):
     return dict(zip(COMPTEURS, (entree, sortie, cache_lu, cache_ecrit, reflexion), strict=True))
 
 
+# Une réponse comptée : Hermes prévient le conducteur avant chaque appel, et une main finie en a fait un.
+UN_TOUR = [jetons(entree=1)]
+COURTE = "the result cannot be formed: TypeError"
+
+
 @unittest.skipUnless(sys.platform.startswith("linux"), "Lydite's wall is Linux only")
 class Conducteur(unittest.TestCase):
     def setUp(self):
@@ -171,6 +176,9 @@ class Conducteur(unittest.TestCase):
         self.assertIsNone(ligne["api_error_status"])
         self.assertNotIn("rappel_leve", self.vu())
         self.assertTrue(self.vu()["ferme"])
+        # Hermes tombe en s'arrêtant : c'est encore le plafond, que Lydite ne relance pas.
+        self.scenario(tours=[jetons(sortie=30_000)] * 9, fin=FINI, casse="arrêt")
+        self.assertEqual(self.lancer(code=1)["subtype"], "error_max_budget_usd")
 
     def test_le_plafond_compte_chaque_sorte_de_jetons(self):
         # 0,6 $ par tour, par une seule sorte de jetons : le plafond de 1 $ est passé après le deuxième.
@@ -186,12 +194,20 @@ class Conducteur(unittest.TestCase):
         # la main d'une autre façon : une demande refusée, ou au plus les quatre appels du plafond.
         sans = self.demande()
         del sans["plafond"]
-        demandes = [sans] + [self.demande(plafond=plafond) for plafond in ("1", None, "beaucoup", float("nan"))]
+        infini = float("inf")
+        demandes = [sans] + [self.demande(plafond=p) for p in (None, "beaucoup", float("nan"), infini, "inf", -1)]
+        prix = self.demande()["prix"]
+        demandes += [self.demande(prix=prix | {nom: faux}) for nom in prix for faux in (-1, infini, float("nan"))]
         self.scenario(tours=[jetons(sortie=30_000)] * 9, fin=FINI)
         for demande in demandes:
-            with self.subTest(plafond=demande.get("plafond", "absent")):
-                self.lancer(demande, code=1)
-                self.assertTrue(not (self.code / "vu.json").exists() or self.vu()["appels"] <= 4)
+            with self.subTest(plafond=demande.get("plafond", "absent"), prix=demande["prix"]):
+                self.assertIn("the request cannot be read", self.lancer(demande, code=1)["result"])
+                self.assertFalse((self.code / "vu.json").exists())
+        # Un plafond en texte se lit, et arrête au même appel ; un plafond nul arrête avant le premier.
+        for plafond, appels in (("1", 4), (0, 0)):
+            with self.subTest(plafond=plafond):
+                ligne = self.lancer(self.demande(plafond=plafond), code=1)
+                self.assertEqual((ligne["subtype"], self.vu()["appels"]), ("error_max_budget_usd", appels))
         self.scenario(tours=[jetons(sortie=30_000)] * 9, fin=FINI, perdu="session_output_tokens")
         self.lancer(code=1)
         self.assertEqual(self.vu()["appels"], 1)
@@ -222,7 +238,25 @@ class Conducteur(unittest.TestCase):
         ligne = self.lancer(code=1)
         self.assertEqual((ligne["subtype"], self.vu()["appels"]), ("error_during_execution", 1))
         self.assertIn("without saying how many tokens", ligne["result"])
-        self.assertFalse({"usage", "modelUsage", "total_cost_usd", "num_turns"} & set(ligne))
+        depense = {"usage", "modelUsage", "total_cost_usd", "num_turns"}
+        self.assertFalse(depense & set(ligne))
+        # De même s'il se tait en route : ce qui a été compté avant n'est pas toute la dépense.
+        self.scenario(tours=[jetons(sortie=100)] * 2 + [jetons()] * 9, fin=FINI)
+        ligne = self.lancer(code=1)
+        self.assertEqual((ligne["subtype"], self.vu()["appels"]), ("error_during_execution", 3))
+        self.assertIn("without saying how many tokens", ligne["result"])
+        self.assertFalse(depense & set(ligne))
+        # Muet sur sa dernière réponse seulement, la main a fini, et son compte ne se dit pas.
+        self.scenario(tours=[jetons(sortie=100), jetons()], fin=FINI)
+        self.assertFalse(depense & set(self.lancer(code=0)))
+
+    def test_une_main_que_rien_n_a_freinee_n_a_pas_fini(self):
+        # Une autre version de Hermes pourrait accepter le rappel et ne plus l'appeler.
+        self.scenario(tours=[jetons(sortie=30_000)] * 9, fin=FINI, casse="rappel")
+        ligne = self.lancer(code=1)
+        self.assertEqual(ligne["subtype"], "error_during_execution")
+        self.assertIn("no cap was held", ligne["result"])
+        self.assertAlmostEqual(ligne["total_cost_usd"], 2.7)
 
     # Fini, ou raté.
 
@@ -233,13 +267,14 @@ class Conducteur(unittest.TestCase):
             {"failed": True, "completed": True},
             {"failed": True, "error": "HTTP 401: refusé", "failure_reason": "auth"},
             {"completed": False},
-            {"partial": True},
             {"interrupted": True, "completed": True},
             {"interrupted": True},
             # Hermes dit aussi `completed` de ces fins-là.
             {"completed": True, "turn_exit_reason": "empty_response_exhausted", "failure_reason": "empty_response"},
             {"completed": True, "turn_exit_reason": "local_processing_error(x)", "failure_reason": "loop_error"},
             {"completed": True, "turn_exit_reason": "partial_stream_recovery"},
+            # La fin d'une autre version de Hermes, qui ne dirait pas sa raison.
+            {"completed": True, "turn_exit_reason": None},
         ):
             with self.subTest(fin=fin):
                 self.scenario(tours=[jetons(entree=1000)], fin=texte | fin)
@@ -247,6 +282,9 @@ class Conducteur(unittest.TestCase):
                 self.assertEqual(ligne["subtype"], "error_during_execution")
                 self.assertIsNone(ligne["api_error_status"])
                 self.assertIn(fin.get("error", "Presque."), ligne["result"])
+                if "error" not in fin:
+                    raison = (texte | fin)["turn_exit_reason"] or "no end reason"
+                    self.assertTrue(ligne["result"].startswith(raison), ligne["result"])
                 self.assertEqual(ligne["usage"]["input_tokens"], 1000)
 
     def test_une_panne_du_fournisseur_se_distingue_d_une_erreur(self):
@@ -265,7 +303,7 @@ class Conducteur(unittest.TestCase):
         for raison, statut in attendus.items():
             with self.subTest(raison=raison):
                 fin = {"failed": True, "error": "raté", "failure_reason": raison, "final_response": "raté"}
-                self.scenario(tours=[], fin=fin)
+                self.scenario(tours=UN_TOUR, fin=fin)
                 ligne = self.lancer(code=1)
                 self.assertEqual(ligne["api_error_status"], statut)
                 self.assertEqual(ligne["result"], "raté")
@@ -280,13 +318,20 @@ class Conducteur(unittest.TestCase):
         self.scenario(tours=[], fin={"failed": True, "turn_exit_reason": "all_retries_exhausted"})
         self.assertIn("all_retries_exhausted", self.lancer(code=1)["result"])
         # Rien à dire, une erreur qui n'est pas un texte, rien du tout : une ligne sort quand même.
-        for fin in ({"failed": True}, {"failed": True, "error": {"code": 500}}, None):
+        for fin, dit in (
+            ({"failed": True}, ""),
+            ({"failed": True, "error": {"code": 500}}, "500"),
+            (None, "Hermes stopped"),
+        ):
             with self.subTest(fin=fin):
                 self.scenario(tours=[], fin=fin)
-                self.lancer(code=1)
-        self.scenario(tours=[], fin=FINI | {"final_response": None})
+                self.assertIn(dit, self.lancer(code=1)["result"])
+        self.scenario(tours=[], fin={"failed": True, "error": "raté", "failure_reason": ["une liste"]})
+        ligne = self.lancer(code=1)
+        self.assertEqual((ligne["subtype"], ligne["result"]), ("error_during_execution", COURTE))
+        self.scenario(tours=UN_TOUR, fin=FINI | {"final_response": None})
         self.assertEqual(self.lancer(code=0)["result"], "")
-        self.scenario(tours=[], fin=FINI | {"final_response": ["un bloc"]})
+        self.scenario(tours=UN_TOUR, fin=FINI | {"final_response": ["un bloc"]})
         self.assertIn("un bloc", self.lancer(code=0)["result"])
 
     def test_une_panne_de_hermes_rend_toujours_une_ligne(self):
@@ -360,13 +405,20 @@ class Conducteur(unittest.TestCase):
     def test_une_demande_illisible_se_dit_sans_rien_lancer(self):
         sans_prix = self.demande()
         del sans_prix["prix"]
-        for demande in ("", "pas du json\n", "[]\n", json.dumps(sans_prix) + "\n", json.dumps({"cle": CLE}) + "\n"):
+        demandes = [sans_prix, {"cle": CLE}, self.demande(modele=["m"]), self.demande(modele=None)]
+        for demande in ("", "pas du json\n", "[]\n", *(json.dumps(demande) + "\n" for demande in demandes)):
             with self.subTest(demande=demande[:20]):
                 ligne = self.lancer(demande, code=1)
                 self.assertEqual(ligne["subtype"], "error_during_execution")
                 self.assertIn("the request cannot be read", ligne["result"])
                 self.assertEqual(list(self.tmp.iterdir()), [])
                 self.assertNotIn(CLE, self.sortie + self.erreurs)
+                self.assertFalse((self.code / "vu.json").exists())
+
+    def test_un_argument_inconnu_ne_lance_rien(self):
+        for drapeaux in (["--chek"], ["--check", "-v"]):
+            with self.subTest(drapeaux=drapeaux):
+                self.assertIn(drapeaux[-1], self.lancer(None, *drapeaux, code=1)["result"])
                 self.assertFalse((self.code / "vu.json").exists())
 
     def test_un_disque_plein_se_dit(self):
@@ -431,6 +483,8 @@ class Conducteur(unittest.TestCase):
     def test_les_variables_de_hermes_sont_celles_du_conducteur(self):
         # Le `HERMES_HOME` de la personne ne dit ni où est Hermes, ni où va l'état de la main.
         restes = {"HERMES_HOME": str(self.racine), "HERMES_YOLO_MODE": "1", "HERMES_INFERENCE_MODEL": "autre"}
+        # Un Hermes donne le premier à chaque commande qu'il lance, donc à un Lydite lancé par lui.
+        restes |= {"TERMINAL_CWD": str(self.racine), "TERMINAL_ENV": "ssh"}
         # Les autres passent : le mur donne son relais par des variables.
         autres = {"LANG": "C.UTF-8", "HTTPS_PROXY": "http://127.0.0.1:9", "UNE_AUTRE": "1"}
         self.lancer(env=restes | autres)
@@ -440,6 +494,7 @@ class Conducteur(unittest.TestCase):
         siennes = {nom: valeur for nom, valeur in vu["env"].items() if nom.startswith("HERMES_")}
         dossiers = [siennes.pop(f"HERMES_{nom}") for nom in ("HOME", "INSTALL_STATE_DIR", "GATEWAY_LOCK_DIR")]
         self.assertEqual(siennes, {"HERMES_SINGLE_QUERY_SESSION": "1", "HERMES_REDACT_SECRETS": "false"})
+        self.assertFalse([nom for nom in vu["env"] if nom.startswith("TERMINAL_")])
         self.assertEqual(len(set(dossiers)), 3)
         for dossier in dossiers:
             self.assertTrue(Path(dossier).is_relative_to(self.tmp), dossier)
@@ -484,10 +539,18 @@ class Conducteur(unittest.TestCase):
         self.assertEqual(vu["reglages"].pop("api_key"), CLE)
         self.assertIn(str(CONDUCTEUR), vu["argv"])
         self.assertNotIn(CLE, json.dumps(vu) + self.sortie + self.erreurs)
+        # Aucun fichier de la machine de l'essai ne la porte, sauf la note où la fausse bibliothèque dit l'avoir reçue.
+        fichiers = [f for f in self.racine.rglob("*") if f.is_file() and not f.is_symlink()]
+        porteurs = [f for f in fichiers if CLE.encode() in f.read_bytes()]
+        self.assertEqual(porteurs, [self.code / "vu.json"])
 
     def test_la_cle_ne_sort_pas_dans_la_ligne(self):
-        self.scenario(tours=[], fin=FINI | {"final_response": f"la clé est {CLE}, et {CLE}."})
+        self.scenario(tours=UN_TOUR, fin=FINI | {"final_response": f"la clé est {CLE}, et {CLE}."})
         self.assertEqual(self.lancer()["result"], "la clé est [key], et [key].")
+        # Une clé que JSON écrit autrement qu'elle n'est s'ôte de même.
+        cle = CLE + '"\\é'
+        self.scenario(tours=UN_TOUR, fin=FINI | {"final_response": f"la clé est {cle}."})
+        self.assertEqual(self.lancer(self.demande(cle=cle))["result"], "la clé est [key].")
         self.scenario(tours=[], fin={"failed": True, "error": f"refusé : {CLE}"})
         self.assertEqual(self.lancer()["result"], "refusé : [key]")
         for casse in ("formation", "en route"):
@@ -498,6 +561,7 @@ class Conducteur(unittest.TestCase):
         # Une clé lue d'un fichier traîne parfois une fin de ligne : une erreur la redit alors sans elle.
         self.scenario(tours=[], fin={"failed": True, "error": f"Illegal header value b'Bearer {CLE}\\n'"})
         self.assertNotIn(CLE, self.lancer(self.demande(cle=CLE + "\n"))["result"])
+        self.assertEqual(self.vu()["reglages"]["api_key"], CLE)
 
     def test_ni_l_entree_ni_la_sortie_n_arrivent_a_hermes(self):
         self.lancer()
