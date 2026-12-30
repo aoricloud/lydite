@@ -118,7 +118,7 @@ Claude Code or the provider gives: a cloud provider can name a model by an ident
 | `critical` | boolean | whether it is critical, so that a reviewer reads its work: the plan marks it, or Lydite split the plan from an issue; `false` for a correction, even one that a second reviewer reads |
 | `model` | text or `null` | the model of the first attempt |
 | `retry_model` | text or `null` | the model of the retry |
-| `effort` | text or `null` | the effort of the first attempt; `null`: Claude Code's default |
+| `effort` | text or `null` | the effort of the first attempt; `null`: Claude Code's default, or a hand that is not Claude Code |
 | `retry_effort` | text or `null` | the effort of the retry |
 | `red_first` | boolean | whether its test must fail before the fix |
 | `red_files` | list | the files of the `red` lines, each once: the tests and what they read; empty with `red_first`: the hand names them |
@@ -139,7 +139,7 @@ A card is what the plan and the profile ask, not what the hand did. The files th
 | `reason` | text or `null` | when it is red, the error, or the hand's reason |
 | `outage` | integer or `null` | the HTTP status, when an outage of the API cut it |
 | `model` | text or `null` | the model the hand was started with |
-| `effort` | text or `null` | its effort; `null`: Claude Code's default |
+| `effort` | text or `null` | its effort; `null`: Claude Code's default, or a hand that is not Claude Code |
 | `provider` | text or `null` | the host of the provider that the profile names |
 | `wall_asked` | text or `null` | `required`, `native` or `requested` |
 | `wall_active` | boolean or `null` | whether Claude Code answered that its wall is on; known when the attempt ends |
@@ -218,7 +218,8 @@ the key `ceiling`.
 | `unknown_attempts` | integer | the attempts with no usage in the thread, or a part of it without a price, the running ones included, and so is one that a stop or a refused key held back while it waited after an outage, although it spent nothing |
 
 If `unknown_attempts` is not 0, the two sums are partial. They can be short by a little even when it is 0: a killed hand
-that is priced with `prix` is counted only for what it had said it used.
+of Claude Code that is priced with `prix` is counted only for what it had said it used. A hand of the kind `commande`
+without a count is priced at its whole `plafond`, or more.
 
 ### A refusal
 

@@ -558,42 +558,57 @@ pub(crate) fn accepter(nom: &str, dossier: &Path) -> Result<(String, String), Re
     Ok((texte, empreinte))
 }
 
-/// L'accord sur le conducteur d'un profil de la sorte `commande`, qui recevra la clé : le SHA-256 de son contenu
-/// s'écrit à côté de l'empreinte du profil ([`ACCORD_DU_CONDUCTEUR`]), et la ligne rendue le dit ; `None` pour tout
-/// autre profil. Un conducteur qui ne se lit pas n'est pas un refus, car `lydite rehearse` s'en passe : l'accord
-/// d'avant s'efface, la ligne le dit, et le lancement refuse ([`Profil::garder_le_conducteur`]). Un accord qui ne
-/// s'écrit ou ne s'efface pas est le refus 6006.
+/// Efface l'accord sur le conducteur d'un profil de la sorte `commande`, avant que [`accepter`] écrive celui du profil
+/// : que l'un ou l'autre ne s'écrive pas, et rien ne vaut plus accord sur un script que l'humain n'a pas vu passer.
+/// Rien pour tout autre profil. Un accord qui ne s'efface pas est le refus 6006.
+pub(crate) fn oublier_le_conducteur(nom: &str, dossier: &Path) -> Result<(), Refus> {
+    let Some((_, accord)) = accord_du_conducteur(nom, dossier)? else { return Ok(()) };
+    match fs::remove_file(&accord) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            Err(nommee(e, format!("erasing the fingerprint {}", accord.display())).into())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// La suite de [`accepter`] sous la sorte `commande`, une fois l'accord d'avant effacé ([`oublier_le_conducteur`]) :
+/// le SHA-256 du contenu du conducteur, qui recevra la clé, s'écrit à côté de l'empreinte du profil
+/// ([`ACCORD_DU_CONDUCTEUR`]), et la ligne rendue le dit ; `None` pour tout autre profil. Un conducteur qui ne se lit
+/// pas n'est pas un refus, car `lydite rehearse` s'en passe : la ligne le dit, et le lancement refuse
+/// ([`Profil::garder_le_conducteur`]). Un accord qui ne s'écrit pas est le refus 6006.
 pub(crate) fn accepter_le_conducteur(nom: &str, dossier: &Path) -> Result<Option<String>, Refus> {
-    let profil = charger_dans(nom, dossier)?;
-    let Some(conducteur) = profil.conducteur() else { return Ok(None) };
-    let accord = fichier(nom, dossier)?.with_extension(ACCORD_DU_CONDUCTEUR);
-    match empreinte_du_fichier(conducteur) {
+    let Some((conducteur, accord)) = accord_du_conducteur(nom, dossier)? else { return Ok(None) };
+    match empreinte_du_fichier(&conducteur) {
         Ok(vu) => {
             fs::write(&accord, &vu).map_err(|e| nommee(e, format!("writing the fingerprint {}", accord.display())))?;
             Ok(Some(format!("conductor fingerprint: {vu}")))
         }
-        Err(vu) => {
-            match fs::remove_file(&accord) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                    return Err(nommee(e, format!("erasing the fingerprint {}", accord.display())).into());
-                }
-                _ => {}
-            }
-            Ok(Some(format!(
-                "the conductor {} cannot be read ({vu}): its content is not accepted, and no earlier acceptance of it \
-                 holds. Accept this profile again once it can be read, before you launch",
-                conducteur.display()
-            )))
-        }
+        Err(vu) => Ok(Some(format!(
+            "the conductor {} cannot be read ({vu}): its content is not accepted, and no earlier acceptance of it \
+             holds. Accept this profile again once it can be read, before you launch",
+            conducteur.display()
+        ))),
     }
 }
 
-/// Le SHA-256 du fichier `chemin`, en 64 hexadécimaux minuscules. Seul un fichier se lit : un tube bloquerait.
-pub(crate) fn empreinte_du_fichier(chemin: &Path) -> Result<String, String> {
+/// Le conducteur du profil `nom` et le fichier de son accord ; `None` pour un profil qui n'en a pas.
+fn accord_du_conducteur(nom: &str, dossier: &Path) -> Result<Option<(PathBuf, PathBuf)>, Refus> {
+    let profil = charger_dans(nom, dossier)?;
+    let Some((_, conducteur, _)) = profil.conducteur() else { return Ok(None) };
+    Ok(Some((conducteur.to_path_buf(), fichier(nom, dossier)?.with_extension(ACCORD_DU_CONDUCTEUR))))
+}
+
+/// Les octets du fichier `chemin`. Seul un fichier se lit : un tube bloquerait.
+pub(crate) fn octets_du_fichier(chemin: &Path) -> Result<Vec<u8>, String> {
     if !fs::metadata(chemin).map_err(|e| e.to_string())?.is_file() {
         return Err("it is not a file".into());
     }
-    fs::read(chemin).map(|octets| hex(&sha256(&octets))).map_err(|e| e.to_string())
+    fs::read(chemin).map_err(|e| e.to_string())
+}
+
+/// Le SHA-256 du fichier `chemin`, en 64 hexadécimaux minuscules ([`octets_du_fichier`]).
+pub(crate) fn empreinte_du_fichier(chemin: &Path) -> Result<String, String> {
+    octets_du_fichier(chemin).map(|octets| hex(&sha256(&octets)))
 }
 
 /// L'empreinte qu'a acceptée l'humain, lue dans `garde`, le fichier qu'écrit [`accepter`] ou

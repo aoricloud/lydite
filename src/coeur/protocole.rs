@@ -56,6 +56,7 @@ use std::collections::BTreeMap;
 use std::str;
 
 use crate::coeur::json::{self, Json};
+use crate::coeur::profil::{Fournisseur, Prix};
 
 /// Les quatre demandes de contrôle, dans l'ordre où Kraken les écrit. Chacune est le sous-type de sa demande et son id.
 pub(crate) const DEMANDES: [&str; 4] =
@@ -238,6 +239,27 @@ pub(crate) fn demandes() -> String {
         .iter()
         .map(|id| format!(r#"{{"type":"control_request","request_id":"{id}","request":{{"subtype":"{id}"}}}}"#) + "\n")
         .collect()
+}
+
+/// Ce que le conducteur d'une main de la sorte `commande` lit sur son entrée, sur une ligne finie par `\n` : sa
+/// consigne, son modèle, l'URL de l'API, la clé elle-même (sans ses blancs, celle que Lydite cherche ensuite), le prix
+/// du modèle en dollars par million de jetons, et le plafond en dollars. `conducteurs/exchange.json` en donne un.
+pub(crate) fn demande(consigne: &str, modele: &str, chez: Fournisseur, prix: &Prix, plafond: &str) -> String {
+    let dollars = |micro: u64| format!("{}.{:06}", micro / 1_000_000, micro % 1_000_000);
+    let prix = json::objet(&[
+        ("entree", dollars(prix.entree)),
+        ("sortie", dollars(prix.sortie)),
+        ("cache_lu", dollars(prix.cache_lu)),
+        ("cache_ecrit", dollars(prix.cache_ecrit)),
+    ]);
+    json::objet(&[
+        ("consigne", json::chaine(consigne)),
+        ("modele", json::chaine(modele)),
+        ("api", json::chaine(chez.api)),
+        ("cle", json::chaine(chez.cle.trim())),
+        ("prix", prix),
+        ("plafond", plafond.into()),
+    ]) + "\n"
 }
 
 /// La consigne en message de l'humain, sur une ligne finie par `\n`, la consigne écrite par [`json::chaine`].

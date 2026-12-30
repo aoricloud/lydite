@@ -54,13 +54,15 @@
 //!
 //! # Le mur d'une main entière
 //!
-//! Un profil `sorte = commande` ([`Profil::commande`]) mettra la main elle-même dans ce mur. Aucune n'y entre encore ;
-//! sa preuve s'y rejoue déjà, et le mur y change en ceci, qu'une main Claude Code ne voit pas :
+//! Un profil `sorte = commande` ([`Profil::commande`]) met la main elle-même dans ce mur ([`murer`], par
+//! `branchements::muree`) ; la porte de `mener::preparer` n'en laisse encore partir aucune. Sa preuve s'y rejoue, sans
+//! l'hôte de son modèle. Le mur y change en ceci, qu'une main Claude Code ne voit pas :
 //!
 //! - `bwrap` part d'un environnement vide, où ne passent que les variables nommées ([`variables_nommees`]), `TMPDIR` et
 //!   celles du relais ; et il se lance par son chemin entier ([`chemin_entier`]), qui se monte dans le mur : le second
 //!   `bwrap` s'y retrouve, même rangé sous un dossier que le mur ferme ;
-//! - toute la racine se ferme, sauf le système et ce que le profil nomme ([`racine_fermee`]) ;
+//! - toute la racine se ferme, sauf le système et ce que le profil nomme ([`racine_fermee`]) ; un lien que `lecture`
+//!   nomme sous un dossier fermé s'y recrée, vers ce que `lecture` ouvre déjà ;
 //! - le verrou refuse de plus le trousseau de clés du noyau ([`filtre_de_la_main`]).
 //!
 //! Sous Windows, où aucun mur natif ne tient, rien de cela ne se prépare ([`est_entier`]).
@@ -296,6 +298,12 @@ struct Reglage {
     arret: Duration,
 }
 
+impl Reglage {
+    fn de_l_environnement() -> Reglage {
+        Reglage { filtre: reseau(), pret: ATTENTE_DU_FILTRE, arret: ATTENTE_DU_FILTRE }
+    }
+}
+
 /// Rejoue la commande de vérification dans le bac sous le mur natif, `programme` étant le `bwrap` et `maison` le
 /// dossier où `~` se déplie. Rend son `verif` : `None` si elle n'a pas pu partir, sinon la fin de sa sortie (les
 /// chemins sautés d'abord, puis la sortie de la commande) ; et Ok si elle réussit avant le délai, sinon Err(erreur),
@@ -341,8 +349,7 @@ pub(crate) fn rejouer_et_finir(
     bac: &Path,
     journal: &Path,
 ) -> (Rejeu, FinDuRejeu) {
-    let reglage = Reglage { filtre: reseau(), pret: ATTENTE_DU_FILTRE, arret: ATTENTE_DU_FILTRE };
-    rejouer_et_finir_avec(programme, maison, profil, commande, bac, journal, &reglage)
+    rejouer_et_finir_avec(programme, maison, profil, commande, bac, journal, &Reglage::de_l_environnement())
 }
 
 /// [`rejouer_et_finir`], avec les `reglage`s donnés.
@@ -415,7 +422,76 @@ fn jouer_sous_le_mur(
     ((Some(queue(&sortie)), rejeu), fin)
 }
 
-/// Ce que [`preparer`] a posé pour un rejeu.
+/// Ce que le mur d'une main entière a de plus que celui de sa preuve.
+pub(super) struct DeLaMain {
+    /// Le journal de son filtre réseau, à elle seule.
+    pub(super) journal: PathBuf,
+    /// La copie de son conducteur, que Lydite tient dans son dossier : le mur ferme ce dossier, et n'y ouvre qu'elle et
+    /// le bac.
+    pub(super) conducteur: PathBuf,
+}
+
+/// Le mur d'une main entière, posé, son filtre réseau lancé : il tombe quand elle est finie ([`MurDeLaMain::finir`]).
+pub(super) struct MurDeLaMain {
+    mur: Mur,
+    filtre: Option<Filtre>,
+}
+
+/// Pose le mur de la main de `profil` dans `bac`, lance son filtre réseau, et forme la commande qui y joue `commande` :
+/// la main n'a plus qu'à partir. Un échec ne laisse ni filtre lancé, ni verrou ; le journal du filtre reste.
+pub(super) fn murer(
+    profil: &Profil,
+    commande: &str,
+    bac: &Path,
+    de_la_main: DeLaMain,
+) -> Result<(MurDeLaMain, Command), String> {
+    if !est_entier(profil) {
+        return Err("a hand that is not Claude Code runs only in the native wall, on Linux".into());
+    }
+    let programme = bwrap_entier(&programme())?;
+    let mur = preparer_pour(&maison()?, profil, bac, &Reglage::de_l_environnement(), Some(de_la_main))?;
+    let mut mur = MurDeLaMain { mur, filtre: None };
+    mur.filtre = mur.mur.reseau.as_ref().map(demarrer_le_filtre).transpose()?;
+    let commande = sous_le_mur(programme.as_os_str(), commande, bac, profil.variable_de_la_cle(), &mur.mur);
+    Ok((mur, commande))
+}
+
+impl MurDeLaMain {
+    /// Les chemins que le mur a sautés parce qu'ils manquent, une ligne chacun.
+    pub(super) fn notes(&self) -> Vec<String> {
+        self.mur.notes.clone()
+    }
+
+    /// Range le mur d'une main finie : son filtre réseau s'arrête, et son dossier temporaire s'efface. Rend ce qui n'a
+    /// pas marché, dont un filtre mort avant elle, qui l'a laissée sans réseau.
+    pub(super) fn finir(mut self) -> Vec<String> {
+        let mut dits = Vec::new();
+        if let Some(filtre) = &mut self.filtre {
+            let mort = filtre.enfant.try_wait().ok().flatten();
+            let arret = filtre.arreter().err();
+            dits.extend(mort.map(|statut| {
+                format!("the network filter stopped before the hand did ({statut}) {}", filtre.erreurs())
+            }));
+            dits.extend(arret);
+        }
+        let temporaire = &self.mur.temporaire;
+        if let Err(e) = fs::remove_dir_all(temporaire)
+            && e.kind() != ErrorKind::NotFound
+        {
+            dits.push(format!("the temporary folder {} of the hand is not erased: {e}", temporaire.display()));
+        }
+        dits
+    }
+}
+
+impl Drop for MurDeLaMain {
+    fn drop(&mut self) {
+        // Le verrou est dedans. Déjà effacé par [`MurDeLaMain::finir`], sauf d'une main dont le filtre n'est pas parti.
+        let _ = fs::remove_dir_all(&self.mur.temporaire);
+    }
+}
+
+/// Ce que [`preparer`] a posé pour un rejeu, ou pour une main.
 struct Mur {
     /// Les arguments du `bwrap` extérieur, sans la commande.
     arguments: Vec<OsString>,
@@ -540,6 +616,19 @@ fn chemins_reels(chemins: Vec<PathBuf>) -> Vec<PathBuf> {
 /// recréé vide d'abord, comme sous srt. Rien n'est créé si le profil n'exige pas le mur, ni si le filtre réseau qu'il
 /// demande ne se prévoit pas ([`prevoir_le_reseau`]), ni, du filtre d'appels système, si le mur ne se forme pas.
 fn preparer(maison: &Path, profil: &Profil, bac: &Path, reglage: &Reglage) -> Result<Mur, String> {
+    preparer_pour(maison, profil, bac, reglage, None)
+}
+
+/// [`preparer`]. Avec `de_la_main`, le mur est celui de la main elle-même : l'hôte de son modèle s'ajoute aux domaines
+/// permis, son filtre réseau a son journal, et la copie de son conducteur s'y lit. Rien d'autre ne le distingue de
+/// celui de sa preuve, qui n'a rien à lire du conducteur.
+fn preparer_pour(
+    maison: &Path,
+    profil: &Profil,
+    bac: &Path,
+    reglage: &Reglage,
+    de_la_main: Option<DeLaMain>,
+) -> Result<Mur, String> {
     let entier = est_entier(profil);
     // Le chemin réel, sous une racine fermée : un lien posé dans un dossier fermé n'est plus là pour mener au bac.
     let absolu = if entier { fs::canonicalize(bac) } else { path::absolute(bac) };
@@ -550,24 +639,26 @@ fn preparer(maison: &Path, profil: &Profil, bac: &Path, reglage: &Reglage) -> Re
     let Some(listes) = profil.listes_du_mur(&absolu, &dossier)? else {
         return Err("le profil n'exige pas le mur : le mur natif ne se joue que sous un mur exigé".into());
     };
-    let reseau = if listes.domaines.is_empty() {
-        None
-    } else {
-        Some(prevoir_le_reseau(profil, &dossier, listes.domaines.clone(), reglage)?)
-    };
+    let mut domaines = listes.domaines.clone();
+    domaines.extend(de_la_main.as_ref().and(profil.hote_du_modele()).map(String::from));
+    let mut reseau =
+        if domaines.is_empty() { None } else { Some(prevoir_le_reseau(profil, &dossier, domaines, reglage)?) };
+    let (journal, conducteur) = de_la_main.map(|main| (main.journal, main.conducteur)).unzip();
+    if let (Some(reseau), Some(journal)) = (&mut reseau, journal) {
+        reseau.journal = journal;
+    }
     let architecture = architecture()?;
     if temporaire(bac, true)?.is_none() {
         return Err(format!("le bac {} n'est pas un dossier : le mur n'y monte rien", bac.display()));
     }
 
     let chemins = |liste: &[String]| liste.iter().map(PathBuf::from).collect::<Vec<_>>();
-    let (mut fermes, lus, ecrits, refuses) =
+    let (mut fermes, mut lus, ecrits, refuses) =
         (chemins(&listes.fermes), chemins(&listes.lus), chemins(&listes.ecrits), chemins(&listes.refuses));
+    lus.extend(conducteur);
     if entier {
         let racine =
             entrees_de_la_racine(Path::new("/")).map_err(|e| format!("the root folder cannot be read: {e}"))?;
-        // raccourci : un lien que `lecture` nomme s'ouvre à son chemin réel, et sous un dossier fermé le lien lui-même
-        // n'est plus là ; le recréer (`--symlink`) avant qu'une main entre dans ce mur
         let ouverts = chemins_reels(deplier(&lus, maison)?);
         // La racine d'abord : fermer `/home` après `~/` recouvrirait le dossier personnel lui-même.
         fermes.splice(0..0, racine_fermee(&racine, &ouverts));

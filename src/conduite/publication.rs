@@ -38,7 +38,7 @@ use crate::coeur::fil::{
     relectures_de,
 };
 use crate::coeur::plan::{Plan, TAILLE_MAX, Tache, objectif_avec_les_preuves};
-use crate::coeur::profil::{EFFORT_PAR_DEFAUT, SANS_A1, SANS_LECTURE};
+use crate::coeur::profil::{EFFORT_DE_COMMANDE, EFFORT_PAR_DEFAUT, SANS_A1, SANS_LECTURE};
 use crate::coeur::protocole::{self, Jetons};
 use crate::coeur::remarques::lire_fichier;
 use crate::coeur::texte::en_ligne;
@@ -1358,8 +1358,9 @@ pub(crate) fn recu_de(vagues: &[Vague], notes: &[Note], id: &str) -> Recu {
             }
         }
         // Le lancement d'une tentative se note avant sa consigne : le rôle de la consigne prend l'effort du lancement.
-        if let Evenement::Lancement { vague, main, tentative, effort, .. } = &note.evenement {
-            lances.insert((vague, *main, *tentative), effort.as_deref());
+        if let Evenement::Lancement { vague, main, tentative, commande, effort, .. } = &note.evenement {
+            let effort = if *commande { Some(EFFORT_DE_COMMANDE) } else { effort.as_deref() };
+            lances.insert((vague, *main, *tentative), effort);
         }
         if let Evenement::Consigne { vague, main, tentative, role, mesure, .. } = &note.evenement {
             let effort = lances.get(&(vague, *main, *tentative)).copied().flatten().unwrap_or(EFFORT_PAR_DEFAUT);

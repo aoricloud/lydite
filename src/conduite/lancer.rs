@@ -771,9 +771,9 @@ fn flux_porte_une_trace(mut flux: impl Read, traces: &[Vec<u8>]) -> io::Result<b
 /// ([`chemins_sous_claude`]) : le nom d'un fichier, que le lieu ne redit pas, puis ce que porte un de ces premiers
 /// fichiers, que le lieu nomme. `None` si nulle part. De ces premiers, ni ce qui n'est plus là, ni les fichiers que
 /// Lydite a posés lui-même (`poses`), ne se cherchent : ôter la clé d'un dépôt est un travail honnête. L'histoire des
-/// commits de la main n'est pas lue, et la fusion la prend : le mur de cette sorte devra fermer le git commun en
-/// écriture. Un git qui ne dit pas ce qui a changé, ou un fichier qui ne se lit pas, est une erreur : rien ne montre
-/// alors que la clé n'y est pas.
+/// commits de la main n'est pas lue, et la fusion la prend : le mur ferme donc le git commun en écriture, et un bac
+/// dont la tête n'est plus `depart` est une erreur. Un git qui ne dit pas ce qui a changé, ou un fichier qui ne se lit
+/// pas, en est une aussi : rien ne montre alors que la clé n'y est pas.
 fn trace_dans_le_bac(
     bac: &Path,
     depart: &str,
@@ -810,6 +810,11 @@ fn trace_dans_le_bac(
         if porte.map_err(|vu| format!("the file {nom}, which the hand changed, cannot be read: {vu}"))? {
             return Ok(Some(format!("the file {nom}, changed in its sandbox")));
         }
+    }
+    // En dernier : ce qu'un refus dirait du bac se cherche même alors.
+    let tete = faire(geste(bac, &["rev-parse", "HEAD"]))?;
+    if tete.trim() != depart {
+        return Err(format!("the sandbox is on the commit {}, and the hand left from {depart}", en_ligne(tete.trim())));
     }
     Ok(None)
 }
@@ -1510,7 +1515,7 @@ impl<'a> Vague<'a> {
                 }
                 avancer(direct::AU_TRAVAIL);
             }
-            let rendu = en_message(|| {
+            let mut rendu = en_message(|| {
                 // Le premier des deux moments où le changement se juge : `tenter` le joue avant la mise en forme et la
                 // preuve, pour que ce qu'elles écrivent ne passe pas pour le travail de la main.
                 let avant = || main_qui_change_avant_la_preuve(&bac, &depart, &tache.id, &epingles, profil.proteges());
@@ -1585,6 +1590,9 @@ impl<'a> Vague<'a> {
                 };
                 (constat, verif, verdict, rouge, preuves)
             });
+            // Une main de la sorte `commande` rend toujours un constat : sans lui, son fil d'exécution a paniqué, et
+            // rien ne dit ce qu'elle a dépensé.
+            rendu.0 = rendu.0.or_else(|| profil.commande().map(|_| Constat::default()));
             // Avant son message : la vague, qui le reçoit, retire la main du direct.
             avancer(direct::RENDUE);
             // La vague lit le canal jusqu'au dernier message qu'elle attend : celui-ci ne se perd pas.
@@ -1695,6 +1703,8 @@ impl<'a> Vague<'a> {
         // constat précède l'usage, et l'usage la fin, au fil.
         let usages = constat.as_ref().map(|constat| self.usages(k, tentative, constat)).unwrap_or_default();
         let cle_refusee = constat.as_ref().is_some_and(|constat| constat.cle_refusee);
+        // `main.constat` dit ce que Claude Code a répondu : une main de la sorte `commande` n'en a pas.
+        let constat = constat.filter(|_| self.profil.commande().is_none());
         let constat = constat.map(|Constat { version, mur_actif, .. }| Evenement::Constat {
             vague: vague.clone(),
             main: k,
@@ -2253,11 +2263,9 @@ impl<'a> Vague<'a> {
 /// de modèle que le fil ne lirait pas (vide, ou avec un blanc ou un caractère hors de l'ASCII) s'écrit `?`.
 ///
 /// Une main de la sorte `commande` n'a qu'une ligne, son total sous `modele` : son conducteur n'appelle que lui, et les
-/// noms qu'elle écrit n'entrent pas au fil. Si elle a un constat, elle est tenue pour partie : sans compte lisible,
-/// elle vaut au moins son plafond entier ([`Profil::plancher`]), quels que soient les jetons déjà lus. Un compte
-/// lisible à zéro ne coûte rien. La fonction qui lancera cette sorte rendra donc un constat dès que la main est partie.
-/// Jamais partie, elle ne doit rien coûter ni ici ni au plafond du lancement ([`cout_de`]), qui compte une part entière
-/// sans constat : il faudra alors un constat `jamais_partie`, et n'en noter aucun usage.
+/// noms qu'elle écrit n'entrent pas au fil. Partie, et sans compte lisible, elle vaut au moins son plafond entier
+/// ([`Profil::plancher`]), quels que soient les jetons déjà lus, et la ligne le dit (`au_plafond`). Un compte lisible à
+/// zéro ne coûte rien, ni une main que son constat dit jamais partie.
 fn usages_de(
     vague: &str,
     main: usize,
@@ -2268,7 +2276,7 @@ fn usages_de(
 ) -> Vec<Evenement> {
     let Usage { jetons, micro_dollars, modeles, .. } = &constat.usage;
     let commande = profil.commande().is_some();
-    let perdu = commande && !constat.compte;
+    let perdu = commande && !constat.compte && !constat.jamais_partie;
     if constat.usage.est_vide() && !perdu {
         return Vec::new();
     }
@@ -2306,7 +2314,7 @@ fn usages_de(
                 reflexion,
                 micro_dollars: depense,
                 base,
-                au_plafond: false,
+                au_plafond: perdu,
             }
         })
         .collect()

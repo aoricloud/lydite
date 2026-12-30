@@ -1,7 +1,9 @@
+use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::branchements::claude::{ErreurMain, jouer, temporaire};
+use crate::branchements::muree;
 use crate::branchements::srt::rejouer;
 use crate::coeur::erreur::queue;
 use crate::coeur::fil::Heures;
@@ -417,12 +419,18 @@ pub(crate) fn tenter(
     // écrirait ; monter (la chercher, comme pour la sorte `commande`, 7023) si une main d'un fournisseur la répète
     let fournisseur = profil.environnement();
     // Sous un mur exigé seul, le dossier temporaire est recréé vide avant la main ([`temporaire`]).
-    let (constat, jeu) = match profil.exige().then(|| temporaire(bac, true)).transpose() {
-        Err(erreur) => {
-            let constat = Constat { jamais_partie: true, ..Constat::default() };
-            (attendu.as_ref().map(|_| constat), Err(ErreurMain::Autre(erreur)))
+    let (constat, jeu) = if profil.commande().is_some() {
+        // Jamais par `jouer`, qui n'a pas de mur : sa ligne de commande est vide.
+        let (constat, jeu) = jouer_muree(profil, bac, consigne, attendu.as_ref(), juge.is_some(), lecons, journal);
+        (Some(constat), jeu)
+    } else {
+        match profil.exige().then(|| temporaire(bac, true)).transpose() {
+            Err(erreur) => {
+                let constat = Constat { jamais_partie: true, ..Constat::default() };
+                (attendu.as_ref().map(|_| constat), Err(ErreurMain::Autre(erreur)))
+            }
+            Ok(_) => jouer(&argv, bac, consigne, profil.delai_main(), attendu.as_ref(), juge.is_some(), fournisseur),
         }
-        Ok(_) => jouer(&argv, bac, consigne, profil.delai_main(), attendu.as_ref(), juge.is_some(), fournisseur),
     };
     let coupure = constat.as_ref().and_then(|constat| constat.coupure);
     let plafond = constat.as_ref().is_some_and(|constat| constat.plafond);
@@ -474,6 +482,32 @@ pub(crate) fn tenter(
         }
     });
     (constat, verif, verdict, heures)
+}
+
+/// La main de la sorte `commande` ([`muree::jouer`]). Ses leçons, que Claude Code lit en prompt système, précèdent ici
+/// sa consigne : son agent n'a qu'un message. Le journal de son filtre réseau est à elle, à côté de `journal`, qui
+/// porte déjà sa vague, son numéro et sa tentative. Sans déclaration, elle n'est pas prête, et ne part pas.
+fn jouer_muree(
+    profil: &Profil,
+    bac: &Path,
+    consigne: &str,
+    attendu: Option<&Attendu>,
+    juge: bool,
+    lecons: Option<&Path>,
+    journal: &Path,
+) -> (Constat, Result<String, ErreurMain>) {
+    let pas_partie = |erreur: String| {
+        (Constat { jamais_partie: true, ..Constat::default() }, Err(ErreurMain::Autre(format!("hand: {erreur}"))))
+    };
+    let Some(attendu) = attendu else {
+        return pas_partie("its key is not read, or its conductor is not accepted: it does not start".into());
+    };
+    let consigne = match lecons.map(fs::read_to_string).transpose() {
+        Ok(None) => consigne.to_string(),
+        Ok(Some(lecons)) => format!("{lecons}\n\n{consigne}"),
+        Err(e) => return pas_partie(format!("its lessons cannot be read: {e}")),
+    };
+    muree::jouer(profil, bac, &consigne, attendu.modele, juge, journal.with_extension("reseau"))
 }
 
 /// La mise en forme `forme` du plan, jouée dans le bac comme la preuve ([`rejouer`] : le même mur, le même délai, la
