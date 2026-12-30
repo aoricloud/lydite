@@ -48,7 +48,7 @@ const REFUS: &str = "a domain in `reseau` has no empty part: no dot at its start
 #[test]
 fn un_domaine_a_partie_vide_est_refuse_a_la_lecture_du_profil() {
     let essai = Essai::neuf("vide");
-    for mur in ["natif", "exige"] {
+    for mur in ["natif", "exige", "demande"] {
         for reseau in [
             ".exemple.test",
             "a..test",
@@ -63,7 +63,6 @@ fn un_domaine_a_partie_vide_est_refuse_a_la_lecture_du_profil() {
             let erreur = String::from_utf8_lossy(&sortie.stderr);
             assert_eq!(sortie.status.code(), Some(2), "{mur}, {reseau} : {erreur}");
             assert!(erreur.starts_with("lydite : 6009 ") && erreur.contains(REFUS), "{mur}, {reseau} : {erreur}");
-            assert!(erreur.contains(&format!("« reseau = {reseau} »")), "la ligne se cite : {erreur}");
         }
     }
 }

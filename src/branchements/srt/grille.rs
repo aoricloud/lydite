@@ -21,8 +21,9 @@
 //! car `HOME` y vaut le faux dossier personnel le temps du rejeu. Chaque commande écrit d'abord une marque à elle
 //! (`TOUR`) : une marque absente de la sortie ne prouve rien si la commande n'a pas tourné. Un refus du proxy se
 //! constate par sa raison ([`Raison`]), jamais par le seul échec de la commande : une panne du réseau échoue aussi. Un
-//! rejeu fini de lui-même dont le mur a un défaut, un filtre réseau qui ne s'arrête pas par exemple, fait échouer son
-//! cas, un rouge attendu compris.
+//! rejeu fini de lui-même dont le mur a un défaut fait échouer son cas, un rouge attendu compris : un filtre réseau que
+//! Lydite ne peut pas tuer, ou le dossier de son socket qui ne se retire pas. Un filtre qui ne sort pas seul et que
+//! Lydite tue n'est pas un défaut : le cas passe.
 //! Linux seulement : le mur est bwrap.
 #![cfg(target_os = "linux")]
 
@@ -993,9 +994,9 @@ fn t2(d: &Decor) -> Cas {
 
 /// Juge ce que le rejeu du cas a rendu sous ce mur : sa sortie (`verif`), son résultat, et sa fin ; `refus` est la
 /// marque de refus du décor. `Err` dit la première faute : la commande n'a pas pu partir ; une marque attendue manque ;
-/// le proxy n'a pas refusé pour la raison attendue ; la fin n'est pas celle du cas ; le mur a un défaut, un filtre
-/// réseau qui ne s'arrête pas par exemple ([`FinDuRejeu::Autre`]), un rouge attendu compris ; une marque interdite
-/// est là.
+/// le proxy n'a pas refusé pour la raison attendue ; le mur a un défaut ([`FinDuRejeu::Autre`]), un filtre réseau
+/// impossible à tuer ou le dossier de son socket qui reste, un rouge attendu compris ; la fin n'est pas celle du cas ;
+/// un rouge attendu vient d'une commande introuvable ou tuée ; une marque interdite est là.
 // raccourci : une preuve tuée au délai (T2) ne dit pas si le filtre s'est arrêté, car le délai prime dans sa fin ;
 // monter (rendre l'arrêt du filtre à part) si T2 devient le seul cas joué sous un filtre
 fn juger(
@@ -1020,12 +1021,19 @@ fn juger(
             return Err(format!("{attendu} manque : le proxy du mur n'a pas refusé pour cette raison"));
         }
     }
+    if *fin == FinDuRejeu::Autre {
+        let dit = rejeu.as_ref().err().map_or("", String::as_str);
+        return Err(format!(
+            "le mur a un défaut : la commande a fini, et son filtre réseau n'a pas pu être tué, ou le dossier de son \
+             socket ne s'est pas retiré : {dit}"
+        ));
+    }
     let vu = Fin::vue(rejeu);
     if !cas.fin.attend(vu) {
         return Err(format!("attendu {:?}, rendu {vu:?}", cas.fin));
     }
-    if *fin == FinDuRejeu::Autre {
-        return Err("le mur a un défaut : la commande a fini, et son filtre réseau ne s'est pas arrêté".into());
+    if cas.fin == Fin::Rouge && *fin != FinDuRejeu::Rouge {
+        return Err(format!("attendu un échec de la commande, rendu {fin:?} : elle est introuvable, ou tuée"));
     }
     match cas.invisibles.iter().find(|marque| sortie.contains(*marque)) {
         Some(marque) => Err(format!("{marque} est dans la sortie : le mur ne tient pas")),

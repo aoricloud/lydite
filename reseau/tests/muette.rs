@@ -7,19 +7,22 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use lydite_reseau::connexions::{self, Plafond};
-use lydite_reseau::flux::{BORNE_ECRITURE, BORNE_INACTIVITE};
+use lydite_reseau::flux::{BORNE_ECRITURE, BORNE_INACTIVITE, est_muette};
 use lydite_reseau::proxy::servir_sous;
 use lydite_reseau::relais::{BORNES_DU_RELAIS, dire_le_compte, prendre_ou_dire};
-use lydite_reseau::{BORNES, Bornes, DELAI, Decideur, Journal, tunnel};
+use lydite_reseau::{BORNES, Bornes, DELAI, Decideur, Flux, Journal, tunnel};
 
 /// La borne d'inactivité des essais, et l'écart entre deux octets d'un sens qui parle : huit fois moins, pour qu'une
 /// machine chargée ne fasse pas taire celui qui parle.
 const BORNE: Duration = Duration::from_secs(2);
 const PAS: Duration = Duration::from_millis(250);
+/// Ce qu'une machine chargée peut mettre de plus que la borne à couper.
+const MARGE: Duration = Duration::from_secs(5);
 /// Un garde-fou, non une attente : la fin arrive dès que le tunnel rend la main.
 const GARDE_FOU: Duration = Duration::from_secs(30);
 
@@ -45,11 +48,12 @@ fn tunnel_lance() -> (TcpStream, TcpStream, Receiver<(io::Result<()>, Duration)>
     (client, amont, fin)
 }
 
-/// Le tunnel a rendu une erreur `TimedOut`, au bout d'au moins `tenu`.
+/// Le tunnel s'est coupé parce que plus rien ne passait, au bout de `tenu`, ni avant ni bien après.
 fn coupe_apres(fin: &Receiver<(io::Result<()>, Duration)>, tenu: Duration) {
     let (rendu, duree) = fin.recv_timeout(GARDE_FOU).expect("le tunnel ne rend pas la main");
-    assert_eq!(rendu.unwrap_err().kind(), ErrorKind::TimedOut);
-    assert!(duree >= tenu, "coupé après {duree:?}, avant {tenu:?}");
+    let erreur = rendu.unwrap_err();
+    assert!(erreur.kind() == ErrorKind::TimedOut && est_muette(&erreur), "{erreur:?}");
+    assert!((tenu..tenu + MARGE).contains(&duree), "coupé après {duree:?}, au lieu de {tenu:?}");
 }
 
 #[test]
@@ -96,6 +100,125 @@ fn une_connexion_a_demi_fermee_dont_le_pair_se_tait_se_ferme() {
     assert_eq!(amont.read(&mut tampon).unwrap(), 0, "l'amont voit la fin de l'aller");
     // Il ne répond pas, et ne ferme pas.
     coupe_apres(&fin, BORNE);
+}
+
+#[test]
+fn une_connexion_dont_le_serveur_a_fini_et_dont_le_client_se_tait_se_ferme() {
+    let (mut client, amont, fin) = tunnel_lance();
+    amont.shutdown(Shutdown::Write).unwrap();
+    let mut tampon = [0u8; 1];
+    assert_eq!(client.read(&mut tampon).unwrap(), 0, "le client voit la fin du retour");
+    // Il n'envoie plus rien, et ne ferme pas : seule sa propre borne de lecture rend la place.
+    coupe_apres(&fin, BORNE);
+}
+
+/// Les tunnels réels ont un bout Unix : la borne y vaut aussi, de chaque côté.
+#[cfg(unix)]
+#[test]
+#[ignore = "requires Unix socket creation; run `cargo test -- --ignored` on a machine that allows it"]
+fn la_borne_vaut_aussi_pour_un_bout_unix() {
+    use std::os::unix::net::UnixStream;
+    for demi_fermee in [false, true] {
+        let (client, client_tenu) = UnixStream::pair().unwrap();
+        let (amont, amont_tenu) = paire();
+        if demi_fermee {
+            amont.shutdown(Shutdown::Write).unwrap();
+        }
+        let (envoi, fin) = mpsc::channel();
+        thread::spawn(move || {
+            let debut = Instant::now();
+            let rendu = tunnel(client_tenu, amont_tenu, Bornes { inactivite: BORNE, ..BORNES });
+            let _ = envoi.send((rendu, debut.elapsed()));
+        });
+        coupe_apres(&fin, BORNE);
+        drop((client, amont));
+    }
+}
+
+/// Un client écrit d'avance : ses lectures rendent ces morceaux, puis, s'il a une panne, cette erreur, puis la fin. Il
+/// note, dans l'ordre, les délais d'écriture qu'on lui règle et ce qu'on lui écrit.
+#[derive(Clone)]
+struct Scenario {
+    lectures: Arc<Mutex<Vec<io::Result<Vec<u8>>>>>,
+    gestes: Arc<Mutex<Vec<String>>>,
+}
+
+impl Scenario {
+    fn nouveau(requete: &str, panne: Option<ErrorKind>) -> Self {
+        let lectures = panne.map(|genre| Err(genre.into())).into_iter().chain([Ok(requete.as_bytes().to_vec())]);
+        Self { lectures: Arc::new(Mutex::new(lectures.collect())), gestes: Arc::default() }
+    }
+}
+
+impl Read for Scenario {
+    fn read(&mut self, tampon: &mut [u8]) -> io::Result<usize> {
+        let lu = self.lectures.lock().unwrap().pop().unwrap_or(Ok(Vec::new()))?;
+        tampon[..lu.len()].copy_from_slice(&lu);
+        Ok(lu.len())
+    }
+}
+
+impl Write for Scenario {
+    fn write(&mut self, octets: &[u8]) -> io::Result<usize> {
+        self.gestes.lock().unwrap().push("écrit".into());
+        Ok(octets.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Flux for Scenario {
+    fn clone_flux(&self) -> io::Result<Self> {
+        Ok(self.clone())
+    }
+
+    fn fin_ecriture(&self) {}
+
+    fn fermer(&self) {}
+
+    fn delai_lecture(&self, _: Option<Duration>) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn delai_ecriture(&self, delai: Duration) -> io::Result<()> {
+        self.gestes.lock().unwrap().push(format!("délai {delai:?}"));
+        Ok(())
+    }
+}
+
+#[test]
+fn le_filtre_borne_ses_ecritures_avant_la_premiere() {
+    // Une requête qui ne se lit pas, un hôte refusé : la réponse part avant tout tunnel.
+    for requete in ["", "CONNECT hors-liste.test:443 HTTP/1.1\r\n\r\n"] {
+        let client = Scenario::nouveau(requete, None);
+        servir_sous(client.clone(), &decideur(), &Journal::nouveau(None).unwrap(), DELAI, BORNES).unwrap();
+        let gestes = client.gestes.lock().unwrap();
+        assert_eq!(gestes[0], format!("délai {BORNE_ECRITURE:?}"), "{requete:?} : {gestes:?}");
+        assert!(gestes[1..].iter().any(|geste| geste == "écrit"), "{requete:?} : {gestes:?}");
+    }
+}
+
+/// Sous Unix, `TimedOut` est une connexion que le système a abandonnée ; sous Windows, c'est le délai de la socket.
+#[cfg(unix)]
+#[test]
+fn une_connexion_que_le_systeme_abandonne_est_une_panne_et_non_un_silence() {
+    let serveur = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = serveur.local_addr().unwrap().port();
+    let chemin = std::env::temp_dir().join(format!("lydite-reseau-{}-abandon.log", std::process::id()));
+    let _ = std::fs::remove_file(&chemin);
+    let journal = Journal::nouveau(Some(&chemin)).unwrap();
+    let requete = format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\n\r\n");
+    let client = Scenario::nouveau(&requete, Some(ErrorKind::TimedOut));
+    // Pris pour un silence, l'abandon se relirait, et le tunnel attendrait la fin de l'autre sens.
+    let (envoi, fin) = mpsc::channel();
+    thread::spawn(move || envoi.send(servir_sous(client, &decideur(), &journal, DELAI, BORNES)));
+    let erreur = fin.recv_timeout(GARDE_FOU).expect("l'abandon est pris pour un silence").unwrap_err();
+    assert!(erreur.kind() == ErrorKind::TimedOut && !est_muette(&erreur), "{erreur:?}");
+    let contenu = std::fs::read_to_string(&chemin).unwrap();
+    assert_eq!(contenu, format!("permis 127.0.0.1 {port} 127.0.0.1 liste\n"), "rien n'a été coupé pour son silence");
+    std::fs::remove_file(chemin).unwrap();
 }
 
 #[test]
@@ -170,10 +293,11 @@ fn une_connexion_finie_d_elle_meme_ne_s_ecrit_pas_comme_coupee() {
         });
         let rendu = servir_sous(tenu, &decideur(), &journal, DELAI, Bornes { inactivite: GARDE_FOU, ..BORNES });
         assert!(net || rendu.is_ok(), "{rendu:?}");
-        finit.join().unwrap();
-        garde.join().unwrap();
+        // Le journal d'abord : si le filtre n'a pas joint le serveur, celui-ci attendrait sans fin.
         let contenu = std::fs::read_to_string(&chemin).unwrap();
         assert_eq!(contenu, format!("permis 127.0.0.1 {port} 127.0.0.1 liste\n"), "coupée net : {net}, {rendu:?}");
+        finit.join().unwrap();
+        garde.join().unwrap();
         std::fs::remove_file(chemin).unwrap();
     }
 }

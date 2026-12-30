@@ -53,7 +53,7 @@ fn une_ecoute_se_donne_en_adresse_et_en_port() {
 #[test]
 fn une_adresse_de_la_boucle_locale_passe_ce_controle() {
     // Le relais va plus loin : il s'arrête au socket, qui n'existe pas, ou à ce poste, qui n'en a pas.
-    for ecoute in ["127.0.0.1:0", "127.0.0.2:0"] {
+    for ecoute in ["127.0.0.1:0", "127.0.0.2:0", "[::1]:0"] {
         let partie = Cell::new(false);
         let fini = relais(ecoute, Path::new("/lydite-essai-absent/s"), || {
             partie.set(true);

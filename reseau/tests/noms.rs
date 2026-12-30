@@ -154,9 +154,24 @@ fn la_derniere_adresse_s_essaie_meme_apres_quatre_qui_se_taisent() {
     let requete = format!("CONNECT example.com:{port} HTTP/1.1\r\n\r\n");
     let (recu, duree) = reponse(&decideur(&[boucle(1), boucle(2)], adresses), &note, &requete);
     assert_eq!(recu, "HTTP/1.1 200 Connection Established\r\n\r\nbonjour");
-    assert!(duree < Duration::from_secs(17), "le délai de connexion d'un nom est dépassé : {duree:?}");
+    // Quatre fois trois secondes, les quinze partagées entre cinq : ni moins, ni plus que le délai entier.
+    let bornes = Duration::from_secs(11)..Duration::from_secs(17);
+    assert!(bornes.contains(&duree), "le délai de connexion d'un nom ne se partage pas : {duree:?}");
     assert_eq!(lignes(chemin).len(), 1);
     repond.join().unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn une_seule_adresse_qui_se_tait_n_a_que_ses_cinq_secondes() {
+    let (_ecoute, port, _file) = adresse_muette(2);
+    let (note, chemin) = journal("seule-muette");
+    let requete = format!("CONNECT example.com:{port} HTTP/1.1\r\n\r\n");
+    let (recu, duree) = reponse(&decideur(&[boucle(2)], vec![boucle(2)]), &note, &requete);
+    assert!(recu.starts_with("HTTP/1.1 502 "), "{recu}");
+    let bornes = Duration::from_secs(4)..Duration::from_secs(8);
+    assert!(bornes.contains(&duree), "{duree:?} : les quinze secondes sont pour trois adresses ou plus");
+    assert_eq!(lignes(chemin)[1..], [format!("echec example.com {port} injoignable")]);
 }
 
 #[test]

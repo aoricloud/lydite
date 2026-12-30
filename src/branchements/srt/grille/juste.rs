@@ -1,6 +1,7 @@
 //! La grille juge juste : ces essais donnent à [`juger`] ce qu'un rejeu a rendu, sans mur ni réseau, et regardent son
 //! verdict. Un cas qui attend un refus du proxy veut la raison de ce refus ; un mur qui a un défaut fait échouer tout
-//! cas ; un appel refusé dans le mur doit être permis hors de lui ; et le bac du décor est là où une vague le pose.
+//! cas dont la commande a fini d'elle-même, donc pas T2, tuée au délai ; un appel refusé dans le mur doit être permis
+//! hors de lui ; et le bac du décor est là où une vague le pose.
 
 use super::*;
 
@@ -113,10 +114,13 @@ fn jouer_s_en_remet_a_ce_jugement() {
     let verdict = jouer.split("juger(mur, &cas, ").nth(1).expect("`jouer` n'appelle pas `juger`");
     let suite = verdict.split_once("&rejeu, &fin)").expect("`juger` ne reçoit pas la vraie fin").1;
     assert!(suite.trim_start().starts_with(".unwrap_or_else(|faute| panic!("), "son verdict se perd : {suite:.80}");
+    // Et le témoin de chaque cas se regarde avant le rejeu : sans lui, un refus dans le mur ne prouverait rien.
+    let avant = jouer.find("cas.temoin.avant()").expect("`jouer` ne regarde pas le témoin");
+    assert!(avant < jouer.find("rejouer_et_finir(&profil, ").unwrap(), "le témoin se regarde après le rejeu");
 }
 
 #[test]
-fn un_mur_qui_a_un_defaut_fait_echouer_tout_cas_meme_un_rouge_attendu() {
+fn un_mur_qui_a_un_defaut_fait_echouer_tout_cas_fini_de_lui_meme_meme_un_rouge_attendu() {
     let decor = Decor::neuf(false);
     for (id, fabrique) in TABLE {
         let cas = fabrique(&decor);
@@ -132,9 +136,19 @@ fn un_mur_qui_a_un_defaut_fait_echouer_tout_cas_meme_un_rouge_attendu() {
             };
             let tient = juger(mur, &cas, &refus, Some(&sortie), &rejeu, &fin);
             assert_eq!(tient, Ok(()), "{id} : ce que le cas attend, sous un mur sans défaut");
-            // Le même rejeu, dont le filtre réseau ne s'est pas arrêté : sa fin est `Autre`.
-            let defaut = juger(mur, &cas, &refus, Some(&sortie), &rejeu, &FinDuRejeu::Autre);
-            assert!(defaut.is_err(), "{id} passe sous un mur dont le filtre ne s'est pas arrêté");
+            // Le même rejeu, sous un mur qui a un défaut : sa fin est `Autre`, sauf au délai, qui prime. T2 ne le voit
+            // donc pas.
+            if cas.fin == Fin::Delai {
+                assert_eq!(FinDuRejeu::de_l_issue(None, false), FinDuRejeu::Delai, "{id}");
+            } else {
+                let defaut = juger(mur, &cas, &refus, Some(&sortie), &rejeu, &FinDuRejeu::Autre).unwrap_err();
+                assert!(defaut.starts_with("le mur a un défaut : "), "{id} : {defaut}");
+            }
+            // Un rouge attendu est l'échec de la commande, pas son absence.
+            if cas.fin == Fin::Rouge {
+                let absente = juger(mur, &cas, &refus, Some(&sortie), &rouge(127), &FinDuRejeu::Introuvable(127));
+                assert!(absente.is_err(), "{id} passe sur une commande introuvable");
+            }
             // Et une commande qui n'est pas partie, une marque attendue absente, une marque interdite présente.
             assert!(juger(mur, &cas, &refus, None, &rejeu, &fin).is_err(), "{id} passe sans avoir tourné");
             assert!(juger(mur, &cas, &refus, Some(""), &rejeu, &fin).is_err(), "{id} passe sans ses marques");

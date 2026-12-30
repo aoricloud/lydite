@@ -1,6 +1,7 @@
 //! Le flux du serveur : TCP pour les tests, Unix pour le filtre. La copie respecte les demi-fermetures, coupe une
 //! connexion où plus rien ne passe, et rend la place du plafond sur toute sortie, erreur comprise.
 
+use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -119,9 +120,28 @@ impl Activite {
     }
 }
 
-/// Vrai si cette erreur est un délai de socket passé : `WouldBlock` sous Unix, `TimedOut` sous Windows.
+/// Vrai si cette erreur est un délai de socket passé : `WouldBlock` sous Unix, `TimedOut` sous Windows. Sous Unix,
+/// `TimedOut` est une connexion que le système a abandonnée : une panne, pas un silence.
 fn delai_passe(erreur: &io::Error) -> bool {
-    matches!(erreur.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
+    erreur.kind() == if cfg!(windows) { io::ErrorKind::TimedOut } else { io::ErrorKind::WouldBlock }
+}
+
+/// Ce que porte l'erreur d'un tunnel fermé parce que plus rien n'y passait ([`est_muette`]).
+#[derive(Debug)]
+struct Muette;
+
+impl fmt::Display for Muette {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("no byte passed either way within the idle limit")
+    }
+}
+
+impl std::error::Error for Muette {}
+
+/// Vrai si [`tunnel`] a rendu cette erreur parce que plus rien ne passait, et non pour une panne, même une panne que le
+/// système dit `TimedOut`.
+pub fn est_muette(erreur: &io::Error) -> bool {
+    erreur.get_ref().is_some_and(|cause| cause.is::<Muette>())
 }
 
 /// Copie `a` vers `b` dans les deux sens, jusqu'à la fin des deux flux. Sur une fin de lecture, ferme l'écriture du
@@ -129,7 +149,8 @@ fn delai_passe(erreur: &io::Error) -> bool {
 /// sockets, les deux directions** : un fil bloqué en lecture comme un fil bloqué en `write_all` se réveillent, même
 /// si le pair garde sa socket ouverte et inactive. Une écriture qui reste bloquée pendant `bornes.ecriture` est une
 /// erreur d'écriture. Quand aucun octet n'est passé, dans aucun des deux sens, pendant `bornes.inactivite`, le tunnel
-/// se ferme de même, et rend une erreur `TimedOut` : un sens peut se taire aussi longtemps que l'autre parle.
+/// se ferme de même, et rend une erreur `TimedOut` que [`est_muette`] reconnaît : un sens peut se taire aussi longtemps
+/// que l'autre parle.
 pub fn tunnel<A: Flux, B: Flux>(a: A, b: B, bornes: Bornes) -> io::Result<()> {
     let inactivite = bornes.inactivite;
     // Les délais sont ceux de la socket, donc de chacun des clones qui suivent. Sans ses bornes, le tunnel ne part pas.
@@ -178,7 +199,7 @@ fn copier<R: Flux, W: Flux, A: Flux, B: Flux>(
                 // Ce sens s'est tu ; l'autre a pu parler depuis : seul ce qui reste de la borne s'attend encore.
                 let reste = activite.reste(inactivite);
                 if reste.is_zero() {
-                    break io::Error::new(io::ErrorKind::TimedOut, "no byte passed either way within the idle limit");
+                    break io::Error::new(io::ErrorKind::TimedOut, Muette);
                 }
                 if let Err(erreur) = lecture.delai_lecture(Some(reste)) {
                     break erreur;

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::adresses::normaliser_hote;
 use crate::decision::{Refus, Verdict, decider};
-use crate::flux::{BORNES, Bornes, Flux, tunnel};
+use crate::flux::{BORNES, Bornes, Flux, est_muette, tunnel};
 use crate::journal::Journal;
 
 /// La taille maximale de l'en-tête lu, terminaison comprise.
@@ -93,7 +93,8 @@ pub fn servir<S: Flux>(client: S, decideur: &Decideur, journal: &Journal, delai:
     servir_sous(client, decideur, journal, delai, BORNES)
 }
 
-/// [`servir`], avec ces bornes pour le tunnel d'une connexion permise.
+/// [`servir`], avec ces bornes pour le tunnel d'une connexion permise. Celle d'écriture vaut dès le début, des deux
+/// côtés : une réponse ou une requête qui reste bloquée avant le tunnel échoue aussi.
 pub fn servir_sous<S: Flux>(
     mut client: S,
     decideur: &Decideur,
@@ -101,6 +102,7 @@ pub fn servir_sous<S: Flux>(
     delai: Duration,
     bornes: Bornes,
 ) -> io::Result<()> {
+    client.delai_ecriture(bornes.ecriture)?;
     let lu = lire_entete(&mut client, delai);
     let _ = client.delai_lecture(None);
     let (entete, reste) = match lu {
@@ -128,7 +130,7 @@ pub fn servir_sous<S: Flux>(
             journaliser(journal, &verdict, &hote, port);
             match verdict {
                 Verdict::Refuse(refus) => repondre_refus(&mut client, refus),
-                Verdict::Permis { adresses } => match connecter(&adresses, port) {
+                Verdict::Permis { adresses } => match connecter(&adresses, port, bornes.ecriture) {
                     Ok(mut amont) => {
                         client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")?;
                         client.flush()?;
@@ -150,7 +152,7 @@ pub fn servir_sous<S: Flux>(
             journaliser(journal, &verdict, &hote, port);
             match verdict {
                 Verdict::Refuse(refus) => repondre_refus(&mut client, refus),
-                Verdict::Permis { adresses } => match connecter(&adresses, port) {
+                Verdict::Permis { adresses } => match connecter(&adresses, port, bornes.ecriture) {
                     Ok(mut amont) => {
                         let ipv6 = hote.parse::<IpAddr>().is_ok_and(|adresse| adresse.is_ipv6());
                         let hote_entete = if ipv6 { format!("[{hote}]") } else { hote.clone() };
@@ -190,16 +192,16 @@ fn relayer<S: Flux>(
     port: u16,
 ) -> io::Result<()> {
     let fini = tunnel(client, amont, bornes);
-    if fini.as_ref().is_err_and(|erreur| erreur.kind() == io::ErrorKind::TimedOut) {
+    if fini.as_ref().is_err_and(est_muette) {
         journal.noter(&format!("coupe {} {port} muette", hote_journal(hote)));
     }
     fini
 }
 
 /// Joint la première de ces adresses, toutes vérifiées, qui répond : chacune à son tour, `DELAI` chacune au plus, et
-/// `DELAI_CONNEXION` en tout, dont ce qui reste se partage entre celles qui restent. L'erreur rendue est celle de la
-/// dernière essayée.
-fn connecter(adresses: &[IpAddr], port: u16) -> io::Result<TcpStream> {
+/// `DELAI_CONNEXION` en tout, dont ce qui reste se partage entre celles qui restent. Une écriture bloquée pendant
+/// `ecriture` y échoue. L'erreur rendue est celle de la dernière essayée.
+fn connecter(adresses: &[IpAddr], port: u16, ecriture: Duration) -> io::Result<TcpStream> {
     let debut = Instant::now();
     let mut echec = io::ErrorKind::TimedOut.into();
     for (adresse, restantes) in adresses.iter().zip((1..=adresses.len() as u32).rev()) {
@@ -208,7 +210,10 @@ fn connecter(adresses: &[IpAddr], port: u16) -> io::Result<TcpStream> {
             break;
         }
         match TcpStream::connect_timeout(&SocketAddr::new(*adresse, port), part.min(DELAI)) {
-            Ok(amont) => return Ok(amont),
+            Ok(amont) => {
+                amont.delai_ecriture(ecriture)?;
+                return Ok(amont);
+            }
             Err(erreur) => echec = erreur,
         }
     }
@@ -449,4 +454,21 @@ fn repondre<S: Flux>(client: &mut S, code: u16) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+    use std::net::{Ipv4Addr, TcpListener};
+
+    #[test]
+    fn la_connexion_sortante_a_sa_borne_d_ecriture_des_qu_elle_est_jointe() {
+        let serveur = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = serveur.local_addr().unwrap().port();
+        let borne = Duration::from_secs(7);
+        let amont = connecter(&[Ipv4Addr::LOCALHOST.into()], port, borne).unwrap();
+        assert_eq!(amont.write_timeout().unwrap(), Some(borne));
+    }
 }
