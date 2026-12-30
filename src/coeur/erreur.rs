@@ -314,8 +314,9 @@ codes! {
          what it says, the end of the output of its proofs, the files that it changed and that git does not ignore, \
          and their names. Lydite looks for the last sixteen characters of the key, and for its masked form (the first \
          eight, `...`, the last four), before it notes or merges anything; found, the task is refused without a \
-         retry, and the key is to be revoked. This catches an accident: a key that is cut or disguised otherwise is \
-         not seen, and a value of fewer than twelve characters is not looked for.";
+         retry, and the key is to be revoked. This is a net for an accident, not a barrier: a key that is cut, encoded \
+         or written otherwise is not seen, and a value of fewer than twelve characters is not looked for. Only the \
+         wall is a barrier.";
     // --- 8000 : forge ---
     DistantIllisible = 8001, "forge.distant_illisible",
         "With `--pr`, the target repository has a remote `origin` whose URL names a host, an owner and a \
