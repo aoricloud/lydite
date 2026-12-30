@@ -2,8 +2,10 @@
 Linux), l'environnement fermé et la clé du fournisseur."""
 
 import hashlib
+import io
 import json
 import os
+import shlex
 import signal
 import stat
 import sys
@@ -24,6 +26,24 @@ PLAN = (
     "plan 1\nobjectif : Un LISEZ-MOI pour apercus/\npreuve : cargo test\n\ntache lisezmoi\nmodele : deepseek-flash\n"
     "relance : deepseek-flash\nfichiers : apercus/LISEZ-MOI.md\ncritique : oui\n    Écris apercus/LISEZ-MOI.md.\n"
 )
+
+# Ce que `lydite profil <nom>` écrit d'un profil Claude Code, puis d'un profil de la sorte `commande`.
+PROFIL_CLAUDE = """profile: claude (built-in)
+fingerprint: 0f1e
+model: sonnet; retry: opus
+effort: Claude Code's default; retry: high; splitter: high; reviewer: high
+allowed efforts: any
+wall: required: the hand's commands run in Claude Code's sandbox
+proof: replayed by srt, inside the wall
+"""
+SORTE_COMMANDE = "kind: `commande`, not Claude Code: no hand of this kind starts in this version"
+PROFIL_COMMANDE = f"""profile: hermes (/srv/lydite/profils/hermes.profil)
+fingerprint: 0f1e
+{SORTE_COMMANDE}
+program: /srv/agent/python; conductor: /srv/agent/hermes.py
+provider: api.exemple.test, its key in CLE_DU_PROFIL
+wall: required
+"""
 
 
 def faux_secrets(valeur=SECRET):
@@ -65,14 +85,50 @@ class AvecOutils(AvecDossier):
         chemin.write_text(texte, encoding="utf-8", newline="\n")
         return self.demande(issue=None, preuve=None, plan=str(chemin), **champs)
 
-    def faux_lydite(self, suite="", code_etat=0, texte_etat="aucune vague", code_lecons=0, texte_lecons=""):
-        """Un faux Lydite : il note ses arguments et son environnement, répond à `etat` et à `lecons`, puis fait
-        `suite`."""
+    def lydite_dit_du_profil(self, sortie=PROFIL_CLAUDE, code=0, erreur="", panne=None):
+        """Répond à la place de Lydite à `lydite profil`, et à rien d'autre, sans programme à lancer : ces essais
+        tournent aussi sous Windows. `panne` est l'erreur que l'appel lève. Rend le faux `subprocess.run`, qui garde
+        ses appels."""
+        binaire = self.dossier / "lydite&muet"
+        binaire.touch(mode=0o755)
+        self.reglages.setdefault("binaire", str(binaire))
+        rendu = mock.Mock(returncode=code, stdout=sortie.encode("utf-8"), stderr=erreur.encode("utf-8"))
+        sorties = sous_module("outils").subprocess
+        vrai = sorties.run
+
+        def courir(argv, **options):
+            if argv[1] != "profil":
+                return vrai(argv, **options)
+            if panne is not None:
+                raise panne
+            return rendu
+
+        rustine = mock.patch.object(sorties, "run", side_effect=courir)
+        self.addCleanup(rustine.stop)
+        return rustine.start()
+
+    def faux_lydite(
+        self,
+        suite="",
+        code_etat=0,
+        texte_etat="aucune vague",
+        code_lecons=0,
+        texte_lecons="",
+        texte_profil=PROFIL_CLAUDE,
+        code_profil=0,
+    ):
+        """Un faux Lydite : il note ses arguments et son environnement, répond à `profil`, à `etat` et à `lecons`, puis
+        fait `suite`. Ce qu'il reçoit pour `profil` se note à part : `argv` ne parle que des autres."""
         dossier = self.dossier / "bin"
         dossier.mkdir(exist_ok=True)
         chemin = dossier / "lydite"
+        (dossier / "profil").write_text(texte_profil, encoding="utf-8")
         chemin.write_text(
             f"#!/bin/sh\n"
+            f"if [ \"$1\" = profil ]; then printf '%s\\n' \"$*\" >> '{self.sortie}/profil'; "
+            f"env > '{self.sortie}/env-du-profil'; "
+            # Lydite écrit un refus sur la sortie d'erreur.
+            f"cat '{dossier}/profil' >&{2 if code_profil else 1}; exit {code_profil}; fi\n"
             f"if [ \"$1\" = etat ]; then echo '{texte_etat}'; exit {code_etat}; fi\n"
             f"for a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{self.sortie}/argv'\n"
             f"env > '{self.sortie}/env'\n"
@@ -214,6 +270,10 @@ class Demande(AvecOutils):
 
 
 class Verrou(AvecOutils):
+    def setUp(self):
+        super().setUp()
+        self.lydite_dit_du_profil()
+
     def compact(self, message):
         """Le message sans les pliures de l'approbation, pour y retrouver une valeur entière."""
         return "".join(message.replace("\n" + " " * 9, "").split())
@@ -736,7 +796,7 @@ class Verrou(AvecOutils):
         self.assertEqual(decision["action"], "block")
 
     def test_le_crochet_est_celui_qui_est_enregistre(self):
-        ctx = FauxContexte(self.dossier)
+        ctx = FauxContexte(self.dossier, self.reglages)
         plugin().register(ctx)
         decision = ctx.crochets["pre_tool_call"](tool_name=sous_module("nom").LANCER, args=self.demande(), task_id="t")
         self.assertEqual(decision["action"], "approve")
@@ -2126,8 +2186,8 @@ class PlanDeRapport(AvecOutils):
         chemin.write_text(PLAN, encoding="utf-8", newline="\n")
         return str(chemin)
 
-    def test_un_plan_sous_findings_ne_fait_appeler_aucun_programme_et_se_montre_comme_un_autre(self):
-        self.faux_lydite()  # il note ses arguments dès qu'on l'appelle, `profil` compris
+    def test_un_plan_sous_findings_ne_fait_demander_que_la_sorte_et_se_montre_comme_un_autre(self):
+        self.faux_lydite()  # il note ses arguments dès qu'on l'appelle, `profil` à part
         lancer = sous_module("nom").LANCER
         decisions = []
         for sous_le_plugin in (True, False):
@@ -2138,6 +2198,370 @@ class PlanDeRapport(AvecOutils):
         self.assertEqual(decisions[0]["message"], decisions[1]["message"])
         self.assertIn("hsf_exemple.txt", decisions[0]["message"])
         self.assertFalse((self.sortie / "argv").exists())
+        self.assertEqual(self.lu("profil").splitlines(), ["profil nautile"] * 2)
+
+
+class Sorte(AvecOutils):
+    """Le plugin ne lance que des mains Claude Code : il demande à Lydite la sorte du profil, et refuse de lancer dès
+    que la réponse ne montre pas Claude Code. Le refus donne la commande à taper dans un terminal."""
+
+    def refus(self, args):
+        """L'erreur du crochet, qui ne doit pas demander d'approbation."""
+        decision = self.outils().verrou(tool_name=sous_module("nom").LANCER, args=args)
+        self.assertEqual(decision["action"], "block", decision)
+        return json.loads(decision["message"])["error"]
+
+    def commande_a_taper(self, erreur):
+        """Les mots de la commande que le refus donne, seule sur sa dernière ligne, tels qu'un shell les lirait. Elle
+        nomme d'abord le dossier de Lydite que Hermes a."""
+        ligne = erreur.split("\n")[-1]
+        dossier, *mots = shlex.split(ligne)
+        # `shlex.split` admet des guillemets doubles, où un shell joue encore `$(…)`, et un `&` nu.
+        self.assertTrue(ligne.endswith(f" {shlex.join(mots)}"), ligne)
+        self.assertEqual(dossier, f"LYDITE_DOSSIER={self.environ['LYDITE_DOSSIER']}")
+        return mots
+
+    def test_un_plan_sous_la_sorte_commande_est_refuse_avec_la_commande_a_taper(self):
+        self.lydite_dit_du_profil(PROFIL_COMMANDE)
+        args = self.demande_de_plan(profil="hermes", pr="dev")
+        erreur = self.refus(args)
+        self.assertIn(SORTE_COMMANDE, erreur)
+        self.assertIn("nothing was launched", erreur)
+        self.assertIn("in their own terminal", erreur)
+        self.assertIn("Do not run it for them", erreur)
+        self.assertNotIn("ask again", erreur)  # redemander ne servirait à rien
+        self.assertIn("If their version of Lydite starts hands of this kind", erreur)
+        self.assertIn("no plan written from a report and no `effort` line", erreur)
+        self.assertEqual(
+            self.commande_a_taper(erreur),
+            [self.reglages["binaire"], "launch", "hermes", "--plan", args["plan"]]
+            + ["--repo", str(self.depot), "--pr", "dev"],
+        )
+        # Seule la rangée de la sorte se cite : ni le nom de la clé, ni le fournisseur, ni les chemins du profil.
+        for tu in ("CLE_DU_PROFIL", "api.exemple.test", "/srv/agent"):
+            self.assertNotIn(tu, erreur)
+
+    def test_une_issue_ou_un_objectif_sous_la_sorte_commande_mene_a_un_plan(self):
+        """Cette sorte ne découpe rien : la commande d'une issue ou d'un objectif serait refusée (6042)."""
+        self.lydite_dit_du_profil(PROFIL_COMMANDE)
+        for champs in ({}, {"issue": None, "objectif": "ajouter x"}, {"observer": True}):
+            with self.subTest(champs=champs):
+                erreur = self.refus(self.demande(profil="hermes", **champs))
+                self.assertIn(SORTE_COMMANDE, erreur)
+                self.assertIn("in a plan file", erreur)
+                self.assertEqual(
+                    self.commande_a_taper(erreur),
+                    [self.reglages["binaire"], "launch", "hermes", "--plan", "<plan file>"]
+                    + ["--repo", str(self.depot), "--pr", "main"],
+                )
+
+    def test_sans_reglage_du_binaire_la_commande_dit_lydite(self):
+        self.lydite_dit_du_profil(PROFIL_COMMANDE)
+        trouve = self.reglages.pop("binaire")
+        with mock.patch.object(sous_module("outils").shutil, "which", return_value=trouve):
+            erreur = self.refus(self.demande_de_plan(profil="hermes"))
+        self.assertEqual(self.commande_a_taper(erreur)[:3], ["lydite", "launch", "hermes"])
+
+    def test_le_dossier_de_lydite_reste_une_affectation_et_ne_se_nomme_que_s_il_est_donne(self):
+        self.lydite_dit_du_profil(PROFIL_COMMANDE)
+        self.environ["LYDITE_DOSSIER"] = "/srv/mon dossier"
+        self.assertIn("\nLYDITE_DOSSIER='/srv/mon dossier' ", self.refus(self.demande_de_plan()))
+        del self.environ["LYDITE_DOSSIER"]
+        self.assertNotIn("LYDITE_DOSSIER", self.refus(self.demande_de_plan()))
+
+    def test_un_binaire_regle_par_un_tilde_est_donne_deplie(self):
+        """Un shell ne déplie pas un `~` entre guillemets."""
+        self.lydite_dit_du_profil(PROFIL_COMMANDE)
+        binaire = Path(self.reglages["binaire"])
+        self.reglages["binaire"] = f"~/{binaire.name}"
+        with mock.patch.dict(os.environ, {"HOME": str(self.dossier), "USERPROFILE": str(self.dossier)}):
+            erreur = self.refus(self.demande_de_plan(profil="hermes"))
+        self.assertEqual(self.commande_a_taper(erreur)[0], str(binaire))
+
+    def test_un_chemin_a_espace_et_a_apostrophe_reste_un_seul_mot_de_la_commande(self):
+        self.lydite_dit_du_profil(PROFIL_COMMANDE)
+        depot = self.dossier / "l'autre depot; $(ls)"
+        (depot / ".git").mkdir(parents=True)
+        mots = self.commande_a_taper(self.refus(self.demande_de_plan(profil="hermes", depot=str(depot))))
+        self.assertEqual(mots[mots.index("--repo") + 1], str(depot))
+        self.assertEqual(len(mots), 9)
+
+    def test_un_profil_que_lydite_refuse_ne_se_lance_pas_et_le_refus_se_lit(self):
+        dit = "lydite : 6012 lancer.profil_non_accepte\n    run `lydite accept nautile`\n"
+        self.lydite_dit_du_profil("", code=2, erreur=dit)
+        erreur = self.refus(self.demande(profil="nautile"))
+        self.assertIn("nothing was launched", erreur)
+        self.assertIn("exit 2", erreur)
+        self.assertIn("ask again", erreur)
+        self.assertIn(dit.strip(), erreur)
+        self.assertEqual(
+            self.commande_a_taper(erreur),
+            [self.reglages["binaire"], "launch", "nautile", "--issue", "15", "--split", "--verify", PREUVE]
+            + ["--repo", str(self.depot), "--pr", "main"],
+        )
+
+    def test_la_commande_d_une_sorte_inconnue_est_celle_de_la_demande(self):
+        self.lydite_dit_du_profil("")
+        plan = self.demande_de_plan()
+        suite = ["--repo", str(self.depot), "--pr", "main"]
+        for args, attendu in (
+            (plan, ["--plan", plan["plan"], *suite]),
+            (
+                self.demande(issue=None, objectif="ajouter x", observer=True),
+                ["ajouter x", "--split", "--verify", PREUVE, *suite, "--dry-run"],
+            ),
+        ):
+            with self.subTest(attendu=attendu):
+                self.assertEqual(self.commande_a_taper(self.refus(args))[3:], attendu)
+
+    def test_ce_qui_ne_montre_pas_claude_code_ne_se_lance_pas(self):
+        efforts = "allowed efforts: any\n"
+        cas = {
+            "muet": ("", 0),
+            "une main brute": ("raw hand: no profile to read\n", 0),
+            "sans la rangée des efforts": (PROFIL_CLAUDE.replace(efforts, ""), 0),
+            "la rangée des efforts ailleurs qu'en tête": (PROFIL_CLAUDE.replace(efforts, f"note: {efforts}"), 0),
+            "la rangée des efforts en retrait": (PROFIL_CLAUDE.replace(efforts, f"  {efforts}"), 0),
+            "la rangée des efforts après un retour chariot": (PROFIL_CLAUDE.replace(efforts, f"note:\r{efforts}"), 0),
+            "un code d'erreur": (PROFIL_CLAUDE, 1),
+            "un refus": (PROFIL_CLAUDE, 2),
+            "tué par un signal": (PROFIL_CLAUDE, -9),
+            "les deux rangées": (PROFIL_COMMANDE + efforts, 0),
+            "les deux rangées, la sorte à la fin": (PROFIL_CLAUDE + SORTE_COMMANDE, 0),
+            "une sorte que ce plugin ne connaît pas": (PROFIL_CLAUDE + "kind: `autre`\n", 0),
+        }
+        for nom, (sortie, code) in cas.items():
+            with self.subTest(cas=nom):
+                self.lydite_dit_du_profil(sortie, code=code)
+                self.assertIn("nothing was launched", self.refus(self.demande()))
+
+    def test_la_sortie_d_erreur_ne_montre_jamais_claude_code(self):
+        """Ni par une rangée égarée là, ni par un Lydite trop ancien pour dire la sorte (1005)."""
+        for code, erreur in ((0, PROFIL_CLAUDE), (2, "lydite : 1005 contrat.commande_inconnue\n")):
+            with self.subTest(code=code):
+                self.lydite_dit_du_profil("", code=code, erreur=erreur)
+                self.assertIn("nothing was launched", self.refus(self.demande()))
+
+    def test_un_profil_claude_code_se_lance_quels_que_soient_ses_efforts_permis_et_son_dossier(self):
+        for avant, apres in (("efforts: any", "efforts: low, high"), ("built-in", "/srv/kind: x/claude.profil")):
+            with self.subTest(apres=apres):
+                self.lydite_dit_du_profil(PROFIL_CLAUDE.replace(avant, apres))
+                decision = self.outils().verrou(tool_name=sous_module("nom").LANCER, args=self.demande())
+                self.assertEqual(decision["action"], "approve", decision)
+
+    def test_une_reponse_qui_n_est_pas_de_l_utf_8_est_un_refus_et_non_une_exception(self):
+        illisible = mock.Mock(returncode=0, stdout=b"\xff", stderr=b"")
+        self.lydite_dit_du_profil().side_effect = lambda *_, **__: illisible
+        self.assertIn("nothing was launched", self.refus(self.demande()))
+
+    def test_un_profil_remis_en_regle_se_lance_a_la_demande_suivante(self):
+        self.lydite_dit_du_profil("")
+        outils = self.outils()
+        for dit, attendu in (("", "block"), (PROFIL_CLAUDE, "approve")):
+            self.lydite_dit_du_profil(dit)
+            decision = outils.verrou(tool_name=sous_module("nom").LANCER, args=self.demande())
+            self.assertEqual(decision["action"], attendu, decision)
+
+    def test_le_schema_dit_de_donner_la_commande_sans_la_lancer(self):
+        champ = sous_module("schemas").SCHEMA_LANCER["parameters"]["properties"]["profile"]
+        self.assertIn("give it to them, never run it", champ["description"])
+
+    def test_un_lydite_qui_ne_repond_pas_ou_ne_part_pas_est_un_refus(self):
+        sorties = sous_module("outils").subprocess
+        for panne, attendu in (
+            (sorties.TimeoutExpired("lydite", 10), "did not answer in 10 s"),
+            (OSError("exec format error"), "exec format error"),
+        ):
+            with self.subTest(panne=panne):
+                self.lydite_dit_du_profil(panne=panne)
+                erreur = self.refus(self.demande())
+                self.assertIn(attendu, erreur)
+                self.assertIn("nothing was launched", erreur)
+                self.assertEqual(self.commande_a_taper(erreur)[1:3], ["launch", "claude"])
+
+    def test_un_refus_long_est_borne_et_garde_sa_fin(self):
+        self.lydite_dit_du_profil("", code=2, erreur="x" * 9000 + "LA FIN")
+        erreur = self.refus(self.demande())
+        self.assertIn("LA FIN", erreur)
+        self.assertLess(len(erreur), sous_module("outils").LIMITE_DU_REFUS + 1000)
+        self.lydite_dit_du_profil("kind: " + "x" * 9000)
+        self.assertLess(len(self.refus(self.demande())), sous_module("outils").LIMITE_DU_REFUS + 1000)
+
+    def test_un_binaire_introuvable_se_dit_avant_l_approbation(self):
+        self.reglages["binaire"] = str(self.dossier / "absent")
+        self.assertIn("not an executable", self.refus(self.demande()))
+
+    def test_la_sorte_se_demande_en_lecture_seule_sans_shell_ni_cle(self):
+        courir = self.lydite_dit_du_profil()
+        with mock.patch.dict(sys.modules, {"agent": None, "agent.secret_scope": None}):  # lire la clé échouerait
+            outils = self.outils(cle_nom="CLE_DEEPSEEK", profil="nautile")
+            decision = outils.verrou(tool_name=sous_module("nom").LANCER, args=self.demande())
+        self.assertEqual(decision["action"], "approve", decision)
+        (appel,) = courir.call_args_list
+        # Le profil demandé est celui qui partirait : ici, celui du réglage.
+        self.assertEqual(appel.args[0], [self.reglages["binaire"], "profil", "nautile"])
+        self.assertNotIn("shell", appel.kwargs)
+        self.assertEqual(appel.kwargs["stdin"], sous_module("outils").subprocess.DEVNULL)
+        # Hermes coupe un crochet à 30 s, répond à sa place, puis bloque ses outils un temps.
+        self.assertEqual(appel.kwargs["timeout"], sous_module("outils").DELAI_DE_LA_SORTE)
+        self.assertLess(sous_module("outils").DELAI_DE_LA_SORTE, 30)
+        for nom in ("CLE_DEEPSEEK", "OPENAI_API_KEY", "HERMES_YOLO_MODE"):
+            self.assertNotIn(nom, appel.kwargs["env"])
+        # Celui du lancement, la clé en moins : la question et la vague lisent le même dossier de Lydite.
+        attendu = {nom: self.environ[nom] for nom in ("PATH", "HOME", "LANG", "LYDITE_DOSSIER")}
+        self.assertEqual(appel.kwargs["env"], attendu)
+
+    def test_une_reponse_inconnue_se_refuse_sans_se_citer(self):
+        """Elle peut nommer le fournisseur, sa clé et les chemins du profil : seules les erreurs de Lydite se citent."""
+        self.lydite_dit_du_profil(PROFIL_COMMANDE.replace("kind:", "genre:"), erreur="un mot de Lydite")
+        erreur = self.refus(self.demande())
+        self.assertIn("exit 0: un mot de Lydite", erreur)
+        for tu in ("CLE_DU_PROFIL", "api.exemple.test", "/srv/agent"):
+            self.assertNotIn(tu, erreur)
+
+    def test_un_controle_qui_casse_ne_laisse_rien_partir(self):
+        self.lydite_dit_du_profil(panne=RuntimeError("inattendu"))
+        self.assertEqual(self.refus(self.demande()), "unexpected RuntimeError: inattendu")
+
+    def test_un_path_a_entree_relative_interroge_le_programme_qui_partira(self):
+        courir = self.lydite_dit_du_profil()
+        self.reglages.pop("binaire")
+        attendu = os.path.join(os.getcwd(), "bin", "lydite")
+        outils = self.outils()
+        with (
+            mock.patch.object(sous_module("outils").shutil, "which", return_value=os.path.join("bin", "lydite")),
+            mock.patch.object(outils, "disponible", return_value=True),
+            mock.patch.object(outils, "_demarrer", return_value={}) as demarrer,
+        ):
+            outils.verrou(tool_name=sous_module("nom").LANCER, args=self.demande())
+            self.assertEqual(json.loads(outils.lancer(self.demande())), {})
+        # Interrogé avant l'approbation et au lancement, puis lancé : le même programme, nommé en entier.
+        self.assertEqual([appel.args[0][0] for appel in courir.call_args_list], [attendu] * 2)
+        self.assertEqual(demarrer.call_args.args[1], attendu)
+
+    def test_le_fichier_du_profil_ne_s_ouvre_pas_c_est_lydite_qui_dit_la_sorte(self):
+        profils = Path(self.environ["LYDITE_DOSSIER"]) / "profils"
+        profils.mkdir(parents=True)
+        lancer = sous_module("nom").LANCER
+        ouverts = []
+        ouvrir = io.open
+
+        def noter(chemin, *args, **options):
+            ouverts.append(str(chemin))
+            return ouvrir(chemin, *args, **options)
+
+        for ecrit, dit, attendu in (
+            ("sorte = commande\n", PROFIL_CLAUDE, "approve"),
+            ("sorte = claude\n", PROFIL_COMMANDE, "block"),
+        ):
+            with self.subTest(ecrit=ecrit):
+                (profils / "nautile.profil").write_text(f"{ecrit}cle = CLE_DU_FICHIER\n", encoding="utf-8")
+                self.lydite_dit_du_profil(dit)
+                ouverts.clear()
+                with mock.patch("io.open", noter), mock.patch("builtins.open", noter):
+                    args = self.demande_de_plan(profil="nautile")
+                    decision = self.outils().verrou(tool_name=lancer, args=args)
+                self.assertEqual(decision["action"], attendu, decision)
+                self.assertNotIn("CLE_DU_FICHIER", decision["message"])
+                self.assertIn(args["plan"], ouverts)  # le témoin : une lecture se voit bien ici
+                self.assertEqual([chemin for chemin in ouverts if chemin.endswith(".profil")], [])
+
+    def test_une_demande_mal_formee_ne_fait_rien_demander_a_lydite(self):
+        courir = self.lydite_dit_du_profil()
+        self.assertIn("`proof` is required", self.refus(self.demande(preuve="")))
+        self.assertIsNone(self.outils().verrou(tool_name="terminal", args={"command": "ls"}))
+        courir.assert_not_called()
+
+
+@unittest.skipUnless(LINUX, "the fake Lydite is a shell script: Linux only")
+class SorteAuLancement(AvecOutils):
+    """Le même contrôle au lancement même : Hermes peut sauter son approbation, et le profil changer après elle."""
+
+    def rien_n_est_parti(self, outils):
+        self.assertFalse((self.sortie / "argv").exists())
+        self.assertEqual(outils._lancements(), {})
+        donnees = self.dossier / "donnees"
+        self.assertEqual([chemin for chemin in donnees.rglob("*") if chemin.is_file()], [])
+
+    def test_lancer_refuse_la_sorte_commande_sans_lire_la_cle_ni_rien_ecrire(self):
+        self.faux_lydite("sleep 30", texte_profil=PROFIL_COMMANDE)
+        outils = self.outils(cle_nom="CLE_DEEPSEEK")
+        paquet = mock.MagicMock()
+        paquet.secret_scope.get_secret.side_effect = AssertionError("la clé ne se lit pas")
+        modules = {"agent": paquet, "agent.secret_scope": paquet.secret_scope}
+        blanc = self.demande(profil="hermes", observer=True)  # une main de découpe part aussi
+        for args in (self.demande(profil="hermes"), blanc, self.demande_de_plan(profil="hermes")):
+            with self.subTest(plan=args.get("plan")):
+                with mock.patch.dict(sys.modules, modules):
+                    rendu = json.loads(outils.lancer(args))
+                self.assertEqual(set(rendu), {"error"})
+                self.assertIn(SORTE_COMMANDE, rendu["error"])
+                self.assertIn(" launch hermes --plan ", rendu["error"])
+                self.rien_n_est_parti(outils)
+
+    def test_un_profil_change_apres_l_approbation_ne_part_pas(self):
+        self.faux_lydite("sleep 30")
+        outils = self.outils()
+        args = self.demande_de_plan(profil="nautile")
+        self.assertEqual(outils.verrou(tool_name=sous_module("nom").LANCER, args=args)["action"], "approve")
+        self.faux_lydite("sleep 30", texte_profil=PROFIL_COMMANDE)
+        self.assertIn(SORTE_COMMANDE, json.loads(outils.lancer(args))["error"])
+        self.rien_n_est_parti(outils)
+
+    def test_lancer_refuse_un_profil_que_lydite_refuse(self):
+        self.faux_lydite("sleep 30", texte_profil="lydite : 6012 lancer.profil_non_accepte\n", code_profil=2)
+        outils = self.outils()
+        self.assertIn("6012", json.loads(outils.lancer(self.demande()))["error"])
+        self.rien_n_est_parti(outils)
+
+    def test_une_main_claude_code_part_apres_une_seule_question(self):
+        self.faux_lydite("sleep 30")
+        with faux_secrets():
+            rendu = json.loads(self.outils(cle_nom="CLE_DEEPSEEK").lancer(self.demande(profil="nautile")))
+        self.assertTrue(rendu["started"], rendu)
+        self.assertEqual(self.lu("argv").split("\n")[:2], ["lancer", "nautile"])
+        self.assertEqual(self.lu("profil").splitlines(), ["profil nautile"])
+        env = self.lu("env-du-profil")
+        for nom in ("CLE_DEEPSEEK", SECRET, "OPENAI_API_KEY", "HERMES_YOLO_MODE"):
+            self.assertNotIn(nom, env)
+
+    def test_aucun_outil_du_plugin_ne_lance_une_main_sous_la_sorte_commande(self):
+        """Tous les outils enregistrés, un outil neuf compris : `profil` et les lectures, rien d'autre ne part."""
+        self.faux_lydite(texte_profil=PROFIL_COMMANDE)
+        self.outils(profil="hermes")
+        plugin().register(self.ctx)
+        rapport = self.dossier / "rapport.json"
+        rapport.write_text("{}", encoding="utf-8")
+        args = {"repo": str(self.depot), "report": str(rapport), "plan": self.demande_de_plan()["plan"]}
+        sorties = sous_module("outils").subprocess
+        vus = {}
+        with (
+            mock.patch.dict(os.environ, self.environ, clear=True),
+            mock.patch.object(sorties, "Popen", wraps=sorties.Popen) as lancer,
+        ):
+            for nom, outil in self.ctx.outils.items():
+                lancer.reset_mock()
+                outil["handler"](args)
+                vus[nom] = [appel.args[0][1] for appel in lancer.call_args_list]
+        nom = sous_module("nom")
+        self.assertEqual(
+            vus,
+            {
+                nom.LANCER: ["profil"],
+                nom.ETAT: ["etat"],
+                nom.LECONS: ["lecons"],
+                nom.PLAN: ["plan"],
+                nom.FINDINGS: ["findings"],
+            },
+        )
+
+    def test_etat_lit_la_vague_d_un_profil_commande_sans_demander_sa_sorte(self):
+        """Une vague lancée du terminal : Lydite la tient, le plugin ne la refuse pas."""
+        self.faux_lydite(texte_etat="hermes-1 : en cours", code_etat=1, texte_profil=PROFIL_COMMANDE)
+        rendu = json.loads(self.outils(profil="hermes").etat({}))
+        self.assertEqual((rendu["state"], rendu["code"]), ("hermes-1 : en cours", 1))
+        self.assertNotIn("lydite_error", rendu)
+        self.assertFalse((self.sortie / "profil").exists())
 
 
 if __name__ == "__main__":

@@ -2,8 +2,8 @@
 `<préfixe>_findings`) et le verrou d'approbation du lancement.
 
 Le plugin ne fait que lancer le binaire de Lydite déjà présent sur la machine et lire ce que Lydite a constaté. Les
-mains sont des sessions Claude Code que Lydite lance lui-même derrière son mur ; ce ne sont jamais des agents Hermes.
-Voir README.md.
+mains sont des sessions Claude Code que Lydite lance lui-même derrière son mur ; un profil dont les mains sont un autre
+agent est refusé. Voir README.md.
 """
 
 import re

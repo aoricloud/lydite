@@ -711,7 +711,7 @@ behind the wall (under a required wall, the default), your proof replayed by Lyd
 one skill:
 
 - `lydite_lancer` starts a wave from an issue, an objective or a plan file, with your proof command. Hermes shows you
-  the repository, the work, the proof and the profile, and waits for your approval before anything starts.
+  the repository, the work, the proof and the profile, and waits for your approval before any hand starts.
 - `lydite_etat` reads back what Lydite recorded: tasks, proofs, pull request, CI, and the receipt (cost, tokens
   *(not in 0.5.3)*, hands, retries). A fact a worker only declared is shown as declared.
 - `lydite_lecons` returns the lessons Lydite keeps for a repository, the written rules it gives to its
@@ -730,8 +730,10 @@ one skill:
   returns, and to quote a refusal and stop instead of redoing the work itself. It is the text `lydite skill` prints.
 
 It needs Linux (the wall is held there only), the `lydite` binary already installed, and a profile that a human accepted
-with `lydite accept`. The plugin never accepts one and never merges. The workers are Lydite's Claude Code sessions,
-never Hermes agents. Install and settings:
+with `lydite accept`. The plugin never accepts one and never merges. The workers it starts are Lydite's Claude Code
+sessions. It refuses to launch a profile that does not run Claude Code (`sorte = commande`) *(not in 0.5.3)*, and gives
+the command `lydite launch ...` for you to type in your own terminal; in this version, Lydite itself starts no hand of
+that kind (6042). Install and settings:
 [`hermes/README.md`](https://github.com/aoricloud/lydite/blob/main/hermes/README.md).
 
 ## Reference
