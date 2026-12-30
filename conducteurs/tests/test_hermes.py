@@ -135,6 +135,15 @@ class Conducteur(unittest.TestCase):
         self.assertEqual(self.lancer(code=0)["result"], texte)
         self.assertEqual(len(self.sortie.splitlines()), 1)
 
+    def test_le_cout_est_celui_des_jetons_ecrits_meme_si_hermes_compte_encore(self):
+        # Plus de dollars que n'en valent ses jetons, et Lydite compte à la main son plafond entier.
+        self.scenario(tours=[jetons(entree=1000)], fin=FINI, casse="compte en route")
+        ligne = self.lancer(code=0)
+        self.assertGreaterEqual(ligne["usage"]["input_tokens"], 1000)
+        self.assertEqual(ligne["modelUsage"]["m"]["inputTokens"], ligne["usage"]["input_tokens"])
+        for cout in (ligne["total_cost_usd"], ligne["modelUsage"]["m"]["costUSD"]):
+            self.assertAlmostEqual(cout, ligne["usage"]["input_tokens"] / 1e6, places=12)
+
     def test_chaque_sorte_de_jetons_se_compte_une_fois_a_son_prix(self):
         self.scenario(tours=[jetons(entree=100_000), jetons(sortie=20_000, reflexion=5_000)], fin=FINI)
         self.assertAlmostEqual(self.lancer()["total_cost_usd"], 0.1 + 0.2)

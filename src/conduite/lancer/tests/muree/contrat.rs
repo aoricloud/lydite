@@ -101,27 +101,50 @@ fn l_echange_d_exemple_est_ce_que_lydite_ecrit_et_ce_qu_il_compte() {
 #[test]
 fn la_page_dit_ce_que_coute_une_main_d_apres_ce_que_lydite_en_lit() {
     let profil = crate::coeur::profil::lire("essai", &comptes::commande("0.50"), None, None).unwrap();
-    let dite = |usage: &str| {
-        let ligne = json::document(&format!(r#"{{"usage":{usage}}}"#)).unwrap();
-        let (usage, compte) = (protocole::usage_du_resultat(&ligne), protocole::compte_lisible(&ligne));
-        Constat { usage, compte, ..Constat::default() }
+    let dite = |champs: &str| {
+        let ligne = json::document(&format!("{{{champs}}}")).unwrap();
+        Constat {
+            usage: protocole::usage_du_resultat(&ligne),
+            compte: protocole::compte_lisible(&ligne),
+            plafond: protocole::plafond_atteint(&ligne),
+            ..Constat::default()
+        }
     };
-    // Dans l'ordre du tableau.
+    let jetons = |sortie: u32| format!(r#""usage":{{"input_tokens":1000,"output_tokens":{sortie}}}"#);
+    let par_modele = |entree: u32, dollars: &str| {
+        format!(r#""modelUsage":{{"m":{{"inputTokens":{entree},"outputTokens":1000,"costUSD":{dollars}}}}}"#)
+    };
+    let (peu, atteint) = (jetons(1000), r#""subtype":"error_max_budget_usd""#);
+    // Dans l'ordre du tableau. Les dollars d'une bonne annonce sont ceux des jetons, aux prix du profil.
+    let vaut = estimer(&dite(&peu).usage.jetons, &profil.prix(MODELE).unwrap());
+    let [juste, trop] = [vaut, vaut + 1].map(|micro| format!("0.{micro:06}"));
     let constats = [
-        dite(r#"{"input_tokens":1000,"output_tokens":1000}"#),
-        dite(r#"{"input_tokens":0,"output_tokens":0}"#),
-        Constat::default(),
-        Constat { jamais_partie: true, ..Constat::default() },
+        vec![
+            dite(&peu),
+            dite(&format!(r#"{peu},"total_cost_usd":{juste},{}"#, par_modele(1000, &juste))),
+            dite(&format!("{atteint},{}", jetons(500_000))),
+        ],
+        vec![dite(r#""usage":{"input_tokens":0,"output_tokens":0}"#)],
+        vec![Constat::default(), dite(r#""usage":{"input_tokens":1000}"#)],
+        vec![
+            dite(&format!(r#"{peu},"total_cost_usd":{trop}"#)),
+            dite(&format!("{peu},{}", par_modele(1000, &trop))),
+            dite(&format!("{atteint},{peu}")),
+            dite(&format!("{peu},{}", par_modele(999, "0"))),
+        ],
+        vec![Constat { jamais_partie: true, ..Constat::default() }],
     ];
     let rangees = rangees("How Lydite counts it");
     assert_eq!(rangees.len(), constats.len());
-    for ((lu, coute), constat) in rangees.iter().zip(&constats) {
-        let debut = match cout_de(MODELE, &profil, Some(constat)) {
-            0 => "nothing",
-            PLAFOND => "the whole `plafond`",
-            _ => "these tokens",
-        };
-        assert!(coute.starts_with(debut), "{lu} : {coute}");
+    for ((lu, coute), constats) in rangees.iter().zip(&constats) {
+        for constat in constats {
+            let debut = match cout_de(MODELE, &profil, Some(constat)) {
+                0 => "nothing",
+                PLAFOND => "the whole `plafond`",
+                _ => "these tokens",
+            };
+            assert!(coute.starts_with(debut), "{lu} : {coute} ; {constat:?}");
+        }
     }
 }
 
@@ -204,16 +227,21 @@ fn un_echec_du_conducteur_a_recopier_se_lit_sans_la_cle_et_vaut_le_plafond() {
 fn le_conducteur_a_recopier_dit_un_plafond_atteint_et_une_cle_refusee_avec_son_compte() {
     dans_son_environnement(|banc| {
         // Dits autrement, le premier repartirait et redépenserait un plafond, et la seconde laisserait partir la vague.
-        for (dit, code) in
-            [("'subtype': 'error_max_budget_usd'", 7019), ("'subtype': 'autre', 'api_error_status': 401", 7025)]
-        {
-            let corps =
-                format!("return {{{dit}, 'result': 'fin', 'usage': {{'input_tokens': 1000, 'output_tokens': 1000}}}}");
+        let atteint = "'subtype': 'error_max_budget_usd'";
+        for (dit, sortie, code, vaut) in [
+            (atteint, 500_000, 7019, (600_300, false)),
+            // Des jetons qui valent moins que le plafond atteint : le compte se contredit.
+            (atteint, 1000, 7019, (PLAFOND, true)),
+            ("'subtype': 'autre', 'api_error_status': 401", 1000, 7025, (1500, false)),
+        ] {
+            let usage = format!("'usage': {{'input_tokens': 1000, 'output_tokens': {sortie}}}");
+            let corps = format!("return {{{dit}, 'result': 'fin', {usage}}}");
             let (issue, notes) = vague(banc, &banc.profil_de(&avec_ce_travail(&corps), ""));
             refusee("a", &issue, code);
-            assert_eq!((usages(&notes).last(), au_plafond(&notes).last()), (Some(&(1000, 1500)), Some(&false)));
+            let compte = (usages(&notes).last().unwrap().1, *au_plafond(&notes).last().unwrap());
+            assert_eq!(compte, vaut, "{corps}");
         }
-        assert_eq!(usages(&fil(&banc.kraken)).len(), 2, "aucune n'est repartie");
+        assert_eq!(usages(&fil(&banc.kraken)).len(), 3, "aucune n'est repartie");
     });
 }
 

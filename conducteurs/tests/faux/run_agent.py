@@ -1,12 +1,14 @@
 """Une fausse bibliothèque de Hermes : elle note ce qu'elle reçoit, et joue le scénario que l'essai lui donne.
 
 Le scénario (`scenario.json`, à côté d'elle) : `tours`, une liste de jetons ajoutés tour après tour ; `fin`, ce que rend
-`run_conversation` (`null` : rien) ; et des pannes : `casse`, son nom (`rappel` : elle n'appelle plus le rappel) ;
+`run_conversation` (`null` : rien) ; et des pannes : `casse`, son nom (`rappel` : elle n'appelle plus le rappel ;
+`compte en route` : une réponse de plus se compte à chaque lecture, une fois la conversation finie) ;
 `sans`, un compteur que l'agent n'a pas ;
 `perdu`, un attribut qui disparaît après le premier tour. Ce qu'elle a vu va dans `vu.json`, à côté aussi.
 """
 
 import errno
+import itertools
 import json
 import os
 import sys
@@ -122,6 +124,9 @@ class AIAgent:
                 delattr(self, scenario["perdu"])
         noter(appels=appels, interrompu=self.interrompu)
         casse = scenario.get("casse")
+        if casse == "compte en route":
+            comptes = itertools.count(self.session_input_tokens, 1000)
+            AIAgent.session_input_tokens = property(lambda _: next(comptes))
         if casse == "arrêt" and self.interrompu:
             raise RuntimeError("Hermes tombe en s'arrêtant")
         if casse == "en route":
