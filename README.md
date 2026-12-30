@@ -112,7 +112,8 @@ into its branch; a pull request from any other branch passes it unchecked. And t
 The body also says more about what was not checked. After a review, `Review scope` says which changes
 the reviewer was given: those in the files of the critical tasks (`1 of 2 merged tasks`), or those of all the merged
 tasks. When their diff weighed more than 1 MB, the reviewer got it cut, and that line ends with
-`(cut at 1 MB: the reviewer did not get the rest)` *(not in 0.5.3)*. For an issue, it says that the reviewer did not receive its text,
+`(cut at 1 MB: the reviewer did not get the rest)` *(not in 0.5.3)*; **The cut**, below, says when these words can be
+missing or wrong. For an issue, it says that the reviewer did not receive its text,
 so compare the merged tasks with it; and the last line is `Closes #<n>` only if every task was merged, else
 `Part of #<n>`, which leaves the issue open. The receipt has a `Wall:` line when the profile only requested the wall, and a `Took back` line when a hand said `IMPOSSIBLE`, was asked once more
 and finished without that word: read its task closely.
@@ -167,7 +168,9 @@ Each refusal has a number, says what it saw, and says what to do.
   a task set aside this way does not show that the test is wrong, and a finding that comes back not proved does not show
   that there is no flaw.
 - **It does not publish** a change under `.github/`, a path of your machine, a line of your `garde` file, or an added
-  line that has the shape of a known key (8005), nor take a pull request whose CI stays silent (8008). The `garde`
+  line that has the shape of a known key (8005), nor take a pull request whose CI stays silent (8008). One exception: a
+  path of a single name, such as `/root`, is published where a name touches it on both sides, as in `src/root.rs` or
+  inside a binary file *(not in 0.5.3, which refuses it there too)*. The `garde`
   file, in the state folder, holds one word or name per line (a line that starts with `#` is a comment), matched
   without case: write your private names there. Without it, Lydite checks `.github/`, the paths, the commits it did
   not make and the shape of a key, but no word of yours, so we recommend writing one. The key forms are those of
@@ -260,7 +263,8 @@ model, what follows; it refuses nothing for it, except an added line that has th
 - **The cut.** The pull request and the reviewer's brief name twenty points at most, sorted by path then by line, then
   "… and <n> more" in the pull request: an added marker, a key point or a file point can fall into that rest. A diff
   of more than 1000000 bytes is read cut, and its points with it. The pull request does not say so of its points; of
-  the diff that the last reviewer got, `Review scope` says it *(not in 0.5.3)*.
+  the diff that the last reviewer got, `Review scope` says it *(not in 0.5.3)*. Lydite weighs that diff again from your
+  folder: if its `.gitattributes` differ from those of the reviewed commit, this line can be missing or wrong.
 - **What stays out of reach.** The number of tests before and after is not compared; an assertion weakened without a
   line removed (a `return` added before it) is not seen.
 
@@ -305,7 +309,7 @@ rule.
      already open, and the command is
      `git push origin lydite/vague-<retry>:lydite/vague-<id>`, `<retry>` being the id of the wave that corrected it;
    - after a pull request that did not open, or that could not be read back (8007), look whether the branch has one. If
-     not, `gh pr create --base main --head lydite/vague-<id> --title "<title>" --body-file <file>`, with the file that
+     not, `gh pr create --base <base> --head lydite/vague-<id> --title "<title>" --body-file "<file>"`, with the file that
      the refusal names: it is the body, receipt included *(not in 0.5.3, which keeps no body)*.
 
 Each step of a wave is noted in a journal outside the repository (the *thread*) before Lydite acts, and the journal
@@ -435,8 +439,9 @@ and leaves nothing there for git to see, runs one hand that splits the objective
 the plan, and stops. The base is a commit: your `HEAD`
 here, the head of `main` on `origin` with `--pr main`. What the hands need must be in that commit. `launch` names the
 changes that are not committed, three paths at most, and goes on. With `--pr` too, `--dry-run` shows the plan even
-when Lydite would not publish it, and stderr then says, after the split, the refusal (8005) that a launch of this plan
-would meet *(not in 0.5.3)*.
+when Lydite would not publish it, and stderr then says, after the split, which is paid even then, the refusal (8005)
+that a launch of this plan would meet *(not in 0.5.3)*. For an issue, stderr also says what `--plan` does not require:
+a Claude Code profile that requires the wall, and `critique : oui` in each task *(not in 0.5.3)*.
 
 ```bash
 lydite launch first "Add a test for the empty-input case of parse()" --split --verify "cargo test" --dry-run
@@ -797,7 +802,8 @@ a folder ends in `/` (`src/`). Two more kinds of plan are refused before any tas
 - with `--pr`, one that names what Lydite does not publish (8005): a task lists a path under `.github/` in its
   `fichiers`, or what the pull request quotes from the plan (its objective, its proof, the `forme` command, the id of
   each task and, in a plan you wrote, its first line) has a line of your `garde` file, or the path of your home folder,
-  of Lydite's folder or of the target folder (`--repo`, or the current one). A plan from `--split` that is refused this
+  of Lydite's folder or of the target folder (`--repo`, or the current one), with the same exception for a path of a
+  single name. A plan from `--split` that is refused this
   way is printed on stdout, so that you can correct it and launch it with `--plan` *(not in 0.5.3)*. If it came from an
   issue, `--plan` does not require what `--issue` does: take a Claude Code profile that requires the wall, write
   `critique : oui` in each task, and close the issue yourself, because the pull request then has neither `Closes #<n>`

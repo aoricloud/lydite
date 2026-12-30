@@ -326,7 +326,8 @@ codes! {
          no word of the user's `garde` file, and no added line that has the shape of a known key; publishing \
          those is for the human. With `--pr`, a plan is refused before any task starts when its `fichiers` list a \
          path under `.github/`, or when what the pull request quotes from it has the path of the home folder, of \
-         Lydite's folder or of the target folder, or a word of the `garde` file.";
+         Lydite's folder or of the target folder, or a word of the `garde` file. A path of a single name, such as \
+         `/root`, does not count where a name touches it on both sides.";
     PousseeRefusee = 8006, "forge.poussee_refusee",
         "The wave is pushed without force, within its deadline; otherwise Lydite stops there.";
     PrImpossible = 8007, "forge.pr_impossible",

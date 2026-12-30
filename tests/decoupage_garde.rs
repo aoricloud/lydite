@@ -194,6 +194,34 @@ fn le_plan_refuse_d_une_issue_rappelle_le_mur_et_la_relecture_que_plan_n_exige_p
 }
 
 #[test]
+fn dry_run_sur_une_issue_rappelle_le_mur_et_la_relecture_que_plan_n_exige_pas() {
+    let essai = Essai::neuf("issue-montree");
+    // Un plan que la PR refuserait, puis un qu'elle publierait : le plan montré ne porte `critique` ni l'un ni l'autre.
+    for (fichiers, refuse) in [(".github/ci.yml", true), ("fait.txt", false)] {
+        let plan = essai.poser("Issue #7", "exit 0", fichiers);
+        let (code, dit, erreur) = essai.lancer(&["mure", "--issue", "7", "--verify", "exit 0"], &["--dry-run"]);
+        assert_eq!((code, dit), (Some(0), plan), "{erreur}");
+        let rappel = "\nlaunch this plan with --plan, under a Claude Code profile that requires the wall, with \
+                      `critique : oui` in each of its tasks\n";
+        assert!(erreur.contains(rappel) && erreur.contains("lydite : 8005 ") == refuse, "{erreur}");
+    }
+    essai.nettoyer();
+}
+
+#[test]
+fn un_plan_ecrit_en_crlf_se_montre_sans_ses_retours_chariot() {
+    let essai = Essai::neuf("crlf");
+    let plan = essai.poser("un essai", "exit 0", ".github/ci.yml");
+    essai.ecrire("plan", &plan.replace('\n', "\r\n"));
+    for plus in [&[] as &[&str], &["--dry-run"]] {
+        let (_, dit, erreur) = essai.decouper("exit 0", plus);
+        assert_eq!(dit, plan, "{erreur}");
+        assert!(erreur.contains("lydite : 8005 "), "{erreur}");
+    }
+    essai.nettoyer();
+}
+
+#[test]
 fn dry_run_avec_pr_montre_le_plan_et_dit_le_refus_a_venir() {
     let essai = Essai::neuf("montre");
     // Une tâche sous `.github/`, puis une preuve qui cite un chemin du poste : le plan, et le refus qu'il aurait.
@@ -213,7 +241,7 @@ fn dry_run_avec_pr_montre_le_plan_et_dit_le_refus_a_venir() {
     let plan = essai.poser("un essai", "exit 0", "fait.txt");
     let (code, dit, erreur) = essai.decouper("exit 0", &["--dry-run"]);
     assert_eq!((code, dit), (Some(0), plan), "{erreur}");
-    assert!(!erreur.contains("8005"), "{erreur}");
+    assert!(!erreur.contains("8005") && !erreur.contains("--plan"), "{erreur}");
     essai.nettoyer();
 }
 

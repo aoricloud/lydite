@@ -416,22 +416,29 @@ pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Ref
     let refus = proposition.as_ref().and_then(juger);
     if o.observer || refus.is_some() {
         // Le plan est tout le rendu : un tube que plus personne ne lit n'est pas une faute, un disque plein en est une.
-        let plan = texte::en_lignes_du_plan(decoupe.texte.trim_end());
+        // Un découpeur peut écrire en CRLF : montré, le `\r` de chaque fin de ligne casserait le plan qu'on relance.
+        let plan = texte::en_lignes_du_plan(&decoupe.texte.trim_end().replace("\r\n", "\n"));
         let ecrit = match writeln!(io::stdout(), "{plan}") {
             Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(Refus::from(nommee(e, "writing the plan"))),
             _ => Ok(ExitCode::SUCCESS),
         };
-        let Some(refus) = refus else { return ecrit };
-        if o.observer {
-            eprintln!("with --pr, Lydite would refuse this plan:\n{refus}");
-            return ecrit;
-        }
-        // Le plan d'une issue naît d'un texte écrit par un autre : `--plan` n'exige ni le mur ni la relecture.
+        // Le plan d'une issue naît d'un texte écrit par un autre : `--plan` n'exige ni le mur ni la relecture, et le
+        // plan montré ne porte pas la `critique` que `--issue` donne à ses tâches.
         let garde = if issue.is_some() {
             ", under a Claude Code profile that requires the wall, with `critique : oui` in each of its tasks"
         } else {
             ""
         };
+        if o.observer {
+            if let Some(refus) = &refus {
+                eprintln!("with --pr, Lydite would refuse this plan:\n{refus}");
+            }
+            if issue.is_some() {
+                eprintln!("launch this plan with --plan{garde}");
+            }
+            return ecrit;
+        }
+        let Some(refus) = refus else { return ecrit };
         match ecrit {
             Ok(_) => eprintln!("the plan is on stdout: correct it, then launch it with --plan{garde}"),
             Err(rate) => eprintln!("{rate}"),

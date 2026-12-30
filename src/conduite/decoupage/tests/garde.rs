@@ -18,7 +18,7 @@ fn avec_pr_la_consigne_du_decoupeur_ferme_github_et_sans_pr_elle_ne_change_pas()
 }
 
 #[test]
-fn un_plan_sous_github_se_montre_avec_observer_et_ne_part_pas_sans_lui_8005() {
+fn un_plan_sous_github_sort_en_0_avec_observer_et_ne_part_pas_sans_lui_8005() {
     let essai = Essai::nouveau("garde-github");
     distant_nu(&essai.racine, &essai.depot);
     let gh = gh_qui_suit(&essai.racine, &essai.depot);
@@ -49,7 +49,7 @@ fn une_preuve_qui_cite_le_poste_n_arrete_que_ce_qui_publie_8005() {
     let refus = essai.lancer(&preuve, false, Some(&gh)).unwrap_err();
     assert_eq!(refus.code, Code::PublicationRefusee, "{refus}");
     assert!(!essai.faux.join("decoupe-1").exists(), "aucun découpeur n'est parti");
-    // Avec, le plan se découpe et se montre.
+    // Avec, le plan se découpe, et le code est 0.
     assert_eq!(essai.lancer(&preuve, true, Some(&gh)), Ok(ExitCode::SUCCESS));
     assert_eq!(decoupage(&essai.fil()).map(|(_, taches, ..)| taches), Some(2));
     let _ = fs::remove_dir_all(&essai.racine);
