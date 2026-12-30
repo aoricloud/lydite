@@ -1818,6 +1818,24 @@ fn la_garde_rejouee_sur_la_poussee_d_une_relance_de_ci_refuse_8005() {
 }
 
 #[test]
+fn une_ci_rouge_apres_un_arret_demande_n_est_pas_relancee() {
+    let lieu = lieu("forge-arret");
+    let proposition = lieu.proposition();
+    let plan = plan_de_a();
+    let menee = lieu.vague_rouge(&proposition, &plan);
+    dossier::demander_l_arret(&lieu.kraken).unwrap();
+    let relance = lieu.relance(main_de_vague(&lieu.racine), 9, Vec::new());
+    assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &relance, Duration::from_secs(60)), ExitCode::FAILURE);
+    assert_eq!(lieu.vagues().len(), 1, "aucune vague de relance");
+    let notes = lieu.forge_du_fil(&menee.id);
+    assert_eq!(mots(&notes), ["poussée", "pr 12", "ci Rouge", "refus 8011", "rangement"]);
+    let Evenement::RefusForge { preuve, .. } = &notes[3] else { panic!("{notes:?}") };
+    assert!(preuve.contains("a stop was asked (lydite stop): no retry: "), "{preuve}");
+    assert!(preuve.len() > preuve.find("no retry: ").unwrap() + 10, "les checks en échec se disent : {preuve}");
+    let _ = fs::remove_dir_all(&lieu.racine);
+}
+
+#[test]
 fn une_ci_rouge_deux_fois_est_8011_et_la_pr_reste_ouverte_et_rouge() {
     let lieu = lieu("forge-rouge-deux-fois");
     let proposition = lieu.proposition();

@@ -1175,6 +1175,36 @@ fn des_remarques_bloquantes_valent_une_correction_poussee_de_t2() {
 }
 
 #[test]
+fn un_arret_demande_laisse_relire_corriger_et_publier_ce_qui_est_pris() {
+    let essai = Essai::nouveau("arret-relecture");
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    essai.remarques(1, &remarques_justes());
+    essai.secondes(1, SANS_REMARQUE);
+    fs::create_dir_all(essai.kraken.join("profils")).unwrap();
+    // La preuve de a pose l'ordre depuis son bac : b, qui l'attend, ne part pas.
+    let ordre = if cfg!(windows) { r"type nul > ..\..\profils\arret" } else { ": > ../../profils/arret" };
+    let plan = PLAN_DE_VAGUE
+        .replace("critique : oui\n", &format!("critique : oui\npreuve : {ordre}\n"))
+        .replace("fichiers : autre/\n", "fichiers : autre/\ndepend : a\n");
+    assert_eq!(essai.mener(&Plan::lire(plan.as_bytes()).unwrap(), Some(&gh)), ExitCode::FAILURE, "b n'est pas partie");
+    let fil = essai.fil();
+    let ouvertes = ouvertes(&fil);
+    let [v, _, c, _] = &ouvertes[..] else {
+        panic!("la vague, sa relecture, sa correction, la seconde : {ouvertes:?}")
+    };
+    let refusees = fil.iter().filter_map(|e| match e {
+        Evenement::Refus { vague, main, code, .. } => Some((vague.clone(), *main, *code)),
+        _ => None,
+    });
+    assert_eq!(refusees.collect::<Vec<_>>(), [(v.clone(), 2, 7023)]);
+    // Relue, corrigée, relue encore, puis poussée, avec sa CI lue.
+    assert_eq!(essai.distante(&format!("lydite/vague-{v}")), Some(tete_de(&fil, c)));
+    assert!(fil.iter().any(|e| matches!(e, Evenement::Ci { couleur: Couleur::Vert, .. })));
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
 fn le_relecteur_voit_la_preuve_rejouee_sur_sa_tete_avec_sa_sortie() {
     let essai = Essai::nouveau("relecture-preuve-rejouee");
     essai.remarques(1, SANS_REMARQUE);

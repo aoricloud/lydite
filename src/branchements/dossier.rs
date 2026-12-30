@@ -78,7 +78,7 @@ fn noter_la_fin_de(ouverte: Option<(&Path, &str)>, code: u8) -> io::Result<()> {
 /// le quota du jour ne sont écrits et lus que par lui. Le dossier se crée ici s'il manque, avec le fichier
 /// [`VERROU`], dont le verrou est celui du système (`File::try_lock`), que la mort du processus lève sans rien laisser.
 /// Les vagues d'un même lancement le redemandent sans se refuser : un dossier déjà tenu par ce processus est tenu. Un
-/// autre lancement qui le tient est le refus 6032.
+/// autre lancement qui le tient est le refus 6032. L'ordre de s'arrêter qu'un lancement d'avant a laissé s'efface.
 pub(crate) fn tenir(dossier: &Path) -> Result<(), Refus> {
     tenir_en(dossier, REESSAIS, &mut || std::thread::sleep(PAUSE_DU_REESSAI))
 }
@@ -108,6 +108,7 @@ fn tenir_en(dossier: &Path, reessais: u32, pause: &mut dyn FnMut()) -> Result<()
     loop {
         match fichier.try_lock() {
             Ok(()) => {
+                oublier_l_arret(dossier)?;
                 tenus.push((dossier.to_path_buf(), fichier));
                 return Ok(());
             }
@@ -128,6 +129,41 @@ fn tenir_en(dossier: &Path, reessais: u32, pause: &mut dyn FnMut()) -> Result<()
             }
         }
     }
+}
+
+/// L'ordre de s'arrêter en douceur, `<dossier>/profils/arret`, que pose `lydite stop` : un fichier vide, dont seule la
+/// présence compte. Il vit à côté du quota, dans le dossier que les réglages d'une main ferment déjà.
+fn chemin_de_l_arret(dossier: &Path) -> PathBuf {
+    dossier.join(profil::PROFILS).join("arret")
+}
+
+/// Pose l'ordre de s'arrêter, pour le lancement qui tient `dossier`. Redemander ne change rien.
+// raccourci : un ordre posé entre le moment où un lancement prend le dossier et celui où il efface l'ordre d'avant
+// (quelques instructions) se perd, et un ordre posé quand un lancement finit peut tomber sur le suivant ; monter vers
+// un ordre qui nomme son lancement si le cas se montre
+pub(crate) fn demander_l_arret(dossier: &Path) -> io::Result<()> {
+    let chemin = chemin_de_l_arret(dossier);
+    let profils = dossier.join(profil::PROFILS);
+    fs::create_dir_all(&profils)
+        .and_then(|()| fs::write(&chemin, ""))
+        .map_err(|e| nommee(e, format!("writing the stop order {}", chemin.display())))
+}
+
+/// Un arrêt en douceur est-il demandé au lancement qui tient `dossier` ? Un ordre qu'on ne peut pas voir n'en est pas
+/// un.
+pub(crate) fn arret_demande(dossier: &Path) -> bool {
+    fs::symlink_metadata(chemin_de_l_arret(dossier)).is_ok()
+}
+
+/// Efface l'ordre qu'un lancement d'avant a laissé : il n'était pas pour celui qui prend le dossier. Raté, il
+/// l'arrêterait sans que personne l'ait demandé : l'erreur nomme le fichier. Sans ordre, rien n'est touché.
+fn oublier_l_arret(dossier: &Path) -> io::Result<()> {
+    if !arret_demande(dossier) {
+        return Ok(());
+    }
+    let chemin = chemin_de_l_arret(dossier);
+    fs::remove_file(&chemin)
+        .map_err(|e| nommee(e, format!("removing the stop order {}, left by an earlier launch", chemin.display())))
 }
 
 /// Un lancement tient-il ce dossier ? Le verrou se sonde un instant, en partage, et se lâche aussitôt : il n'est pas

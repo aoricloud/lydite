@@ -672,6 +672,7 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 | `lydite status [--json]` | says the last wave, read from the thread; with `--json`, prints every wave as one JSON object, for a program | 0 if it was carried through and green, or there is none; 1 if it is running or red, and while a launch holds the state folder, or if the launch that led it ended with another code than 0 (a line on stderr gives that code when the wave reads green and no launch holds the folder); 2 if the thread cannot be read or a seal is broken; 3 if the launch was interrupted (see [Waiting for a wave](#waiting-for-a-wave)): what it counted is partial. For a thread written by an earlier Lydite, it does not check that the wave was sealed (a killed launch can read green): `lydite wait` does |
 | `lydite status --live` | says what the running launch is doing now (the proof on the base, the hands at work, a merge, the CI), from a file that Lydite writes as it goes; a hint, not a proof (see [docs/live.md](https://github.com/aoricloud/lydite/blob/main/docs/live.md)) *(not in 0.5.3)* | 0 if it says where the launch stands; 1 if no launch is running, or its file is missing or cannot be read |
 | `lydite wait [--json]` | waits for a running launch, then says the last wave, or prints the object of `status --json` | see [Waiting for a wave](#waiting-for-a-wave) |
+| `lydite stop` | asks the running launch to start no new task, and to finish; it kills nothing and does not wait (see [Stopping a launch](#stopping-a-launch)) *(not in 0.5.3)* | 0 once asked; 1 if no launch holds the state folder |
 | `lydite doctor [<profile>]` | checks this machine, and the wall when a profile is named | 0 if ready, 1 if something is missing |
 | `lydite memory` | prints an index of the thread, one line per line the reader took from it; read-only (see [Memory](#memory-read-only)) | 0; 2 if a seal is broken or the thread is refused |
 | `lydite memory recall <address>` | prints that exact line of the thread; read-only; its help is `lydite memory --help` *(not in 0.5.3)* | 0; 2 if a seal is broken, or if the address is refused (6034, 6035) |
@@ -737,6 +738,31 @@ whose plan was taken (such as an earlier launch killed before its first seal, in
 Run just before the launch takes the folder, it waits at most
 60 seconds for a note; with no new note and no held folder it says so and exits 2, even if the last wave of the thread
 is interrupted: `lydite status` is the command that says so at any time.
+
+### Stopping a launch
+
+*(not in 0.5.3)* `lydite stop` asks the launch that holds the state folder to start no new task, and kills nothing:
+
+- a task that has not started stays out, and a failed one is not retried: both are refused with 7023;
+- the hands at work finish, their proof is replayed, and what passes is merged into the wave branch;
+- the review of the merged critical tasks and its correction still run; if the review stops the wave, nothing is published,
+  as without a stop;
+- with `--pr`, the pull request opens with the tasks merged so far, or not at all if there are none (8004). A red CI is not
+  retried, and the pull request stays open and red (8011);
+- with `--split`, a splitter at work finishes, but the wave of its plan does not open (6043); one that has not started does
+  not start (6043), and one that fails is not retried (7023);
+- with an objective alone (neither `--plan` nor `--split`), nothing is merged or reviewed, as without a stop: the work of
+  each hand stays in its copy, under `bacs/` in the state folder.
+
+The launch exits 1 if a task or the splitter was held back (7023), and 2 if a wave did not open (6043), except the retry of
+a red CI, which exits 1. With `--dry-run`, a split that finishes still prints its plan and exits 0.
+
+It can take hours: a hand may run up to its time limit (`delai_main`, one hour by default), and the proof, the review, a
+correction and the CI come after. `lydite status --live` says where the launch stands, and `lydite wait` waits for its end.
+Do not kill the `lydite` process alone to go faster: its hands may go on without it, and spend.
+
+The order is an empty file, `profils/arret`, in the state folder; the next launch removes it. A launch takes the folder
+after its first checks: before that, `lydite stop` finds nothing to stop.
 
 ### A profile
 

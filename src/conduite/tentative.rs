@@ -55,6 +55,9 @@ pub(crate) enum Echec {
     /// La main a atteint son plafond de dépense (`protocole::plafond_atteint`) ; le texte de son erreur. Refusée sans
     /// relance, à toute tentative : la suite revient à l'humain.
     Plafond(String),
+    /// Un arrêt a été demandé pendant la pause d'une tentative qui repartait : sa main n'est pas partie. Le texte le
+    /// dit.
+    Retenue(String),
     /// Toute autre erreur, dite en texte. Suit la relance.
     Erreur(String),
 }

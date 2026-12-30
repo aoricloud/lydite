@@ -34,6 +34,7 @@ const USAGE: &str = concat!(
     " or lydite doctor [<profile>]",
     " or lydite status [--json | --live]",
     " or lydite wait [--json]",
+    " or lydite stop",
     " or lydite --version",
     " or lydite memory",
     " or lydite memory recall <address>",
@@ -113,6 +114,8 @@ pub(crate) enum Commande {
     Etat(Forme),
     /// `lydite status --live` : où en est le lancement qui tient le dossier.
     Direct,
+    /// `lydite stop` : demande au lancement qui tient le dossier de s'arrêter en douceur.
+    Arreter,
     /// `lydite --version` : la version du binaire, du `CARGO_PKG_VERSION` du `Cargo.toml`.
     Version,
     /// Attend la fin du lancement qui tient le dossier, puis dit la dernière vague comme `Etat`.
@@ -314,9 +317,10 @@ fn lire_la_ligne(args: &[OsString]) -> Result<Commande, Refus> {
         (Some("status"), reste) => forme(reste, "status").map(Commande::Etat),
         (Some("--version"), []) | (Some("-V"), []) => Ok(Commande::Version),
         (Some("wait"), reste) => forme(reste, "wait").map(Commande::Attendre),
+        (Some("stop"), []) => Ok(Commande::Arreter),
         (Some("skill"), []) => Ok(Commande::Skill),
-        (Some("skill"), [autre, ..]) => {
-            let preuve = format!("`skill` takes no argument, and {} follows it", mot(autre));
+        (Some(nom @ ("skill" | "stop")), [autre, ..]) => {
+            let preuve = format!("`{nom}` takes no argument, and {} follows it", mot(autre));
             Err(refus_de_ligne(Code::CommandeMalFormee, preuve))
         }
         (Some("memory"), reste) => options_memoire(reste),

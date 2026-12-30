@@ -926,6 +926,7 @@ impl Proposition<'_> {
     ///
     /// - aucune tâche du plan n'est critique, sinon 8011 sans relance : le travail d'une tâche critique a été relu, et
     ///   une relance le changerait sans relecture ;
+    /// - aucun arrêt n'est demandé (`lydite stop`), sinon 8011 sans relance ;
     /// - la base n'a pas bougé ([`Forge::base_a_bouge`]), sinon 8009 : Kraken ne réintègre pas ;
     /// - `lancer` lance une vague de relance ([`plan_de_relance`]) partie de la tête poussée, qui passe par la variante
     ///   de `lancer` comme toute vague. Son refus (6022, 6006…) n'est pas une sortie en 2 : c'est 8011, noté sous la
@@ -953,6 +954,14 @@ impl Proposition<'_> {
             let id = &critique.id;
             return Err(refus(format!(
                 "the CI of PR {numero} is red, and its task {id} is critical: no retry: {echecs}"
+            )));
+        }
+        // `lancer` refuserait aussi la vague (6043) : le dire ici garde les checks en échec, et n'annonce pas de
+        // relance.
+        if dossier::arret_demande(self.forge.dossier) {
+            let echecs = rouge.echecs.lines().collect::<Vec<_>>().join(" ; ");
+            return Err(refus(format!(
+                "the CI of PR {numero} is red, and a stop was asked (lydite stop): no retry: {echecs}"
             )));
         }
         self.forge.base_a_bouge(&self.branche, tete).map_err(Arret::Refus)?;

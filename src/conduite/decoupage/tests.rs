@@ -292,6 +292,28 @@ fn la_preuve_de_la_base_d_un_decoupage_lit_au_direct_qu_elle_se_joue() {
 }
 
 #[test]
+fn un_arret_demande_pendant_le_decoupage_n_ouvre_pas_la_vague_du_plan() {
+    let essai = Essai::nouveau("decoupe-arret");
+    fs::create_dir_all(essai.kraken.join("profils")).unwrap();
+    // Chaque preuve sur la base laisse une ligne ; le découpeur pose l'ordre, puis écrit son plan.
+    let preuve = if cfg!(windows) { r"echo x>> ..\..\jouees.txt" } else { "echo x >> ../../jouees.txt" };
+    essai.poser(1, &plan_juste().replace(&format!("preuve : {VERIFIER}"), &format!("preuve : {preuve}")));
+    let script = essai.faux.join(if cfg!(windows) { "decoupeur.bat" } else { "decoupeur.sh" });
+    let ordre =
+        if cfg!(windows) { "@echo off\r\ntype nul > ..\\..\\profils\\arret\r\n" } else { ": > ../../profils/arret\n" };
+    fs::write(&script, format!("{ordre}{}", fs::read_to_string(&script).unwrap())).unwrap();
+    let refus = essai.lancer(preuve, false, None).unwrap_err();
+    assert_eq!(refus.code, Code::ArretAvantLaVague, "{refus}");
+    let evenements = essai.fil();
+    let ouvertes = ouvertes(&evenements);
+    let [(d, ..)] = &ouvertes[..] else { panic!("le découpage seul : {ouvertes:?}") };
+    assert_eq!(histoire(&evenements, d).0, ["fin 1 Vert Constate", "verdict Prise Constate"], "le découpeur a fini");
+    assert!(decoupage(&evenements).is_some(), "son plan est au fil");
+    assert_eq!(fs::read_to_string(essai.kraken.join("jouees.txt")).unwrap().lines().count(), 1);
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
 fn un_plan_faux_se_refait_juste_a_la_relance() {
     let essai = Essai::nouveau("decoupe-relance");
     // Un en-tête autre que celui que Kraken a demandé (6026), puis le plan juste.

@@ -123,6 +123,7 @@ fn executer() -> Result<ExitCode, Refus> {
         Commande::Profil(nom) => return profil_cmd(&nom),
         Commande::Doctor(nom) => return doctor::doctor_cmd(nom.as_deref()),
         Commande::Etat(forme) => return etat_cmd(forme),
+        Commande::Arreter => return arreter_cmd(),
         Commande::Direct => return en_direct::direct_cmd(),
         Commande::Attendre(forme) => return attendre_cmd(forme),
         Commande::Memoire => return memoire::memoire_cmd(),
@@ -586,6 +587,31 @@ fn profil_cmd(nom: &str) -> Result<ExitCode, Refus> {
 
 fn etat_cmd(forme: etat::Forme) -> Result<ExitCode, Refus> {
     etat::etat_en(forme, &dossier::dossier()?)
+}
+
+/// Ce que `lydite stop` écrit quand un lancement court.
+const ARRET_DEMANDE: &str = "\
+Stop asked. No new task starts, and no failed one is retried.
+Nothing is killed: the hands at work finish. What was merged is then reviewed and
+corrected if the plan asks for it, and published if you gave --pr. It can take
+hours: `lydite status --live` says where the launch stands.
+";
+
+/// Ce que `lydite stop` écrit quand personne ne tient le dossier.
+const NUL_LANCEMENT: &str = "\
+No launch holds this state folder: nothing to stop. A launch that has just
+started takes it after its first checks: if there is one, try again.
+";
+
+/// `lydite stop` : demande au lancement qui tient le dossier de s'arrêter en douceur, et n'attend pas sa fin. Sans
+/// lancement, rien ne se pose, et le code est 1.
+fn arreter_cmd() -> Result<ExitCode, Refus> {
+    let dossier = dossier::dossier()?;
+    if !dossier::sonder(&dossier)? {
+        return ecrire(NUL_LANCEMENT).map(|_| ExitCode::FAILURE);
+    }
+    dossier::demander_l_arret(&dossier)?;
+    ecrire(ARRET_DEMANDE)
 }
 
 /// `lydite attendre` : attend la fin du lancement qui tient le dossier, puis dit la dernière vague comme `etat`.

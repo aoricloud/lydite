@@ -13,9 +13,9 @@ fn args(s: &[&str]) -> Vec<OsString> {
     s.iter().map(OsString::from).collect()
 }
 
-/// La correction d'un refus dont la ligne ne commence pas par une commande : les quatorze noms, et aucune forme.
+/// La correction d'un refus dont la ligne ne commence pas par une commande : les quinze noms, et aucune forme.
 const SANS_COMMANDE: &str = "For help, type `lydite --help`. The commands are: doctor, new, accept, profile, launch, \
-                             status, wait, plan, rehearse, lessons, findings, remarks, memory, skill.";
+                             status, wait, stop, plan, rehearse, lessons, findings, remarks, memory, skill.";
 
 /// La correction due à une ligne refusée qui commence par ce mot : les formes de sa commande, et elles seules.
 fn correction_due(premier: &str) -> String {
@@ -1358,5 +1358,15 @@ fn live_se_lit_seul_apres_status_et_nulle_part_ailleurs() {
     ] {
         let refus = options(&args(mots)).unwrap_err();
         assert_eq!((refus.code, refus.preuve), (Code::CommandeMalFormee, format!("{attendu} follows it")), "{mots:?}");
+    }
+}
+
+#[test]
+fn stop_se_lit_sans_rien_derriere() {
+    assert_eq!(options(&args(&["stop"])), Ok(Commande::Arreter));
+    for mots in [&["stop", "--now"][..], &["stop", "claude"]] {
+        let refus = options(&args(mots)).unwrap_err();
+        let attendu = format!("`stop` takes no argument, and « {} » follows it", mots[1]);
+        assert_eq!((refus.code, refus.preuve), (Code::CommandeMalFormee, attendu));
     }
 }
