@@ -45,7 +45,7 @@ pub(crate) struct Options {
     /// `--issue <n>`, avec `--decouper` : l'issue du distant `origin` que la main découpe, à la place d'un objectif
     /// tapé (`objectif` est alors vide).
     pub(crate) issue: Option<u64>,
-    /// `--ceiling` et `--review-reserve`, ensemble : le plafond du lancement.
+    /// `--ceiling` et `--review-reserve`, ensemble : le plafond du lancement (`seuil.rs`).
     pub(crate) seuil: Option<Seuil>,
 }
 

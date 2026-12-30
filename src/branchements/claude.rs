@@ -43,12 +43,12 @@ pub(crate) fn jouer(
     kraken: bool,
     fournisseur: Option<Environnement>,
 ) -> (Option<Constat>, Result<String, ErreurMain>) {
-    let mut constat = Constat::default();
-    let jeu =
-        partir(argv, bac, delai, kraken, fournisseur).map_err(ErreurMain::Autre).and_then(|mut main| match attendu {
-            None => main.brute(consigne),
-            Some(attendu) => main.dialoguer(attendu, consigne, &mut constat),
-        });
+    let partie = partir(argv, bac, delai, kraken, fournisseur);
+    let mut constat = Constat { jamais_partie: partie.is_err(), ..Constat::default() };
+    let jeu = partie.map_err(ErreurMain::Autre).and_then(|mut main| match attendu {
+        None => main.brute(consigne),
+        Some(attendu) => main.dialoguer(attendu, consigne, &mut constat),
+    });
     // La main est sortie : ce qu'elle a laissé derrière elle dans son bac meurt. Un échec ne change pas son résultat
     // vert, ni la nature de son erreur.
     let (tuee, jeu) = match jeu {

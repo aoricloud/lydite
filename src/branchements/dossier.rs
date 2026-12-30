@@ -12,8 +12,9 @@ use std::sync::{Mutex, PoisonError};
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{
     Base, Evenement, FinVague, IssueVague, LancementLu, LancementVague, Lecture, LigneLue, PreuveVague, SceauLu,
-    SceauVague, ligne_d_issue, ligne_de_fin, ligne_de_lancement, ligne_de_note, ligne_de_preuve, ligne_de_sceau,
-    lire_octets_avec_lancements, lire_octets_avec_lignes, lot, origine_lue, premier_sceau_rompu,
+    SceauVague, SeuilVague, ligne_d_issue, ligne_de_fin, ligne_de_lancement, ligne_de_note, ligne_de_preuve,
+    ligne_de_sceau, ligne_de_seuil, lire_octets_avec_lancements, lire_octets_avec_lignes, lot, origine_lue,
+    premier_sceau_rompu,
 };
 use crate::coeur::profil::{self, Profil, empreinte, integre};
 
@@ -304,6 +305,13 @@ impl Fil {
         self.ecrire(&mut seq, ligne)
     }
 
+    /// Ajoute le `vague.seuil` d'un lancement au bout du fil, comme [`Fil::noter_lancement`].
+    pub(crate) fn noter_seuil(&self, seuil: &SeuilVague) -> io::Result<()> {
+        let mut seq = self.seq.lock().unwrap_or_else(PoisonError::into_inner);
+        let ligne = ligne_de_seuil(&self.seance, *seq + 1, &self.origine, seuil);
+        self.ecrire(&mut seq, ligne)
+    }
+
     /// Ajoute le `vague.preuve` d'une preuve au bout du fil, comme [`Fil::noter_lancement`].
     pub(crate) fn noter_preuve(&self, preuve: &PreuveVague) -> io::Result<()> {
         let mut seq = self.seq.lock().unwrap_or_else(PoisonError::into_inner);
@@ -386,8 +394,8 @@ pub(crate) fn lire_avec_sceaux(kraken: &Path) -> Result<FilScelle, Refus> {
     lire_avec_lancements(kraken).map(|(scelle, _)| scelle)
 }
 
-/// Ce que [`lire_avec_lancements`] rend : ce que [`lire_avec_sceaux`] rend, et les `vague.lancement`, `vague.fin` et
-/// `vague.preuve` lus, dans l'ordre du fil.
+/// Ce que [`lire_avec_lancements`] rend : ce que [`lire_avec_sceaux`] rend, et les `vague.lancement`, `vague.fin`,
+/// `vague.preuve` et `vague.seuil` lus, dans l'ordre du fil.
 pub(crate) type FilAvecLancements = (FilScelle, Vec<LancementLu>);
 
 /// Le fil lu une fois, comme [`lire_avec_sceaux`], avec de plus ses lancements, ses fins et ses preuves, dans l'ordre

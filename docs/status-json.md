@@ -71,6 +71,7 @@ Claude Code or the provider gives: a cloud provider can name a model by an ident
 | `repository` | text or `null` | the path of the target repository on this machine |
 | `opened` | instant or `null` | the first line of its first wave: the checks before it do not count, not even the proof on the base, which has its own [run](#a-proof-run) |
 | `updated` | instant or `null` | the last note of its waves; the times of its proofs, the closing seal and the end of the launch do not move it |
+| `ceiling` | object or `null` | the ceiling that `--ceiling` gave it, see [below](#a-ceiling); `null` without one |
 | `cost` | object | see [below](#a-cost) |
 | `waves` | list | its waves, in the order of the thread |
 
@@ -194,6 +195,19 @@ stderr; [thread.md](thread.md#vaguepreuve) has the whole list. Such a time is un
 
 To time a hand without its proof, go from the `started` of its attempt to the `started` of its `task` run. That includes the
 plan's formatting command and, in the attempt that follows an `outage`, the minute that Lydite waits first.
+
+### A ceiling
+
+| Key | Value | Meaning |
+|---|---|---|
+| `micro_dollars` | integer | what the hands of the launch may spend together, the reserve included |
+| `review_reserve_micro_dollars` | integer | the part of it that only a review may use |
+
+The object does not say how much of it the launch has used, and its `cost` does not either: a hand that ended without a
+readable account counts against the ceiling for its whole `plafond`, the most that the profile lets one hand spend, and
+so does each hand at work. A task that had no room is `refused`, with the code 7027; while a retry waits for room, its task
+still reads `running`. The `status --json` of 0.5.3 does not
+have the key `ceiling`.
 
 ### A cost
 

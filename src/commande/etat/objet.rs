@@ -17,7 +17,7 @@ use crate::coeur::protocole::Jetons;
 /// neuf ne la change pas.
 const SCHEMA: u64 = 1;
 
-/// L'objet entier. `lancements` sont les `vague.lancement`, `vague.fin` et `vague.preuve` du fil ; `court` dit si le
+/// L'objet entier. `lancements` sont les `vague.lancement`, `vague.fin`, `vague.preuve` et `vague.seuil` du fil ; `court` dit si le
 /// dernier lancement, qui n'a pas écrit sa fin, tient encore le dossier ; `tenu` dit si un lancement tient le dossier
 /// (la clé `running`, que `wait` dit fausse), ouvert ou non.
 pub(super) fn dire(
@@ -38,6 +38,18 @@ pub(super) fn dire(
         lancements.iter().find_map(|lu| match lu {
             LancementLu::Sorti(sortie) if sortie.vague == id => Some(sortie.code),
             _ => None,
+        })
+    };
+    let plafond = |id: &str| {
+        let seuil = lancements.iter().find_map(|lu| match lu {
+            LancementLu::Seuil(seuil) if seuil.vague == id => Some(seuil),
+            _ => None,
+        });
+        ou_nul(seuil, |seuil| {
+            objet(&[
+                ("micro_dollars", seuil.plafond.to_string()),
+                ("review_reserve_micro_dollars", seuil.reserve.to_string()),
+            ])
         })
     };
     let preuves = |id: &str| {
@@ -82,6 +94,7 @@ pub(super) fn dire(
             ("repository", dite(premiere, &premiere.depot)),
             ("opened", non_vide(&premiere.instants.0)),
             ("updated", non_vide(groupe.iter().map(|vague| vague.instants.1.as_str()).max().unwrap_or_default())),
+            ("ceiling", plafond(&premiere.id)),
             ("cost", cout(mains.flat_map(|main| main.tentatives.values()))),
             ("waves", liste(dites)),
         ])

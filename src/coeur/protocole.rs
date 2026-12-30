@@ -161,9 +161,12 @@ pub(crate) struct Constat {
     pub(crate) coupure: Option<u16>,
     /// La ligne `result` dit que la main a atteint son plafond de dépense ([`plafond_atteint`]).
     pub(crate) plafond: bool,
-    /// La ligne `result` dit le compte de la main ([`compte_lisible`]) ; faux sans cette ligne. Seule la sorte
-    /// `commande` s'y fie : sans compte, sa main vaut son plafond entier (`Profil::plancher`).
+    /// La ligne `result` dit le compte de la main ([`compte_lisible`]) ; faux sans cette ligne. Au fil, seule la sorte
+    /// `commande` s'y fie : sans compte, sa main vaut son plafond entier (`Profil::plancher`). Le plafond d'un
+    /// lancement s'y fie pour toute main (`lancer::cout_de`).
     pub(crate) compte: bool,
+    /// Son programme n'a pas pu partir : elle n'a rien dépensé. Faux dans tout autre cas, celui d'un doute compris.
+    pub(crate) jamais_partie: bool,
 }
 
 /// Les jetons d'une main, ou d'un de ses modèles.
