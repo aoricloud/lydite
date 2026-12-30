@@ -9,6 +9,14 @@ supposes, ou demande-la et écris-la ici.
 - C'est fini quand : [à remplir : un fait qu'on pourra constater, pas une impression]
 - La preuve, qui doit pouvoir échouer : [à remplir : une commande exacte, un total à recompter, ou « je relis et je dis oui »]
 
+## Ce que ce projet demande
+Cette partie ne fait que décrire : elle n'autorise rien et ne borne rien, et rien ici ne se lance tout seul. Les limites
+sont plus bas et, quand Lydite lance un agent, dans son profil. Ce que le dossier montre, écris-le sans demander ; le
+reste garde ses crochets tant que tu ne sais pas : un dossier vide ne veut pas dire « rien ».
+- Les programmes : [à remplir : ceux dont se servent le travail et la preuve, avec la version si elle compte ; ou « rien »]
+- La préparation : [à remplir : ce qu'il faut lancer une fois dans une copie neuve du projet, avant d'y travailler ; ou « rien »]
+- Les sites : [à remplir : ceux d'où le projet télécharge ou qu'il appelle, comme pypi.org et files.pythonhosted.org ; ou « rien »]
+
 ## Les limites
 - Fais ce qui est demandé et ce que ça entraîne (un chiffre corrigé l'est partout où il sert), rien de plus. Signale
   le reste : la personne ne relira que sa demande.

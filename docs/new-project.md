@@ -14,9 +14,9 @@ files. The fifth can come later, with `lydite new . --keep --verify "<the comman
 
 | File | What it holds |
 |---|---|
-| `AGENTS.md` | what your agent must know: the goal, the check, the limits, what to ask you first |
+| `AGENTS.md` | what your agent must know: the goal, the check, what the project needs *(not in 0.5.3)*, the limits, what to ask you first |
 | `CLAUDE.md` | one line that sends to `AGENTS.md`, for an agent that looks for this name |
-| `STATE.md` | where things stand; your agent is asked to rewrite it before it stops |
+| `STATE.md` | what is waiting for you, and where things stand; your agent is asked to rewrite it before it stops |
 | `DECISIONS.md` | what you decided, in your own words |
 | `.github/workflows/check.yml` | with `--verify`: GitHub runs your check on every pull request |
 
@@ -28,6 +28,11 @@ already exists, run `lydite new` at the root.
 Then go into the folder, open your coding agent there, and tell it: "Read AGENTS.md, then ask me what is left to fill
 in." The brackets of `AGENTS.md` wait for your answers.
 
+`AGENTS.md` has a place for the programs, the preparation and the sites your project needs. That list opens nothing:
+what Lydite's wall lets through is set in the profile. At the top of `STATE.md`, your agent is asked to keep one
+question at most, with what it blocks, its advice and where to answer; the form is at the bottom of that page.
+*(Neither is in 0.5.3.)*
+
 ## If one of these files is already there
 
 Lydite then writes nothing, and names the files it found (6041). `ETAT.md` counts as `STATE.md`, `preuve.yml` as
@@ -38,7 +43,8 @@ Lydite then looks for three things in yours, and says which ones it did not find
 `STATE.md` and `DECISIONS.md` named in `AGENTS.md`; your check in `AGENTS.md` and in the GitHub file. It recognizes the
 check only between backticks, alone on its line, or at the end of a line after a colon.
 
-To take only a part of the texts, copy it from [kit/en](../kit/en) or [kit/fr](../kit/fr). If GitHub already runs your
+Files from an older version stay as they are too, and Lydite does not say which newer parts they lack. To take only a
+part of the texts, copy it from [kit/en](../kit/en) or [kit/fr](../kit/fr). If GitHub already runs your
 tests on every pull request, leave `--verify` out, and write your check in `AGENTS.md` yourself.
 
 ## The check

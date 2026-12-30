@@ -9,6 +9,14 @@ previous session. Any bracket left here is waiting for the person's answer. Don'
 - It is finished when: [fill in: a fact people can see for themselves, not an impression]
 - The check, which must be able to fail: [fill in: an exact command, a total to add up again, or "I read it and say yes"]
 
+## What this project needs
+This part only describes: it allows nothing and limits nothing, and nothing here runs by itself. The limits are below
+and, when Lydite launches an agent, in its profile. Write in what the folder shows without asking; the rest stays in
+brackets until you know: an empty folder doesn't mean "nothing".
+- Programs: [fill in: those the work and the check use, with the version if it matters; or "nothing"]
+- Preparation: [fill in: what to run once in a new copy of the project, before working in it; or "nothing"]
+- Sites: [fill in: those the project downloads from or calls, such as pypi.org and files.pythonhosted.org; or "nothing"]
+
 ## Limits
 - Do what was asked and what it entails (a corrected figure is corrected everywhere it is used), nothing more: report
   the rest, as the person will only review what they asked for.
