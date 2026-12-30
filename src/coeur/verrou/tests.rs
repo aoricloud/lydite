@@ -1,5 +1,7 @@
 use super::{Architecture, filtre};
 
+mod main_entiere;
+
 // Les valeurs que les tests écrivent en dur, d'après les en-têtes du noyau : elles ne viennent pas du code qu'ils
 // jugent, sans quoi une faute de copie le laisserait juger juste.
 const AUDIT_X86_64: u32 = 0xC000_003E;

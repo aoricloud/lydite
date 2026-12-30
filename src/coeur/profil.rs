@@ -108,7 +108,8 @@
 //!   clés de Claude Code (`outils`, `mcp`, `api_relecteur`, `decoupeur`, les efforts) y sont refusées. L'hôte de `api`
 //!   est un nom, ni une adresse IP ni la machine elle-même, et `reseau` ne nomme ni adresse IP ni cet hôte : la
 //!   preuve, qui rejoue ce que la main a écrit, joindrait le fournisseur. Ni l'environnement d'une main ni sa ligne de
-//!   commande ne portent rien de Claude Code : seule la variable de `cle` est retirée de la preuve. Cette main tient
+//!   commande ne portent rien de Claude Code, et sa preuve ne reçoit que des variables nommées, jamais celle de `cle`
+//!   (`branchements::natif`). Cette main tient
 //!   la clé de son fournisseur et parle au réseau : le texte d'un tiers n'a rien à y faire, ni les clés d'un autre
 //!   agent, et un effort est un réglage de Claude Code, qu'elle ignorerait en silence. Sous cette sorte, Lydite
 //!   refuse donc le découpage d'un objectif et d'une issue (6042), un plan écrit d'un rapport (`report`, 6042), un

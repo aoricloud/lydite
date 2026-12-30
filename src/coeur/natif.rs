@@ -76,6 +76,22 @@ pub(crate) const TOUJOURS_REFUSES: [&str; 13] = [
     ".claude/agents",
 ];
 
+/// Les entrées de la racine qui sont du système, et que le mur d'une main entière laisse voir : les programmes et leurs
+/// bibliothèques, leurs réglages, ce que `bwrap` pose lui-même (`/dev`, `/proc`), et `/sys`, celui de la machine, en
+/// lecture seule : des outils y lisent le nombre de processeurs.
+// raccourci : une distribution ordinaire ; monter (`/nix`) si une main doit tourner sous NixOS
+const DU_SYSTEME: [&str; 11] =
+    ["/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/usr", "/etc", "/dev", "/proc", "/sys"];
+
+/// Ce que le mur d'une main entière ferme de la racine, dont `racine` sont les entrées : tout, sauf le système et les
+/// chemins que `ouverts` nomme exactement, qu'une fermeture empêcherait de monter ([`arguments`]). Un dossier posé
+/// demain à la racine est donc fermé sans qu'on y pense. L'appelant les met avant les autres chemins fermés : la
+/// fermeture d'un dossier recouvre celles qui sont dessous.
+pub(crate) fn racine_fermee(racine: &[PathBuf], ouverts: &[PathBuf]) -> Vec<PathBuf> {
+    let ouvert = |entree: &PathBuf| DU_SYSTEME.iter().any(|du| entree == Path::new(du)) || ouverts.contains(entree);
+    racine.iter().filter(|entree| !ouvert(entree)).cloned().collect()
+}
+
 /// Les règles du mur, telles que srt les reçoit : un `~` en tête d'un chemin se déplie en `maison`.
 pub(crate) struct Regles<'a> {
     /// Le dossier personnel, absolu, où se déplie `~`.

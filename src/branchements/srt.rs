@@ -273,7 +273,7 @@ fn eprouver_le_mur_avec(profil: &Profil, dossier: &Path, natif: &MurNatif, proc:
         return Err(Refus::new(Code::MurRefuse, preuve, WSL_REFUSE));
     }
     let sous_natif = profil.mur_du_rejeu() == MurDuRejeu::Natif;
-    if sous_natif && let Err(e) = natif::bwrap_part(&natif.programme) {
+    if sous_natif && let Err(e) = natif::bwrap_du_profil_part(profil, &natif.programme) {
         return Err(refus_du_mur_natif(&natif.programme, &Cause::Bwrap(e)));
     }
     let lot = lot();
