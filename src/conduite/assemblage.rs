@@ -99,9 +99,10 @@ const PROTEGE_GEL: &str = "The task is refused and nothing of it is merged. Rest
 /// La correction d'un changement caché à git par une marque de l'index (7026), que la relance reçoit en contexte.
 /// Remettre le fichier vient d'abord, et la marque reste : ôtée, elle laisserait au gel ce que la preuve y écrit
 /// ensuite.
-pub(crate) const CACHE: &str = "Put each of these files back as it is in HEAD (`git show HEAD:<file>` gives its \
-                                content), and leave the mark. Only if the change is part of your task, remove the \
-                                mark instead: `git update-index --no-assume-unchanged <file>`, then `git update-index \
+pub(crate) const CACHE: &str = "Put each of these files back as git's index has it (`git show :<file>` gives its \
+                                content, or `git cat-file --filters :<file>` if .gitattributes converts it), and \
+                                leave the mark. Only if the change is part of your task, remove the mark instead: \
+                                `git update-index --no-assume-unchanged <file>`, then `git update-index \
                                 --no-skip-worktree <file>`; Lydite then commits what the file holds. If git refuses \
                                 these commands, say so and stop. Never remove it from a file that your proof writes: \
                                 Lydite would commit what the proof puts there. If your proof leaves such a change \
@@ -109,13 +110,14 @@ pub(crate) const CACHE: &str = "Put each of these files back as it is in HEAD (`
                                 .gitignore names and hide nothing, or say so and stop if you cannot. If \
                                 `core.ignoreStat` is true in the git configuration, git sets `assume-unchanged` by \
                                 itself on each file that it updates: once your work is done, run the first of these \
-                                commands on each file that your task changes. A password or a local setting stays out \
-                                of the files that git tracks.";
+                                commands on each file that your task changes. A password or a local setting stays \
+                                out of the files that git tracks.";
 
 /// La même (7026), pour le découpeur et le relecteur, dont rien ne se commite que leur fichier.
-pub(crate) const CACHE_JUGE: &str = "Put each of these files back as it is in HEAD (`git show HEAD:<file>` gives its \
-                                     content), and leave the mark. You write only the file that you are asked for; if \
-                                     a proof that you play leaves this change, put the file back after it.";
+pub(crate) const CACHE_JUGE: &str = "Put each of these files back as git's index has it (`git show :<file>` gives \
+                                     its content, or `git cat-file --filters :<file>` if .gitattributes converts \
+                                     it), and leave the mark. You write only the file that you are asked for; if a \
+                                     proof that you play leaves this change, put the file back after it.";
 
 /// La correction d'un changement caché à git, vu au gel (7026) : la fusion n'a pas eu lieu, et la tâche est refusée
 /// sans relance automatique.
@@ -171,17 +173,19 @@ const BASE_ROUGE: &str = "Give the wave a proof that passes where Lydite plays i
 
 /// La correction d'une preuve verte sur la base qui y laisse un changement que git voit, ou qu'une marque de l'index
 /// lui cache, ou un chemin sous un dossier `.claude` (6022).
-const RESTE_DE_LA_PREUVE: &str = "Make the proof leave nothing for git to see, then run again. Name in .gitignore what \
-                                  it creates, and commit once what it changes in a file that git tracks: a file that \
-                                  it hides from git with `assume-unchanged` or `skip-worktree` counts too. Make it \
-                                  write elsewhere what changes at every run, and anything it puts in a `.claude/` \
-                                  folder, even one that git ignores. If `git status` shows these files as changed in a \
-                                  fresh clone, before any proof, run `git add --renormalize .` and commit. If git \
-                                  tracks one of these files and, after the proof, `git diff` shows nothing for it, the \
-                                  proof most likely rewrites it with other line endings: set `eol=lf` or `eol=crlf` \
-                                  for it in .gitattributes, as the proof writes it, and commit. With `--pr`, push \
-                                  these commits too. What a proof writes in a sandbox would pass for the work of its \
-                                  hand, or get its task refused.";
+const RESTE_DE_LA_PREUVE: &str = "Make the proof leave nothing for git to see, then run again. Name in .gitignore \
+                                  what it creates, and commit once what it changes in a file that git tracks. Never \
+                                  commit what it hides from git with `assume-unchanged` or `skip-worktree`, which \
+                                  can be a password: make it write that in a file that .gitignore names, or put the \
+                                  file back before it ends. Make it write elsewhere what changes at every run, and \
+                                  anything it puts in a `.claude/` folder, even one that git ignores. If `git \
+                                  status` shows these files as changed in a fresh clone, before any proof, run `git \
+                                  add --renormalize .` and commit. If git tracks one of these files, without such a \
+                                  mark, and, after the proof, `git diff` shows nothing for it, the proof most likely \
+                                  rewrites it with other line endings: set `eol=lf` or `eol=crlf` for it in \
+                                  .gitattributes, as the proof writes it, and commit. With `--pr`, push these \
+                                  commits too. What a proof writes in a sandbox would pass for the work of its hand, \
+                                  or get its task refused.";
 
 /// La correction d'un git qui ne dit pas ce que la preuve de la vague a laissé sur la base (6006) : aucune main n'y est
 /// pour rien.

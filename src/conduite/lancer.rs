@@ -1751,10 +1751,22 @@ impl<'a> Vague<'a> {
             ),
         };
         let preuve = format!("{} ({}): {quoi} (HTTP 401)", self.main(k), self.plan.taches[k - 1].id);
-        let correction = format!(
-            "No other hand of the wave starts: {geste}. If tasks were merged, bring them into your base first, then \
-             run again in a fresh wave the tasks that are not assembled."
-        );
+        // Une main qui relit ou corrige vient après un travail qui n'est pas bon à prendre tel quel.
+        let correction = match self.role {
+            Role::Relecteur | Role::Correction | Role::Relance => format!(
+                "This hand was to review or correct work that is already done: do not take that work as it is, look at \
+                 it yourself first. To launch again, {geste}."
+            ),
+            Role::Main | Role::Decoupeur => {
+                let critique = self.plan.taches.iter().any(|tache| tache.critique);
+                let relue =
+                    if critique { ", but look yourself at each critical one that was not reviewed" } else { "" };
+                format!(
+                    "No other hand of the wave starts: {geste}. If tasks were merged, bring them into your base \
+                     first{relue}. Then run again in a fresh wave the tasks that are not assembled."
+                )
+            }
+        };
         Refus::new(Code::CleRefusee, preuve, correction)
     }
 

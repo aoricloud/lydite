@@ -332,8 +332,8 @@ codes! {
          other hand of the wave starts, because they all use the same one; the running hands finish.";
     ChangementCache = 7026, "vague.changement_cache",
         "A file that git tracks, changed or deleted in a hand's worktree, is not hidden from git by the mark \
-         `assume-unchanged` or `skip-worktree`; hidden, it turns the attempt red, and nothing of that attempt is \
-         frozen or pushed.";
+         `assume-unchanged` or `skip-worktree`; hidden, it turns the attempt red, and Lydite does not commit it \
+         while the mark hides it.";
     // --- 8000 : forge ---
     DistantIllisible = 8001, "forge.distant_illisible",
         "With `--pr`, the target repository has a remote `origin` whose URL names a host, an owner and a \

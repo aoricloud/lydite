@@ -193,7 +193,8 @@ to wait for, and exits 2.",
 It kills nothing. No new task starts, and a failed one that would have been
 retried is not: they are refused, with the code 7024, or 7025 if the API also
 refused the key. The hands at work finish, and what passes its proof is merged.
-The merged tasks that the plan marks critical are still reviewed and corrected.
+The merged tasks that the plan marks critical are still reviewed and corrected,
+unless the API refused the key that the reviewer would use.
 With --pr, the pull request opens with the tasks merged so far, if there are any
 and the review does not stop it; a red CI is not retried. With an objective
 alone (neither --plan nor --split), nothing is merged, as without a stop: the

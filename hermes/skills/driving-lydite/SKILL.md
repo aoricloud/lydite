@@ -47,11 +47,11 @@ Without the Hermes plugin, the tools below are commands: `lydite_lancer` is `lyd
    launch holds the folder, and 1 while a launch holds it, even before that launch opens a wave. A launch refused before
    it opened one leaves nothing in the record: `lydite status` then says the wave before. Read that launch's own exit
    code.
-7. If the user asks to stop a launch, run `lydite stop`: no new task starts and the hands at work finish. The merged tasks
-   that the plan marks critical are still reviewed and corrected; with `--pr`, what is merged is published, unless the
-   review stops it. The launch can take hours to end: keep waiting for it (step 5, or step 6 if you did not start it).
-   Never kill the `lydite` process instead: its hands may go on without it, and spend. Version 0.5.3 and earlier have no
-   `stop`.
+7. If the user asks to stop a launch, run `lydite stop`: no new task starts and the hands at work finish. The merged
+   tasks that the plan marks critical are still reviewed and corrected, unless the API refused the key that the
+   reviewer would use; with `--pr`, what is merged is published, unless the review stops it. The launch can take hours
+   to end: keep waiting for it (step 5, or step 6 if you did not start it). Never kill the `lydite` process instead:
+   its hands may go on without it, and spend. Version 0.5.3 and earlier have no `stop`.
 8. Your environment goes to the hands, their commands and the proof, but for the `CLAUDE*` variables (not
    `CLAUDE_CONFIG_DIR`), GitHub tokens, SSH agent variables, git's repository variables, cargo's registry tokens and the
    variables that move cargo's build folder. Tell the user if your shell holds a key for another service.
@@ -131,9 +131,9 @@ critique : oui
 - `red` (the test first), to fix a defect, or when the user wants a test that fails first: the file of the new test,
   apart from the code, where the proof already runs tests (`tests/` in Rust, `test_*.py` in Python), and named in
   `fichiers` too. One `red` line per test: its file first, then, separated by blanks, the changed files it reads, even
-  when another test reads them too; a test is named on one line only. Lydite adds the files of these lines alone to the
-  code as it is and requires the proof to fail, then the same with each line alone if there are several, then the proof
-  to pass with the whole change.
+  when another test reads them too (Lydite 0.5.3 takes a file on one line only); a test is named on one line only.
+  Lydite adds the files of these lines alone to the code as it is and requires the proof to fail, then the same with
+  each line alone if there are several, then the proof to pass with the whole change.
 - `critique : oui` (critical: yes): another hand reviews this task's work. Put it on each task that touches what the
   user, or the repository's `AGENTS.md` or `CLAUDE.md`, calls critical; in doubt, ask. If no task has it, nothing is
   reviewed: tell the user.

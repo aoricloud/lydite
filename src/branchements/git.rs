@@ -159,7 +159,7 @@ pub(crate) fn geste(dir: &Path, args: &[&str]) -> Command {
     if let Some((_, git_dir, work_tree)) = lieux().iter().find(|(chemin, ..)| chemin == dir) {
         git.args(ENTIER).arg("--git-dir").arg(git_dir).arg("--work-tree").arg(work_tree);
     }
-    git.args(args).envs(IDENTITE);
+    git.args(args).envs(IDENTITE).envs(SANS_QUESTION);
     for nom in VARIABLES_DE_DEPOT {
         git.env_remove(nom);
     }
@@ -176,6 +176,10 @@ pub(crate) fn geste(dir: &Path, args: &[&str]) -> Command {
 // raccourci : dans un très gros dépôt, chaque copie coûte le disque et le temps d'une extraction entière ; monter (n'y
 // extraire que ce que la preuve lit) si ce prix empêche une vague
 const ENTIER: [&str; 2] = ["-c", "core.sparseCheckout=false"];
+
+/// Aucun geste ne pose de question au terminal : dans un clone partiel, tout geste qui lit un fichier absent va le
+/// chercher, et attendrait un mot de passe.
+const SANS_QUESTION: [(&str, &str); 2] = [("GIT_TERMINAL_PROMPT", "0"), ("GCM_INTERACTIVE", "never")];
 
 /// Joue un geste : la sortie standard de git s'il réussit ; sinon ce qui a été vu, qui commence par la commande et son
 /// dossier (la sortie de git peut être vide), puis ce que git a dit, ou pourquoi il n'a pas pu partir.
@@ -480,6 +484,10 @@ fn marques(worktree: &Path) -> Result<Vec<(u8, Vec<u8>)>, String> {
     Ok(marquees.map(|(marque, chemin)| (marque, chemin.to_vec())).collect())
 }
 
+fn suppose(marque: u8) -> bool {
+    marque.is_ascii_lowercase()
+}
+
 fn saute(marque: u8) -> bool {
     marque.eq_ignore_ascii_case(&b'S')
 }
@@ -516,17 +524,20 @@ fn choisis(marques: &[(u8, Vec<u8>)], marque: impl Fn(u8) -> bool) -> Vec<Vec<u8
     marques.iter().filter(|(lue, _)| marque(*lue)).map(|(_, chemin)| chemin.clone()).collect()
 }
 
-/// Ôte `skip-worktree` de tout fichier d'un worktree que `reset --hard` va remettre : sous elle, il laisserait ce qui
-/// est au disque. Il remet de lui-même ce que seule `assume-unchanged` marque.
+/// Ôte les deux marques de tout fichier d'un worktree que `reset --hard` va remettre : sous `skip-worktree`, il
+/// laisserait ce qui est au disque ; sous `assume-unchanged`, il refuserait un fichier changé que le commit visé a
+/// autrement que l'index.
 pub(crate) fn tout_montrer(worktree: &Path) -> Result<(), String> {
-    let sautes = choisis(&marques(worktree)?, saute);
+    let marques = marques(worktree)?;
+    let (supposes, sautes) = (choisis(&marques, suppose), choisis(&marques, saute));
+    oter(worktree, "--no-assume-unchanged", &supposes, None)?;
     oter(worktree, "--no-skip-worktree", &sautes, None)
 }
 
 /// Les chemins de [`changes_caches`], en octets.
 fn caches(worktree: &Path, pathspecs: &[&str]) -> Result<Vec<Vec<u8>>, String> {
     let marques = marques(worktree)?;
-    let (supposes, sautes) = (choisis(&marques, |marque| marque.is_ascii_lowercase()), choisis(&marques, saute));
+    let (supposes, sautes) = (choisis(&marques, suppose), choisis(&marques, saute));
     let marques: HashSet<&Vec<u8>> = supposes.iter().chain(&sautes).collect();
     if marques.is_empty() {
         return Ok(Vec::new());

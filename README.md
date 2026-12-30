@@ -161,14 +161,16 @@ Each refusal has a number, says what it saw, and says what to do.
 - **It keeps a hand inside its task**: a change outside the task's list of files (7013), to a protected path or a
   lesson (7018), or to a `.claude/` folder (7006) is refused; a hand does not run `git commit` (Lydite commits).
   When the hand, or the proof played in its sandbox, changes or deletes a file that git tracks and hides it from git
-  with the mark `assume-unchanged` or `skip-worktree`, the attempt is red (7026): the refusal names the file, and the
-  change is not committed *(not in 0.5.3)*. The hand is told to put the file back, or to remove the mark when the change
-  is part of its task. Under `core.ignoreStat=true`, git sets `assume-unchanged` by itself on each file that it updates,
-  so good work can lose an attempt there.
+  with the mark `assume-unchanged` or `skip-worktree`, the attempt is red (7026) *(not in 0.5.3)*: the refusal names the
+  file, and Lydite does not commit the change while the mark hides it. The hand is told to put the file back, or to
+  remove the mark when the change is part of its task; its retry starts from the same copy. Under `core.ignoreStat=true`,
+  git sets `assume-unchanged` by itself on each file that it updates, so good work can lose an attempt there. In a sparse
+  checkout, `git status` or `git add` removes `skip-worktree` by itself from a file that is there: a proof that hides a
+  file, then runs one of them, leaves an ordinary change, and it is committed.
 - **It does not push a hand to cheat.** A hand that finds a test no honest code can pass says `IMPOSSIBLE: <reason>`;
   Lydite never takes work that comes with that line, and sets the task aside. But if the hand of a task says so at its
-  first attempt and has changed something that git sees, and hides no change from git (7026), Lydite first replays the
-  proof.
+  first attempt and has changed something that git sees, and hides no change from git (7026) *(this last condition
+  not in 0.5.3)*, Lydite first replays the proof.
   When the proof passes, the two contradict each other: the hand is asked once more, and either finishes
   without that line, which the receipt says, or says it again. A hand that says `not proved:`, for a report, is not
   asked again. The reason is the hand's word, shown as `impossible (declared)` and never checked:
@@ -289,8 +291,8 @@ rule.
    filtered network exit.
    In a sparse checkout, these worktrees still have every file, so that the proof reads what the branch will hold; your
    own checkout and its configuration do not change. Each then costs the disk and the time of a full checkout, and in a
-   partial clone git downloads the files that it misses before the first hand, into your repository. With a plan, a
-   proof that passes only without the files that you left out is refused before any hand (6022) *(all this not in
+   partial clone git downloads the files that it misses before the first hand, into your repository. When the proof of
+   a plan passes only without the files that you left out, the wave stops before any hand (6022) *(all this not in
    0.5.3)*.
 4. When a hand says it is done, Lydite replays your proof itself, behind the wall, unless the profile says
    `mur = demande`. Green: the work is merged into the wave's branch, and the proof is replayed after every merge, then

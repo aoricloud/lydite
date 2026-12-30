@@ -29,11 +29,10 @@ pub(crate) fn bac(depot: &Path, dossier: &Path, id: &str, depart: &str) -> Resul
 /// Pose `worktree`, un worktree du dépôt visé sur `depart`, avec ces `options` de `git worktree add -q`, puis lit son
 /// git-dir et son work-tree, que tout geste de Kraken dans `worktree` portera ([`crate::branchements::git::lieux`]).
 /// Rend ce que git a refusé. Dans un clone partiel, git va chercher ici, avant toute main, les fichiers qui lui
-/// manquent, sans rien demander au terminal ; s'il n'y arrive pas, il ne laisse pas de worktree.
+/// manquent ; s'il n'y arrive pas, il ne laisse pas de worktree.
 pub(crate) fn poser(depot: &Path, worktree: &Path, options: &[&str], depart: &str) -> Result<(), String> {
     let mut pose = geste(depot, &["worktree", "add", "-q"]);
     pose.args(options).arg(worktree).arg(depart);
-    pose.envs([("GIT_TERMINAL_PROMPT", "0"), ("GCM_INTERACTIVE", "never")]);
     faire(pose)?;
     // Le lieu d'un worktree retiré au même chemin ne vaut plus : la lecture suit le `.git` tout juste posé.
     lieux().retain(|(chemin, ..)| chemin != worktree);
