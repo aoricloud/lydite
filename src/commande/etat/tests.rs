@@ -1342,7 +1342,7 @@ fn le_recu_de_kraken_etat_somme_les_usages_meles_la_vague_et_ses_vagues_liees() 
     let evenements: Vec<Evenement> = notes.iter().map(|note| note.evenement.clone()).collect();
     let vagues = etat(&evenements);
     let texte = rendu_avec(&vagues, &notes, MAINTENANT);
-    let derniere = sans_la_ligne_d_effort(&texte).lines().last().unwrap();
+    let derniere = sans_jetons_ni_effort(&texte).lines().last().unwrap();
     assert_eq!(derniere, "Cost: $1.84 estimated + unknown · 4 hands, 1 retry, 1 set aside · 41 min", "{texte}");
     assert_eq!(texte.lines().filter(|ligne| ligne.starts_with("Cost")).count(), 1, "{texte}");
     // Les jetons, sous le coût : la vague et sa correction, et la seconde main, sans usage au fil, est inconnue.
@@ -1360,13 +1360,13 @@ fn le_recu_de_kraken_etat_somme_les_usages_meles_la_vague_et_ses_vagues_liees() 
     let notes = notes_de(&evenements, "2026-10-31T21:00:00.000Z", "2026-10-31T21:00:30.000Z");
     let texte = rendu_avec(&etat(&evenements), &notes, MAINTENANT);
     assert_eq!(
-        sans_la_ligne_d_effort(&texte).lines().last().unwrap(),
+        sans_jetons_ni_effort(&texte).lines().last().unwrap(),
         "Cost: subscription, ≈ $0.25 · 1 hand, 0 retries, 0 set aside · 30 s",
         "{texte}"
     );
     // Sans les notes, le fil rejoué ne dit ni usage ni durée : le coût est inconnu.
     let texte = rendu(&etat(&evenements), MAINTENANT);
-    let cout = sans_la_ligne_d_effort(&texte).lines().last().unwrap();
+    let cout = sans_jetons_ni_effort(&texte).lines().last().unwrap();
     assert_eq!(cout, "Cost: unknown · 1 hand, 0 retries, 0 set aside", "{texte}");
 
     // Rien que de l'inconnu : le coût est inconnu, sans « + unknown ».
@@ -1374,7 +1374,7 @@ fn le_recu_de_kraken_etat_somme_les_usages_meles_la_vague_et_ses_vagues_liees() 
     let notes = notes_de(&evenements, "2026-10-31T21:00:00.000Z", "2026-10-31T21:02:00.000Z");
     let texte = rendu_avec(&etat(&evenements), &notes, MAINTENANT);
     assert!(
-        sans_la_ligne_d_effort(&texte).ends_with("\nCost: unknown · 1 hand, 0 retries, 0 set aside · 2 min"),
+        sans_jetons_ni_effort(&texte).ends_with("\nCost: unknown · 1 hand, 0 retries, 0 set aside · 2 min"),
         "{texte}"
     );
 
@@ -1382,12 +1382,12 @@ fn le_recu_de_kraken_etat_somme_les_usages_meles_la_vague_et_ses_vagues_liees() 
     let sans = [ouverture(V2, 1, "Une main"), debut(V2, 1, 1)];
     let notes = notes_de(&sans, "2026-10-31T21:00:00.000Z", "2026-10-31T21:00:30.000Z");
     let texte = rendu_avec(&etat(&sans), &notes, MAINTENANT);
-    let cout = sans_la_ligne_d_effort(&texte).lines().last().unwrap();
+    let cout = sans_jetons_ni_effort(&texte).lines().last().unwrap();
     assert_eq!(cout, "Cost: unknown · 1 hand, 0 retries, 0 set aside · 30 s", "{texte}");
 }
 
 /// Le texte sans ses deux dernières lignes : le reçu de `lydite etat` finit par le coût, les jetons, puis l'effort.
-fn sans_la_ligne_d_effort(texte: &str) -> &str {
+fn sans_jetons_ni_effort(texte: &str) -> &str {
     let (reste, effort) = texte.rsplit_once('\n').expect("plusieurs lignes");
     assert!(effort.starts_with("Effort: "), "{texte}");
     let (reste, jetons) = reste.rsplit_once('\n').expect("plusieurs lignes");
@@ -1825,7 +1825,7 @@ fn status_de(dossier: &Path) -> (String, String, ExitCode) {
     (String::from_utf8(sortie).unwrap(), String::from_utf8(erreur).unwrap(), code)
 }
 
-/// Le texte sans les lignes de reçu (`Cost:` et `Effort:`), qui ont leurs propres essais.
+/// Le texte sans les lignes de reçu (`Cost:`, `Tokens:` et `Effort:`), qui ont leurs propres essais.
 fn sans_les_recus(texte: &str) -> String {
     let lignes: Vec<&str> = texte
         .lines()
