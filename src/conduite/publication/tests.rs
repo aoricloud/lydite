@@ -486,6 +486,9 @@ fn le_cout_du_recu_dit_sa_part_inconnue_des_qu_une_tentative_n_a_aucun_usage() {
     // Une autre main sans aucun usage au fil, puis la relance de la même main : la somme est partielle, et le dit.
     assert_eq!(cout(&[&connue[..], &[debut(v, 2, 1)]].concat()), "subscription, ≈ $0.25 + unknown");
     assert_eq!(cout(&[&deux[..], &[debut(v, 1, 2)]].concat()), "$0.84 estimated + unknown");
+    // De même un usage noté sans prix, quand chaque tentative en a un.
+    let sans_prix = [debut(v, 2, 1), usage(v, 2, 1, 0, fil::Base::Inconnu)];
+    assert_eq!(cout(&[&connue[..], &sans_prix].concat()), "subscription, ≈ $0.25 + unknown");
     // Une relance au prix connu n'efface pas la première tentative, qui n'en a pas.
     let relance = [debut(v, 1, 1), debut(v, 1, 2), usage(v, 1, 2, 250_000, fil::Base::Forfait)];
     assert_eq!(cout(&relance), "subscription, ≈ $0.25 + unknown");
