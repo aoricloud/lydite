@@ -1,5 +1,6 @@
 //! Les tests des gestes git.
 use super::*;
+use crate::branchements::bac::poser;
 use crate::essais::{depot_neuf as depot, ecrire, git};
 #[cfg(unix)]
 use crate::essais::{lier, neuf};
@@ -19,6 +20,106 @@ fn un_echec_de_faire_borne_ne_recopie_pas_sa_sortie() {
         assert!(erreur.contains("21 bytes on the standard output, not shown"), "{garde} : {erreur}");
         assert!(!erreur.contains("temoin"), "{garde} : {erreur}");
     }
+    let _ = fs::remove_dir_all(&depot);
+}
+
+#[test]
+fn aucun_geste_n_entretient_le_depot_ni_ne_marque_ses_fichiers_quoi_que_sa_configuration_dise() {
+    // Un `git gc` détaché tournerait dans le worktree de la vague, où la mise à mort des restes d'une preuve le
+    // frapperait ; `core.ignoreStat` marquerait chaque fichier d'un bac à sa pose. Ce que git en lit, sous un dépôt qui
+    // les demande.
+    let depot = depot("reglages");
+    for (cle, demande, lu) in
+        [("gc.auto", "1", "0"), ("maintenance.auto", "true", "false"), ("core.ignoreStat", "true", "false")]
+    {
+        git(&depot, &["config", cle, demande]);
+        assert_eq!(faire(geste(&depot, &["config", "--get", cle])).unwrap().trim(), lu, "{cle}");
+    }
+    let _ = fs::remove_dir_all(&depot);
+}
+
+#[test]
+fn une_copie_posee_a_tous_les_fichiers_d_un_depot_en_sparse_checkout() {
+    // Ni absent, ni marqué : toute marque qu'elle porte ensuite, quelqu'un l'y a posée. Un `reset` n'en retire aucun.
+    let depot = depot("sparse");
+    ecrire(&depot, "loin/a.txt", "vieux\n");
+    git(&depot, &["add", "-A"]);
+    commiter(&depot);
+    git(&depot, &["sparse-checkout", "init", "--cone"]);
+    assert!(!depot.join("loin").exists(), "le dépôt de la personne ne l'a plus");
+    let bac = depot.join("bac");
+    poser(&depot, &bac, &["--detach"], "HEAD").unwrap();
+    faire(geste(&bac, &["reset", "-q", "--hard", "HEAD"])).unwrap();
+    assert_eq!(fs::read_to_string(bac.join("loin/a.txt")).unwrap(), "vieux\n");
+    assert!(marques(&bac).unwrap().is_empty());
+    ecrire(&bac, "loin/a.txt", "neuf\n");
+    git(&bac, &["update-index", "--skip-worktree", "loin/a.txt"]);
+    assert_eq!(changes_caches(&bac, &[]).unwrap(), ["loin/a.txt"]);
+    let _ = fs::remove_dir_all(&depot);
+}
+
+#[test]
+fn ce_qu_une_marque_cache_se_dit_et_l_index_garde_ses_marques() {
+    let depot = depot("caches");
+    for nom in ["a", "b", "c", "d", "sous/e"] {
+        ecrire(&depot, nom, "vieux\n");
+    }
+    git(&depot, &["add", "-A"]);
+    commiter(&depot);
+    git(&depot, &["update-index", "--assume-unchanged", "a", "c"]);
+    git(&depot, &["update-index", "--skip-worktree", "b", "c", "sous/e"]);
+    // De la même taille que `vieux` : git, ci-dessous, ne peut pas les juger sans passer par leur filtre.
+    for nom in ["a", "c", "d", "sous/e"] {
+        ecrire(&depot, nom, "neufs\n");
+    }
+    let marques = faire(geste(&depot, &["ls-files", "-v"])).unwrap();
+    assert!(marques.contains("h a\nS b\ns c\nH d\n") && marques.contains("S sous/e\n"), "{marques}");
+    let git_dir = || {
+        let mut noms: Vec<_> = fs::read_dir(depot.join(".git")).unwrap().map(|nom| nom.unwrap().file_name()).collect();
+        noms.sort();
+        (fs::read(depot.join(".git/index")).unwrap(), noms)
+    };
+    let avant = git_dir();
+    // Une copie laissée là d'avance, par un arrêt au milieu ou exprès, vers un autre fichier : elle est refaite.
+    let ailleurs = depot.join("d");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&ailleurs, depot.join(".git/index.lydite")).unwrap();
+    #[cfg(not(unix))]
+    fs::copy(&ailleurs, depot.join(".git/index.lydite")).unwrap();
+    // `b` est marqué sans rien cacher, et git voit `d`.
+    assert_eq!(changes_caches(&depot, &[]).unwrap(), ["a", "c", "sous/e"]);
+    assert_eq!(changes_caches(&depot, &["sous"]).unwrap(), ["sous/e"]);
+    assert_eq!(fs::read_to_string(&ailleurs).unwrap(), "neufs\n");
+    // Ni l'index n'est récrit, ni sa copie ne reste, même quand git ne répond pas : une marque ôtée puis à remettre
+    // pourrait ne pas l'être, et le gel prendrait alors ce qu'elle cache.
+    git(&depot, &["config", "filter.muet.clean", "false"]);
+    git(&depot, &["config", "filter.muet.required", "true"]);
+    ecrire(&depot, ".git/info/attributes", "sous/e filter=muet\n");
+    let muet = changes_caches(&depot, &[]).unwrap_err();
+    assert!(muet.contains("sous/e"), "{muet}");
+    assert!(git_dir() == avant, "le dossier de git a changé");
+    let _ = fs::remove_dir_all(&depot);
+}
+
+#[test]
+fn un_changement_cache_de_meme_taille_et_de_meme_date_se_voit() {
+    // Le fichier, son changement et l'index sont de la même seconde : git le relit pour cette seule raison, et une
+    // copie de l'index plus jeune le lui ferait croire propre.
+    let depot = depot("seconde");
+    git(&depot, &["config", "core.trustctime", "false"]);
+    let date = |chemin: &str| {
+        let date = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        fs::File::options().write(true).open(depot.join(chemin)).unwrap().set_modified(date).unwrap();
+    };
+    ecrire(&depot, "a", "vieux\n");
+    date("a");
+    git(&depot, &["add", "a"]);
+    commiter(&depot);
+    git(&depot, &["update-index", "--skip-worktree", "a"]);
+    ecrire(&depot, "a", "neufs\n");
+    date("a");
+    date(".git/index");
+    assert_eq!(changes_caches(&depot, &[]).unwrap(), ["a"]);
     let _ = fs::remove_dir_all(&depot);
 }
 

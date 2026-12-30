@@ -644,7 +644,8 @@ fn dans_ses_fichiers(bac: &Path, depart: &str, tache: &Tache, proteges: &[String
 const RIEN_VU_PAR_GIT: &str = "the hand changed nothing that git sees (a file that git ignores does not count)";
 
 /// Une main de tâche (de plan, ou de copie sous une preuve) qui n'a changé aucun chemin que git voie depuis `depart`
-/// n'a rien fait : sa tentative est rouge, et son erreur le dit, que la relance reçoit. Un git qui ne dit pas ce
+/// n'a rien fait : sa tentative est rouge, et son erreur le dit, que la relance reçoit. De même un changement qu'une
+/// marque de l'index cache à git (7026), qu'elle ait ou non changé autre chose. Un git qui ne dit pas ce
 /// qu'elle a changé ne la rougit pas ici : son refus 7009 reste celui d'aujourd'hui. Une copie sans preuve n'est pas
 /// jugée ainsi : la main seule a parlé, et sa prise est dite déclarée.
 ///
@@ -658,15 +659,28 @@ fn main_qui_change(bac: &Path, depart: &str, proteges: &[String]) -> Result<(), 
     match assemblage::chemins_changes(bac, depart, proteges) {
         Ok(chemins) if chemins.is_empty() => Err(RIEN_VU_PAR_GIT.to_string()),
         Ok(_) => Ok(()),
+        Err(refus) if refus.code == Code::ChangementCache => Err(en_erreur(&refus)),
         // Le refus 7009 vient plus loin, à l'assemblage : ici, la main n'est pas jugée sur ce que git ne dit pas.
         Err(_) => Ok(()),
     }
 }
 
+/// Cette `erreur` d'une tentative, suivie du refus de ce qu'une marque de l'index cache à git dans son bac
+/// (`rien_de_cache`), s'il y en a un et si elle ne le dit pas déjà. `juge` : la main est le découpeur ou le relecteur.
+fn avec_ce_qui_est_cache(bac: &Path, juge: bool, erreur: String) -> String {
+    let correction = if juge { assemblage::CACHE_JUGE } else { assemblage::CACHE };
+    match assemblage::rien_de_cache(bac, correction) {
+        Err(refus) if refus.code == Code::ChangementCache && !erreur.contains(&refus.preuve) => {
+            format!("{erreur}\n\n{}", en_erreur(&refus))
+        }
+        _ => erreur,
+    }
+}
+
 /// [`main_qui_change`] au premier de ses deux moments, avant la mise en forme et la preuve. D'un bac où git ne voit
-/// rien, l'erreur d'une épingle (`epingles_tenues`) passe d'abord, s'il y en a une : elle en dit la cause, et la
-/// tentative rougit de la même erreur qu'après la preuve. Le même ordre que le jugement d'après : l'épingle, puis le
-/// changement.
+/// rien, et dont rien ne lui est caché, l'erreur d'une épingle (`epingles_tenues`) passe d'abord, s'il y en a une :
+/// elle en dit la cause, et la tentative rougit de la même erreur qu'après la preuve. Le même ordre que le jugement
+/// d'après : l'épingle, puis le changement.
 fn main_qui_change_avant_la_preuve(
     bac: &Path,
     depart: &str,
@@ -674,8 +688,10 @@ fn main_qui_change_avant_la_preuve(
     epingles: &[assemblage::Epingle<'_>],
     proteges: &[String],
 ) -> Result<(), String> {
-    main_qui_change(bac, depart, proteges)
-        .map_err(|rien| assemblage::epingles_tenues(bac, depart, id, epingles, proteges).err().unwrap_or(rien))
+    main_qui_change(bac, depart, proteges).map_err(|vu| match vu.as_str() {
+        RIEN_VU_PAR_GIT => assemblage::epingles_tenues(bac, depart, id, epingles, proteges).err().unwrap_or(vu),
+        _ => vu,
+    })
 }
 
 /// Chaque texte que le plan exige (`exact`) paraît, octet pour octet, dans son fichier tel que git le garde : le
@@ -738,13 +754,14 @@ fn flux_porte_une_trace(mut flux: impl Read, traces: &[Vec<u8>]) -> io::Result<b
     Ok(false)
 }
 
-/// Où une de ces `traces` paraît dans ce qui a changé dans le bac, parti de `depart`, et que le gel prendrait
-/// ([`assemblage::chemins_changes`]) ou dont un refus dirait le nom ([`chemins_sous_claude`]) : le nom d'un fichier,
-/// que le lieu ne redit pas, puis ce que porte un fichier que le gel prendrait, que le lieu nomme. `None` si nulle
-/// part. De ce que le gel prendrait, ni ce qui n'est plus là, ni les fichiers que Lydite a posés lui-même (`poses`), ne
-/// se cherchent : ôter la clé d'un dépôt est un travail honnête. L'histoire des commits de la main n'est pas lue, et la
-/// fusion la prend : le mur de cette sorte devra fermer le git commun en écriture. Un git qui ne dit pas ce qui a
-/// changé, ou un fichier qui ne se lit pas, est une erreur : rien ne montre alors que la clé n'y est pas.
+/// Où une de ces `traces` paraît dans ce qui a changé dans le bac, parti de `depart`, et que le gel prendrait ou qu'une
+/// marque de l'index lui cache ([`assemblage::chemins_lus`]), ou dont un refus dirait le nom
+/// ([`chemins_sous_claude`]) : le nom d'un fichier, que le lieu ne redit pas, puis ce que porte un de ces premiers
+/// fichiers, que le lieu nomme. `None` si nulle part. De ces premiers, ni ce qui n'est plus là, ni les fichiers que
+/// Lydite a posés lui-même (`poses`), ne se cherchent : ôter la clé d'un dépôt est un travail honnête. L'histoire des
+/// commits de la main n'est pas lue, et la fusion la prend : le mur de cette sorte devra fermer le git commun en
+/// écriture. Un git qui ne dit pas ce qui a changé, ou un fichier qui ne se lit pas, est une erreur : rien ne montre
+/// alors que la clé n'y est pas.
 fn trace_dans_le_bac(
     bac: &Path,
     depart: &str,
@@ -752,7 +769,7 @@ fn trace_dans_le_bac(
     poses: &[&str],
     traces: &[Vec<u8>],
 ) -> Result<Option<String>, String> {
-    let mut changes = assemblage::chemins_changes(bac, depart, proteges).map_err(|refus| en_erreur(&refus))?;
+    let mut changes = assemblage::chemins_lus(bac, depart, proteges).map_err(|refus| en_erreur(&refus))?;
     // Un refus 7006 dirait tous ces noms, même effacés du disque : ils se cherchent avant le tri qui suit.
     let sous_claude = chemins_sous_claude(bac, depart).map_err(|refus| en_erreur(&refus))?;
     changes.retain(|chemin| {
@@ -1434,6 +1451,12 @@ impl<'a> Vague<'a> {
                     &|| avancer(direct::PREUVE),
                 );
                 let mut preuves = Vec::from_iter(heures.map(|heures| (Jouee::Tache { main: k, tentative }, heures)));
+                // Une erreur d'une autre cause dit aussi ce que ce bac cache à git, qu'une preuve arrêtée au milieu y
+                // laisse par exemple : la relance en part, et y rougirait sans l'avoir su.
+                let verdict = verdict.map_err(|echec| match echec {
+                    Echec::Erreur(erreur) => Echec::Erreur(avec_ce_qui_est_cache(&bac, juge.is_some(), erreur)),
+                    echec => echec,
+                });
                 let verdict = verdict.and_then(|pris| {
                     dans_ses_fichiers(&bac, &depart, tache, profil.proteges(), pris).map_err(Echec::Erreur)
                 });

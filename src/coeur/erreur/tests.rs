@@ -104,6 +104,7 @@ const TABLE: &[(u16, &str)] = &[
     (7023, "vague.cle_trouvee"),
     (7024, "vague.arret_demande"),
     (7025, "vague.cle_refusee"),
+    (7026, "vague.changement_cache"),
     // --- 8000 : forge ---
     (8001, "forge.distant_illisible"),
     (8002, "forge.base_inconnue"),

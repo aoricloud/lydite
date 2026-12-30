@@ -672,3 +672,20 @@ fn une_cle_refusee_par_l_api_retient_les_autres_mains_que_son_erreur_la_redise_o
     let ecrit = banc.ecrit();
     assert!(!ecrit.contains(&cle) && !ecrit.contains(MASQUEE), "{ecrit}");
 }
+
+#[test]
+fn un_changement_cache_a_git_n_echappe_pas_a_la_recherche_et_ne_l_arrete_pas() {
+    // La clé est dans le fichier caché, puis dans un fichier que git voit, à côté d'un autre qui est caché.
+    let cle = cle();
+    for marque in ["--assume-unchanged", "--skip-worktree"] {
+        for (porte, autre) in [("suivi.txt", "neuf.txt"), ("neuf.txt", "suivi.txt")] {
+            let banc = Banc::neuf("cle-cachee");
+            git(&banc.bac, &["update-index", marque, "suivi.txt"]);
+            ecrire(&banc.bac, porte, &cle);
+            ecrire(&banc.bac, autre, "autre\n");
+            let vu = banc.repondre(&banc.profil(&commande(), &cle), "fait");
+            refusee_pour_sa_cle(&vu, &format!("the file {porte}, changed in its sandbox"), &cle);
+            assert!(!banc.ecrit().contains(&cle), "{marque}, {porte}");
+        }
+    }
+}

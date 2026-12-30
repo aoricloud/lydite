@@ -921,7 +921,7 @@ fn git_qui_ne_dit_pas_ce_que_la_main_a_change_est_le_refus_7009() {
     // couvert par défaut.
     let refus = fichiers_tenus(&racine.join("absent"), &base, "t", &chemins(&["src/"])).unwrap_err();
     assert_eq!(refus.code, Code::GitImpossible);
-    assert!(refus.preuve.starts_with("cannot start git status "), "{refus}");
+    assert!(refus.preuve.starts_with("cannot start git ls-files -v "), "{refus}");
     let refus = fichiers_tenus(&bac, &"0".repeat(40), "t", &chemins(&["src/"])).unwrap_err();
     assert_eq!(refus.code, Code::GitImpossible);
     assert!(refus.preuve.starts_with("git diff --name-only -z --no-renames 0000"), "{refus}");
@@ -938,6 +938,40 @@ fn butee(bac: &Path, chemin: &str) {
     let mut droits = fs::metadata(&fichier).unwrap().permissions();
     droits.set_readonly(true);
     fs::set_permissions(&fichier, droits).unwrap();
+}
+
+#[test]
+fn un_changement_cache_sous_une_marque_de_l_index_est_le_refus_7026_a_chaque_lecture_et_au_gel() {
+    let (racine, depot, kraken, base) = vise_avec_fichiers("marques");
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, "git status").unwrap();
+    for (k, marque) in ["--assume-unchanged", "--skip-worktree"].into_iter().enumerate() {
+        let bac = prise(&depot, &kraken, &format!("t{k}"), &base, &[("REMARQUES.lydite", "remarques 2\n")]);
+        git(&bac, &["update-index", marque, "src/a.txt"]);
+        // Sans changement, la marque ne dit rien.
+        assert_eq!(seul_change(&bac, &base, "REMARQUES.lydite", &[], &[]), Ok(()), "{marque}");
+        assert_eq!(chemins_changes(&bac, &base).unwrap(), ["REMARQUES.lydite"], "{marque}");
+        for efface in [false, true] {
+            if efface {
+                fs::remove_file(bac.join("src/a.txt")).unwrap();
+            } else {
+                ecrire(&bac, "src/a.txt", "SECRET\n");
+            }
+            assert_eq!(git(&bac, &["diff", "--name-only"]), "", "{marque} : git le tait");
+            // Lu trois fois, il se dit trois fois : aucune lecture n'ôte la marque pour la suivante.
+            for refus in [
+                seul_change(&bac, &base, "REMARQUES.lydite", &[], &[]).unwrap_err(),
+                chemins_changes(&bac, &base).unwrap_err(),
+                assemblage.fusionner(&bac, &base, "t", None, 1, |_, _| panic!("rien ne se fige")).1.unwrap_err(),
+            ] {
+                assert_eq!(refus.code, Code::ChangementCache, "{marque} : {refus}");
+                assert!(refus.preuve.ends_with("`skip-worktree`: \"src/a.txt\""), "{marque} : {refus}");
+                assert!(!refus.to_string().contains("SECRET"), "{marque} : {refus}");
+            }
+            assert_eq!(git(&bac, &["rev-parse", "HEAD"]), base, "{marque} : rien n'est figé");
+        }
+    }
+    let _ = fs::remove_dir_all(&racine);
 }
 
 #[test]

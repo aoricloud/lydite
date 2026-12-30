@@ -22,7 +22,7 @@
 //! donc pas.
 //!
 //! L'énumération ne tient que les codes que le programme construit : 1001, 1002, 1005, 1006, 1009 et 1010 du bloc
-//! 1000, 6001 à 6043 du bloc 6000, 7001 à 7025 du bloc 7000, 8001 à 8013 du bloc 8000.
+//! 1000, 6001 à 6043 du bloc 6000, 7001 à 7026 du bloc 7000, 8001 à 8013 du bloc 8000.
 //! Les autres lignes du bloc 1000 de passerelle (1003, 1004, 1007, 1008 et 1011) n'y sont pas ;
 //! `tests::copie_du_bloc_1000` en garde la copie entière, sous `#[cfg(test)]` comme `Code::TOUS` : chaque code de 1000
 //! à 5999 et de 9000 à 9999 en est une ligne, et ceux de ce dépôt vivent dans 6000 à 8999.
@@ -173,7 +173,8 @@ codes! {
     BaseRouge = 6022, "lancer.base_rouge",
         "With a plan, written or split, the wave's proof passes on the base before any hand, so that a green \
          assembly is owed only to the tasks, and, except for the correction of a review or the retry of a red CI, \
-         leaves there no change that git sees, nor any in a `.claude/` folder.";
+         leaves there no change that git sees or that `assume-unchanged` or `skip-worktree` hides from it, nor any in \
+         a `.claude/` folder.";
     DossierCheminRefuse = 6023, "lancer.dossier_chemin_refuse",
         "A path that Lydite writes into a permission rule, its folder or a Claude connection folder, is \
          absolute and is written as is: on Windows it starts with a drive letter, and its names carry no \
@@ -329,6 +330,10 @@ codes! {
     CleRefusee = 7025, "vague.cle_refusee",
         "When the API refuses the key or the login of a hand (HTTP 401), its task is refused without a retry and no \
          other hand of the wave starts, because they all use the same one; the running hands finish.";
+    ChangementCache = 7026, "vague.changement_cache",
+        "A file that git tracks, changed or deleted in a hand's worktree, is not hidden from git by the mark \
+         `assume-unchanged` or `skip-worktree`; hidden, it turns the attempt red, and nothing of that attempt is \
+         frozen or pushed.";
     // --- 8000 : forge ---
     DistantIllisible = 8001, "forge.distant_illisible",
         "With `--pr`, the target repository has a remote `origin` whose URL names a host, an owner and a \

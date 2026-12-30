@@ -2833,7 +2833,7 @@ fn un_bac_dont_git_ne_repond_plus_est_refuse_en_7009() {
     let ids: Vec<&str> = issues.iter().map(|(id, _)| id.as_str()).collect();
     // Une sortie vide ne vaut « rien sous .claude » que si git a réussi : a est refusée, jamais assemblée.
     let refus = refusee(ids[0], &issues[0].1, 7009);
-    assert!(refus.contains("git diff --name-only"), "le refus nomme la commande de git qui a raté : {refus}");
+    assert!(refus.contains(" ls-files -v "), "le refus nomme la commande de git qui a raté : {refus}");
     refusee(ids[1], &issues[1].1, 7011);
     let evenements = fil(&kraken);
     // Les leçons sont toujours protégées : git est interrogé dès la fin de la tentative, qui est rouge (7009) et sans

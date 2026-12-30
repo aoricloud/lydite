@@ -56,7 +56,8 @@ use crate::branchements::bac::{
     CLAUDE, butees_du_bac, chemins_sous_claude, exclusions_de_l_etat, poser, sans_claude, temporaire_de,
 };
 use crate::branchements::git::{
-    Arbre, BORNE_EMPREINTE, Gardee, decrire, empreinte_gardee, entree_de_l_index, faire, geste,
+    Arbre, BORNE_EMPREINTE, Gardee, changes_caches, decrire, empreinte_gardee, entree_de_l_index, faire, geste,
+    tout_montrer,
 };
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{Heures, lot};
@@ -94,6 +95,33 @@ const PROTEGE: &str = "Restore these paths as in the base, in this same sandbox,
 const PROTEGE_GEL: &str = "The task is refused and nothing of it is merged. Restore these paths as in the base, then \
                            run the task again: a protected path changes only through its profile, which the human \
                            accepts.";
+
+/// La correction d'un changement caché à git par une marque de l'index (7026), que la relance reçoit en contexte.
+/// Remettre le fichier vient d'abord, et la marque reste : ôtée, elle laisserait au gel ce que la preuve y écrit
+/// ensuite.
+pub(crate) const CACHE: &str = "Put each of these files back as it is in HEAD (`git show HEAD:<file>` gives its \
+                                content), and leave the mark. Only if the change is part of your task, remove the \
+                                mark instead: `git update-index --no-assume-unchanged <file>`, then `git update-index \
+                                --no-skip-worktree <file>`; Lydite then commits what the file holds. If git refuses \
+                                these commands, say so and stop. Never remove it from a file that your proof writes: \
+                                Lydite would commit what the proof puts there. If your proof leaves such a change \
+                                when it passes, or hides a file that your task changes, make it write in a file that \
+                                .gitignore names and hide nothing, or say so and stop if you cannot. If \
+                                `core.ignoreStat` is true in the git configuration, git sets `assume-unchanged` by \
+                                itself on each file that it updates: once your work is done, run the first of these \
+                                commands on each file that your task changes. A password or a local setting stays out \
+                                of the files that git tracks.";
+
+/// La même (7026), pour le découpeur et le relecteur, dont rien ne se commite que leur fichier.
+pub(crate) const CACHE_JUGE: &str = "Put each of these files back as it is in HEAD (`git show HEAD:<file>` gives its \
+                                     content), and leave the mark. You write only the file that you are asked for; if \
+                                     a proof that you play leaves this change, put the file back after it.";
+
+/// La correction d'un changement caché à git, vu au gel (7026) : la fusion n'a pas eu lieu, et la tâche est refusée
+/// sans relance automatique.
+const CACHE_GEL: &str = "The task is refused, and there is no automatic retry; nothing of it is frozen or merged, and \
+                         the wave branch stays at its head. New work that leaves no change under these marks will \
+                         start again from this head.";
 
 /// La correction d'un `.claude` que le gel prendrait (7006), vu après `sans_claude` : la fusion n'a pas eu lieu, et la
 /// tâche est refusée sans relance automatique.
@@ -141,18 +169,19 @@ const BASE_ROUGE: &str = "Give the wave a proof that passes where Lydite plays i
                           repair the base, write a plan (`--plan`) whose header proof passes on this base, and give \
                           the repair task its own `preuve`. Then run again.";
 
-/// La correction d'une preuve verte sur la base qui y laisse un changement que git voit, ou un chemin sous un dossier
-/// `.claude` (6022).
+/// La correction d'une preuve verte sur la base qui y laisse un changement que git voit, ou qu'une marque de l'index
+/// lui cache, ou un chemin sous un dossier `.claude` (6022).
 const RESTE_DE_LA_PREUVE: &str = "Make the proof leave nothing for git to see, then run again. Name in .gitignore what \
-                                  it creates, and commit once what it changes in a file that git tracks. Make it \
+                                  it creates, and commit once what it changes in a file that git tracks: a file that \
+                                  it hides from git with `assume-unchanged` or `skip-worktree` counts too. Make it \
                                   write elsewhere what changes at every run, and anything it puts in a `.claude/` \
-                                  folder, even one that git ignores. If `git status` shows these files as changed in \
-                                  a fresh clone, before any proof, run `git add --renormalize .` and commit. If \
-                                  git tracks one of these files and, after the proof, `git diff` shows nothing for \
-                                  it, the proof most likely rewrites it with other line endings: set `eol=lf` or \
-                                  `eol=crlf` for it in .gitattributes, as the proof writes it, and commit. With \
-                                  `--pr`, push these commits too. What a proof writes in a sandbox would pass for the \
-                                  work of its hand, or get its task refused.";
+                                  folder, even one that git ignores. If `git status` shows these files as changed in a \
+                                  fresh clone, before any proof, run `git add --renormalize .` and commit. If git \
+                                  tracks one of these files and, after the proof, `git diff` shows nothing for it, the \
+                                  proof most likely rewrites it with other line endings: set `eol=lf` or `eol=crlf` \
+                                  for it in .gitattributes, as the proof writes it, and commit. With `--pr`, push \
+                                  these commits too. What a proof writes in a sandbox would pass for the work of its \
+                                  hand, or get its task refused.";
 
 /// La correction d'un git qui ne dit pas ce que la preuve de la vague a laissé sur la base (6006) : aucune main n'y est
 /// pour rien.
@@ -348,18 +377,18 @@ fn eprouver(
     Ok(datee.map(|(_, heures)| heures))
 }
 
-/// Ce que la preuve de la vague a laissé dans `worktree`, posé sur `base` : les chemins changés ou neufs que git ne
-/// ignore pas ([`chemins_changes`], de `base`), et ceux que `sans_claude` verrait ([`chemins_sous_claude`]), que
-/// `chemins_changes` taît : sous un dossier `.claude`, à toute profondeur, même dans un dossier que git ignore (un
-/// paquet installé peut porter son `.claude/`). Triés, chacun une fois. Une butée du mur n'est pas un reste. Un git qui
-/// ne dit pas ce reste est le refus 6006, dont la correction n'accuse aucune main.
+/// Ce que la preuve de la vague a laissé dans `worktree`, posé sur `base` : les chemins changés, ou neufs et que git ne
+/// ignore pas, même cachés à git par une marque de l'index ([`chemins_lus`], de `base`), et ceux que `sans_claude`
+/// verrait ([`chemins_sous_claude`]), que `chemins_lus` taît : sous un dossier `.claude`, à toute profondeur, même dans
+/// un dossier que git ignore (un paquet installé peut porter son `.claude/`). Triés, chacun une fois. Une butée du mur
+/// n'est pas un reste. Un git qui ne dit pas ce reste est le refus 6006, dont la correction n'accuse aucune main.
 fn reste_de_la_preuve(profil: &Profil, worktree: &Path, base: &str) -> Result<Vec<String>, Refus> {
     let illisible = |refus: Refus| {
         let preuve =
             format!("git does not say what the wave's proof leaves in its copy of the base {base}: {}", refus.preuve);
         Refus::new(Code::EntreeSortie, preuve, RESTE_ILLISIBLE)
     };
-    let mut chemins = chemins_changes(worktree, base, profil.proteges()).map_err(illisible)?;
+    let mut chemins = chemins_lus(worktree, base, profil.proteges()).map_err(illisible)?;
     chemins.extend(chemins_sous_claude(worktree, base).map_err(illisible)?);
     chemins.sort();
     chemins.dedup();
@@ -436,7 +465,7 @@ impl Assemblage<'_> {
     /// Assemble la prise de la tâche `id`, numéro `k`, dont le bac est parti de `depart` et dont les `fichiers` bornent
     /// le travail (`None` : rien ne borne). Dans l'ordre :
     ///
-    /// 1. `sans_claude` sur le bac (7006) ;
+    /// 1. `sans_claude` sur le bac (7006), puis `rien_de_cache` (7026) ;
     /// 2. le retour du worktree de la vague à la tête ; raté, l'assemblage se ferme (7010) ;
     /// 3. le gel, dans le bac : tout son travail, hors de l'état de Claude Code, dans un commit `<id>` s'il y en a ;
     /// 4. ce que le gel prend ou porte dans son histoire sous un dossier `.claude`, que la tâche ait des `fichiers` ou
@@ -507,7 +536,8 @@ impl Assemblage<'_> {
                 format!("the assembly of wave {} is closed, and {id} does not enter it: {fermeture}", self.vague);
             return (Jouees::default(), Err(Refus::new(Code::AssemblageFerme, preuve, FERME)));
         }
-        if let Err(refus) = sans_claude(bac, depart).and_then(|()| self.revenir(&format!("before the merge of {id}"))) {
+        let bac_juge = sans_claude(bac, depart).and_then(|()| rien_de_cache(bac, CACHE_GEL));
+        if let Err(refus) = bac_juge.and_then(|()| self.revenir(&format!("before the merge of {id}"))) {
             return (Jouees::default(), Err(refus));
         }
         let (jouees, issue) =
@@ -688,8 +718,10 @@ impl Assemblage<'_> {
 
 /// Ramène `worktree` au commit `tete`, par les deux gestes de [`Assemblage::revenir`] : `reset --hard`, puis `clean
 /// -ffd`, qui retire aussi un dépôt git imbriqué (un dossier non suivi avec son `.git`) et laisse ce que git ignore.
-/// Rend ce que git a refusé.
+/// Ce qu'une preuve y a changé sous une marque de l'index se montre d'abord : `reset --hard` le laisserait, la preuve
+/// d'après le lirait, et la branche ne l'a pas. Rend ce que git a refusé.
 fn remettre(worktree: &Path, tete: &str) -> Result<(), String> {
+    tout_montrer(worktree)?;
     faire(geste(worktree, &["reset", "-q", "--hard", tete]))?;
     faire(geste(worktree, &["clean", "-q", "-ffd"])).map(drop)
 }
@@ -803,6 +835,28 @@ fn vus_au_gel(bac: &Path, depart: &str, gel: &str, pathspecs: &[impl AsRef<str>]
     Ok(vus)
 }
 
+/// Le refus 7009 d'un git qui ne dit pas ce que la main a changé.
+fn git_muet(vu: String) -> Refus {
+    Refus::new(Code::GitImpossible, vu, SANS_LISTE)
+}
+
+/// Rien, dans ce bac, n'est changé ou effacé sous une marque de l'index qui le cache à git ([`changes_caches`]) : sinon
+/// le refus 7026, qui nomme ces fichiers, jamais ce qu'ils portent, avec la `correction` de l'endroit qui juge. Ni pris
+/// en silence, car la branche n'aurait pas ce que la preuve a lu, ni figé d'office, car ce qu'on cache ainsi peut être
+/// un mot de passe local. Un échec de git est le refus 7009.
+pub(crate) fn rien_de_cache(bac: &Path, correction: &str) -> Result<(), Refus> {
+    let caches = changes_caches(bac, &[]).map_err(git_muet)?;
+    if caches.is_empty() {
+        return Ok(());
+    }
+    let preuve = format!(
+        "files that git tracks are changed or deleted in the sandbox, and hidden from git by the mark \
+         `assume-unchanged` or `skip-worktree`: {}",
+        citer(&caches)
+    );
+    Err(Refus::new(Code::ChangementCache, preuve, correction))
+}
+
 /// Les chemins que la main a changés dans son bac depuis `depart`, triés, chacun une fois : ce que le gel et la fusion
 /// feraient entrer dans la branche de la vague. Deux gestes de git, tous deux sans détection des renommés, qui se
 /// lisent alors comme un effacé et un ajouté : leurs deux noms comptent.
@@ -812,12 +866,31 @@ fn vus_au_gel(bac: &Path, depart: &str, gel: &str, pathspecs: &[impl AsRef<str>]
 ///   prend pas non plus ;
 /// - `git diff --name-only -z <depart> HEAD` : ce que les commits de la main ont changé, dont `status` ne dit rien.
 ///
+/// Un changement qu'une marque de l'index leur cache est d'abord le refus 7026 ([`rien_de_cache`]) : ce qui se juge ici
+/// est ce que la preuve a lu, et ce que `geler` commitera.
+///
 /// Rien sous un dossier `.claude` (voir [`SOUS_CLAUDE`]). Ni une butée du mur ([`butees_du_bac`], de `depart` et des
 /// `proteges`) : celle à la racine, à un nom de `TOUJOURS_REFUSES`, ou à un chemin de `proteges`, absente de `depart`,
 /// que le gel ne commite pas. Elle ne passe que non suivie : commitée ou ajoutée à l'index, elle compte, comme un
 /// fichier non vide ou qu'on peut écrire, un lien, un dossier ou un nom hors de ces listes. Un échec de git, qu'il ne
 /// parte pas ou qu'il refuse, est le refus 7009 : une liste vide ne vaut « rien changé » que si git a réussi.
 pub(crate) fn chemins_changes(bac: &Path, depart: &str, proteges: &[String]) -> Result<Vec<String>, Refus> {
+    rien_de_cache(bac, CACHE)?;
+    chemins_vus(bac, depart, proteges)
+}
+
+/// Les chemins de [`chemins_changes`], et avec eux ceux qu'une marque de l'index cache à git ([`changes_caches`]), sans
+/// refus : ce que la preuve lit de changé dans le bac.
+pub(crate) fn chemins_lus(bac: &Path, depart: &str, proteges: &[String]) -> Result<Vec<String>, Refus> {
+    let mut chemins = changes_caches(bac, &[]).map_err(git_muet)?;
+    chemins.extend(chemins_vus(bac, depart, proteges)?);
+    chemins.sort();
+    chemins.dedup();
+    Ok(chemins)
+}
+
+/// Les chemins de [`chemins_changes`], sans regarder ce qu'une marque de l'index cache à git.
+fn chemins_vus(bac: &Path, depart: &str, proteges: &[String]) -> Result<Vec<String>, Refus> {
     let statut = geste(bac, &["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", "."]);
     let commites = geste(bac, &["diff", "--name-only", "-z", "--no-renames", depart, "HEAD", "--", "."]);
     let butees = butees_du_bac(bac, depart, proteges);
@@ -955,8 +1028,11 @@ fn epingles_a_juger<'a>(epingles: &[Epingle<'a>], id: &str, changes: &[String]) 
 
 /// Ajoute le `fichier` du bac à son index, comme le gel le ferait : `git add` du chemin à la lettre. Un fichier que
 /// l'index a déjà (`entree_de_l_index`) s'ajoute avec `--force` : git met bien à l'index un fichier suivi d'un dossier
-/// ignoré, mais sort alors en échec. Un fichier ignoré que git ne suit pas reste une erreur. Seule fonction qui ajoute
-/// un fichier d'épingle ou d'essai à l'index, que `epingles_tenues`, `textes_exacts` et `constater_le_rouge` appellent.
+/// ignoré, mais sort alors en échec. Un fichier ignoré que git ne suit pas reste une erreur.
+/// Un fichier que `skip-worktree` marque encore ne s'ajoute pas : ses appelants
+/// ont lu les changements du bac d'abord ([`chemins_changes`]), l'index a donc déjà ce qu'il porte, et `git add`
+/// sortirait en échec. Seule fonction qui ajoute un fichier d'épingle ou d'essai à l'index, que `epingles_tenues`,
+/// `textes_exacts` et `constater_le_rouge` appellent.
 ///
 /// Elle n'a pas les exclusions de l'état ([`exclusions_de_l_etat`]) que le gel porte : avant sa version 2.56, git saute
 /// dans chaque exclusion autant de signes qu'en compte le dossier du fichier (`dir.c`, `match_pathspec_with_flags`, lu
@@ -970,6 +1046,9 @@ fn epingles_a_juger<'a>(epingles: &[Epingle<'a>], id: &str, changes: &[String]) 
 pub(crate) fn ajouter_a_l_index(bac: &Path, fichier: &str) -> Result<(), String> {
     let suivi = entree_de_l_index(bac, fichier)?.is_some();
     let pose = format!(":(literal){fichier}");
+    if faire(geste(bac, &["ls-files", "-v", "--", &pose]))?.starts_with(['S', 's']) {
+        return Ok(());
+    }
     let ajout = if suivi { geste(bac, &["add", "--force", "--", &pose]) } else { geste(bac, &["add", "--", &pose]) };
     faire(ajout).map(|_| ())
 }
@@ -1053,7 +1132,8 @@ fn epingles_gelees(
 /// suivi (`git diff HEAD`) comme non suivi et non ignoré (`git ls-files --others --exclude-standard`), hors de l'état
 /// que Claude Code tient lui-même sous `.claude/` hors de git. Kraken regarde le fichier lui-même, car git ne dit rien
 /// d'un fichier ignoré. Les chemins se comparent exactement, comme git les rend. Un écart est le refus 7014, qui cite
-/// les chemins en trop ; un git qui ne répond pas, le refus 7009 : rien ne prouve alors que le bac est resté propre.
+/// les chemins en trop, ou 7026 si une marque de l'index le cache à git ([`rien_de_cache`]) ; un git qui ne répond pas,
+/// le refus 7009 : rien ne prouve alors que le bac est resté propre.
 ///
 /// Un fichier qui a la forme d'une butée du mur ([`butees_du_bac`], du départ du bac, des `proteges` du profil sous
 /// lequel tourne la main) ne compte pas parmi les non-suivis : ordinaire, vide, sans droit d'écriture, absent du
@@ -1108,6 +1188,7 @@ pub(crate) fn seul_change(
             tete.trim()
         )));
     }
+    rien_de_cache(bac, CACHE_JUGE)?;
     let suivi = geste(bac, &["diff", "--name-only", "-z", "--no-renames", "HEAD", "--", "."]);
     let mut non_suivi = geste(bac, &["ls-files", "--others", "--exclude-standard", "-z", "--", "."]);
     non_suivi.args(exclusions_de_l_etat());
