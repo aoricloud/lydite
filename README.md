@@ -344,8 +344,9 @@ name a `gh`, `claude` or `srt` that is not on your `PATH`.
 
 **No project yet?** `lydite new my-project --verify "cargo test"` writes the first files of one, and
 replaces no file: instructions for the coding agent you work with (`AGENTS.md`, and a `CLAUDE.md` that sends to it;
-Lydite does not give them to its hands), a page for where things stand, a page for what you decided, and a GitHub check
-that runs your proof on every pull request. `--lang fr` writes them in French.
+Lydite does not give them to its hands), a page for where things stand, a page for what you decided, a
+[card](https://github.com/aoricloud/lydite/blob/main/docs/project-card.md) for a program that shows the project *(not in
+0.5.3)*, and a GitHub check that runs your proof on every pull request. `--lang fr` writes them in French.
 [docs/new-project.md](https://github.com/aoricloud/lydite/blob/main/docs/new-project.md) goes from there to the first
 wave, with a proof to start from in Rust and in Python.
 
@@ -675,7 +676,7 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 | `lydite doctor [<profile>]` | checks this machine, and the wall when a profile is named | 0 if ready, 1 if something is missing |
 | `lydite memory` | prints an index of the thread, one line per line the reader took from it; read-only (see [Memory](#memory-read-only)) | 0; 2 if a seal is broken or the thread is refused |
 | `lydite memory recall <address>` | prints that exact line of the thread; read-only; its help is `lydite memory --help` *(not in 0.5.3)* | 0; 2 if a seal is broken, or if the address is refused (6034, 6035) |
-| `lydite plan [--split] <file>` | reads a plan as `launch` would, and runs nothing | 0 |
+| `lydite plan [--split] <file>` | reads a plan as `launch` would under a `sorte = claude` profile, and runs nothing | 0 |
 | `lydite rehearse <profile> --plan <file> --reference <commit>` | plays the wave of a plan without any hand, with the files of a commit in place of their work (see [Rehearsing a plan](#rehearsing-a-plan)) | 0 if every task passes and each file the reference changes ends on the branch as it is in the reference; 1 otherwise |
 | `lydite remarks <file>` | reads a reviewer's remarks file | 0 |
 | `lydite lessons <folder>` | reads a repository's lessons; a subfolder with no `.agents/skills` of its own stands for the repository | 0 |
@@ -953,6 +954,7 @@ printed on stdout, and the exit is 2. As for `lydite status`, a seal does not co
 ```bash
 cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check
 python3 -m unittest discover -s hermes/tests -t hermes     # the Hermes plugin
+python3 -m unittest discover -s conducteurs/tests          # the Hermes conductor (Linux only)
 ```
 
 The code is in three layers (`coeur`, `branchements`, `conduite`, under `commande`); `tests/couches.rs` checks that

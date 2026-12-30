@@ -214,12 +214,44 @@ fn les_cles_de_claude_code_sont_refusees_chacune_sur_sa_ligne() {
     for ligne in lignes {
         let cle = ligne.split(' ').next().unwrap();
         let (preuve, _) = essai.refuse(&format!("{}{ligne}\n", juste()), "6009 lancer.profil_ligne_refusee");
-        let vu = format!("faux.profil:10 : « {ligne} » : `{cle}` is a key of Claude Code, which");
+        let vu = format!("faux.profil:10 : « {cle} » : `{cle}` is a key of Claude Code, which");
         assert!(preuve.contains(&vu), "{preuve}");
     }
     let toutes = lignes.join("\n");
     let claude = format!("sorte = claude\napi = https://a.exemple.test\ncle = X\n{toutes}\n");
     essai.relire("claude", &claude);
+}
+
+#[test]
+fn un_secret_ecrit_sur_une_ligne_refusee_ne_va_pas_sur_la_sortie_d_erreur() {
+    let essai = Essai::neuf("secret");
+    let secret = "sk-leurre-4f9a";
+    let ligne_refusee = "6009 lancer.profil_ligne_refusee";
+    let mcp = format!(r#"mcp = {{"mcpServers":{{"docs":{{"env":{{"CLE":"{secret}"}}}}}}}}"#);
+    // Une clé connue, que la sorte refuse ou qui se redit, puis une clé mal écrite, et la clé collée seule.
+    let cas = [
+        (mcp, " : « mcp » : `mcp` is a key of Claude Code"),
+        (format!("cle = {secret}"), " : « cle » : chaque clé s'écrit une fois"),
+        (format!("clé = {secret}"), " : la clé est une de celles-ci : sorte, programme, modele"),
+        (format!("{secret}=="), " : la clé est une de celles-ci : sorte, programme, modele"),
+        (secret.to_string(), " : une ligne vaut « clé = valeur »"),
+    ];
+    for (ligne, dit) in cas {
+        let (preuve, correction) = essai.refuse(&format!("{}{ligne}\n", juste()), ligne_refusee);
+        assert!(preuve.contains(&format!("faux.profil:10{dit}")), "{ligne} : {preuve}");
+        assert!(correction.contains("la ligne 10 "), "{ligne} : {correction}");
+        assert!(!preuve.contains(secret) && !correction.contains(secret), "{ligne} : {preuve}\n{correction}");
+    }
+}
+
+#[test]
+fn lydite_plan_ne_dit_lire_que_pour_un_profil_claude_code() {
+    // Il n'a pas de profil : un modèle que `rehearse` lit sous cette sorte y est refusé (`tests/porte.rs`).
+    let aide = Essai::neuf("aide").lydite(&["plan", "--help"]);
+    let aide = String::from_utf8_lossy(&aide.stdout).replace('\n', " ");
+    assert!(aide.contains("as `lydite launch --plan` does under a `sorte = claude` profile"), "{aide}");
+    let rangee = include_str!("../README.md").lines().find(|ligne| ligne.starts_with("| `lydite plan ")).unwrap();
+    assert!(rangee.contains("as `launch` would under a `sorte = claude` profile"), "{rangee}");
 }
 
 #[test]
@@ -246,16 +278,13 @@ fn une_valeur_hors_de_ce_que_cette_sorte_permet_est_refusee_sur_sa_ligne() {
     for (cle, faute, regle) in cas {
         let (texte, ligne) = avec(cle, faute);
         let (preuve, _) = essai.refuse(&texte, ligne_refusee);
-        assert!(
-            preuve.contains(&format!("faux.profil:{ligne} : « {faute} » : ")) && preuve.contains(regle),
-            "{preuve}"
-        );
+        assert!(preuve.contains(&format!("faux.profil:{ligne} : « {cle} » : ")) && preuve.contains(regle), "{preuve}");
     }
     // Les deux clés que le profil juste ne donne pas.
     for cle in ["relance", "relecteur"] {
         let faute = format!("{cle} = grand modele");
         let (preuve, _) = essai.refuse(&format!("{}{faute}\n", juste()), ligne_refusee);
-        let vu = format!("faux.profil:10 : « {faute} » : a model name is written in [A-Za-z0-9._:/-]");
+        let vu = format!("faux.profil:10 : « {cle} » : a model name is written in [A-Za-z0-9._:/-]");
         assert!(preuve.contains(&vu), "{preuve}");
     }
     // L'hôte de `api`, redit dans `reseau` : la preuve l'aurait. Une autre casse ou le point de la racine, d'un côté
@@ -269,7 +298,7 @@ fn une_valeur_hors_de_ce_que_cette_sorte_permet_est_refusee_sur_sa_ligne() {
     ] {
         let faute = format!("reseau = docs.exemple.test, {hote}");
         let (preuve, _) = essai.refuse(&format!("{profil}{faute}\n"), ligne_refusee);
-        assert!(preuve.contains(&format!("faux.profil:10 : « {faute} » : the host of `api`")), "{preuve}");
+        assert!(preuve.contains("faux.profil:10 : « reseau » : the host of `api`"), "{preuve}");
     }
 }
 
@@ -287,7 +316,7 @@ fn une_adresse_ip_est_refusee_dans_api_comme_dans_reseau() {
     for adresse in ["192.0.2.7", "192.0.2.7."] {
         let faute = format!("reseau = docs.exemple.test, {adresse}");
         let (preuve, _) = essai.refuse(&format!("{}{faute}\n", juste()), "6009 lancer.profil_ligne_refusee");
-        assert!(preuve.contains(&format!("faux.profil:10 : « {faute} » : ")), "{preuve}");
+        assert!(preuve.contains("faux.profil:10 : « reseau » : "), "{preuve}");
         assert!(preuve.contains("not IP addresses"), "{preuve}");
     }
     // Un nom qui porte des nombres n'en est pas une.
@@ -304,7 +333,7 @@ fn sous_sorte_claude_les_memes_lignes_gardent_leur_reponse() {
     for cle in ["modele", "relance", "decoupeur", "relecteur"] {
         let (preuve, _) = essai.refuse(&format!("{fournisseur}{cle} = Vendeur/Modele\n"), ligne_refusee);
         let regle = "un modèle s'écrit en [a-z0-9.-] : un alias (sonnet, haiku, opus) ou un nom complet";
-        assert!(preuve.contains(&format!("faux.profil:4 : « {cle} = Vendeur/Modele » : {regle}")), "{preuve}");
+        assert!(preuve.contains(&format!("faux.profil:4 : « {cle} » : {regle}")), "{preuve}");
     }
     let (preuve, _) = essai.refuse(&format!("{fournisseur}prix = Vendeur/Modele 1 2\n"), ligne_refusee);
     assert!(preuve.contains("un prix s'écrit <modèle> <entrée> <sortie>") && preuve.contains("[a-z0-9.-]"), "{preuve}");
@@ -317,7 +346,7 @@ fn sous_sorte_claude_les_memes_lignes_gardent_leur_reponse() {
     // Une seconde ligne `sorte` reste celle qui est refusée, quelle que soit la sorte qu'elle dit.
     let deux = "sorte = claude\neffort = high\nsorte = commande\n";
     let (preuve, _) = essai.refuse(deux, ligne_refusee);
-    assert!(preuve.ends_with("faux.profil:3 : « sorte = commande » : chaque clé s'écrit une fois"), "{preuve}");
+    assert!(preuve.ends_with("faux.profil:3 : « sorte » : chaque clé s'écrit une fois"), "{preuve}");
     // Ce que l'autre sorte refuse passe toujours : une adresse, l'hôte de `api` redit dans `reseau`, aucun prix.
     let adresse = "sorte = claude\napi = https://192.0.2.7/v1\ncle = LYDITE_ESSAI_CLE\nreseau = 192.0.2.7\n";
     essai.relire("adresse", adresse);

@@ -55,10 +55,12 @@ each agent. Without a profile, it tries no sandbox.",
         detail: "\
 AGENTS.md holds what your agent must know, with brackets for you to fill in;
 CLAUDE.md sends to it; STATE.md says where things stand, and DECISIONS.md what
-you decided. With --verify, it also writes .github/workflows/check.yml, which
-makes GitHub run your test command on every pull request, on Linux with sh;
-GitHub reads it only when <folder> is the root of a repository. --lang fr writes
-them in French, with ETAT.md for STATE.md and preuve.yml for check.yml.
+you decided. lydite.project is a card, for a program that shows this project:
+nothing runs from it. With --verify, it also writes
+.github/workflows/check.yml, which makes GitHub run your test command on every
+pull request, on Linux with sh; GitHub reads it only when <folder> is the root
+of a repository. --lang fr writes them in French, with ETAT.md for STATE.md and
+preuve.yml for check.yml.
 If one of these files is already there, it writes nothing; with --keep, it
 writes only the missing ones. It never replaces a file.",
         exige: "nothing: no account, no profile, no git repository.",
@@ -188,8 +190,9 @@ to wait for, and exits 2.",
         nom: "plan",
         phrase: "Checks a plan file, which gives a launch its tasks; runs nothing.",
         detail: "\
-It reads the file as `lydite launch --plan` does, and names the first thing that
-is wrong in it, partly in French. A good plan may print nothing at all.
+It reads the file as `lydite launch --plan` does under a `sorte = claude`
+profile, and names the first thing that is wrong in it, partly in French. A good
+plan may print nothing at all.
 It sees neither your repository nor your profile: a path of `fichiers` that does
 not exist passes. When two tasks share a path, with no order between them, it
 prints a line in French: `b attend a : elles partagent <path>` means that Lydite
