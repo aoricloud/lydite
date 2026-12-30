@@ -1935,12 +1935,17 @@ fn une_main_jamais_conclue_expire_et_son_resultat_tardif_est_refuse() {
     let (branche, issues) = thread::scope(|s| {
         let vague = s.spawn(|| lancer(&depot, &kraken, &profil, &plan, Duration::from_secs(2)));
         attendre("le refus 7004 au fil", &vague, || a_expire(&kraken) && marques(&kraken).len() == 1);
+        // Refusée, elle peut courir encore : le direct la garde jusqu'à sa réponse.
+        let mains = direct::lire(&kraken, true).unwrap().unwrap().mains;
+        let [main] = &mains[..] else { panic!("{mains:?}") };
+        assert!(main.nom.ends_with("-1") && main.etape == direct::AU_TRAVAIL, "{main:?}");
         for bac in marques(&kraken) {
             liberer(&bac);
         }
         vague.join().unwrap()
     })
     .unwrap();
+    assert!(direct::lire(&kraken, true).unwrap().unwrap().mains.is_empty(), "elle a répondu");
     let [(a, expiree), (b, sautee)] = issues.as_slice() else { panic!("{issues:?}") };
     assert!(expiree.as_ref().unwrap_err().starts_with("refused (7004): "), "{expiree:?}");
     assert!(sautee.as_ref().unwrap_err().starts_with("refused (7011): "), "{sautee:?}");
@@ -4883,6 +4888,8 @@ mod coupure {
         consigne: String,
         /// Les étapes de la main au direct.
         etapes: Vec<String>,
+        /// Ce que chaque tentative a lu elle-même dans `direct.json` en partant.
+        lus: String,
     }
 
     impl Joue {
@@ -4897,7 +4904,16 @@ mod coupure {
         let (depot, kraken) = (depot(&racine), racine.join("lydite"));
         fs::create_dir_all(&kraken).unwrap();
         direct::commencer(&kraken);
-        let profil = Profil::faux(main_de_vague(&racine), DELAI);
+        // La fausse main de vague, qui lit d'abord le direct.
+        let main = main_de_vague(&racine);
+        let script = main.last().unwrap();
+        let lire = if cfg!(windows) {
+            "@echo off\r\ntype ..\\..\\direct.json >> ..\\..\\vus.txt\r\n"
+        } else {
+            "cat ../../direct.json >> ../../vus.txt\n"
+        };
+        fs::write(script, format!("{lire}{}", fs::read_to_string(script).unwrap())).unwrap();
+        let profil = Profil::faux(main, DELAI);
         let plan = Plan::copies("objectif", None, 1);
         let base = base_du_depot(&depot).unwrap();
         let mut vague = Vague {
@@ -4945,8 +4961,9 @@ mod coupure {
             fs::read_to_string(kraken.join("bacs").join(vague.main(1)).join(format!("{}.txt", vague.main(1)))).unwrap();
         let Etat::Finie(issue) = mem::replace(&mut vague.taches[0], Etat::Attente) else { panic!("tâche finie") };
         let etapes = direct::etapes_de(&kraken, &vague.main(1));
+        let lus = fs::read_to_string(kraken.join("vus.txt")).unwrap();
         let _ = fs::remove_dir_all(&racine);
-        Joue { issue, evenements, recu, consigne, etapes }
+        Joue { issue, evenements, recu, consigne, etapes, lus }
     }
 
     #[test]
@@ -4992,6 +5009,8 @@ mod coupure {
         assert_eq!(joue.recu, "2 hands, 0 retries, 1 set aside, 2 outages");
         // La pause d'avant la seconde tentative ne passe pas pour du travail. Une copie sans preuve n'en joue aucune.
         assert_eq!(joue.etapes, ["1 working", "1 done", "2 paused", "2 working", "2 done"]);
+        // La pause est finie au direct avant que la main reparte.
+        assert_eq!(joue.lus.matches(r#""stage":"working""#).count(), 2, "{}", joue.lus);
     }
 
     #[test]

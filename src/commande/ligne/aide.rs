@@ -167,7 +167,7 @@ the proof on the base, each hand at work or its proof, a merge, the CI. Lydite
 writes it in a file as it goes: it is a hint, not a proof. Exit code: 0 if it
 says where the launch stands, 1 if no launch is running, or its file is missing
 or cannot be read, 2 if it refuses.",
-        exige: "nothing. Before the first wave, it says `no wave`.",
+        exige: "nothing. Before the first wave, `status` says `no wave`.",
         exemple: "lydite status",
     },
     Page {

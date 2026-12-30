@@ -274,6 +274,24 @@ fn un_objectif_decoupe_se_construit_et_s_assemble() {
 }
 
 #[test]
+fn la_preuve_de_la_base_d_un_decoupage_lit_au_direct_qu_elle_se_joue() {
+    let essai = Essai::nouveau("decoupe-direct");
+    // Son bac est à `<dossier>/bacs/<nom>`.
+    let preuve = if cfg!(windows) {
+        r"type ..\..\direct.json >> ..\..\vus.txt"
+    } else {
+        "cat ../../direct.json >> ../../vus.txt"
+    };
+    essai.poser(1, &plan_juste().replace(&format!("preuve : {VERIFIER}"), &format!("preuve : {preuve}")));
+    // `--observer` : la vague du plan ne part pas, et la preuve ne joue que sur la base du découpage.
+    assert_eq!(essai.lancer(preuve, true, None), Ok(ExitCode::SUCCESS));
+    let vus = fs::read_to_string(essai.kraken.join("vus.txt")).unwrap();
+    assert_eq!(vus.lines().count(), 1, "{vus}");
+    assert!(vus.contains(r#""step":"base_proof""#) && vus.contains(r#""kind":"split""#), "{vus}");
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
 fn un_plan_faux_se_refait_juste_a_la_relance() {
     let essai = Essai::nouveau("decoupe-relance");
     // Un en-tête autre que celui que Kraken a demandé (6026), puis le plan juste.

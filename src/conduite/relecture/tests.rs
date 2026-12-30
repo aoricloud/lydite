@@ -1078,6 +1078,9 @@ fn des_remarques_bloquantes_valent_une_correction_poussee_de_t2() {
     let correction = "correction base_proof, correction hands, correction merge, correction hands, preparing, ";
     let attendues = format!("preparing, {vague}{relecture}{correction}{relecture}publishing, ci, publishing");
     assert_eq!(direct::etapes(&essai.kraken).join(", "), attendues);
+    // Et le fichier le dit pendant que la CI se lit : le faux `gh` l'a lu à chaque liste de runs.
+    let lus = fs::read_to_string(essai.racine.join("gh").join("direct-ci.txt")).unwrap();
+    assert!(!lus.is_empty() && lus.lines().all(|lu| lu.contains(r#""step":"ci""#)), "{lus}");
     // La relecture a rendu deux remarques, dont une bloquante, et la correction est liée à la vague relue, avant
     // tout départ de sa tâche.
     assert!(fil.iter().any(
