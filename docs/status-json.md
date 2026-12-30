@@ -254,8 +254,10 @@ its meaning. A new key may come without notice, and so may a new word (a `state`
 key you do not know pass, and show an unknown word as it is.
 
 Nothing else is promised: not the order of the keys, not the size of the object, not the wording nor the language of the
-texts, not the time it takes. Lydite checks every seal at each call, and that grows with the thread: we saw 4 to 6 seconds
-on threads of 7 to 10 MB. To follow a wave, do not call it every second: call it when `fil.jsonl` has grown, and also now and
-then when it has not, because `running`, `interrupted` and `silent` change without a new line.
+texts, not the time it takes. Lydite reads the whole thread and checks every seal at each call, in one pass, so the time
+grows with the thread: we saw about 0.1 second on a synthetic thread of 10 MB, and about 0.9 second on one of 100 MB.
+Lydite 0.5.3 or earlier hashes the thread from its start for each seal: we saw 4 to 6 seconds on threads of 7 to 10 MB.
+To follow a wave, do not call it every second: call it when `fil.jsonl` has grown, and also now and then when it has
+not, because `running`, `interrupted` and `silent` change without a new line.
 
 The lines behind the object are described in [thread.md](thread.md).

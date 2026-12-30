@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use super::memoire::ecrire_d_un_bloc;
-use crate::branchements::dossier::{compter_les_notes, lire_avec_lancements, sonder, taille_du_fil};
+use crate::branchements::dossier::{FICHIER, compter_les_notes, lire_avec_lancements, sonder, taille_du_fil};
 use crate::coeur::erreur::Refus;
 use crate::coeur::fil::{
     self, Evenement, Foi, LancementLu, Lecture, Main, Note, SceauLu, SceauVague, Vague, Verdict, correction_de, etat,
@@ -260,7 +260,7 @@ fn rendre_avec(
     }
     // Un sceau qui ne correspond plus : une ligne d'avant lui a changé ou disparu. Le fil ne se lit plus comme sûr.
     if let Some(sceau) = rompu {
-        dire_le_sceau_rompu(erreur, &sceau);
+        dire_le_sceau_rompu(erreur, dossier, &sceau);
         return Ok(ExitCode::from(2));
     }
     let maintenant = fil::instant(fil::maintenant());
@@ -318,14 +318,21 @@ fn rendre_avec(
     Ok(if vert { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
-/// Ce que `lydite status`, `lydite memory` et `lydite memory recall` disent sur la sortie d'erreur du premier sceau
-/// qui ne tient plus : sa vague et ses octets. Les trois sortent alors en 2.
-pub(crate) fn dire_le_sceau_rompu(erreur: &mut dyn Write, sceau: &SceauVague) {
+/// Ce que `lydite status`, `lydite memory`, `lydite memory recall`, et `lydite wait` quand il rend une vague (sans
+/// lancement à attendre, il sort sans juger les sceaux), disent sur la sortie d'erreur du premier sceau du fil de
+/// `dossier` qui ne tient plus : sa vague, ses octets, et comment repartir. Ils sortent alors en 2. Un lancement le dit
+/// aussi, avant toute main, et continue. Le fil est en ajout seul : ce sceau reste rompu à chaque lecture tant que le
+/// fichier est là.
+pub(crate) fn dire_le_sceau_rompu(erreur: &mut dyn Write, dossier: &Path, sceau: &SceauVague) {
     let _ = writeln!(
         erreur,
         "the thread no longer matches the seal of wave {}, noted at {} bytes: a line before it changed or \
-         disappeared",
-        sceau.vague, sceau.octets
+         disappeared\n  fix: While no launch runs, move {} to another folder, and keep it: the next launch starts a \
+         new thread. The waves noted so far no longer show, and the spend that the daily quota counts starts again \
+         from zero.",
+        texte::en_ligne(&sceau.vague),
+        sceau.octets,
+        dossier.join(FICHIER).display()
     );
 }
 

@@ -129,7 +129,11 @@ that does not hold says that a line before it was changed or removed. It says no
 thread rewritten with its seals redone; the receipt of a pull request, off the machine, keeps the seal noted just before
 its body was built, or built again after the correction of a red CI.
 
-`lydite status` checks every seal and exits 2 on the first that does not hold.
+`lydite status` checks every seal and exits 2 on the first that does not hold. `lydite launch` says it before its first
+hand, and does not stop for it: the waves it opens go to the same file. Lydite does not repair, move or delete the
+thread. To start again, move `fil.jsonl` to another folder while no launch runs, and keep it: the next launch starts a new
+thread, without the earlier waves, and the spend that the daily quota counts starts again from zero. In 0.5.3 or earlier,
+`lydite launch` says nothing of a broken seal.
 
 ## The lines of a wave
 

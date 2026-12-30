@@ -226,8 +226,11 @@ fn un_sceau_rompu_arrete_l_index_et_le_rappel_sans_rien_ecrire_sur_la_sortie() {
     changer_dans_le_fil(&dossier, "premier", "premiex");
     let dit = format!(
         "the thread no longer matches the seal of wave {V1}, noted at {} bytes: a line before it changed or \
-         disappeared\n",
-        sceau.octets
+         disappeared\n  fix: While no launch runs, move {} to another folder, and keep it: the next launch starts a \
+         new thread. The waves noted so far no longer show, and the spend that the daily quota counts starts again \
+         from zero.\n",
+        sceau.octets,
+        dossier.join("fil.jsonl").display()
     );
     let attendu = (Ok(ExitCode::from(2)), String::new(), dit);
     assert_eq!(jouer_l_index(&dossier), attendu);

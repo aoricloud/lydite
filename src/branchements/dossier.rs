@@ -391,9 +391,8 @@ pub(crate) fn lire_avec_lignes(kraken: &Path) -> Result<FilAvecLignes, Refus> {
     Ok(((lecture, issues, sceaux, rompu), lignes, octets))
 }
 
-/// Le nombre de notes du fil, lu comme par [`lire`], et celui des octets lus. Ses sceaux ne sont pas jugés : les juger
-/// prend, sur un gros fil qui en porte beaucoup, presque tout le temps d'une lecture. Qui dit une vague les juge en
-/// relisant.
+/// Le nombre de notes du fil, lu comme par [`lire`], et celui des octets lus. Ses sceaux ne sont pas jugés : qui dit
+/// une vague les juge en relisant.
 pub(crate) fn compter_les_notes(kraken: &Path) -> Result<(usize, u64), Refus> {
     let chemin = kraken.join(FICHIER);
     let octets = match fs::read(&chemin) {

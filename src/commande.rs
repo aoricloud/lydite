@@ -143,6 +143,13 @@ fn executer() -> Result<ExitCode, Refus> {
     if let Some(ecart) = non_commites(&depot) {
         eprintln!("{ecart}");
     }
+    // Un sceau rompu ne refuse pas le lancement, qui ne tient compte d'aucun : l'exiger ferait mettre le fil de côté,
+    // donc repartir de zéro la dépense que le quota compte. Mais ses vagues, payées, ne se verront pas : cela se dit
+    // avant.
+    if let Ok((_, _, Some(sceau))) = dossier::lire_scelle(&dossier) {
+        etat::dire_le_sceau_rompu(&mut std::io::stderr(), &dossier, &sceau);
+        eprintln!("a broken seal does not stop a launch, but lydite status shows no wave written to this thread");
+    }
     let (gh, personnel) = (github::programme_gh(), env::home_dir());
     let lieu = Lieu {
         profil: &profil,
@@ -503,7 +510,8 @@ fn ecrire(texte: &str) -> Result<ExitCode, Refus> {
 /// ligne. Un dossier qui existe sans `.agents/skills`, dans un dépôt git dont la racine en a un (un sous-dossier du
 /// dépôt), lit les leçons de cette racine : c'est elles que lit un lancement parti de ce sous-dossier. Sinon un
 /// dossier sans `.agents/skills`, ou un sous-dossier sans `SKILL.md`, n'a aucune leçon à lire ; un dossier qui
-/// n'existe pas est le refus 6006.
+/// n'existe pas est le refus 6006, comme un sous-dossier d'un dépôt (un `.git` est au-dessus de lui) dont git refuse de
+/// dire la racine : le dossier d'un autre propriétaire, un dépôt cassé.
 fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
     use std::io::Read;
     let illisible = |chemin: &Path, e: std::io::Error| {
@@ -516,13 +524,22 @@ fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
     let entrees = match std::fs::read_dir(&skills) {
         Ok(entrees) => entrees,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound && depot.is_dir() => {
-            let de_la_racine = git::racines(depot).ok().map(|(racine, _)| racine.join(".agents").join("skills"));
-            match de_la_racine.filter(|chemin| chemin.is_dir()) {
-                Some(chemin) => {
-                    skills = chemin;
-                    std::fs::read_dir(&skills).map_err(|e| illisible(&skills, e))?
+            skills = match git::racines(depot) {
+                Ok((racine, _)) => racine.join(".agents").join("skills"),
+                // Le texte de git suit la langue de la personne, et il dit d'un `.git` cassé ce qu'il dit d'un dossier
+                // hors de tout dépôt : c'est la présence d'un `.git` qui tranche.
+                Err(refus) => {
+                    let ici = depot.canonicalize().map_err(|e| illisible(depot, e))?;
+                    // Sauf si ce dossier est la racine : on vient de voir qu'elle n'a aucune leçon.
+                    if ici.ancestors().find(|lieu| lieu.join(".git").exists()).is_some_and(|racine| racine != ici) {
+                        return Err(illisible(&skills, std::io::Error::other(refus.preuve)));
+                    }
+                    return Ok(ExitCode::SUCCESS);
                 }
-                None => return Ok(ExitCode::SUCCESS),
+            };
+            match std::fs::read_dir(&skills) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(ExitCode::SUCCESS),
+                lues => lues.map_err(|e| illisible(&skills, e))?,
             }
         }
         Err(e) => return Err(illisible(&skills, e)),
