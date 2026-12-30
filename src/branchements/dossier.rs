@@ -9,6 +9,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{
     Base, Evenement, FinVague, IssueVague, LancementLu, LancementVague, Lecture, LigneLue, PreuveVague, SceauLu,
@@ -16,7 +17,7 @@ use crate::coeur::fil::{
     ligne_de_sceau, ligne_de_seuil, lire_octets_avec_lancements, lire_octets_avec_lignes, lot, origine_lue,
     premier_sceau_rompu,
 };
-use crate::coeur::profil::{self, Profil, empreinte, integre};
+use crate::coeur::profil::{self, ACCORD_DU_CONDUCTEUR, Profil, empreinte, integre};
 
 /// Le fichier de consigne de ce texte, `<dossier>/consignes/<SHA-256 du texte>.txt`, hors du bac et du dépôt, que les
 /// mains lisent par `--append-system-prompt-file`. Écrit d'un coup (un fichier temporaire, renommé), et jamais réécrit
@@ -557,9 +558,48 @@ pub(crate) fn accepter(nom: &str, dossier: &Path) -> Result<(String, String), Re
     Ok((texte, empreinte))
 }
 
-/// L'empreinte qu'a acceptée l'humain, lue dans `garde`, le `<nom>.empreinte` qu'écrit [`accepter`], sans les blancs
-/// qui l'entourent : la lecture que reçoit [`Profil::garder_selon`]. `None` si le fichier est absent ; une lecture
-/// ratée est le refus 6006, qui le nomme.
+/// L'accord sur le conducteur d'un profil de la sorte `commande`, qui recevra la clé : le SHA-256 de son contenu
+/// s'écrit à côté de l'empreinte du profil ([`ACCORD_DU_CONDUCTEUR`]), et la ligne rendue le dit ; `None` pour tout
+/// autre profil. Un conducteur qui ne se lit pas n'est pas un refus, car `lydite rehearse` s'en passe : l'accord
+/// d'avant s'efface, la ligne le dit, et le lancement refuse ([`Profil::garder_le_conducteur`]). Un accord qui ne
+/// s'écrit ou ne s'efface pas est le refus 6006.
+pub(crate) fn accepter_le_conducteur(nom: &str, dossier: &Path) -> Result<Option<String>, Refus> {
+    let profil = charger_dans(nom, dossier)?;
+    let Some(conducteur) = profil.conducteur() else { return Ok(None) };
+    let accord = fichier(nom, dossier)?.with_extension(ACCORD_DU_CONDUCTEUR);
+    match empreinte_du_fichier(conducteur) {
+        Ok(vu) => {
+            fs::write(&accord, &vu).map_err(|e| nommee(e, format!("writing the fingerprint {}", accord.display())))?;
+            Ok(Some(format!("conductor fingerprint: {vu}")))
+        }
+        Err(vu) => {
+            match fs::remove_file(&accord) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                    return Err(nommee(e, format!("erasing the fingerprint {}", accord.display())).into());
+                }
+                _ => {}
+            }
+            Ok(Some(format!(
+                "the conductor {} cannot be read ({vu}): its content is not accepted, and no earlier acceptance of it \
+                 holds. Accept this profile again once it can be read, before you launch",
+                conducteur.display()
+            )))
+        }
+    }
+}
+
+/// Le SHA-256 du fichier `chemin`, en 64 hexadécimaux minuscules. Seul un fichier se lit : un tube bloquerait.
+pub(crate) fn empreinte_du_fichier(chemin: &Path) -> Result<String, String> {
+    if !fs::metadata(chemin).map_err(|e| e.to_string())?.is_file() {
+        return Err("it is not a file".into());
+    }
+    fs::read(chemin).map(|octets| hex(&sha256(&octets))).map_err(|e| e.to_string())
+}
+
+/// L'empreinte qu'a acceptée l'humain, lue dans `garde`, le fichier qu'écrit [`accepter`] ou
+/// [`accepter_le_conducteur`], sans les blancs qui l'entourent : la lecture que reçoivent [`Profil::garder_selon`] et
+/// [`Profil::garder_le_conducteur`]. `None` si le fichier est absent ; une lecture ratée est le refus 6006, qui le
+/// nomme.
 pub(crate) fn lire_empreinte(garde: &Path) -> Result<Option<String>, Refus> {
     match fs::read(garde) {
         Ok(octets) => Ok(Some(String::from_utf8_lossy(&octets).trim().to_string())),
