@@ -616,9 +616,9 @@ fn une_preuve_verte_qui_laisse_un_reste_n_ouvre_rien_sauf_a_une_suite() {
         assert!(refus.correction.contains(mot), "{mot} : {refus}");
     }
     // Un suivi que la preuve récrit en LF et que `git diff` ne montre pas : l'`eol` de .gitattributes.
-    let eol = "If git tracks one of these files and, after the proof, `git diff` shows nothing for it, the proof most \
-               likely rewrites it with other line endings: set `eol=lf` or `eol=crlf` for it in .gitattributes, as \
-               the proof writes it, and commit.";
+    let eol = "If git tracks one of these files, without such a mark, and, after the proof, `git diff` shows nothing \
+               for it, the proof most likely rewrites it with other line endings: set `eol=lf` or `eol=crlf` for it in \
+               .gitattributes, as the proof writes it, and commit.";
     assert!(refus.correction.contains(eol), "{refus}");
     // Ni worktree, ni branche, ni journal : le même retrait qu'une base rouge.
     assert!(!kraken.join("bacs").join("vague-v").exists());

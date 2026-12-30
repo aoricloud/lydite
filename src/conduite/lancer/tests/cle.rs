@@ -631,9 +631,10 @@ fn oter_la_cle_du_depot_est_un_travail_honnete() {
 
 /// Le refus 7025 que la vague retient pour ses autres mains, après ce message d'une main dont l'API a refusé la clé, et
 /// ce qu'elle a fait de sa tâche.
-fn refusee_par_l_api(banc: &Banc, profil: &Profil, erreur: &str) -> (Vu, Refus) {
+fn refusee_par_l_api(banc: &Banc, profil: &Profil, role: Role, erreur: &str) -> (Vu, Refus) {
     let (id, plan) = (lot(), Plan::copies("objectif", None, 1));
     let mut vague = vague_d_une_copie(&id, &banc.depot, &banc.kraken, profil, &plan, &banc.base);
+    vague.role = role;
     vague.baux.ouvrir(1, Instant::now(), BAIL).unwrap();
     let (bac, depart, echeance) = (banc.bac.clone(), banc.base.clone(), instant(maintenant()));
     vague.taches[0] = Etat::Partie { bac, depart, echeance };
@@ -657,7 +658,7 @@ fn une_cle_refusee_par_l_api_retient_les_autres_mains_que_son_erreur_la_redise_o
     // refuse sa clé.
     let redite = format!("API Error: 401 {MASQUEE}");
     for (erreur, code) in [("API Error: 401", 7025), (redite.as_str(), 7023), (cle.as_str(), 7023)] {
-        let (vu, refus) = refusee_par_l_api(&banc, &profil, erreur);
+        let (vu, refus) = refusee_par_l_api(&banc, &profil, Role::Main, erreur);
         let texte = refusee(&vu.main, &vu.issue, code);
         assert!(texte.contains("CLE_ESSAI"), "{texte}");
         assert_eq!(
@@ -668,6 +669,20 @@ fn une_cle_refusee_par_l_api_retient_les_autres_mains_que_son_erreur_la_redise_o
         assert_eq!(refus.code, Code::CleRefusee, "{refus}");
         assert!(refus.preuve.contains("the environment variable CLE_ESSAI holds"), "{refus}");
         assert!(!refus.to_string().contains("wxyz") && !texte.contains("wxyz"), "{refus} {texte}");
+    }
+    // Une main qui relit ou corrige vient après un travail qui n'est pas bon à prendre tel quel ; de même la relance de
+    // la CI.
+    for (role, prendre) in [
+        (Role::Main, true),
+        (Role::Decoupeur, true),
+        (Role::Relecteur, false),
+        (Role::Correction, false),
+        (Role::Relance, false),
+    ] {
+        let conseil = refusee_par_l_api(&banc, &profil, role, "API Error: 401").1.correction;
+        assert!(conseil.contains("put a key that the provider accepts in CLE_ESSAI"), "{role:?} : {conseil}");
+        assert_eq!(conseil.contains("bring them into your base"), prendre, "{role:?} : {conseil}");
+        assert_eq!(conseil.contains("do not take that work as it is"), !prendre, "{role:?} : {conseil}");
     }
     let ecrit = banc.ecrit();
     assert!(!ecrit.contains(&cle) && !ecrit.contains(MASQUEE), "{ecrit}");

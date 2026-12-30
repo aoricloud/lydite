@@ -45,7 +45,7 @@ const SECRET: &str = "mot-de-passe-42";
 const OTER: &str = "git update-index --no-assume-unchanged a.txt\ngit update-index --no-skip-worktree a.txt\n";
 
 /// Le geste que le refus demande d'abord : remettre le fichier, sans toucher à sa marque.
-const REMETTRE: &str = "git show HEAD:a.txt > a.txt\n";
+const REMETTRE: &str = "git show :a.txt > a.txt\n";
 
 /// Un dépôt (`a.txt`, `b.txt`, `é.txt` et `loin/c.txt`, qui disent `vieux`), la fausse main, et un dossier de Lydite au
 /// profil `libre` accepté.
@@ -146,7 +146,7 @@ impl Essai {
         assert!(sortie.contains("7026 ") && sortie.contains(&dite), "{sortie}");
         // Remettre le fichier d'abord ; la marque ne s'ôte jamais de ce que la preuve écrit, que le gel prendrait.
         for dite in [
-            "gives its content), and leave the mark. Only if the change is part of your task, remove",
+            "if .gitattributes converts it), and leave the mark. Only if the change is part of your task",
             "`git update-index --no-assume-unchanged <file>`, then `git update-index --no-skip-worktree <file>`",
             "If git refuses these commands, say so and stop. Never remove it from a file that your proof writes",
             "If `core.ignoreStat` is true in the git configuration, git sets `assume-unchanged` by itself",
@@ -215,6 +215,38 @@ fn la_relance_ote_la_marque_ou_remet_le_fichier_et_son_travail_est_pris() {
             assert_eq!((code, essai.tentatives()), (Some(0), 2), "{marque}, {attendu} : {sortie}");
             assert_eq!((essai.assemble("a.txt"), essai.assemble("b.txt")), (attendu.into(), "neuf".into()), "{marque}");
         }
+    }
+}
+
+#[test]
+fn un_fichier_mis_a_l_index_puis_cache_se_remet_de_l_index() {
+    // `HEAD` n'a pas ce que la main avait mis à l'index, ni un fichier neuf.
+    for (marque, fichier) in MARQUES.into_iter().flat_map(|marque| [(marque, "a.txt"), (marque, "neuf.txt")]) {
+        let essai = Essai::neuf(&format!("index-{marque}-{fichier}"));
+        let gestes = format!(
+            "case $entree in\n*7026*) git show :{fichier} > {fichier} ;;\n\
+             *) echo voulu > {fichier}; git add {fichier}; git update-index --{marque} {fichier}\n\
+             echo {SECRET} > {fichier} ;;\nesac\n"
+        );
+        let (code, sortie) = essai.lancer("", &gestes);
+        assert_eq!((code, essai.tentatives()), (Some(0), 2), "{marque}, {fichier} : {sortie}");
+        assert!(essai.fil().contains("(`git show :<file>` gives its content, or"), "{}", essai.fil());
+        assert_eq!(essai.assemble(fichier), "voulu", "{marque} : {sortie}");
+    }
+    // Un fichier que `.gitattributes` convertit n'est pas, au disque, ce que l'index porte.
+    for marque in MARQUES {
+        let essai = Essai::neuf(&format!("converti-{marque}"));
+        fs::write(essai.dir.join("depot/.gitattributes"), "a.txt text eol=crlf\n").unwrap();
+        essai.git(&["add", "-A"]);
+        essai.git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "converti"]);
+        let gestes = format!(
+            "case $entree in\n*7026*) git cat-file --filters :a.txt > a.txt ;;\n\
+             *) git update-index --{marque} a.txt; echo {SECRET} > a.txt ;;\nesac\necho neuf > b.txt\n"
+        );
+        let (code, sortie) = essai.lancer("", &gestes);
+        assert_eq!((code, essai.tentatives()), (Some(0), 2), "{marque} : {sortie}");
+        assert!(essai.fil().contains("`git cat-file --filters :<file>`"), "{}", essai.fil());
+        assert_eq!((essai.assemble("a.txt"), essai.assemble("b.txt")), ("vieux".into(), "neuf".into()), "{sortie}");
     }
 }
 
@@ -391,15 +423,18 @@ fn ce_qu_une_preuve_cache_dans_la_copie_de_la_vague_n_y_reste_pas_pour_la_suivan
         // cette preuve ne passe à la fusion de `b` que si ce reste y est encore : la branche ne l'a pas.
         let outil = format!("echo 'git update-index --{marque} a.txt; echo local > a.txt' > outil.sh");
         let verte = "if grep -q neuf b.txt; then grep -q local a.txt; elif test -e outil.sh; then sh outil.sh; fi";
-        // Rouge, elle laisse de même un fichier que `b`, dont le travail est bon, change ensuite.
+        // Rouge, elle laisse de même un fichier que `a` a changé, et que le retour doit remettre comme avant elle : git
+        // refuse de remettre un fichier marqué quand les deux commits en diffèrent. Le travail de `b` est bon.
         let rouge = "if test -e outil.sh; then sh outil.sh; exit 1; fi";
         let refusee = r#"grep -q '"type":"vague.refus"' "$ici/lydite/fil.jsonl""#;
         let apres = format!("n=0; until {refusee} || [ $n -gt 400 ]; do n=$((n+1)); sleep 0.1; done");
         for (preuve, depend, fichier) in [(verte, "depend : a\n", "b.txt"), (rouge, "", "a.txt")] {
             let essai = Essai::neuf(&format!("reste-{marque}-{}", depend.len()));
             let attendre = if depend.is_empty() { apres.as_str() } else { ":" };
-            let gestes =
-                format!("case $entree in\n*'Fais un.'*) {outil} ;;\n*) {attendre}; echo neuf > {fichier} ;;\nesac\n");
+            let sien = if depend.is_empty() { "echo de-a > a.txt" } else { ":" };
+            let gestes = format!(
+                "case $entree in\n*'Fais un.'*) {outil}; {sien} ;;\n*) {attendre}; echo neuf > {fichier} ;;\nesac\n"
+            );
             let deux = format!(
                 "preuve : test -e outil.sh\n    Fais un.\n\ntache b\n{depend}preuve : grep -q neuf {fichier}\n"
             );
@@ -487,8 +522,10 @@ fn un_fichier_que_la_preuve_change_et_cache_a_git_arrete_la_vague_avant_toute_ma
         let (code, sortie) = essai.lancer_sous(&preuve, "fichiers : b.txt\n", "echo neuf > b.txt\n");
         assert_eq!(code, Some(2), "{marque} : {sortie}");
         assert!(sortie.contains("lydite : 6022 ") && sortie.contains("files in its copy: \"a.txt\""), "{sortie}");
-        let dite = "a file that it hides from git with `assume-unchanged` or `skip-worktree` counts too";
-        assert!(sortie.contains(dite), "{sortie}");
+        // Ce qu'elle cache peut être un mot de passe : le conseil n'est pas de le commiter.
+        let dite = "Never commit what it hides from git with `assume-unchanged` or `skip-worktree`";
+        assert!(sortie.contains(dite) && sortie.contains("without such a mark"), "{sortie}");
+        essai.rien_n_est_parti(&sortie);
     }
     // De même un fichier que le dépôt laisse dehors, en `sparse-checkout`, et que la preuve écrit.
     for attendus in ["false", "true"] {
@@ -497,10 +534,19 @@ fn un_fichier_que_la_preuve_change_et_cache_a_git_arrete_la_vague_avant_toute_ma
         let (code, sortie) = essai.lancer_sous(preuve, "fichiers : b.txt\n", "echo neuf > b.txt\n");
         assert_eq!(code, Some(2), "{attendus} : {sortie}");
         assert!(sortie.contains("lydite : 6022 ") && sortie.contains("files in its copy: \"loin/c.txt\""), "{sortie}");
+        essai.rien_n_est_parti(&sortie);
     }
 }
 
 impl Essai {
+    /// Aucune main n'est partie, et rien ne reste de la vague : ni copie, ni branche.
+    fn rien_n_est_parti(&self, sortie: &str) {
+        let fil = fs::read_to_string(self.dir.join("lydite").join("fil.jsonl")).unwrap_or_default();
+        assert!(!fil.contains("main.debut"), "{sortie}");
+        assert_eq!(self.git(&["worktree", "list"]).lines().count(), 1, "{sortie}");
+        assert_eq!(self.git(&["branch", "--list", "lydite/*"]), "", "{sortie}");
+    }
+
     /// Un dépôt en `sparse-checkout`, qui laisse dehors `loin/`, sous ce `sparse.expectFilesOutsideOfPatterns`.
     fn a_part_de_loin(nom: &str, attendus: &str) -> Essai {
         let essai = Essai::neuf(&format!("{nom}-{attendus}"));
@@ -551,6 +597,9 @@ fn hors_de_ce_que_le_depot_extrait_tout_se_fige_comme_ailleurs() {
                 let essai = Essai::a_part_de_loin("cas", attendus);
                 let (code, sortie) = essai.lancer_le_plan(&plan, &gestes);
                 assert_eq!((code, essai.change()), (Some(0), voulu.clone()), "{qui}, {nom}, {attendus} : {sortie}");
+                if let Some((_, fichier)) = attendu.split_once('\t').filter(|(statut, _)| *statut != "D") {
+                    assert_eq!(essai.assemble(fichier), "neuf", "{qui}, {nom}, {attendus} : {sortie}");
+                }
                 assert_eq!(essai.git(&["status", "--porcelain"]), "", "{qui}, {nom}");
                 assert!(!essai.dir.join("depot/loin").exists(), "le dépôt de la personne garde ce qu'il extrait");
             }
@@ -628,6 +677,9 @@ esac
         // La base, le bac, le rouge d'abord et la fusion ; puis la base, le bac et la fusion de la correction.
         assert_eq!(preuves(), 7, "{attendus} : {sortie}");
         let branche = essai.git(&["branch", "--list", "--format=%(refname:short)", "lydite/vague-*"]);
+        let derniere = branche.lines().next_back().unwrap();
+        assert_eq!(essai.git(&["diff", "--name-status", "main", derniere]), "M\tb.txt\nA\tessai.sh", "{sortie}");
+        assert_eq!(essai.git(&["show", &format!("{derniere}:b.txt")]), "corrige", "{attendus} : {sortie}");
         let mut epreuve = essai.lydite();
         epreuve.args(["rehearse", "libre", "--reference", branche.lines().next_back().unwrap(), "--plan"]);
         let sortie = epreuve.arg(essai.dir.join("essai.plan")).output().unwrap();
@@ -661,28 +713,29 @@ fn une_main_qui_remet_la_zone_dans_son_bac_ne_donne_jamais_un_vert_a_tort() {
     // Sans le mur, le git d'une main lit la configuration du dépôt. S'il remet la zone, il retire `loin/` et le marque,
     // un effacement que git tait : 7026, que la relance répare. Les gestes de tous les jours ne la remettent
     // pas ; si un git le faisait, la branche serait juste de même.
-    let entrer = "echo x > loin/c.txt; git -c core.sparseCheckout=false add loin/c.txt";
+    let entrer = "echo x > loin/c.txt && git -c core.sparseCheckout=false add loin/c.txt";
     let commiter = "git -c user.name=t -c user.email=t@t commit -q -m x";
     for geste in [
         "git sparse-checkout reapply",
         "git reset -q --hard",
-        "echo x > a.txt; git stash -q; git stash pop -q; git checkout -q -- a.txt",
-        "echo x > loin/c.txt; git stash -q; git stash drop -q",
-        "git checkout -q --detach main; git read-tree -mu HEAD",
-        &format!("{entrer}; git reset -q --hard"),
-        &format!("{entrer}; {commiter}; git reset -q --hard HEAD~1"),
-        &format!("{entrer}; {commiter}; git checkout -q HEAD~1"),
+        "echo x > a.txt && git stash -q && git stash pop -q && git checkout -q -- a.txt",
+        "echo x > loin/c.txt && git stash -q && git stash drop -q",
+        "git checkout -q --detach main && git read-tree -mu HEAD",
+        &format!("{entrer} && git reset -q --hard"),
+        &format!("{entrer} && {commiter} && git reset -q --hard HEAD~1"),
+        &format!("{entrer} && {commiter} && git checkout -q HEAD~1"),
     ] {
         let essai = Essai::a_part_de_loin("remet", "false");
         let gestes = format!(
             "case $entree in\n\
-             *7026*) mkdir -p loin; git show HEAD:loin/c.txt > loin/c.txt; touch \"$ici/cache\" ;;\n\
-             *) {geste} ;;\nesac\necho neuf > b.txt\n"
+             *7026*) mkdir -p loin; git show :loin/c.txt > loin/c.txt; touch \"$ici/cache\" ;;\n\
+             *) {{ {geste}; }} || touch \"$ici/rate\" ;;\nesac\necho neuf > b.txt\n"
         );
         let (code, sortie) = essai.lancer("", &gestes);
-        let cache = essai.dir.join("cache").exists();
-        assert_eq!((code, essai.tentatives()), (Some(0), if cache { 2 } else { 1 }), "{geste} : {sortie}");
-        assert!(cache || !geste.contains("reapply"), "{geste} : {sortie}");
+        assert!(!essai.dir.join("rate").exists(), "{geste} échoue : {sortie}");
+        let remise = geste.contains("reapply");
+        assert_eq!((code, essai.tentatives()), (Some(0), if remise { 2 } else { 1 }), "{geste} : {sortie}");
+        assert_eq!(essai.dir.join("cache").exists(), remise, "{geste} : {sortie}");
         assert_eq!(essai.change(), "M\tb.txt", "{geste} : {sortie}");
     }
 }
@@ -708,10 +761,7 @@ fn dans_un_clone_partiel_les_fichiers_se_cherchent_avant_toute_main_ou_la_vague_
     let (code, sortie) = essai.lancer("", gestes);
     assert_eq!(code, Some(2), "{sortie}");
     assert!(sortie.contains("lydite : 6006 ") && sortie.contains("worktree add"), "{sortie}");
-    let fil = fs::read_to_string(essai.dir.join("lydite/fil.jsonl")).unwrap_or_default();
-    assert!(!fil.contains("main.debut"), "aucune main : {sortie}");
-    assert_eq!(essai.git(&["worktree", "list"]).lines().count(), 1, "aucune copie : {sortie}");
-    assert_eq!(essai.git(&["branch", "--list", "lydite/*"]), "", "{sortie}");
+    essai.rien_n_est_parti(&sortie);
     assert_eq!(essai.de_la_personne(), avant);
     // Il répond : la copie est entière.
     fs::rename(essai.dir.join("ailleurs"), &source).unwrap();

@@ -161,6 +161,15 @@ fn un_geste_ote_de_l_enfant_les_variables_qui_nomment_un_depot() {
 }
 
 #[test]
+fn un_geste_ne_pose_aucune_question_au_terminal() {
+    // Dans un clone partiel, tout geste qui lit un objet absent va le chercher, et pourrait demander un mot de passe.
+    let git = geste(Path::new("."), &["status"]);
+    for (nom, valeur) in [("GIT_TERMINAL_PROMPT", "0"), ("GCM_INTERACTIVE", "never")] {
+        assert!(git.get_envs().any(|vu| vu == (OsStr::new(nom), Some(OsStr::new(valeur)))), "{nom}");
+    }
+}
+
+#[test]
 fn un_geste_ote_de_l_enfant_les_variables_qui_changent_la_lecture_des_pathspecs() {
     // Sans elles ôtées, `GIT_LITERAL_PATHSPECS=1` ferait lire mot pour mot les pathspecs à magie des refus 7006 et
     // 7021, qui ne trouveraient plus rien. Le test lit ce que la `Command` ôte à l'enfant, sans rien poser dans son

@@ -30,7 +30,8 @@ const CONNEXION: &str = "sorte = claude\nmur = demande\n";
 /// - « interdite » : la même, en 403 ;
 /// - « tardive » : elle attend que le fil dise un refus de clé, puis finit en erreur, sans statut ;
 /// - « coupee » : la même, sur une surcharge de l'API (529) si le fil a dit ce refus ;
-/// - « relecteur » : une relecture sans remarque, ou, si une tâche qu'il relit dit « revoquee », le même 401 ;
+/// - « relecteur » : une relecture sans remarque, ou, si une tâche qu'il relit dit « revoquee », le même 401, ou, si
+///   elle dit « remarquee », une remarque bloquante, dont la correction finit sur ce 401 ;
 /// - sinon, elle écrit `<bac>.txt` et finit verte.
 ///
 /// D'abord, une « -apres-arret » attend que le fil dise qu'un arrêt a retenu une tâche (7024), et une « -libre » le
@@ -70,9 +71,19 @@ api='Failed to authenticate. API Error:'
 case $entree in
 *REMARQUES.lydite*)
   echo relecteur >> "$ici/appels"
-  case $entree in *revoquee*) finir true '"api_error_status":401,' "$api 401" ;; esac
+  case $entree in
+  *revoquee*) finir true '"api_error_status":401,' "$api 401" ;;
+  *remarquee*)
+    fichier=$(sed -n 's/^+++ b\///p' DIFF.lydite | head -1)
+    printf 'remarques 2\n\nremarque 1\nfichier : %s\nbloquante : oui\n    Non.\n' "$fichier" > REMARQUES.lydite
+    printf '\nrejoue\n    Vert.\n\nnon rejoue\n    Rien.\n' >> REMARQUES.lydite
+    finir false '' 'PREUVE: vert' ;;
+  esac
   printf 'remarques 2\n\nrejoue\n    Vert.\n\nnon rejoue\n    Rien.\n' > REMARQUES.lydite
   finir false '' 'PREUVE: vert' ;;
+*"Corrige au plus petit"*)
+  echo correction >> "$ici/appels"
+  finir true '"api_error_status":401,' "$api 401" ;;
 *refusee*)
   echo refusee >> "$ici/appels"
   finir true '"api_error_status":401,' "$api 401 Authentication Fails, Your api key: ****WXYZ is invalid" ;;
@@ -295,12 +306,16 @@ fn le_relecteur_ne_part_que_s_il_a_une_autre_cle() {
     for (nom, profil, dite) in [("relecteur", FOURNISSEUR, VARIABLE), ("meme-connexion", CONNEXION, "Claude Code uses")]
     {
         let essai = Essai::neuf(nom, profil);
-        let (code, erreur) = essai.lancer(&["bonne!", "refusee"], &[]);
+        let (code, erreur) = essai.lancer(&["bonne!", "refusee"], &["--pr", "main"]);
         assert_eq!((code, essai.appels()), (Some(1), ["bonne", "refusee"].map(String::from).to_vec()), "{erreur}");
         let refus = erreur.split("lydite : 7016 ").nth(1).unwrap_or_else(|| panic!("{erreur}"));
         assert!(refus.contains("does not start, 7025 vague.cle_refusee: ") && refus.contains(dite), "{refus}");
         // Rien n'est poussé : c'est la vague entière qui repart, non ses seules tâches à refaire.
+        assert_eq!(essai.git(&["ls-remote", "--heads", "origin", "lydite/*"]), "", "{erreur}");
         assert!(!refus.contains("the tasks that are not assembled"), "{refus}");
+        // Le conseil de la vague première le sait : une tâche critique assemblée n'a pas été relue.
+        let issue = essai.issue(&erreur, "refusee");
+        assert!(issue.contains("look yourself at each critical one that was not reviewed"), "{issue}");
     }
     // Chez Anthropic, sous la connexion de Claude Code : il relit ce qui est assemblé.
     let essai = Essai::neuf("ailleurs", &format!("{FOURNISSEUR}api_relecteur = anthropic\n"));
@@ -314,6 +329,24 @@ fn le_relecteur_ne_part_que_s_il_a_une_autre_cle() {
     assert_eq!((code, essai.appels()), (Some(1), ["bonne", "relecteur"].map(String::from).to_vec()), "{erreur}");
     let refus = erreur.split("lydite : 7016 ").nth(1).unwrap_or_else(|| panic!("{erreur}"));
     assert!(refus.contains("claude auth login") && !refus.contains(VARIABLE), "{refus}");
+    // Ce travail n'est pas relu : le conseil n'est pas de le prendre.
+    assert!(erreur.contains(PAS_TEL_QUEL) && !erreur.contains(PRENDRE), "{erreur}");
+}
+
+/// Ce que le refus d'une main qui relit ou corrige dit du travail déjà fait, et ce que dit celui d'une main de tâche.
+const PAS_TEL_QUEL: &str = "do not take that work as it is";
+const PRENDRE: &str = "bring them into your base";
+
+#[test]
+fn une_cle_refusee_a_la_correction_ne_conseille_pas_de_prendre_un_travail_a_remarques() {
+    let essai = Essai::neuf("correction", CONNEXION);
+    let (code, erreur) = essai.lancer(&["remarquee!"], &["--pr", "main"]);
+    let appels = ["bonne", "correction", "relecteur"].map(String::from).to_vec();
+    assert_eq!((code, essai.appels()), (Some(1), appels), "{erreur}");
+    let refus = erreur.split("lydite : 7017 ").nth(1).unwrap_or_else(|| panic!("{erreur}"));
+    assert!(refus.contains("refused (7025)") && refus.contains("claude auth login"), "{refus}");
+    assert!(erreur.contains(PAS_TEL_QUEL) && !erreur.contains(PRENDRE), "{erreur}");
+    assert_eq!(essai.git(&["ls-remote", "--heads", "origin", "lydite/*"]), "", "{erreur}");
 }
 
 /// Six tâches, dont la première finit sur le refus de sa clé, et un `lydite stop` avant ou après lui. Trois mains
