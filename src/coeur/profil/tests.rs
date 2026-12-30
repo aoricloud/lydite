@@ -1364,6 +1364,7 @@ fn la_declaration_dit_son_lancement() {
         tentative: 1,
         profil: "essai".into(),
         empreinte: hex(&sha256(texte.as_bytes())),
+        commande: false,
         modele: "opus".into(),
         effort: None,
         mur: Mur::Exige,

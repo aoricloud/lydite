@@ -12,6 +12,8 @@ use std::process::Command;
 
 mod cle;
 mod comptes;
+#[cfg(target_os = "linux")]
+mod muree;
 mod preuves;
 mod seuil;
 
@@ -1613,6 +1615,7 @@ fn une_main_declaree_est_precedee_de_son_lancement_et_suivie_de_son_constat() {
             tentative,
             profil: "essai".into(),
             empreinte: hex(&sha256(texte.as_bytes())),
+            commande: false,
             modele: modele.into(),
             effort: None,
             mur: Mur::Exige,
@@ -4393,7 +4396,10 @@ mod quota {
     /// Ce que les lignes d'usage disent : le modèle, la dépense et la base de chacune.
     fn dit(lignes: &[Evenement]) -> Vec<(String, u64, Base)> {
         let mots = |ligne: &Evenement| match ligne {
-            Evenement::Usage { modele, micro_dollars, base, .. } => (modele.clone(), *micro_dollars, *base),
+            // Jamais au plafond : cette marque est celle d'une main qui n'est pas Claude Code.
+            Evenement::Usage { modele, micro_dollars, base, au_plafond: false, .. } => {
+                (modele.clone(), *micro_dollars, *base)
+            }
             autre => panic!("une ligne d'usage : {autre:?}"),
         };
         lignes.iter().map(mots).collect()
@@ -4759,6 +4765,7 @@ mod quota {
             reflexion: 0,
             micro_dollars,
             base,
+            au_plafond: false,
         };
         Fil::seance(kraken, "humain").noter(&note).unwrap();
     }

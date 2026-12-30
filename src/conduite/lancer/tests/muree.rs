@@ -1,0 +1,696 @@
+//! Une main de la sorte `commande`, de bout en bout derrière la porte de `preparer` : la vague la lance dans son mur,
+//! par son conducteur, et juge son travail. Le mur est un faux `bwrap`, qui note ce qu'il reçoit et joue la suite ; le
+//! filtre, un faux `lydite-reseau` ; le conducteur, un petit script Python d'essai. Ni vrai mur, ni réseau, ni vraie
+//! clé. Linux seulement, comme cette sorte.
+//!
+//! Le mur se lit dans l'environnement : chaque essai se relance donc seul, dans un second processus de ce binaire
+//! d'essais, avec le sien ([`dans_son_environnement`]).
+
+use super::*;
+use crate::branchements::dossier::{accepter_le_conducteur, charger_dans, empreinte_du_fichier, lire_empreinte};
+use crate::coeur::json::{self, Json};
+use crate::essais::mains::DELAI;
+use std::env;
+use std::os::unix::fs::PermissionsExt;
+
+/// La fausse clé, telle que sa variable la porte : ses blancs n'en font pas partie.
+const CLE: &str = "leurre-de-la-cle-du-fournisseur-1234";
+/// Une variable que le mur laisse passer, sauf si elle tient la clé.
+const VARIABLE: &str = "TZ";
+const MODELE: &str = "Vendeur/Modele-1";
+
+/// Le début de tout conducteur d'essai : il lit sa demande, note ce qu'il a reçu, et sait écrire la ligne `result`.
+const DEBUT: &str = r#"
+import json, os, sys, time
+ici = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+ligne = sys.stdin.readline()
+note = {"demande": ligne, "suite": sys.stdin.read(), "argv": sys.argv, "isole": sys.flags.isolated,
+        "env": dict(os.environ), "dossier": os.getcwd(), "ouverts": sorted(os.listdir("/proc/self/fd"))}
+with open(ici + "/recu.txt", "a") as recu:
+    recu.write(json.dumps(note) + "\n")
+def rendre(**plus):
+    resultat = {"type": "result", "subtype": "success", "is_error": False, "result": "fait", "duration_ms": 5,
+                "num_turns": 2, "usage": {"input_tokens": 1000, "output_tokens": 1000}}
+    resultat.update(plus)
+    print(json.dumps(resultat), flush=True)
+def travailler():
+    open("a.txt", "w").write("neuf\n")
+"#;
+
+/// Le faux `bwrap` : l'extérieur, qui pose le mur, note ses arguments et ses variables ; tout deux jouent la suite. Il
+/// ne monte rien.
+const FAUX_BWRAP: &str = r#"#!/bin/sh
+ici=$(dirname "$0")
+case "$1" in
+  --version) exit 0 ;;
+  --new-session)
+    # Un mur qui ne se forme pas, pour la main seulement.
+    if [ -f "$ici/casse" ]; then case "$*" in *.conducteur*) echo "bwrap: rien ne se monte" >&2; exit 1 ;; esac; fi
+    { for a in "$@"; do printf '%s\n' "$a"; done; echo '== env'; env | sort; echo '== fin'; } >> "$ici/murs.txt" ;;
+esac
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do shift; done; shift; exec "$@"
+"#;
+
+/// Le faux `lydite-reseau` : en filtre, il note ses arguments, dit `ready`, puis vit jusqu'à la fin de son entrée, ou
+/// meurt aussitôt si `mort` est là, et sans rien dire si `muet` y est ; en relais, il joue la suite.
+const FAUX_RESEAU: &str = r#"#!/bin/sh
+ici=$(dirname "$0")
+if [ "$1" = filtre ]; then
+  if [ -f "$ici/muet" ]; then echo 'le filtre ne part pas' >&2; exit 4; fi
+  echo "$*" >> "$ici/filtres.txt"; echo ready
+  if [ -f "$ici/mort" ]; then echo 'le filtre tombe' >&2; exit 3; fi
+  exec cat > /dev/null
+fi
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do shift; done; shift; exec "$@"
+"#;
+
+struct Banc {
+    racine: PathBuf,
+    depot: PathBuf,
+    kraken: PathBuf,
+}
+
+/// Joue cet essai dans un second processus, dont l'environnement est celui du banc et rien d'autre. Le chemin du
+/// banc est court : le socket du filtre tient en 107 octets.
+fn dans_son_environnement(essai: impl FnOnce(&Banc)) {
+    dans_l_environnement(|faux| [faux.join("bwrap"), faux.join("lydite-reseau")], &[], essai);
+}
+
+/// [`dans_son_environnement`], où `murs` donne le `bwrap` et le `lydite-reseau`, et `options` va au second processus.
+fn dans_l_environnement(murs: impl FnOnce(&Path) -> [PathBuf; 2], options: &[&str], essai: impl FnOnce(&Banc)) {
+    const LIEU: &str = "LYDITE_ESSAI_LIEU";
+    if let Some(racine) = env::var_os(LIEU).map(PathBuf::from) {
+        return essai(&Banc { depot: racine.join("depot"), kraken: racine.join("l'a"), racine });
+    }
+    let racine = env::temp_dir().join(format!("mu{}", &hex(&sha256(lot().as_bytes()))[..10]));
+    for dir in ["l'a/profils", "humain", "faux", "agent"] {
+        fs::create_dir_all(racine.join(dir)).unwrap();
+    }
+    let racine = fs::canonicalize(racine).unwrap();
+    fs::write(racine.join("gitconfig"), "").unwrap();
+    depot(&racine);
+    let faux = racine.join("faux");
+    for (nom, texte) in [("bwrap", FAUX_BWRAP), ("lydite-reseau", FAUX_RESEAU)] {
+        fs::write(faux.join(nom), texte).unwrap();
+        fs::set_permissions(faux.join(nom), fs::Permissions::from_mode(0o755)).unwrap();
+        crate::essais::chauffer(&faux.join(nom));
+    }
+    let nom = thread::current().name().unwrap().to_string();
+    let [bwrap, reseau] = murs(&faux);
+    let sortie = Command::new(env::current_exe().unwrap())
+        .args(["--exact", &nom, "--nocapture"])
+        .args(options)
+        .env_clear()
+        // Un dossier relatif en tête, que le `PATH` d'une main murée ne garde pas : il se lirait dans son bac.
+        .env("PATH", format!("relatif:{}", env::var("PATH").unwrap()))
+        .env("HOME", racine.join("humain"))
+        .env("GIT_CONFIG_GLOBAL", racine.join("gitconfig"))
+        .env("GIT_CONFIG_SYSTEM", racine.join("gitconfig"))
+        .env("LYDITE_BWRAP", bwrap)
+        .env("LYDITE_RESEAU", reseau)
+        .env("AUTRE_CLE", "un secret de la personne")
+        .env(VARIABLE, format!(" {CLE}\n"))
+        .env(LIEU, &racine)
+        .output()
+        .unwrap();
+    let (dit, erreur) = (String::from_utf8_lossy(&sortie.stdout), String::from_utf8_lossy(&sortie.stderr));
+    assert!(sortie.status.success() && dit.contains("1 passed"), "{dit}\n{erreur}");
+    let _ = fs::remove_dir_all(&racine);
+}
+
+impl Banc {
+    fn conducteur(&self) -> PathBuf {
+        self.racine.join("agent/conducteur.py")
+    }
+
+    /// Le profil de cette sorte, dont le conducteur finit par ces lignes : écrit, accepté, puis prêt à lancer, comme
+    /// `preparer` le rend.
+    fn profil(&self, suite: &str, lignes: &str) -> Profil {
+        self.profil_de(&format!("{DEBUT}{suite}\n"), lignes)
+    }
+
+    /// [`Banc::profil`], dont `script` est le conducteur entier.
+    fn profil_de(&self, script: &str, lignes: &str) -> Profil {
+        self.profil_par("python3", script, lignes)
+    }
+
+    /// [`Banc::profil_de`], dont `programme` fait tourner le conducteur.
+    fn profil_par(&self, programme: &str, script: &str, lignes: &str) -> Profil {
+        // Une main qui attendrait sans fin rougit en une minute, et non en une heure.
+        let delai = if lignes.contains("delai_main") { "" } else { "delai_main = 60\n" };
+        fs::write(self.conducteur(), script).unwrap();
+        let texte = format!(
+            "sorte = commande\nprogramme = {programme}\nconducteur = {}\napi = https://api.exemple.test:8443/v1\n\
+             cle = {VARIABLE}\nmodele = {MODELE}\nprix = {MODELE} 0.30 1.20 0.006, relance 3 4\nrelance = relance\n\
+             plafond = 0.50\nmur = natif\n{delai}{lignes}",
+            self.conducteur().display()
+        );
+        fs::write(self.kraken.join("profils/essai.profil"), texte).unwrap();
+        accepter_le_conducteur("essai", &self.kraken).unwrap();
+        let mut profil = charger_dans("essai", &self.kraken).unwrap();
+        let personnel = self.racine.join("humain");
+        profil.borner(&self.kraken, &self.depot.join(".git"), None, None, Some(&personnel)).unwrap();
+        profil.fournir(|nom| env::var_os(nom)).unwrap();
+        profil.garder_le_conducteur(lire_empreinte, empreinte_du_fichier).unwrap();
+        profil
+    }
+
+    /// Une vague d'une tâche, qui change `a.txt` et le prouve : son issue, et ses notes.
+    fn vague(&self, profil: &Profil) -> (Result<Pris, String>, Vec<Evenement>) {
+        let plan = plan(&[
+            "plan 1",
+            "objectif : Changer a",
+            "preuve : exit 0",
+            "tache a",
+            "fichiers : a.txt",
+            "preuve : grep -q neuf a.txt",
+            "    Change a.txt.",
+        ]);
+        let (_, mut issues) = lancer(&self.depot, &self.kraken, profil, &plan, BAIL).unwrap();
+        (issues.remove(0).1, fil(&self.kraken))
+    }
+
+    fn lire(&self, nom: &str) -> String {
+        fs::read_to_string(self.racine.join(nom)).unwrap_or_default()
+    }
+
+    /// Ce que chaque main a reçu, dans l'ordre.
+    fn recus(&self) -> Vec<Json> {
+        self.lire("recu.txt").lines().map(|ligne| json::document(ligne).unwrap()).collect()
+    }
+
+    /// Chaque mur posé, dans l'ordre : ses arguments, puis ses variables.
+    fn murs(&self) -> Vec<(Vec<String>, Vec<String>)> {
+        let lignes = |texte: &str| texte.lines().map(String::from).collect::<Vec<_>>();
+        let murs = self.lire("faux/murs.txt");
+        murs.split_terminator("== fin\n")
+            .map(|mur| mur.split_once("== env\n").unwrap())
+            .map(|(arguments, variables)| (lignes(arguments), lignes(variables)))
+            .collect()
+    }
+
+    /// Aucun fichier du dossier de Lydite ni du dépôt ne porte la clé.
+    fn cle_nulle_part(&self) {
+        for dossier in [&self.kraken, &self.depot] {
+            for fichier in trouves(dossier, &|_| true) {
+                let octets = fs::read(&fichier).unwrap_or_default();
+                let porte = octets.windows(CLE.len()).any(|fenetre| fenetre == CLE.as_bytes());
+                assert!(!porte, "la clé est dans {}", fichier.display());
+            }
+        }
+    }
+}
+
+/// La valeur texte de ce champ.
+fn champ<'j>(json: &'j Json, chemin: &str) -> &'j Json {
+    chemin.split('/').fold(json, |json, cle| match json {
+        Json::Objet(membres) => membres.iter().find(|(nom, _)| *nom == cle).map(|(_, valeur)| valeur).unwrap(),
+        autre => panic!("{cle} dans {autre:?}"),
+    })
+}
+
+fn texte<'j>(json: &'j Json, chemin: &str) -> &'j str {
+    match champ(json, chemin) {
+        Json::Texte(texte) => texte,
+        autre => panic!("{chemin} : {autre:?}"),
+    }
+}
+
+/// Le coût de chaque `main.usage`, en micro-dollars, avec ses jetons de sortie.
+fn usages(notes: &[Evenement]) -> Vec<(u64, u64)> {
+    let un = |note: &Evenement| match note {
+        Evenement::Usage { sortie, micro_dollars, .. } => Some((*sortie, *micro_dollars)),
+        _ => None,
+    };
+    notes.iter().filter_map(un).collect()
+}
+
+/// Pour chaque `main.usage` : la dépense est-elle celle que Lydite pose faute de compte ?
+fn au_plafond(notes: &[Evenement]) -> Vec<bool> {
+    let un = |note: &Evenement| match note {
+        Evenement::Usage { au_plafond, .. } => Some(*au_plafond),
+        _ => None,
+    };
+    notes.iter().filter_map(un).collect()
+}
+
+/// Le commit gelé de la seule main.
+fn sha_de_la_main(notes: &[Evenement]) -> &str {
+    notes.iter().find_map(|note| if let Evenement::Gel { sha, .. } = note { Some(sha.as_str()) } else { None }).unwrap()
+}
+
+/// Le texte de chaque `main.fin`.
+fn fins(notes: &[Evenement]) -> Vec<&str> {
+    notes
+        .iter()
+        .filter_map(|note| if let Evenement::Fin { texte, .. } = note { Some(texte.as_str()) } else { None })
+        .collect()
+}
+
+/// Le plafond du profil, en micro-dollars : ce que vaut une main partie sans compte.
+const PLAFOND: u64 = 500_000;
+
+#[test]
+fn une_main_part_dans_son_mur_et_son_travail_est_pris() {
+    dans_son_environnement(|banc| {
+        commiter_les_lecons(&banc.depot, &[("lecon", texte_de_lecon("lecon", &[]))]);
+        let profil = banc.profil("travailler()\nrendre()", "");
+        let (issue, notes) = banc.vague(&profil);
+        assemblee("a", &issue);
+        // Aucun `main.constat`, qui veut dire « Claude Code a répondu ».
+        let histoire = histoire(&notes);
+        let main = histoire.iter().skip_while(|mot| !mot.starts_with("bail")).cloned().collect::<Vec<_>>();
+        let attendue = ["bail 1", "début 1", "lancement 1", "fournisseur 1 api.exemple.test:8443"];
+        assert_eq!(main[..4], attendue, "{histoire:?}");
+        assert_eq!(main[4..6], [format!("usage 1 {MODELE} Estime"), "fin 1 Vert Constate".into()], "{histoire:?}");
+        // 1 000 jetons d'entrée et 1 000 de sortie, au prix du profil : un vrai compte, et la ligne ne dit pas autre
+        // chose.
+        assert_eq!((usages(&notes), au_plafond(&notes)), (vec![(1000, 1500)], vec![false]));
+
+        let [recu] = &banc.recus()[..] else { panic!("une main") };
+        let demande = json::document(texte(recu, "demande").trim_end()).unwrap();
+        let dite = |chemin: &str| texte(&demande, chemin).to_string();
+        assert_eq!([dite("modele"), dite("api"), dite("cle")], [MODELE, "https://api.exemple.test:8443/v1", CLE]);
+        let nombre = |chemin: &str| match champ(&demande, chemin) {
+            Json::Nombre(nombre) => nombre.parse::<f64>().unwrap(),
+            autre => panic!("{chemin} : {autre:?}"),
+        };
+        let prix = ["prix/entree", "prix/sortie", "prix/cache_lu", "prix/cache_ecrit", "plafond"].map(nombre);
+        assert_eq!(prix, [0.30, 1.20, 0.006, 0.30, 0.50]);
+        // Les leçons, puis la consigne gardée, à l'octet.
+        let Some(Evenement::Consigne { consigne, systeme, .. }) =
+            notes.iter().find(|note| matches!(note, Evenement::Consigne { .. }))
+        else {
+            panic!("une consigne")
+        };
+        let gardee = |empreinte: &str| banc.lire(&format!("l'a/consignes/{empreinte}.txt"));
+        let lecons = gardee(systeme.as_deref().unwrap());
+        assert!(!lecons.is_empty());
+        assert_eq!(dite("consigne"), format!("{lecons}\n\n{}", gardee(consigne)));
+
+        // Son entrée se ferme après une ligne ; Python est isolé, dans le bac, et rien d'autre n'est ouvert.
+        assert_eq!((texte(recu, "suite"), champ(recu, "isole")), ("", &Json::Nombre("1".into())));
+        assert!(texte(recu, "dossier").starts_with(&banc.kraken.join("bacs").display().to_string()));
+        let ouverts = |json: &Json| if let Json::Liste(ouverts) = json { ouverts.len() } else { 0 };
+        // Les trois siens, `/proc/self/fd` lui-même, et le verrou que `sh` ouvre pour le second `bwrap`.
+        assert!(ouverts(champ(recu, "ouverts")) <= 5, "{recu:?}");
+        // La clé n'est ni dans ses variables, ni dans ses arguments, ni dans ceux de son mur, ni dans un fichier.
+        let Json::Objet(variables) = champ(recu, "env") else { panic!("un objet") };
+        for (nom, valeur) in variables {
+            assert!(nom != VARIABLE && nom != "AUTRE_CLE" && !format!("{valeur:?}").contains(CLE), "{nom}");
+        }
+        assert!(!format!("{:?}", champ(recu, "argv")).contains(CLE) && !banc.lire("faux/murs.txt").contains(CLE));
+        banc.cle_nulle_part();
+        // La copie du conducteur s'est effacée avec elle.
+        assert!(trouves(&banc.kraken, &|nom| nom.ends_with(".conducteur")).is_empty());
+        // Ni le dossier du socket de son filtre.
+        let restes = noms(&banc.kraken.join("bacs"));
+        assert!(!restes.iter().any(|nom| nom.ends_with(".net")), "{restes:?}");
+    });
+}
+
+#[test]
+fn la_note_de_lancement_dit_la_sorte_les_regles_du_mur_et_le_conducteur() {
+    dans_son_environnement(|banc| {
+        let profil = banc.profil("travailler()\nrendre()", "reseau = paquets.exemple.test\n");
+        let (_, notes) = banc.vague(&profil);
+        let Some(Evenement::Lancement { commande, modele, effort, mur, reglages, .. }) =
+            notes.iter().find(|note| matches!(note, Evenement::Lancement { .. }))
+        else {
+            panic!("un lancement")
+        };
+        assert_eq!((*commande, modele.as_str(), effort, *mur), (true, MODELE, &None, Mur::Natif));
+        let reglages = json::document(reglages).unwrap();
+        assert_eq!(texte(&reglages, "conductor/file"), banc.conducteur().display().to_string());
+        assert_eq!(texte(&reglages, "conductor/sha256"), empreinte_du_fichier(&banc.conducteur()).unwrap());
+        let liste = |chemin: &str| format!("{:?}", champ(&reglages, chemin));
+        assert!(liste("network/allowedDomains").contains("paquets.exemple.test"));
+        // L'hôte du modèle, sans son port : le filtre permet un nom.
+        assert!(liste("network/allowedDomains").contains("\"api.exemple.test\""));
+        assert!(liste("filesystem/denyRead").contains("~/"));
+        let commun = banc.depot.join(".git").display().to_string();
+        assert!(liste("filesystem/denyWrite").contains(&commun));
+        let brut = fs::read_to_string(banc.kraken.join("fil.jsonl")).unwrap();
+        assert_eq!(brut.matches(r#""sorte":"commande""#).count(), 1, "{brut}");
+    });
+}
+
+#[test]
+fn le_mur_de_la_main_est_celui_de_sa_preuve_plus_l_hote_de_son_modele() {
+    dans_son_environnement(|banc| {
+        let profil = banc.profil("travailler()\nrendre()", "reseau = paquets.exemple.test\n");
+        assemblee("a", &banc.vague(&profil).0);
+        // Un nom tiré au sort (le socket, le verrou) se remplace par sa forme.
+        let sans_lot = |ligne: &String| {
+            let (debut, nom) = ligne.rsplit_once('/').unwrap_or(("", ligne));
+            match (nom.starts_with("verrou-"), nom.ends_with(".net") || nom == "s") {
+                (true, _) => "<verrou>".to_string(),
+                (_, true) => "<socket>".to_string(),
+                _ => format!("{debut}/{nom}"),
+            }
+        };
+        let murs = banc.murs();
+        let de_la_main = murs.iter().position(|(mur, _)| mur.last().unwrap().contains(".conducteur")).unwrap();
+        let [(main, ses_variables), (preuve, les_siennes)] = &murs[de_la_main..de_la_main + 2] else { panic!() };
+        let forme = |mur: &[String]| mur[..mur.len() - 1].iter().map(sans_lot).collect::<Vec<_>>();
+        // La copie de son conducteur, en lecture seule à son propre chemin, sous le dossier de Lydite, et rien de plus.
+        let mut main_seule = forme(main);
+        let rang = main_seule.iter().position(|argument| argument.ends_with(".conducteur")).unwrap();
+        let copie = main_seule.drain(rang - 1..=rang + 1).collect::<Vec<_>>();
+        assert!(copie[0].ends_with("--ro-bind") && copie[1] == copie[2], "{copie:?}");
+        let verif = format!("{}/verif-", banc.kraken.display());
+        assert!(copie[1].starts_with(&verif) && copie[1].ends_with("-1-1.conducteur"), "{copie:?}");
+        assert_eq!(main_seule, forme(preuve));
+        assert!(!preuve.iter().any(|argument| argument.contains("conducteur")), "{preuve:?}");
+        assert_eq!(ses_variables, les_siennes);
+        assert_eq!(preuve.last().unwrap(), "grep -q neuf a.txt");
+        assert_eq!(
+            main.last().unwrap(),
+            &format!(
+                "command -v 'python3' > /dev/null || {{ echo 'python3'' is not in the wall' >&2; exit 127; }}; \
+                 echo 'lydite: the hand starts' && exec 'python3' -I '{}'",
+                copie[1].replace('\'', r"'\''")
+            )
+        );
+        // Le filtre de la main permet de plus l'hôte du modèle, et a son journal à elle.
+        let filtres = banc.lire("faux/filtres.txt");
+        let filtres: Vec<Vec<&str>> = filtres.lines().map(|ligne| ligne.split(' ').collect()).collect();
+        let (domaines, journaux): (Vec<&str>, Vec<&str>) = filtres.iter().map(|f| (f[4], f[6])).unzip();
+        assert_eq!(domaines[de_la_main], "paquets.exemple.test,api.exemple.test", "{filtres:?}");
+        let commun = banc.kraken.join("reseau.journal").display().to_string();
+        for (place, (domaines, journal)) in domaines.iter().zip(&journaux).enumerate() {
+            assert_eq!(*domaines == "paquets.exemple.test", place != de_la_main, "{filtres:?}");
+            assert_eq!(**journal == commun, place != de_la_main, "{filtres:?}");
+        }
+        assert!(journaux[de_la_main].ends_with("-1-1.reseau"), "{filtres:?}");
+    });
+}
+
+#[test]
+fn une_main_sans_compte_vaut_son_plafond_et_repart_une_fois() {
+    dans_son_environnement(|banc| {
+        // Un mot sur ses erreurs, aucun résultat : la fin de ses erreurs dit pourquoi, et le travail n'est pas pris.
+        // Un chemin que le mur saute se dit avant : `lydite status` ne montre que la dernière ligne.
+        let absent = format!("lecture = {}\n", banc.racine.join("absent").display());
+        let profil = banc.profil("travailler()\nprint('la raison', file=sys.stderr)\nsys.exit(4)", &absent);
+        let (issue, notes) = banc.vague(&profil);
+        assert!(issue.is_err());
+        assert_eq!(usages(&notes), [(0, PLAFOND); 2]);
+        assert_eq!(au_plafond(&notes), [true; 2]);
+        for fin in fins(&notes) {
+            assert!(fin.starts_with("hand: no result (exit status: 4)\nmur natif : lu ou écrit par le profil, absent"));
+            assert_eq!(fin.lines().last(), Some("la raison"), "{fin}");
+        }
+        assert!(trouves(&banc.kraken, &|nom| nom.ends_with(".conducteur")).is_empty());
+        // La relance prend son modèle, et l'erreur d'avant en contexte.
+        let recus = banc.recus();
+        let demandes: Vec<Json> =
+            recus.iter().map(|recu| json::document(texte(recu, "demande").trim_end()).unwrap()).collect();
+        assert_eq!([texte(&demandes[0], "modele"), texte(&demandes[1], "modele")], [MODELE, "relance"]);
+        assert!(texte(&demandes[1], "consigne").contains("la raison"));
+    });
+}
+
+#[test]
+fn une_main_trop_lente_est_tuee_avec_ce_qu_elle_a_lance() {
+    dans_son_environnement(|banc| {
+        // Un orphelin d'une autre séance : seul son dossier courant, le bac, le relie encore à la main.
+        let suite = "import subprocess\n\
+                     subprocess.run(['setsid', 'sh', '-c', 'sleep 300 & echo $! > ' + ici + '/enfant'])\n\
+                     time.sleep(300)";
+        let profil = banc.profil(suite, "delai_main = 5\n");
+        let debut = Instant::now();
+        let (issue, notes) = banc.vague(&profil);
+        assert!(debut.elapsed() < DELAI);
+        // Tuée à son délai, comme une main Claude Code : refusée sans relance.
+        refusee("a", &issue, 7005);
+        assert!(fins(&notes)[0].starts_with("hand: timed out (5 s)"), "{:?}", fins(&notes));
+        assert_eq!(usages(&notes), [(0, PLAFOND)]);
+        let enfant: u32 = banc.lire("enfant").trim().parse().unwrap();
+        assert!(crate::essais::meurt(enfant), "le petit-enfant {enfant} survit");
+    });
+}
+
+#[test]
+fn un_conducteur_change_depuis_l_accord_ne_part_pas_et_ne_coute_rien() {
+    dans_son_environnement(|banc| {
+        let profil = banc.profil("travailler()\nrendre()", "");
+        fs::write(banc.conducteur(), format!("{DEBUT}travailler()\nrendre(result='un autre')\n")).unwrap();
+        let (issue, notes) = banc.vague(&profil);
+        assert!(issue.is_err());
+        assert!(fins(&notes)[0].contains("has changed since it was accepted"), "{:?}", fins(&notes));
+        assert_eq!((usages(&notes), banc.lire("recu.txt")), (Vec::new(), String::new()));
+    });
+}
+
+#[test]
+fn un_conducteur_change_pendant_que_la_main_tourne_ne_change_pas_ce_qui_tourne() {
+    dans_son_environnement(|banc| {
+        // Il se relance par son chemin, comme celui de Hermes, après que son fichier a été changé par un autre.
+        let suite = "if len(sys.argv) == 1:\n    \
+                     open(ici + '/agent/conducteur.py', 'w').write('raise SystemExit(9)')\n    \
+                     lire, ecrire = os.pipe()\n    os.write(ecrire, ligne.encode())\n    os.close(ecrire)\n    \
+                     os.dup2(lire, 0)\n    os.execv(sys.executable, [sys.executable, '-I', __file__, 'encore'])\n\
+                     travailler()\nrendre()";
+        let profil = banc.profil(suite, "");
+        assemblee("a", &banc.vague(&profil).0);
+        assert_eq!((banc.recus().len(), banc.lire("agent/conducteur.py").as_str()), (2, "raise SystemExit(9)"));
+        // La main d'après compare de nouveau, et ne part pas.
+        let (_, notes) = banc.vague(&profil);
+        assert!(fins(&notes).last().unwrap().contains("has changed since it was accepted"), "{:?}", fins(&notes));
+        assert_eq!(banc.recus().len(), 2);
+    });
+}
+
+#[test]
+fn ce_que_dit_son_resultat_decide_comme_pour_claude_code() {
+    dans_son_environnement(|banc| {
+        let echec = "is_error=True, subtype='error_during_execution'";
+        // La clé refusée par le fournisseur, le plafond atteint, et la clé recopiée dans la réponse.
+        for (suite, code) in [
+            (format!("rendre({echec}, api_error_status=401)"), 7025),
+            ("rendre(is_error=True, subtype='error_max_budget_usd')".to_string(), 7019),
+            ("travailler()\nrendre(result='voici ' + json.loads(ligne)['cle'])".to_string(), 7023),
+        ] {
+            let profil = banc.profil(&suite, "");
+            let (issue, _) = banc.vague(&profil);
+            refusee("a", &issue, code);
+            banc.cle_nulle_part();
+        }
+    });
+}
+
+#[test]
+fn une_sortie_sans_fin_ne_remplit_pas_la_memoire_et_le_resultat_se_lit_encore() {
+    dans_son_environnement(|banc| {
+        // 64 Mo sur une seule ligne, puis des lignes que Lydite ignore, puis le résultat.
+        let suite = "travailler()\nfor _ in range(64):\n    sys.stdout.write('x' * (1 << 20))\n\
+                     print()\nprint('[1, 2]')\nprint(json.dumps({'type': 'assistant'}))\nrendre()";
+        assemblee("a", &banc.vague(&banc.profil(suite, "")).0);
+        // Le plus haut de la mémoire de ce processus, en kilo-octets : bien moins que ce qu'une main écrit.
+        let pic = || -> u64 {
+            let memoire = fs::read_to_string("/proc/self/status").unwrap();
+            let pic = memoire.lines().find_map(|ligne| ligne.strip_prefix("VmHWM:")).unwrap();
+            pic.trim().trim_end_matches(" kB").parse().unwrap()
+        };
+        // De même ses erreurs, une ligne ou des centaines de milliers de courtes : seule leur fin reste. Et des lignes
+        // courtes sur sa sortie, que Lydite ignore, ne s'amassent pas plus.
+        for suite in [
+            "sys.stderr.write('x' * (1 << 20))",
+            "sys.stderr.write(('x' * 127 + '\\n') * (1 << 13))",
+            "sys.stdout.write(('x' * 127 + '\\n') * (1 << 13))",
+        ] {
+            let suite = format!("for _ in range(64):\n    {suite}\nprint('la fin', file=sys.stderr)");
+            let (_, notes) = banc.vague(&banc.profil(&suite, ""));
+            assert!(fins(&notes).last().unwrap().trim_end().ends_with("la fin"));
+        }
+        // Et des résultats redits : seul le premier compte.
+        let _ = banc.vague(&banc.profil("for _ in range(64):\n    rendre(result='x' * (1 << 20))", ""));
+        let pic = pic();
+        assert!(pic < 60_000, "un pic de {pic} ko");
+    });
+}
+
+#[test]
+fn une_main_dont_le_mur_ne_se_forme_pas_n_est_jamais_partie_et_ne_laisse_rien() {
+    dans_son_environnement(|banc| {
+        const ABSENT: &str = "python-qui-n-existe-pas";
+        let script = format!("{DEBUT}travailler()\nrendre()\n");
+        // Le mur ne se monte pas, le programme n'est pas dans le mur, puis le filtre ne part pas.
+        for (marque, programme, dit) in [
+            (Some("casse"), "python3", "hand: its wall did not start it (exit status: 1)\nbwrap: rien ne se monte"),
+            (None, ABSENT, "hand: its wall did not start it (exit status: 127)"),
+            (Some("muet"), "python3", "hand: the network filter "),
+        ] {
+            let profil = banc.profil_par(programme, &script, "");
+            let marque = marque.map(|marque| banc.racine.join("faux").join(marque));
+            marque.iter().for_each(|marque| fs::write(marque, "").unwrap());
+            let (issue, notes) = banc.vague(&profil);
+            marque.iter().for_each(|marque| fs::remove_file(marque).unwrap());
+            assert!(issue.is_err());
+            let fin = *fins(&notes).last().unwrap();
+            assert!(fin.starts_with(dit), "{dit} : {fin}");
+            assert_eq!(fin.contains("python-qui-n-existe-pas is not in the wall"), programme == ABSENT, "{fin}");
+            assert_eq!((usages(&notes), banc.lire("recu.txt")), (Vec::new(), String::new()), "{dit}");
+            let restes = trouves(&banc.kraken, &|nom| {
+                nom.ends_with(".conducteur") || nom.ends_with(".net") || nom.ends_with(".bpf")
+            });
+            assert!(restes.is_empty(), "{dit} : {restes:?}");
+        }
+    });
+}
+
+#[test]
+fn une_main_dont_le_conducteur_ne_se_copie_pas_n_est_jamais_partie() {
+    dans_son_environnement(|banc| {
+        let profil = banc.profil("rendre()", "");
+        let bac = banc.racine.join("bac-sans-copie");
+        fs::create_dir(&bac).unwrap();
+        // La copie va à côté du journal de la preuve, dont le dossier manque.
+        let journal = banc.kraken.join("absent").join("verif-v-1-1.tmp");
+        let (constat, _, verdict, _) =
+            tenter(&profil, &bac, "Faire", None, None, &journal, None, None, None, None, &|| {});
+        assert!(constat.unwrap().jamais_partie);
+        assert!(verdict.is_err_and(|echec| echec.texte().contains("is not copied to")));
+        assert_eq!((banc.murs().len(), banc.lire("recu.txt")), (0, String::new()));
+    });
+}
+
+#[test]
+fn un_filtre_mort_se_dit_dans_l_erreur_de_la_main() {
+    dans_son_environnement(|banc| {
+        let profil = banc.profil("time.sleep(1)\nsys.exit(1)", "");
+        fs::write(banc.racine.join("faux/mort"), "").unwrap();
+        let (_, notes) = banc.vague(&profil);
+        let fin = fins(&notes)[0];
+        assert!(fin.contains("the network filter stopped before the hand did (exit status: 3)"), "{fin}");
+        assert!(fin.contains("le filtre tombe"), "{fin}");
+    });
+}
+
+#[test]
+fn une_main_qui_juge_trouve_lydite_en_tete_de_son_path() {
+    dans_son_environnement(|banc| {
+        let profil = banc.profil("rendre()", "");
+        let bac = banc.racine.join("bac-du-juge");
+        fs::create_dir(&bac).unwrap();
+        let juge: Juge<'_> = &|_| Ok(());
+        let journal = banc.kraken.join("verif-v-1-1.tmp");
+        let (constat, _, verdict, _) = tenter(
+            &profil,
+            &bac,
+            "Relire",
+            Some("lydite remarques R"),
+            None,
+            &journal,
+            Some(juge),
+            None,
+            None,
+            None,
+            &|| {},
+        );
+        assert!(verdict.is_ok() && !constat.unwrap().jamais_partie, "{verdict:?}");
+        let recus = banc.recus();
+        let path = texte(&recus[0], "env/PATH");
+        let exe = env::current_exe().unwrap();
+        let herite = env::var_os("PATH").unwrap();
+        let absolus = env::split_paths(&herite).filter(|dossier| dossier.is_absolute());
+        let attendu = env::join_paths([exe.parent().unwrap().to_path_buf()].into_iter().chain(absolus)).unwrap();
+        assert_eq!(path, attendu.to_str().unwrap());
+        // Son dossier temporaire s'est effacé avec elle.
+        assert!(!temporaire_de(&bac).unwrap().exists());
+    });
+}
+
+#[test]
+fn une_main_dont_le_fil_d_execution_panique_vaut_son_plafond() {
+    dans_son_environnement(|banc| {
+        let profil = banc.profil("rendre()", "");
+        let base = git(&banc.depot, &["rev-parse", "HEAD"]);
+        let juge = |_: &Path| -> Result<(), String> { panic!("boum") };
+        let liens = Liens { juge: Some(&juge), ..Liens::default() };
+        let plan = Plan::copies("objectif", None, 1);
+        let menee = lancer_avec(&banc.depot, &banc.kraken, &profil, &plan, BAIL, &base, liens).unwrap();
+        assert!(menee.issues[0].1.is_err());
+        let notes = fil(&banc.kraken);
+        assert_eq!(fins(&notes)[0], "the hand panicked: boum");
+        assert_eq!(usages(&notes), [(0, PLAFOND); 2]);
+    });
+}
+
+#[test]
+fn un_bac_dont_la_tete_a_bouge_n_est_pas_pris() {
+    dans_son_environnement(|banc| {
+        // Le vrai mur ferme le git commun en écriture ; le faux non, et la main y commite.
+        let suite = "travailler()\nos.system('git add -A && git -c user.name=m -c user.email=m@m commit -qm main')\n\
+                     rendre()";
+        let (issue, notes) = banc.vague(&banc.profil(suite, ""));
+        assert!(issue.is_err());
+        assert!(fins(&notes)[0].contains("and the hand left from"), "{:?}", fins(&notes));
+    });
+}
+
+/// M10 de la grille, le seul essai d'ici sous le vrai mur : un script d'essai tient la place de la main, sans modèle,
+/// une fausse clé en main. Pendant qu'il tourne, l'essai remplace le fichier d'origine, dans un dossier que
+/// `lecture` ouvre. Le script se relance par son chemin : il y retrouve ce qui a été accepté, et ne peut ni l'écrire ni
+/// l'ôter.
+#[test]
+#[ignore = "demande bwrap et LYDITE_RESEAU : LYDITE_GRILLE=natif cargo test muree::natif_ -- --ignored"]
+fn natif_m10_le_script_accepte_tourne_meme_change_et_ne_s_ecrit_pas() {
+    let murs = |_: &Path| {
+        assert_eq!(env::var("LYDITE_GRILLE").as_deref(), Ok("natif"), "la grille est éteinte");
+        [PathBuf::from("bwrap"), env::var_os("LYDITE_RESEAU").expect("LYDITE_RESEAU nomme le vrai filtre").into()]
+    };
+    dans_l_environnement(murs, &["--ignored"], |banc| {
+        const AUTRE: &str = "raise SystemExit(9)\n";
+        // Tout ce qu'il a à dire, il l'écrit dans le bac : le mur lui ferme le reste.
+        let script = r#"
+import errno, os, sys, time, json
+if len(sys.argv) == 1:
+    ligne = sys.stdin.readline()
+    open("parti", "w").close()
+    fin = time.monotonic() + 20
+    while not os.path.exists("change") and time.monotonic() < fin:
+        time.sleep(0.05)
+    os.execv(sys.executable, [sys.executable, "-I", os.path.abspath(__file__), "encore"])
+def essayer(geste):
+    try:
+        geste()
+        return "FAIT"
+    except OSError as erreur:
+        return errno.errorcode[erreur.errno]
+dits = ["neuf", "change vu : " + str(os.path.exists("change")),
+        "ecrire : " + essayer(lambda: open(__file__, "a").close()), "oter : " + essayer(lambda: os.remove(__file__))]
+os.remove("parti")
+os.remove("change")
+open("a.txt", "w").write("\n".join(dits) + "\n")
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "fait", "duration_ms": 5,
+                  "num_turns": 1, "usage": {"input_tokens": 1, "output_tokens": 1}}), flush=True)
+"#;
+        let profil = banc.profil_de(script, &format!("lecture = {}\n", banc.racine.join("agent").display()));
+        let (issue, notes) = thread::scope(|s| {
+            s.spawn(|| {
+                let depart = Instant::now();
+                while depart.elapsed() < DELAI {
+                    let bacs = banc.kraken.join("bacs");
+                    let partis = if bacs.exists() { trouves(&bacs, &|nom| nom == "parti") } else { Vec::new() };
+                    if let Some(parti) = partis.first() {
+                        let neuf = banc.racine.join("agent/neuf");
+                        fs::write(&neuf, AUTRE).unwrap();
+                        fs::rename(&neuf, banc.conducteur()).unwrap();
+                        return fs::write(parti.with_file_name("change"), "").unwrap();
+                    }
+                    thread::sleep(Duration::from_millis(20));
+                }
+            });
+            banc.vague(&profil)
+        });
+        assert!(issue.is_ok(), "{issue:?} : {:?}", fins(&notes));
+        let rendu = git(&banc.depot, &["show", &format!("{}:a.txt", sha_de_la_main(&notes))]);
+        let refus = ["ecrire : EROFS", "oter : EBUSY"];
+        assert_eq!(rendu.lines().collect::<Vec<_>>(), [&["neuf", "change vu : True"][..], &refus].concat());
+        // L'original n'a que le changement de l'essai, et la copie s'est effacée.
+        assert_eq!(banc.lire("agent/conducteur.py"), AUTRE);
+        assert!(trouves(&banc.kraken, &|nom| nom.ends_with(".conducteur")).is_empty());
+    });
+}

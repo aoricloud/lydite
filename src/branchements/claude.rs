@@ -14,9 +14,11 @@ use std::time::{Duration, Instant};
 use crate::branchements::bac::temporaire_de;
 use crate::branchements::git::IDENTITE;
 use crate::branchements::processus::{
-    SORTIE, attendre, echeance, lancer, retire_de_l_env, sans_session, tuer_et_attendre, tuer_les_restes,
+    SORTIE, attendre, dossiers_absolus, echeance, lancer, retire_de_l_env, sans_session, tuer_et_attendre,
+    tuer_les_restes,
 };
 use crate::coeur::erreur::queue;
+use crate::coeur::json::Json;
 use crate::coeur::profil::Environnement;
 use crate::coeur::protocole::{self, Attendu, Constat, DEMANDES, Ligne};
 
@@ -49,18 +51,21 @@ pub(crate) fn jouer(
         None => main.brute(consigne),
         Some(attendu) => main.dialoguer(attendu, consigne, &mut constat),
     });
-    // La main est sortie : ce qu'elle a laissé derrière elle dans son bac meurt. Un échec ne change pas son résultat
-    // vert, ni la nature de son erreur.
+    (attendu.map(|_| constat), sans_ses_restes(bac, jeu))
+}
+
+/// La main est sortie : ce qu'elle a laissé derrière elle dans son bac meurt. Un échec ne change pas son résultat vert,
+/// ni la nature de son erreur.
+pub(super) fn sans_ses_restes(bac: &Path, jeu: Result<String, ErreurMain>) -> Result<String, ErreurMain> {
     let (tuee, jeu) = match jeu {
         Ok(sortie) => (false, Ok(sortie)),
         Err(ErreurMain::Tuee(texte)) => (true, Err(texte)),
         Err(ErreurMain::Autre(texte)) => (false, Err(texte)),
     };
-    let jeu = apres_la_mise_a_mort(jeu, tuer_les_restes(bac)).map_err(|texte| match tuee {
+    apres_la_mise_a_mort(jeu, tuer_les_restes(bac)).map_err(|texte| match tuee {
         true => ErreurMain::Tuee(texte),
         false => ErreurMain::Autre(texte),
-    });
-    (attendu.map(|_| constat), jeu)
+    })
 }
 
 /// L'erreur d'une main : son texte, et par son type si Kraken l'a tuée à son délai. Aucune décision ne lit le texte.
@@ -111,18 +116,19 @@ enum Voie {
 type Lu = (Voie, Option<Vec<u8>>);
 
 /// L'échéance d'une attente est passée.
-struct Echue;
+pub(super) struct Echue;
 
 /// Une main partie : son processus, son entrée, ce que ses fils de lecture rapportent, et la fin de son délai.
-struct Partie {
+pub(super) struct Partie {
     enfant: Child,
     /// Ce qui part sur son entrée : l'entrée se ferme quand il tombe, une fois tout écrit.
-    entree: Option<Sender<String>>,
+    pub(super) entree: Option<Sender<String>>,
     lu: Receiver<Lu>,
+    /// Ce qu'elle a écrit sur ses erreurs ; sous une [`Borne`], leur fin.
     erreurs: Vec<u8>,
     sortie_finie: bool,
     erreurs_finies: bool,
-    fin: Instant,
+    pub(super) fin: Instant,
     delai: Duration,
 }
 
@@ -137,7 +143,6 @@ struct Partie {
 /// nommée. Sans fournisseur, rien de cela ne change.
 /// Elle ne pose pas `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, car avec elle Claude Code ouvre la session en `default` au
 /// lieu de `acceptEdits` et la main ne peut plus éditer. Un argv vide est une erreur, pas une panique.
-#[expect(clippy::expect_used, reason = "tuyaux demandés au lancement de l'enfant")]
 fn partir(
     argv: &[String],
     bac: &Path,
@@ -179,13 +184,33 @@ fn partir(
     // raccourci : hors du bac à sable (la preuve prêtée sous un mur demandé, une main sans bac à sable), les commandes
     // voient encore la clé du fournisseur ; monter quand le mur sera exigé partout, ou quand la main passera en mode
     // `default` avec des règles `allow`.
-    let mut enfant =
+    let enfant =
         lancer(sans_session(&mut commande, retire_de_l_env)).map_err(|e| format!("cannot start {programme}: {e}"))?;
+    Ok(ecouter(enfant, fin, delai, None))
+}
+
+/// Ce que Lydite garde d'une main dont il ne croit que quelques lignes, quoi qu'elle écrive : sa mémoire n'en dépend
+/// pas.
+#[derive(Clone, Copy)]
+pub(super) struct Borne {
+    /// Le plus long d'une ligne, dont la suite est une autre, et de la fin de ses erreurs.
+    pub(super) octets: usize,
+    /// Les lignes de sa sortie à garder ; les autres se jettent.
+    pub(super) utile: fn(&[u8]) -> bool,
+    /// Le plus grand nombre de ces lignes : celles d'après se jettent aussi.
+    pub(super) lignes: usize,
+}
+
+/// La main partie, écoutée : sa sortie et ses erreurs se lisent ligne à ligne dans des fils d'exécution, son entrée
+/// s'écrit dans un autre. Ses trois voies sont des tuyaux, demandés à son lancement. Sans `borne`, tout se garde.
+#[expect(clippy::expect_used, reason = "tuyaux demandés au lancement de l'enfant")]
+pub(super) fn ecouter(mut enfant: Child, fin: Instant, delai: Duration, borne: Option<Borne>) -> Partie {
     let (envoi, lu) = mpsc::channel();
-    lire_en_fond(enfant.stdout.take().expect("stdout en tuyau"), Voie::Sortie, envoi.clone());
-    lire_en_fond(enfant.stderr.take().expect("stderr en tuyau"), Voie::Erreur, envoi);
+    lire_en_fond(enfant.stdout.take().expect("stdout en tuyau"), Voie::Sortie, envoi.clone(), borne);
+    lire_en_fond(enfant.stderr.take().expect("stderr en tuyau"), Voie::Erreur, envoi, borne);
     let entree = Some(ecrivain(enfant.stdin.take().expect("stdin en tuyau")));
-    Ok(Partie { enfant, entree, lu, erreurs: Vec::new(), sortie_finie: false, erreurs_finies: false, fin, delai })
+    let erreurs = Vec::new();
+    Partie { enfant, entree, lu, erreurs, sortie_finie: false, erreurs_finies: false, fin, delai }
 }
 
 /// Le dossier temporaire de la main ([`temporaire_de`]), créé par un `create_dir` qui ne crée jamais de parent, une
@@ -221,17 +246,28 @@ pub(crate) fn temporaire(bac: &Path, vider: bool) -> Result<Option<PathBuf>, Str
 /// Un exécutable introuvable, ou un dossier qui ne s'écrit pas dans un `PATH` (un `"` sous Windows, un `:` ailleurs),
 /// est une erreur : la main ne part pas.
 fn path_de_kraken() -> Result<OsString, String> {
-    let exe = env::current_exe().map_err(|e| format!("hand: Lydite's executable cannot be found: {e}"))?;
-    let Some(dossier) = exe.parent() else {
-        return Err(format!("hand: Lydite's executable {} has no folder", exe.display()));
-    };
-    let mut path = env::join_paths([dossier])
-        .map_err(|e| format!("hand: Lydite's folder {} cannot be written in a PATH: {e}", dossier.display()))?;
+    let mut path = dossier_de_lydite_en_tete(Vec::new())?;
     if let Some(ancien) = env::var_os("PATH").filter(|ancien| !ancien.is_empty()) {
         path.push(if cfg!(windows) { ";" } else { ":" });
         path.push(ancien);
     }
     Ok(path)
+}
+
+/// Le `PATH` d'une main murée qui juge : le dossier de l'exécutable de Lydite, puis les dossiers absolus de celui de
+/// Lydite, les seuls que son mur laisse passer ([`dossiers_absolus`]).
+pub(super) fn path_de_lydite() -> Result<OsString, String> {
+    dossier_de_lydite_en_tete(dossiers_absolus(&env::var_os("PATH").unwrap_or_default()))
+}
+
+/// Un `PATH` dont le dossier de l'exécutable de Lydite est le premier, et `suite` le reste.
+fn dossier_de_lydite_en_tete(suite: Vec<PathBuf>) -> Result<OsString, String> {
+    let exe = env::current_exe().map_err(|e| format!("hand: Lydite's executable cannot be found: {e}"))?;
+    let Some(dossier) = exe.parent() else {
+        return Err(format!("hand: Lydite's executable {} has no folder", exe.display()));
+    };
+    env::join_paths(std::iter::once(dossier.to_path_buf()).chain(suite))
+        .map_err(|e| format!("hand: Lydite's folder {} cannot be written in a PATH: {e}", dossier.display()))
 }
 
 /// Ce qui écrit sur l'entrée de la main, dans un fil à lui : une écriture qui bloque, devant une main qui ne lit pas,
@@ -249,21 +285,41 @@ fn ecrivain(mut entree: ChildStdin) -> Sender<String> {
     envoi
 }
 
-/// Lit `flux` ligne à ligne dans un fil à lui, chaque ligne envoyée telle quelle, puis la fin de la voie.
-fn lire_en_fond(flux: impl Read + Send + 'static, voie: Voie, envoi: Sender<Lu>) {
+/// Lit `flux` ligne à ligne dans un fil à lui, chaque ligne envoyée telle quelle, puis la fin de la voie. Sous une
+/// `borne`, il trie lui-même, car ce qu'il envoie s'amasse tant que Lydite ne le reçoit pas : les seules lignes utiles
+/// de la sortie, et la fin des erreurs d'un seul coup, quand elles finissent. Il lit toujours tout : la main ne se
+/// bloque pas.
+fn lire_en_fond(flux: impl Read + Send + 'static, voie: Voie, envoi: Sender<Lu>, borne: Option<Borne>) {
     thread::spawn(move || {
         let mut lecteur = BufReader::new(flux);
+        let octets = borne.map_or(usize::MAX, |borne| borne.octets);
+        let (mut fin, mut gardees) = (Vec::new(), 0);
         loop {
             let mut ligne = Vec::new();
-            match lecteur.read_until(b'\n', &mut ligne) {
-                Ok(n) if n > 0 => {
-                    if envoi.send((voie, Some(ligne))).is_err() {
-                        return;
-                    }
-                }
+            match lecteur.by_ref().take(octets as u64).read_until(b'\n', &mut ligne) {
+                Ok(n) if n > 0 => {}
                 // La fin de la voie, ou une lecture ratée.
                 _ => break,
             }
+            match (borne, voie) {
+                (Some(_), Voie::Erreur) => {
+                    fin.extend(ligne);
+                    // Au double seulement : couper à chaque ligne déplacerait tout le reste à chaque fois.
+                    if fin.len() >= 2 * octets {
+                        fin.drain(..fin.len() - octets);
+                    }
+                    continue;
+                }
+                (Some(borne), Voie::Sortie) if gardees == borne.lignes || !(borne.utile)(&ligne) => continue,
+                _ => gardees += 1,
+            }
+            if envoi.send((voie, Some(ligne))).is_err() {
+                return;
+            }
+        }
+        if !fin.is_empty() {
+            fin.drain(..fin.len().saturating_sub(octets));
+            let _ = envoi.send((voie, Some(fin)));
         }
         let _ = envoi.send((voie, None));
     });
@@ -291,7 +347,7 @@ impl Partie {
     }
 
     /// La prochaine ligne de sa sortie avant l'échéance, `None` à la fin de sa sortie.
-    fn ligne(&mut self, echeance: Instant) -> Result<Option<Vec<u8>>, Echue> {
+    pub(super) fn ligne(&mut self, echeance: Instant) -> Result<Option<Vec<u8>>, Echue> {
         while !self.sortie_finie {
             if let Some(ligne) = self.recevoir(echeance)? {
                 return Ok(Some(ligne));
@@ -308,7 +364,7 @@ impl Partie {
 
     /// Son statut, attendu jusqu'à la fin de son délai, puis la fin de ses voies, 10 s au plus. Au délai, son arbre
     /// meurt.
-    fn statut(&mut self) -> Result<ExitStatus, ErreurMain> {
+    pub(super) fn statut(&mut self) -> Result<ExitStatus, ErreurMain> {
         match attendre(&mut self.enfant, self.fin) {
             Ok(Some(statut)) => {
                 self.vider(Instant::now() + SORTIE);
@@ -335,15 +391,19 @@ impl Partie {
 
     /// L'erreur d'une main tuée au délai : « hand: timed out (N s) », hors de la coupe de `queue`, puis la fin de
     /// ses erreurs et l'échec de sa mise à mort, s'il y en a.
-    fn temps_depasse(&mut self) -> ErreurMain {
+    pub(super) fn temps_depasse(&mut self) -> ErreurMain {
         let mise_a_mort = self.tuer_en_texte();
         let suite = self.avec_erreurs(String::new()) + &mise_a_mort;
         ErreurMain::Tuee(format!("hand: timed out ({} s){}", self.delai.as_secs_f32(), queue(&suite)))
     }
 
+    /// Ce qu'elle a écrit sur ses erreurs, sans les blancs autour.
+    pub(super) fn erreurs(&self) -> String {
+        String::from_utf8_lossy(&self.erreurs).trim().to_string()
+    }
+
     fn avec_erreurs(&self, debut: String) -> String {
-        let erreurs = String::from_utf8_lossy(&self.erreurs);
-        let erreurs = erreurs.trim();
+        let erreurs = self.erreurs();
         if erreurs.is_empty() { debut } else { format!("{debut}: {erreurs}") }
     }
 
@@ -427,24 +487,7 @@ impl Partie {
                     protocole::cumuler(&mut constat.usage, &mut messages, &assistant);
                 }
                 Ok(Ligne::Resultat(resultat)) if ouverte && partie => {
-                    // Un `result` sans usage (jetons, dépense ou modèle) garde le cumul des `assistant`, dont il
-                    // reprend pourtant la durée et les tours.
-                    let usage = protocole::usage_du_resultat(&resultat);
-                    // À zéro alors que la main a dit des jetons en route, il a perdu son compte, et le cumul gardé à sa
-                    // place est partiel : ses jetons de sortie sont provisoires.
-                    let perdu = usage.est_a_zero() && !constat.usage.est_a_zero();
-                    constat.depense_dite = !perdu && protocole::depense_dite(&resultat);
-                    if !usage.est_vide() || constat.usage.est_vide() {
-                        constat.usage = usage;
-                    } else {
-                        constat.usage.duree_ms = usage.duree_ms;
-                        constat.usage.tours = usage.tours;
-                    }
-                    constat.coupure = protocole::coupure(&resultat);
-                    constat.plafond = protocole::plafond_atteint(&resultat);
-                    constat.compte = protocole::compte_lisible(&resultat);
-                    constat.cle_refusee = protocole::cle_refusee(&resultat);
-                    return self.finir(protocole::resultat(&resultat)).map_err(ErreurMain::Autre);
+                    return self.rendre(&resultat, constat);
                 }
                 _ => {}
             }
@@ -462,6 +505,28 @@ impl Partie {
                 borne = (!ouverte).then(|| Instant::now() + BORNE);
             }
         }
+    }
+
+    /// Ce que dit la ligne `result` de la main, noté dans son `constat`, puis sa fin ([`Self::finir`]).
+    pub(super) fn rendre(&mut self, resultat: &Json, constat: &mut Constat) -> Result<String, ErreurMain> {
+        // Un `result` sans usage (jetons, dépense ou modèle) garde le cumul des `assistant`, dont il reprend pourtant
+        // la durée et les tours.
+        let usage = protocole::usage_du_resultat(resultat);
+        // À zéro alors que la main a dit des jetons en route, il a perdu son compte, et le cumul gardé à sa place est
+        // partiel : ses jetons de sortie sont provisoires.
+        let perdu = usage.est_a_zero() && !constat.usage.est_a_zero();
+        constat.depense_dite = !perdu && protocole::depense_dite(resultat);
+        if !usage.est_vide() || constat.usage.est_vide() {
+            constat.usage = usage;
+        } else {
+            constat.usage.duree_ms = usage.duree_ms;
+            constat.usage.tours = usage.tours;
+        }
+        constat.coupure = protocole::coupure(resultat);
+        constat.plafond = protocole::plafond_atteint(resultat);
+        constat.compte = protocole::compte_lisible(resultat);
+        constat.cle_refusee = protocole::cle_refusee(resultat);
+        self.finir(protocole::resultat(resultat)).map_err(ErreurMain::Autre)
     }
 
     /// La fin d'une main qui a rendu son résultat : 10 s pour sortir, sinon son arbre meurt, et le résultat compte. Une

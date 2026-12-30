@@ -134,7 +134,9 @@ fn preparer_pour(mains: bool, profil: &str, depot: Option<&Path>) -> Result<(Pro
     }
     srt::eprouver_le_mur(&profil, &dossier)?;
     // raccourci : aucune main d'un profil de la sorte `commande` ne part dans cette version ; la porte s'ouvrira quand
-    // le mur, la clé et les comptes de Lydite tiendront aussi cette sorte, et `tests/porte.rs` s'effacera alors
+    // le mur, la clé et les comptes de Lydite tiendront aussi cette sorte, et `tests/porte.rs` s'effacera alors.
+    // L'accord du conducteur ne se lit qu'ici, une fois par lancement : `muree` doit le recomparer avant chaque main,
+    // et lancer les octets comparés, jamais le fichier, qui peut changer pendant qu'elle tourne
     if let Some(nom) = profil.commande().filter(|_| mains) {
         let preuve =
             format!("the profile {nom} is of the kind `commande`, and this version starts no hand of this kind");

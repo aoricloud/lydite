@@ -1,7 +1,7 @@
 //! Ce que Lydite compte d'une main de la sorte `commande`, et les modèles qu'un plan lui demande sous elle. La porte de
 //! `preparer` cache tout cela au programme, sauf l'épreuve d'un plan (`tests/refus_de_la_sorte.rs`). Un conducteur rend
 //! la ligne `result` que Lydite lit déjà de Claude Code : une fausse main la dit ici, après l'ouverture de Claude Code,
-//! et Lydite la lit par `claude::jouer`. Le lancement de cette sorte, qui n'existe pas encore, reste à essayer.
+//! et Lydite la lit par `claude::jouer`. Son vrai lancement s'essaie dans `muree`.
 
 use super::*;
 use crate::branchements::claude::jouer;
@@ -105,7 +105,9 @@ fn detail(nom: &str, [entree, sortie, cache_lu]: [u64; 3]) -> String {
 /// sortie et de cache lu, la dépense et la base.
 fn lignes(profil: &Profil, modele: &str, constat: &Constat) -> Vec<(String, [u64; 3], u64, Base)> {
     let mots = |ligne: Evenement| match ligne {
-        Evenement::Usage { modele, entree, sortie, cache_lu, micro_dollars, base, .. } => {
+        Evenement::Usage { modele, entree, sortie, cache_lu, micro_dollars, base, au_plafond, .. } => {
+            // Un compte à moitié lu manque aussi.
+            assert_eq!(au_plafond, profil.commande().is_some() && !constat.compte);
             (modele, [entree, sortie, cache_lu], micro_dollars, base)
         }
         autre => panic!("une ligne d'usage : {autre:?}"),
@@ -188,7 +190,7 @@ fn un_compte_lisible_se_paie_au_prix_du_profil_et_a_zero_il_ne_coute_rien() {
 
 #[test]
 fn une_main_partie_se_compte_dans_sa_vague_sous_le_modele_de_sa_tentative() {
-    // Cette sorte ne déclare pas son modèle : il se lit à son profil, celui de la relance à la seconde tentative.
+    // Le modèle de la ligne est celui du profil, celui de la relance à la seconde tentative.
     let (racine, depot, kraken, profil) = banc(&commande("0.50"), None);
     let (base, plan) = (base_du_depot(&depot).unwrap(), copie(None, Some("autre")));
     let mut vague = vague_d_une_copie("v", &depot, &kraken, &profil, &plan, &base);
@@ -244,11 +246,11 @@ fn lancer_une_copie(
 
 #[test]
 fn une_main_jamais_partie_ne_coute_rien() {
-    // Aucune ligne de commande ne se forme encore pour cette sorte : la main ne part pas, deux fois, sous un quota
-    // comme sans lui, et rien ne se compte.
+    // Ni sa clé ni son conducteur ne sont prêts : la main ne part pas, deux fois, sous un quota comme sans lui, et rien
+    // ne se compte.
     for quota in [None, Some("1\n")] {
         let (issue, histoire) = lancer_une_copie(&commande("0.50"), &copie(None, Some("autre")), quota);
-        assert!(issue.unwrap().unwrap_err().starts_with("hand: no program to start"));
+        assert!(issue.unwrap().unwrap_err().starts_with("hand: its key is not read, or its conductor is not accepted"));
         let attendu = [
             "vague 1",
             "bail 1",

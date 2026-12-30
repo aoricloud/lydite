@@ -183,7 +183,7 @@ fn une_lecture_qui_mene_par_un_lien_a_un_dossier_de_la_racine_l_ouvre() {
     for pose in [&lien, &personnel] {
         std::os::unix::fs::symlink(&libre, pose).unwrap();
     }
-    for ecrit in [lien.display().to_string(), "~/outils".to_string()] {
+    for (ecrit, pose) in [(lien.display().to_string(), &lien), ("~/outils".to_string(), &personnel)] {
         for mur in &banc.relever(&banc.entier(&format!("lecture = {ecrit}\n"))).murs {
             assert!(se_voit(mur, &libre), "{} est nommé par {ecrit}, et se ferme", libre.display());
             let mut fermes = fermes_de_la_racine(mur);
@@ -192,6 +192,13 @@ fn une_lecture_qui_mene_par_un_lien_a_un_dossier_de_la_racine_l_ouvre() {
             let mut attendus = tous.clone();
             attendus.sort();
             assert_eq!(fermes, attendus, "{ecrit} ouvre autre chose que ce qu'il nomme");
+            // Le lien lui-même, sous un dossier fermé, se recrée.
+            let recree = ["--symlink".into(), libre.display().to_string(), pose.display().to_string()];
+            assert!(mur.windows(3).any(|trois| *trois == recree), "{ecrit} : {mur:?}");
+        }
+        // Une main Claude Code garde le mur d'avant.
+        for mur in &banc.relever(&banc.claude(&format!("lecture = {ecrit}\n"))).murs {
+            assert!(!mur.iter().any(|argument| argument == "--symlink"), "{ecrit} : {mur:?}");
         }
     }
 }

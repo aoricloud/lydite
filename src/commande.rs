@@ -599,12 +599,13 @@ fn skill_cmd() -> Result<ExitCode, Refus> {
 
 /// `lydite accepter <nom>` : lit et valide le profil du dossier de Kraken, écrit l'empreinte qu'il accepte, puis dit à
 /// l'humain ce qu'il vient d'accepter : le texte du profil et son empreinte, puis celle de son conducteur s'il en a un,
-/// ou qu'il ne se lit pas. L'accord du conducteur s'écrit d'abord : s'il rate, celui du profil ne change
-/// pas ; si c'est celui du profil qui rate, celui du conducteur est déjà pris.
+/// ou qu'il ne se lit pas. L'accord du conducteur s'efface d'abord et s'écrit en dernier : si l'un des deux derniers
+/// gestes rate, aucun contenu du conducteur n'est accepté ; si l'effacement rate, rien n'a changé.
 fn accepter_cmd(nom: &str) -> Result<ExitCode, Refus> {
     let dossier = dossier::dossier()?;
-    let du_conducteur = dossier::accepter_le_conducteur(nom, &dossier)?.map_or_else(String::new, |ligne| ligne + "\n");
+    dossier::oublier_le_conducteur(nom, &dossier)?;
     let (texte, empreinte) = dossier::accepter(nom, &dossier)?;
+    let du_conducteur = dossier::accepter_le_conducteur(nom, &dossier)?.map_or_else(String::new, |ligne| ligne + "\n");
     ecrire(&format!("{}\nfingerprint: {empreinte}\n{du_conducteur}", texte.trim_end()))
 }
 

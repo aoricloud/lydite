@@ -336,6 +336,46 @@ fn le_filtre_et_le_relais_ont_leurs_vraies_bornes_et_le_filtre_coupe_le_premier(
     assert_eq!(include_str!("../src/relais.rs").matches("tunnel(client, amont, BORNES_DU_RELAIS)").count(), 1);
 }
 
+/// Le relais et le filtre bout à bout, comme dans le mur : à une connexion muette, le filtre coupe le premier, et
+/// l'écrit au journal ; le client voit la fin et ferme, et le relais finit sans atteindre sa borne. Un client qui ne
+/// ferme pas garde sa place au relais jusqu'à cette borne
+/// ([`une_connexion_dont_le_serveur_a_fini_et_dont_le_client_se_tait_se_ferme`]).
+#[cfg(unix)]
+#[test]
+#[ignore = "requires Unix socket creation; run `cargo test -- --ignored` on a machine that allows it"]
+fn joues_ensemble_le_filtre_coupe_avant_le_relais() {
+    use std::os::unix::net::UnixStream;
+    let (mut client, client_tenu) = paire();
+    let (du_relais, du_filtre) = UnixStream::pair().unwrap();
+    let serveur = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = serveur.local_addr().unwrap().port();
+    let chemin = std::env::temp_dir().join(format!("lydite-reseau-{}-ensemble.log", std::process::id()));
+    let _ = std::fs::remove_file(&chemin);
+    let journal = Journal::nouveau(Some(&chemin)).unwrap();
+    // L'écart des vraies bornes, en plus court.
+    let relais = Bornes { inactivite: BORNE + MARGE, ..BORNES_DU_RELAIS };
+    let (envoi, fin) = mpsc::channel();
+    thread::spawn(move || {
+        let debut = Instant::now();
+        let rendu = tunnel(client_tenu, du_relais, relais);
+        let _ = envoi.send((rendu, debut.elapsed()));
+    });
+    let filtre = thread::spawn(move || {
+        servir_sous(du_filtre, &decideur(), &journal, DELAI, Bornes { inactivite: BORNE, ..BORNES })
+    });
+    client.write_all(format!("CONNECT exemple.test:{port} HTTP/1.1\r\n\r\n").as_bytes()).unwrap();
+    let mut lu = Vec::new();
+    client.read_to_end(&mut lu).unwrap();
+    assert!(String::from_utf8_lossy(&lu).starts_with("HTTP/1.1 200 "), "{lu:?}");
+    drop(client);
+    let (rendu, duree) = fin.recv_timeout(GARDE_FOU).expect("le relais ne finit pas");
+    assert!(!rendu.is_err_and(|erreur| est_muette(&erreur)) && duree < BORNE + MARGE, "{duree:?}");
+    assert!(est_muette(&filtre.join().unwrap().unwrap_err()));
+    let contenu = std::fs::read_to_string(&chemin).unwrap();
+    assert!(contenu.ends_with(&format!("coupe exemple.test {port} muette\n")), "{contenu}");
+    std::fs::remove_file(chemin).unwrap();
+}
+
 #[test]
 fn le_readme_dit_la_vraie_borne_et_le_vrai_plafond() {
     let racine = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();

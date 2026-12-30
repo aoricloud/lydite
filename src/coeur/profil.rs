@@ -19,7 +19,8 @@
 //!     Claude Code, et qui en demande d'autres (voir plus bas) ;
 //!   - `programme` : un nom nu, que le système cherche, ou un chemin absolu ; par défaut `LYDITE_CLAUDE`, sinon
 //!     `claude` ;
-//!   - `conducteur`, de la sorte `commande` seulement : le chemin absolu du script que `programme` fait tourner ;
+//!   - `conducteur`, de la sorte `commande` seulement : le chemin absolu du script que `programme`, un Python, fait
+//!     tourner (`<programme> -I <conducteur>`) ;
 //!   - `modele`, et `relance` pour la seconde tentative : `sonnet` par défaut, en `[a-z0-9.-]`, un alias (`sonnet`,
 //!     `haiku`, `opus`) ou un nom complet (`claude-sonnet-5-5`) ;
 //!   - `decoupeur` : le modèle de la main qui découpe un objectif (`--decouper`), pour ses deux tentatives : `opus` par
@@ -241,6 +242,9 @@ pub(crate) const EFFORT_PAR_DEFAUT: &str = "Claude Code's default";
 /// personne ne donnerait à un script : le conducteur peut vivre dans ce dossier, et l'accord ne doit pas l'écraser.
 pub(crate) const ACCORD_DU_CONDUCTEUR: &str = "conducteur.empreinte";
 
+/// L'effort d'une main de la sorte `commande`, dont le profil n'en règle aucun.
+pub(crate) const EFFORT_DE_COMMANDE: &str = "the agent's own";
+
 /// Les clés dont la valeur est une liste à virgules.
 const LISTES: [&str; 7] = ["prix", "outils", "reseau", "lecture", "proteges", "mesure", "efforts_permis"];
 
@@ -393,6 +397,9 @@ struct Claude {
     /// Le script que `programme` fait tourner (`conducteur`) : `Some`, la main est de la sorte `commande`, et non
     /// Claude Code. Ce champ dit la sorte à lui seul ([`Profil::commande`]).
     conducteur: Option<String>,
+    /// Le SHA-256 du conducteur que l'humain a accepté, lu et comparé par [`Profil::garder_le_conducteur`] : sans lui,
+    /// aucune main de la sorte `commande` ne part.
+    conducteur_accepte: Option<String>,
     modele: String,
     relance: String,
     /// Le modèle du découpeur, pour ses deux tentatives.
@@ -538,6 +545,8 @@ pub(crate) struct Declaration {
     pub(crate) profil: String,
     /// Son empreinte, en 64 hexadécimaux minuscules.
     pub(crate) empreinte: String,
+    /// La main est de la sorte `commande`, et non Claude Code.
+    pub(crate) commande: bool,
     /// Le modèle de la tentative : `modele` à la première, `relance` ensuite.
     pub(crate) modele: String,
     /// L'effort de la tentative, `None` sans clé : `effort` à la première tentative, `effort_relance` ensuite (ou
@@ -546,7 +555,8 @@ pub(crate) struct Declaration {
     /// Ce que le profil demande du mur : l'exiger (srt rejoue la preuve), le demander seulement, ou l'exiger et
     /// rejouer la preuve dans le mur natif.
     pub(crate) mur: Mur,
-    /// Le JSON exact de `--settings`.
+    /// Le JSON exact de `--settings` ; sous la sorte `commande`, les règles de son mur et l'empreinte de son
+    /// conducteur.
     pub(crate) reglages: String,
     /// Les noms des serveurs du `mcpServers` de `--mcp-config`, triés : ceux que le constat attend à l'ouverture.
     /// `None` si `--mcp-config` ne part pas.
@@ -572,6 +582,7 @@ impl Declaration {
             tentative,
             profil: self.profil.clone(),
             empreinte: self.empreinte.clone(),
+            commande: self.commande,
             modele: self.modele.clone(),
             effort: self.effort.clone(),
             mur: self.mur,
@@ -1192,22 +1203,33 @@ impl Profil {
         Ok(())
     }
 
-    /// Le script d'une main de la sorte `commande` ; `None` pour toute autre main.
-    pub(crate) fn conducteur(&self) -> Option<&Path> {
+    /// Le conducteur d'une main de la sorte `commande` : le programme qui le fait tourner, son fichier, et le SHA-256
+    /// que l'humain a accepté, `None` tant que [`Profil::garder_le_conducteur`] ne l'a pas lu. `None` pour toute autre
+    /// main.
+    pub(crate) fn conducteur(&self) -> Option<(&str, &Path, Option<&str>)> {
         let Sorte::Claude(claude) = &self.sorte else { return None };
-        claude.conducteur.as_deref().map(Path::new)
+        let conducteur = Path::new(claude.conducteur.as_ref()?);
+        Some((claude.programme.as_str(), conducteur, claude.conducteur_accepte.as_deref()))
+    }
+
+    /// Le nom de l'hôte à qui parle la main, sans son port : le filtre du réseau permet un nom. `None` sans
+    /// fournisseur.
+    pub(crate) fn hote_du_modele(&self) -> Option<&str> {
+        let Sorte::Claude(claude) = &self.sorte else { return None };
+        claude.fournisseur.as_ref().map(|fournisseur| nom_d_hote(&fournisseur.hote))
     }
 
     /// Sous la sorte `commande`, le conducteur est celui que l'humain a accepté : `accepte` lit le SHA-256 que `lydite
     /// accept` a écrit à côté du profil ([`ACCORD_DU_CONDUCTEUR`], `None` s'il est absent), `vu` celui du fichier
     /// d'aujourd'hui. Sans accord, ou sans fichier de profil à côté duquel le lire, c'est le refus 6011 ; changé, ou
-    /// illisible, le refus 6012. Rien à garder pour toute autre main.
+    /// illisible, le refus 6012. L'accord lu reste au profil : `muree` le recompare avant chaque main. Rien à garder
+    /// pour toute autre main.
     pub(crate) fn garder_le_conducteur(
-        &self,
+        &mut self,
         accepte: impl Fn(&Path) -> Result<Option<String>, Refus>,
         vu: impl Fn(&Path) -> Result<String, String>,
     ) -> Result<(), Refus> {
-        let Sorte::Claude(claude) = &self.sorte else { return Ok(()) };
+        let Sorte::Claude(claude) = &mut self.sorte else { return Ok(()) };
         let Some(conducteur) = &claude.conducteur else { return Ok(()) };
         let accepter = format!(
             "then accept the profile again: lydite accept {}. This version still starts no hand of the kind \
@@ -1216,20 +1238,26 @@ impl Profil {
         );
         let relire = format!("Read {conducteur}, the script that is to receive your provider's key, {accepter}");
         let garde = claude.fichier.as_ref().map(|fichier| fichier.with_extension(ACCORD_DU_CONDUCTEUR));
-        let Some(accepte) = garde.map_or(Ok(None), |garde| accepte(&garde))? else {
+        let accepte = garde.map_or(Ok(None), |garde| accepte(&garde))?;
+        let vu = vu(Path::new(conducteur));
+        let Some(accepte) = accepte else {
+            let absent = vu.err().map_or_else(String::new, |vu| format!(", and cannot be read: {vu}"));
             let preuve =
-                format!("the conductor {conducteur} of the profile {} has no accepted fingerprint", claude.nom);
+                format!("the conductor {conducteur} of the profile {} has no accepted fingerprint{absent}", claude.nom);
             return Err(Refus::new(Code::ProfilNonAccepte, preuve, relire));
         };
-        let (change, correction) = match vu(Path::new(conducteur)) {
-            Ok(vu) if vu == accepte => return Ok(()),
+        let (change, correction) = match vu {
+            Ok(vu) if vu == accepte => {
+                claude.conducteur_accepte = Some(accepte);
+                return Ok(());
+            }
             Ok(vu) => (format!("has changed: accepted fingerprint {accepte}, fingerprint read {vu}"), relire),
             // Accepter de nouveau effacerait un accord encore bon : le remettre suffit.
             Err(vu) => (
                 format!("cannot be read: {vu}"),
                 format!(
-                    "Put {conducteur} back as it was, or make it readable: what you accepted still holds. If another \
-                     script is to take its place, read it, {accepter}"
+                    "Put {conducteur} back, or make it readable: if its content is the one you accepted, nothing is to \
+                     be accepted again. If another script is to take its place, read it, {accepter}"
                 ),
             ),
         };
@@ -1358,10 +1386,10 @@ impl Profil {
     /// main brute part telle quelle, sans rien déclarer. Une main Claude que `borner` n'a pas bornée ne part pas : son
     /// argv est vide ; ni celle d'un profil qui nomme un fournisseur, tant que `fournir` n'a pas lu sa clé. Le
     /// fournisseur ne change ni l'argv ni les réglages : la main parle à l'URL de son `api` par son environnement
-    /// (voir [`Profil::fournisseur`]), et sa déclaration en dit l'hôte. Une main de la sorte `commande` rend ce que
-    /// rend une main sans bornes, un argv vide et aucune déclaration, même bornée et sa clé lue : Lydite ne sait pas
-    /// la lancer, et la porte de `mener::preparer` la refuse avant (6042) ; `partir` ne lance pas une ligne vide, et
-    /// c'est la seconde barrière. Une main Claude bornée :
+    /// (voir [`Profil::fournisseur`]), et sa déclaration en dit l'hôte. Une main de la sorte `commande` a toujours un
+    /// argv vide : la porte de `mener::preparer` la refuse avant (6042), et `partir` ne lance pas une ligne vide, si
+    /// bien que ce chemin, qui n'a pas de mur, ne la lance jamais. Elle ne part que par `muree::jouer`, qui la mure, et
+    /// déclare ses règles une fois bornée, sa clé lue et son conducteur accepté. Une main Claude bornée :
     ///
     /// `<programme> -p --input-format stream-json --output-format stream-json --verbose --permission-mode acceptEdits
     /// --permission-prompts none --strict-mcp-config [--mcp-config <mcp>] --setting-sources user --model <m>
@@ -1443,7 +1471,7 @@ impl Profil {
             Sorte::Claude(claude) => claude,
         };
         if claude.conducteur.is_some() {
-            return Demande { argv: Vec::new(), declaration: None };
+            return Demande { argv: Vec::new(), declaration: claude.declaration_de_commande(bac, relance) };
         }
         // Sans la clé de son fournisseur, une main parlerait à son URL avec les identifiants de l'humain : elle ne
         // part pas.
@@ -1544,6 +1572,7 @@ impl Profil {
         let declaration = Declaration {
             profil: claude.nom.clone(),
             empreinte: claude.empreinte.clone(),
+            commande: false,
             modele: modele.clone(),
             effort: effort.clone(),
             mur: claude.mur,
@@ -1566,6 +1595,38 @@ impl Profil {
 }
 
 impl Claude {
+    /// Ce que déclare une main de la sorte `commande` posée dans `bac` ; `None` tant qu'elle ne peut pas partir : sans
+    /// bornes, sans sa clé, ou sans conducteur accepté.
+    fn declaration_de_commande(&self, bac: &Path, relance: bool) -> Option<Declaration> {
+        let (bornes, fournisseur) = (self.bornes.as_ref()?, self.fournisseur.as_ref()?);
+        let (conducteur, accepte) = (self.conducteur.as_ref()?, self.conducteur_accepte.as_ref()?);
+        fournisseur.valeur.as_ref()?;
+        let (fermes, lus, mut domaines) = self.regles(bornes, bac);
+        domaines.push(nom_d_hote(&fournisseur.hote).into());
+        let fichiers = json::objet(&[
+            ("denyRead", tableau(fermes)),
+            ("allowRead", tableau(lus)),
+            ("allowWrite", tableau([bac.to_string_lossy().into_owned()])),
+            ("denyWrite", tableau([bornes.git_commun.clone()])),
+        ]);
+        let reglages = json::objet(&[
+            ("conductor", json::objet(&[("file", json::chaine(conducteur)), ("sha256", json::chaine(accepte))])),
+            ("filesystem", fichiers),
+            ("network", json::objet(&[("allowedDomains", tableau(domaines))])),
+        ]);
+        Some(Declaration {
+            profil: self.nom.clone(),
+            empreinte: self.empreinte.clone(),
+            commande: true,
+            modele: if relance { self.relance.clone() } else { self.modele.clone() },
+            effort: None,
+            mur: self.mur,
+            reglages,
+            mcp: None,
+            fournisseur: Some(fournisseur.hote.clone()),
+        })
+    }
+
     /// Où le profil s'écrit, pour un refus : son fichier, ou le profil intégré.
     fn lieu(&self) -> String {
         self.fichier.as_ref().map_or_else(|| format!("le profil intégré « {} »", self.nom), |f| f.display().to_string())
@@ -1664,6 +1725,7 @@ pub(crate) fn lire(
         empreinte: empreinte(texte),
         programme: kraken_claude.unwrap_or("claude").into(),
         conducteur: None,
+        conducteur_accepte: None,
         modele: "sonnet".into(),
         relance: "sonnet".into(),
         decoupeur: "opus".into(),

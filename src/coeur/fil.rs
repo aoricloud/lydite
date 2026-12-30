@@ -92,6 +92,11 @@
 //!   du dépôt que le bac porte au départ, vide s'il n'y en a aucun. `foi` vaut toujours `declare` : c'est ce que le
 //!   profil dit, pas ce que la main fait. Ces lignes sont le compteur des lancements, par profil et par empreinte.
 //!   Elles ne sont pas la preuve d'une main : elles portent l'origine de la séance.
+//! - `main.lancement {vague, main, tentative, profil, empreinte, sorte, modele, mur, reglages, reglages_depot, foi}` :
+//!   de même, d'une main de la sorte `commande`, que `sorte` dit ; ses `reglages` sont les règles de son mur et
+//!   l'empreinte de son conducteur, et elle n'a jamais d'`effort` ni de `main.constat`.
+//! - `main.lancement {vague, main, tentative, profil, empreinte, sorte, modele, effort, mur, reglages, reglages_depot,
+//!   foi}` : toutes ses clés, dans l'ordre ; `sorte` et `effort` ne vont jamais ensemble.
 //! - `main.lancement {vague, main, tentative, profil, empreinte, modele, effort, mur, reglages, reglages_depot, foi}` :
 //!   le même lancement quand le profil déclare un effort pour la tentative. `effort` est un de `low`, `medium`,
 //!   `high`, `xhigh`, `max`. Sans effort déclaré, la clé manque, et la ligne est la précédente : un fil écrit avant ce
@@ -123,6 +128,10 @@
 //!   `declare` : c'est ce que la main a compté, au prix du profil ou à celui que Claude Code annonce ; ou, au
 //!   plafond, ce que Lydite pose faute de compte. Elle porte
 //!   l'origine de la séance.
+//! - `main.usage {vague, main, tentative, modele, entree, sortie, cache_ecrit, cache_lu, reflexion, micro_dollars,
+//!   base, compte, foi}` : la même ligne quand le compte d'une main de la sorte `commande` manque. `compte` vaut
+//!   `plafond` : `micro_dollars` n'est pas ce que la main a compté, mais ce que Lydite pose à sa place. La clé manque
+//!   pour un vrai compte, et toujours pour Claude Code : la ligne est alors celle d'avant ce champ.
 //! - `main.duree {vague, main, tentative, duree_ms, tours, foi}` : ce que Claude Code annonce de la tentative dans son
 //!   résultat : le temps qu'il dit avoir pris, en millisecondes (`duration_ms`), et ses tours (`num_turns`), des
 //!   entiers sans la borne de 10 000, chacun `null` quand il ne le dit pas. Aucune ligne quand il ne dit ni l'un ni
@@ -262,7 +271,8 @@
 //! - `main.consigne {vague, main, tentative, role, consigne, systeme, lecons, ecartees, mesure}` : ce que la main a
 //!   reçu pour sa tentative, noté avant qu'elle parte, main nue comprise. `role` est `main`, `decoupeur`,
 //!   `relecteur`, `correction` ou `relance` (la relance de la CI). `consigne` est le SHA-256 du texte exact envoyé à
-//!   la main, heure d'arrêt comprise, et `systeme` celui du fichier de son prompt système, ou `null` : les deux
+//!   la main, heure d'arrêt comprise, et `systeme` celui du fichier de son prompt système, ou `null` (une main de la
+//!   sorte `commande` lit celui-ci d'abord, dans le même message) : les deux
 //!   textes sont gardés dans `<dossier>/consignes/<SHA-256>.txt` (un dossier qui ne peut pas les garder arrête la
 //!   vague, 7012). `lecons` dit les leçons données, une par ligne, `<nom> <SHA-256 de son texte>` : le texte
 //!   donné à la main, ses `\r\n` ramenés à `\n`, et non les octets du SKILL.md au commit de base s'il est en `\r\n`
@@ -469,6 +479,12 @@ const NOM_MAX: usize = 63;
 /// réelle. C'est aussi la borne des remarques d'une relecture, de 0 à elle.
 pub(crate) const NOMBRE_MAX: usize = 10_000;
 
+/// La sorte d'une main qui n'est pas Claude Code, telle que `main.lancement` la dit.
+const COMMANDE: &str = "commande";
+
+/// Le compte d'une main, quand il manque et que Lydite pose son plafond à la place, tel que `main.usage` le dit.
+const PLAFOND: &str = "plafond";
+
 /// Le corps d'une note : un événement de Kraken. Son enveloppe, c'est `Fil::noter` qui la pose.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Evenement {
@@ -481,13 +497,15 @@ pub(crate) enum Evenement {
     /// la ligne n'a pas la clé), le `mur` du profil, le JSON exact de `--settings` (`reglages`) et les
     /// fichiers de réglages du dépôt que le bac portait au départ (`reglages_depot`, une liste en chaîne, un élément
     /// `<chemin> <empreinte>` par ligne, vide s'il n'y en a aucun). Toujours déclaré : la ligne porte `foi: declare`,
-    /// qui n'est pas un champ.
+    /// qui n'est pas un champ. Une main de la sorte `commande` porte de plus `sorte: commande`, et ses `reglages` sont
+    /// les règles de son mur et l'empreinte de son conducteur ; la clé manque pour Claude Code.
     Lancement {
         vague: String,
         main: usize,
         tentative: usize,
         profil: String,
         empreinte: String,
+        commande: bool,
         modele: String,
         effort: Option<String>,
         mur: Mur,
@@ -633,7 +651,9 @@ pub(crate) enum Evenement {
         mesure: String,
     },
     /// `main.usage` : l'usage d'un modèle de la tentative, en jetons, et sa dépense en micro-dollars (0 si la `base`
-    /// est `Inconnu`). Toujours déclaré : la ligne porte `foi: declare`, qui n'est pas un champ.
+    /// est `Inconnu`). Toujours déclaré : la ligne porte `foi: declare`, qui n'est pas un champ. `au_plafond` : le
+    /// compte d'une main de la sorte `commande` manque, et Lydite pose la dépense à sa place ; la ligne porte alors
+    /// `compte: plafond`, et cette clé manque sinon.
     Usage {
         vague: String,
         main: usize,
@@ -646,6 +666,7 @@ pub(crate) enum Evenement {
         reflexion: u64,
         micro_dollars: u64,
         base: Base,
+        au_plafond: bool,
     },
     /// `main.duree` : la durée, en millisecondes, et les tours que Claude Code annonce de la tentative, `None` pour ce
     /// qu'il ne dit pas. Toujours déclaré : la ligne porte `foi: declare`, qui n'est pas un champ.
@@ -1423,6 +1444,10 @@ fn note(objet: &BTreeMap<String, Option<Valeur>>) -> Result<Option<Lue>, String>
                 tentative: nombre("tentative")?,
                 profil: jeton_ascii("profil")?,
                 empreinte: jeton_ascii("empreinte")?,
+                commande: valeur("sorte")
+                    .map(|_| jeton(&[COMMANDE], |mot| mot, "sorte", texte("sorte")?))
+                    .transpose()?
+                    .is_some(),
                 modele: jeton_ascii("modele")?,
                 // Facultatif : la clé manque quand rien n'est déclaré, et un fil d'avant ce champ se relit sans lui.
                 effort: valeur("effort").map(|_| effort("effort")).transpose()?,
@@ -1669,6 +1694,10 @@ fn note(objet: &BTreeMap<String, Option<Valeur>>) -> Result<Option<Lue>, String>
                 reflexion: entier("reflexion")?,
                 micro_dollars: entier("micro_dollars")?,
                 base: jeton(&Base::TOUTES, Base::mot, "base", texte("base")?)?,
+                au_plafond: valeur("compte")
+                    .map(|_| jeton(&[PLAFOND], |mot| mot, "compte", texte("compte")?))
+                    .transpose()?
+                    .is_some(),
             }
         }
         "main.duree" => {
@@ -2380,6 +2409,7 @@ impl Evenement {
                 tentative,
                 profil,
                 empreinte,
+                commande,
                 modele,
                 effort,
                 mur,
@@ -2392,8 +2422,10 @@ impl Evenement {
                     ("tentative", entier(*tentative)),
                     ("profil", texte(profil)),
                     ("empreinte", texte(empreinte)),
-                    ("modele", texte(modele)),
                 ];
+                // Pour Claude Code, la clé manque : la ligne est celle d'avant ce champ.
+                corps.extend(commande.then(|| ("sorte", texte(COMMANDE))));
+                corps.push(("modele", texte(modele)));
                 // Sans effort déclaré, la clé manque : la ligne est celle d'avant ce champ.
                 corps.extend(effort.as_deref().map(|effort| ("effort", texte(effort))));
                 corps.extend([
@@ -2607,20 +2639,25 @@ impl Evenement {
                 reflexion,
                 micro_dollars,
                 base,
-            } => vec![
-                ("vague", texte(vague)),
-                ("main", entier(*main)),
-                ("tentative", entier(*tentative)),
-                ("modele", texte(modele)),
-                ("entree", Valeur::Entier(*jetons_entree)),
-                ("sortie", Valeur::Entier(*sortie)),
-                ("cache_ecrit", Valeur::Entier(*cache_ecrit)),
-                ("cache_lu", Valeur::Entier(*cache_lu)),
-                ("reflexion", Valeur::Entier(*reflexion)),
-                ("micro_dollars", Valeur::Entier(*micro_dollars)),
-                ("base", texte(base.mot())),
-                ("foi", texte(Foi::Declare.mot())),
-            ],
+                au_plafond,
+            } => {
+                let mut corps = vec![
+                    ("vague", texte(vague)),
+                    ("main", entier(*main)),
+                    ("tentative", entier(*tentative)),
+                    ("modele", texte(modele)),
+                    ("entree", Valeur::Entier(*jetons_entree)),
+                    ("sortie", Valeur::Entier(*sortie)),
+                    ("cache_ecrit", Valeur::Entier(*cache_ecrit)),
+                    ("cache_lu", Valeur::Entier(*cache_lu)),
+                    ("reflexion", Valeur::Entier(*reflexion)),
+                    ("micro_dollars", Valeur::Entier(*micro_dollars)),
+                    ("base", texte(base.mot())),
+                ];
+                corps.extend(au_plafond.then(|| ("compte", texte(PLAFOND))));
+                corps.push(("foi", texte(Foi::Declare.mot())));
+                corps
+            }
             Evenement::Duree { vague, main, tentative, duree_ms, tours } => vec![
                 ("vague", texte(vague)),
                 ("main", entier(*main)),

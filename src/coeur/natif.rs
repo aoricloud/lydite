@@ -13,6 +13,7 @@
 //! --ro-bind / /
 //! <--tmpfs <dossier fermé>>…
 //! <--ro-bind <chemin lu> <chemin lu>>…
+//! <--symlink <chemin réel> <lien nommé>>… ([`Regles::liens`])
 //! <--bind <chemin écrit> <chemin écrit>>…
 //! <--ro-bind <chemin refusé en écriture> <chemin refusé en écriture>>…
 //! <--ro-bind <ancêtre> <ancêtre>>…
@@ -106,6 +107,9 @@ pub(crate) struct Regles<'a> {
     pub(crate) refuses: &'a [PathBuf],
     /// Le bac, où vivent les chemins de [`Regles::toujours`].
     pub(crate) bac: &'a Path,
+    /// Recréer dans le mur un lien que [`Regles::lus`] nomme sous un dossier fermé, où il n'est plus : seul son chemin
+    /// réel y est monté.
+    pub(crate) liens: bool,
     /// Les noms, relatifs au bac, toujours refusés en écriture s'ils existent : [`TOUJOURS_REFUSES`].
     pub(crate) toujours: &'a [&'a str],
 }
@@ -145,6 +149,9 @@ pub(crate) fn arguments(regles: &Regles, disque: impl Fn(&Path) -> Disque) -> Re
     let ecrits = deplier(regles.ecrits, regles.maison)?;
     let refuses = deplier(regles.refuses.iter().chain(&toujours), regles.maison)?;
     let (fermes, fermes_absents) = resoudre(&fermes, &disque);
+    // Sans barre finale, un dossier avant ce qu'il contient.
+    let mut nommes: Vec<PathBuf> = lus.iter().map(|lu| lu.components().collect()).collect();
+    nommes.sort();
     let (lus, mut sautes) = resoudre(&lus, &disque);
     let (ecrits, sautes_ecrits) = resoudre(&ecrits, &disque);
     sautes.extend(sautes_ecrits);
@@ -158,6 +165,21 @@ pub(crate) fn arguments(regles: &Regles, disque: impl Fn(&Path) -> Disque) -> Re
         fermes.iter().filter(sous).any(|ferme| !rouvre(ferme))
     };
     let refuses: Vec<Present> = refuses.into_iter().filter(|refuse| !cache(&refuse.reel)).collect();
+    // raccourci : seul le chemin écrit au profil se regarde ; un lien au milieu d'un dossier que `lecture` ouvre, vers
+    // un dossier fermé, reste mort ; monter (le nommer dans `lecture` suffit) si un outil en a un qu'on ne voit pas
+    let mut liens: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for nomme in if regles.liens { nommes } else { Vec::new() } {
+        // Sous un lien déjà recréé, le chemin se lit par lui.
+        if liens.iter().any(|(lien, _)| nomme.starts_with(lien)) {
+            continue;
+        }
+        match disque(&nomme) {
+            Disque::Fichier(reel) | Disque::Dossier(reel) if reel != nomme && cache(&nomme) => {
+                liens.push((nomme, reel));
+            }
+            _ => {}
+        }
+    }
 
     let racines: Vec<&Path> = ecrits.iter().filter(|e| e.dossier).map(|e| e.reel.as_path()).collect();
     let mut epingles: Vec<PathBuf> = Vec::new();
@@ -203,6 +225,9 @@ pub(crate) fn arguments(regles: &Regles, disque: impl Fn(&Path) -> Disque) -> Re
     }
     for lu in &lus {
         monter(&mut args, "--ro-bind", &lu.reel, &lu.reel);
+    }
+    for (nomme, reel) in &liens {
+        args.extend(["--symlink".into(), reel.clone().into_os_string(), nomme.clone().into_os_string()]);
     }
     for ecrit in &ecrits {
         monter(&mut args, "--bind", &ecrit.reel, &ecrit.reel);

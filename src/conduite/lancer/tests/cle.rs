@@ -190,7 +190,7 @@ fn la_cle_trouvee_la_main_reste_comptee_et_sa_version_n_entre_pas_au_fil() {
         let constat = Constat { version: version.clone(), ..Constat::default() };
         let vu = banc.recevoir(&profil, (Some(constat), None, prise(reponse), None, Vec::new()));
         assert!(refusee(&vu.main, &vu.issue, 7023).contains(&format!("is in {lieu}")), "{:?}", vu.issue);
-        assert_eq!(vu.histoire, ["constat 1", "usage 1 m Estime", "fin 1 Rouge Constate", "refus 7023"]);
+        assert_eq!(vu.histoire, ["usage 1 m Estime", "fin 1 Rouge Constate", "refus 7023"]);
     }
     let ecrit = banc.ecrit();
     assert!(!ecrit.contains(&cle) && !ecrit.contains(MASQUEE), "{ecrit}");
@@ -430,7 +430,12 @@ fn une_vague_lancee_refuse_cette_tache_des_sa_premiere_tentative_et_mene_les_aut
     let plan = Plan::copies("objectif", None, 2);
     let menee = lancer_avec(&banc.depot, &banc.kraken, &profil, &plan, BAIL, &banc.base, liens).unwrap();
     refusee(&menee.issues[0].0, &menee.issues[0].1, 7023);
-    assert!(menee.issues[1].1.as_ref().is_err_and(|erreur| erreur.starts_with("hand: no program to start")));
+    assert!(
+        menee.issues[1]
+            .1
+            .as_ref()
+            .is_err_and(|erreur| erreur.starts_with("hand: its key is not read, or its conductor is not accepted"))
+    );
     let evenements = fil(&banc.kraken);
     assert_eq!(histoire_de(&evenements, 1), ["bail 1", "début 1", "fin 1 Rouge Constate", "refus 7023"]);
     assert_eq!(histoire_de(&evenements, 2).last().map(String::as_str), Some("verdict Classee Constate"));
@@ -661,11 +666,7 @@ fn une_cle_refusee_par_l_api_retient_les_autres_mains_que_son_erreur_la_redise_o
         let (vu, refus) = refusee_par_l_api(&banc, &profil, Role::Main, erreur);
         let texte = refusee(&vu.main, &vu.issue, code);
         assert!(texte.contains("CLE_ESSAI"), "{texte}");
-        assert_eq!(
-            vu.histoire,
-            ["constat 1", "usage 1 m Estime", "fin 1 Rouge Constate", &format!("refus {code}")],
-            "{erreur}"
-        );
+        assert_eq!(vu.histoire, ["usage 1 m Estime", "fin 1 Rouge Constate", &format!("refus {code}")], "{erreur}");
         assert_eq!(refus.code, Code::CleRefusee, "{refus}");
         assert!(refus.preuve.contains("the environment variable CLE_ESSAI holds"), "{refus}");
         assert!(!refus.to_string().contains("wxyz") && !texte.contains("wxyz"), "{refus} {texte}");
