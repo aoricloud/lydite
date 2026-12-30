@@ -149,9 +149,11 @@ class Hand:
         self.counted = answers, total
         return tokens
 
-    def spent(self):
-        tokens = self.tokens()
+    def cost(self, tokens):
         return sum(tokens[kind] * price for kind, price in self.prices.items()) / 1e6
+
+    def spent(self):
+        return self.cost(self.tokens())
 
     def form(self, state):
         """Form the agent. No task is given yet: Hermes may read the provider's list of models."""
@@ -234,7 +236,9 @@ class Hand:
         line = self.ended(subtype, text) | {"api_error_status": OUTAGES.get(failure)}
         try:
             tokens = self.tokens() if self.agent else dict.fromkeys((*self.prices, "reasoning"), 0)
-            cost = self.spent() if self.agent else 0
+            # Of these tokens, not of a second reading: Hermes may have counted an answer in between, and Lydite takes a
+            # line that announces more dollars than its tokens are worth for a lost count.
+            cost = self.cost(tokens)
         except Exception as error:  # noqa: BLE001 (another version of Hermes may count otherwise)
             print(f"the tokens cannot be read: {reason(error)}", file=sys.stderr)
         else:

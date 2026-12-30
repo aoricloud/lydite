@@ -73,12 +73,12 @@ print, as `example.py` does. A line longer than 4 MiB is lost. So is a line with
 | `result` | after a success, the agent's last answer, whole: Lydite reads its last line, and its `RED:` lines. After a failure, the error: a second try is given its end |
 | `api_error_status` | the HTTP status when the provider failed. 408, 429 or 500 and more: the task starts again once, and this try is not held against it. 401: the key is refused, and no other hand starts. Any other, or `null`: an ordinary failure |
 | `duration_ms`, `num_turns` | noted, and nothing more |
-| `total_cost_usd` | never a substitute for the tokens, which Lydite prices itself. Without them, it can only make the hand cost more |
+| `total_cost_usd` | never a substitute for the tokens, which Lydite prices itself. If you give it, compute it from the tokens of this line, at the prices of the request |
 | `usage.input_tokens` | the input tokens neither read from a cache nor written to one |
 | `usage.output_tokens` | the output tokens, reasoning included |
 | `usage.cache_read_input_tokens`, `usage.cache_creation_input_tokens` | the input tokens read from a cache, and written to one; leave them out if there is none |
 | `usage.output_tokens_details.thinking_tokens` | the reasoning, already in the output: noted, not counted again |
-| `modelUsage.<model>.inputTokens`, `modelUsage.<model>.outputTokens`, `modelUsage.<model>.cacheReadInputTokens`, `modelUsage.<model>.cacheCreationInputTokens`, `modelUsage.<model>.thinkingTokens`, `modelUsage.<model>.costUSD` | the same tokens by model. Leave `modelUsage` out, or make it agree with `usage`: a count that contradicts itself is a lost count |
+| `modelUsage.<model>.inputTokens`, `modelUsage.<model>.outputTokens`, `modelUsage.<model>.cacheReadInputTokens`, `modelUsage.<model>.cacheCreationInputTokens`, `modelUsage.<model>.thinkingTokens`, `modelUsage.<model>.costUSD` | the same tokens and dollars by model. Leave `modelUsage` out, or make its tokens add up to those of `usage` |
 
 Then the script exits within 10 seconds, else Lydite stops it and keeps the result. The code is 0 for a success: after a
 success, another code turns the hand red. When a hand fails, Lydite can show the end of the error output.
@@ -90,11 +90,23 @@ success, another code turns the hand red. When a hand fails, Lydite can show the
 | `usage` with its input and output tokens | these tokens, at the prices of the profile |
 | `usage` with zeros, when no model was called | nothing |
 | no `result` line, or no count that can be read | the whole `plafond`, or the tokens already read if they cost more |
+| a count that contradicts itself | the whole `plafond`, or its tokens if they cost more |
 | the hand never started | nothing |
 
+A count contradicts itself in three cases:
+
+- it announces more dollars, in `total_cost_usd` or in the sum of the `costUSD`, than its tokens are worth at the prices
+  of the request;
+- it says `error_max_budget_usd`, and its tokens are worth less than `plafond`;
+- the tokens of `modelUsage` do not add up to those of `usage`.
+
+So, in your script:
+
 - Add up **every** call to the provider, those of a failed hand too, and give `usage` with an error as with a success.
-- When you do not know, leave `usage` out. Never write zeros in its place, nor zeros beside a cost in dollars or a cap
-  reached: a hand that spent money could then count for nothing.
+- When you do not know, leave `usage` out. Never write zeros in its place: a hand that spent money could then count for
+  nothing.
+- Read the tokens once, and compute the dollars from what you read: an agent that still counts between two readings
+  makes the line contradict itself.
 - Stop the agent at `plafond` yourself: Lydite cannot stop a call to a model. This is a brake, not a guarantee. The
   limit that holds is the one you set at your provider.
 - Lydite kills the hand at its `delai_main`. It has given no count then, costs the whole `plafond`, and is not tried
