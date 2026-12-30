@@ -17,6 +17,7 @@ use crate::branchements::processus::{
     SORTIE, attendre, echeance, lancer, retire_de_l_env, sans_session, tuer_et_attendre, tuer_les_restes,
 };
 use crate::coeur::erreur::queue;
+use crate::coeur::json::Json;
 use crate::coeur::profil::Environnement;
 use crate::coeur::protocole::{self, Attendu, Constat, DEMANDES, Ligne};
 
@@ -49,18 +50,21 @@ pub(crate) fn jouer(
         None => main.brute(consigne),
         Some(attendu) => main.dialoguer(attendu, consigne, &mut constat),
     });
-    // La main est sortie : ce qu'elle a laissé derrière elle dans son bac meurt. Un échec ne change pas son résultat
-    // vert, ni la nature de son erreur.
+    (attendu.map(|_| constat), sans_ses_restes(bac, jeu))
+}
+
+/// La main est sortie : ce qu'elle a laissé derrière elle dans son bac meurt. Un échec ne change pas son résultat vert,
+/// ni la nature de son erreur.
+fn sans_ses_restes(bac: &Path, jeu: Result<String, ErreurMain>) -> Result<String, ErreurMain> {
     let (tuee, jeu) = match jeu {
         Ok(sortie) => (false, Ok(sortie)),
         Err(ErreurMain::Tuee(texte)) => (true, Err(texte)),
         Err(ErreurMain::Autre(texte)) => (false, Err(texte)),
     };
-    let jeu = apres_la_mise_a_mort(jeu, tuer_les_restes(bac)).map_err(|texte| match tuee {
+    apres_la_mise_a_mort(jeu, tuer_les_restes(bac)).map_err(|texte| match tuee {
         true => ErreurMain::Tuee(texte),
         false => ErreurMain::Autre(texte),
-    });
-    (attendu.map(|_| constat), jeu)
+    })
 }
 
 /// L'erreur d'une main : son texte, et par son type si Kraken l'a tuée à son délai. Aucune décision ne lit le texte.
@@ -137,7 +141,6 @@ struct Partie {
 /// nommée. Sans fournisseur, rien de cela ne change.
 /// Elle ne pose pas `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, car avec elle Claude Code ouvre la session en `default` au
 /// lieu de `acceptEdits` et la main ne peut plus éditer. Un argv vide est une erreur, pas une panique.
-#[expect(clippy::expect_used, reason = "tuyaux demandés au lancement de l'enfant")]
 fn partir(
     argv: &[String],
     bac: &Path,
@@ -179,13 +182,20 @@ fn partir(
     // raccourci : hors du bac à sable (la preuve prêtée sous un mur demandé, une main sans bac à sable), les commandes
     // voient encore la clé du fournisseur ; monter quand le mur sera exigé partout, ou quand la main passera en mode
     // `default` avec des règles `allow`.
-    let mut enfant =
+    let enfant =
         lancer(sans_session(&mut commande, retire_de_l_env)).map_err(|e| format!("cannot start {programme}: {e}"))?;
+    Ok(ecouter(enfant, fin, delai))
+}
+
+/// La main partie, écoutée : sa sortie et ses erreurs se lisent ligne à ligne dans des fils d'exécution, son entrée
+/// s'écrit dans un autre. Ses trois voies sont des tuyaux, demandés à son lancement.
+#[expect(clippy::expect_used, reason = "tuyaux demandés au lancement de l'enfant")]
+fn ecouter(mut enfant: Child, fin: Instant, delai: Duration) -> Partie {
     let (envoi, lu) = mpsc::channel();
     lire_en_fond(enfant.stdout.take().expect("stdout en tuyau"), Voie::Sortie, envoi.clone());
     lire_en_fond(enfant.stderr.take().expect("stderr en tuyau"), Voie::Erreur, envoi);
     let entree = Some(ecrivain(enfant.stdin.take().expect("stdin en tuyau")));
-    Ok(Partie { enfant, entree, lu, erreurs: Vec::new(), sortie_finie: false, erreurs_finies: false, fin, delai })
+    Partie { enfant, entree, lu, erreurs: Vec::new(), sortie_finie: false, erreurs_finies: false, fin, delai }
 }
 
 /// Le dossier temporaire de la main ([`temporaire_de`]), créé par un `create_dir` qui ne crée jamais de parent, une
@@ -427,24 +437,7 @@ impl Partie {
                     protocole::cumuler(&mut constat.usage, &mut messages, &assistant);
                 }
                 Ok(Ligne::Resultat(resultat)) if ouverte && partie => {
-                    // Un `result` sans usage (jetons, dépense ou modèle) garde le cumul des `assistant`, dont il
-                    // reprend pourtant la durée et les tours.
-                    let usage = protocole::usage_du_resultat(&resultat);
-                    // À zéro alors que la main a dit des jetons en route, il a perdu son compte, et le cumul gardé à sa
-                    // place est partiel : ses jetons de sortie sont provisoires.
-                    let perdu = usage.est_a_zero() && !constat.usage.est_a_zero();
-                    constat.depense_dite = !perdu && protocole::depense_dite(&resultat);
-                    if !usage.est_vide() || constat.usage.est_vide() {
-                        constat.usage = usage;
-                    } else {
-                        constat.usage.duree_ms = usage.duree_ms;
-                        constat.usage.tours = usage.tours;
-                    }
-                    constat.coupure = protocole::coupure(&resultat);
-                    constat.plafond = protocole::plafond_atteint(&resultat);
-                    constat.compte = protocole::compte_lisible(&resultat);
-                    constat.cle_refusee = protocole::cle_refusee(&resultat);
-                    return self.finir(protocole::resultat(&resultat)).map_err(ErreurMain::Autre);
+                    return self.rendre(&resultat, constat);
                 }
                 _ => {}
             }
@@ -462,6 +455,28 @@ impl Partie {
                 borne = (!ouverte).then(|| Instant::now() + BORNE);
             }
         }
+    }
+
+    /// Ce que dit la ligne `result` de la main, noté dans son `constat`, puis sa fin ([`Self::finir`]).
+    fn rendre(&mut self, resultat: &Json, constat: &mut Constat) -> Result<String, ErreurMain> {
+        // Un `result` sans usage (jetons, dépense ou modèle) garde le cumul des `assistant`, dont il reprend pourtant
+        // la durée et les tours.
+        let usage = protocole::usage_du_resultat(resultat);
+        // À zéro alors que la main a dit des jetons en route, il a perdu son compte, et le cumul gardé à sa place est
+        // partiel : ses jetons de sortie sont provisoires.
+        let perdu = usage.est_a_zero() && !constat.usage.est_a_zero();
+        constat.depense_dite = !perdu && protocole::depense_dite(resultat);
+        if !usage.est_vide() || constat.usage.est_vide() {
+            constat.usage = usage;
+        } else {
+            constat.usage.duree_ms = usage.duree_ms;
+            constat.usage.tours = usage.tours;
+        }
+        constat.coupure = protocole::coupure(resultat);
+        constat.plafond = protocole::plafond_atteint(resultat);
+        constat.compte = protocole::compte_lisible(resultat);
+        constat.cle_refusee = protocole::cle_refusee(resultat);
+        self.finir(protocole::resultat(resultat)).map_err(ErreurMain::Autre)
     }
 
     /// La fin d'une main qui a rendu son résultat : 10 s pour sortir, sinon son arbre meurt, et le résultat compte. Une

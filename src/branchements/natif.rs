@@ -807,13 +807,8 @@ fn executer(
     }
 }
 
-/// Joue la commande dans le bac sous `mur`, sa sortie dans `journal`, sans les variables que [`retire_de_la_preuve`]
-/// désigne, et sans `cle`, la variable qui tient la clé du fournisseur du profil s'il en nomme un : la clé ne va qu'à
-/// la main. Sous le mur d'une main entière, les seules variables nommées passent ([`variables_nommees`]). `TMPDIR` vaut
-/// le dossier temporaire du mur. Avec un filtre réseau (`mur.reseau`, déjà lancé), le dossier du socket et
-/// `lydite-reseau` se montent dans le bac, le relais part avant le verrou, et les variables de proxy de la commande le
-/// désignent. Err si elle n'a pas pu partir (journal impossible à écrire, programme qui ne part pas), sinon son issue.
-/// Au délai, son arbre entier meurt.
+/// Joue la commande dans le bac sous `mur` ([`sous_le_mur`]), sa sortie dans `journal`. Err si elle n'a pas pu partir
+/// (journal impossible à écrire, programme qui ne part pas), sinon son issue. Au délai, son arbre entier meurt.
 fn jouer_la_commande(
     programme: &OsStr,
     commande: &str,
@@ -829,6 +824,29 @@ fn jouer_la_commande(
     for note in &mur.notes {
         writeln!(fichier, "{note}").map_err(|e| echec(nommee(e, format!("journal {}", journal.display()))))?;
     }
+    let mut verification = sous_le_mur(programme, commande, bac, cle, mur);
+    verification.stdin(Stdio::null()).stdout(fichier.try_clone().map_err(echec)?).stderr(fichier);
+    let mut enfant = lancer(&mut verification).map_err(echec)?;
+    let statut = match attendre(&mut enfant, echeance(delai)) {
+        Err(e) => return Ok(Err(format!("vérification « {commande} » : attente impossible : {e}"))),
+        Ok(statut) => statut,
+    };
+    if statut.is_none()
+        && let Err(e) = tuer_et_attendre(&mut enfant)
+    {
+        let secondes = delai.as_secs_f32();
+        return Ok(Err(format!("vérification « {commande} » : temps dépassé ({secondes} s) ; mise à mort : {e}")));
+    }
+    Ok(Ok(statut))
+}
+
+/// La commande dans le bac sous `mur`, formée et pas lancée, sans les variables que [`retire_de_la_preuve`] désigne, et
+/// sans `cle`, la variable qui tient la clé du fournisseur du profil s'il en nomme un : la clé ne va qu'à la main. Sous
+/// le mur d'une main entière, les seules variables nommées passent ([`variables_nommees`]). `TMPDIR` vaut le dossier
+/// temporaire du mur. Avec un filtre réseau (`mur.reseau`, déjà lancé), le dossier du socket et `lydite-reseau` se
+/// montent dans le bac, le relais part avant le verrou, et les variables de proxy de la commande le désignent. Son
+/// entrée et ses sorties restent à donner.
+fn sous_le_mur(programme: &OsStr, commande: &str, bac: &Path, cle: Option<&str>, mur: &Mur) -> Command {
     let mut verification = Command::new(programme);
     verification.args(&mur.arguments);
     if let Some(reseau) = &mur.reseau {
@@ -866,24 +884,8 @@ fn jouer_la_commande(
             verification.env(nom, SANS_PROXY);
         }
     }
+    verification.env("TMPDIR", &mur.temporaire).current_dir(bac);
     verification
-        .env("TMPDIR", &mur.temporaire)
-        .current_dir(bac)
-        .stdin(Stdio::null())
-        .stdout(fichier.try_clone().map_err(echec)?)
-        .stderr(fichier);
-    let mut enfant = lancer(&mut verification).map_err(echec)?;
-    let statut = match attendre(&mut enfant, echeance(delai)) {
-        Err(e) => return Ok(Err(format!("vérification « {commande} » : attente impossible : {e}"))),
-        Ok(statut) => statut,
-    };
-    if statut.is_none()
-        && let Err(e) = tuer_et_attendre(&mut enfant)
-    {
-        let secondes = delai.as_secs_f32();
-        return Ok(Err(format!("vérification « {commande} » : temps dépassé ({secondes} s) ; mise à mort : {e}")));
-    }
-    Ok(Ok(statut))
 }
 
 #[cfg(test)]
