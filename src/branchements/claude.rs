@@ -430,9 +430,10 @@ impl Partie {
                     // Un `result` sans usage (jetons, dépense ou modèle) garde le cumul des `assistant`, dont il
                     // reprend pourtant la durée et les tours.
                     let usage = protocole::usage_du_resultat(&resultat);
-                    // Le cumul gardé est partiel : ses jetons de sortie sont provisoires, et rien n'y dit la dépense.
-                    let cumul_garde = usage.est_vide() && !constat.usage.est_vide();
-                    constat.depense_dite = !cumul_garde && protocole::depense_dite(&resultat);
+                    // À zéro alors que la main a dit des jetons en route, il a perdu son compte, et le cumul gardé à sa
+                    // place est partiel : ses jetons de sortie sont provisoires.
+                    let perdu = usage.est_a_zero() && !constat.usage.est_a_zero();
+                    constat.depense_dite = !perdu && protocole::depense_dite(&resultat);
                     if !usage.est_vide() || constat.usage.est_vide() {
                         constat.usage = usage;
                     } else {

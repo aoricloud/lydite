@@ -2193,14 +2193,17 @@ fn cout_de(modele: &str, profil: &Profil, constat: Option<&Constat>) -> u64 {
     let compte = if profil.commande().is_some() { constat.compte } else { constat.depense_dite };
     let (mut dit, mut entier) = (0u64, compte);
     for usage in usages_de("", 1, 1, modele, profil, constat) {
-        if let Evenement::Usage { micro_dollars, base, .. } = usage {
+        if let Evenement::Usage { micro_dollars, base, entree, sortie, cache_ecrit, cache_lu, .. } = usage {
             dit = dit.saturating_add(micro_dollars);
-            entier &= base != Base::Inconnu;
+            // Une ligne sans jeton ne cache aucune dépense : une coupure de l'API en laisse une, au nom d'un modèle
+            // qui n'existe pas.
+            entier &= base != Base::Inconnu || [entree, sortie, cache_ecrit, cache_lu] == [0; 4];
         }
     }
-    // Le total de Claude Code est à ses prix : il ne vaut pas chez un fournisseur, sauf quand rien d'autre ne se lit.
+    // Le total annoncé est aux prix de Claude Code : il ne vaut pas chez un fournisseur, sauf si le compte manque.
+    let ailleurs = profil.parle_a_un_fournisseur() || profil.commande().is_some();
     let total = constat.usage.micro_dollars;
-    match (entier, profil.parle_a_un_fournisseur()) {
+    match (entier, ailleurs) {
         (true, true) => dit,
         (true, false) => dit.max(total),
         (false, _) => part.max(dit).max(total),

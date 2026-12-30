@@ -337,6 +337,14 @@ fn un_result_sans_usage_garde_le_cumul_des_lignes_assistant() {
         jouer(&fausse_claude(&dir, &gestes), &bac, "consigne", DELAI, Some(&self::attendu()), false, None);
     let constat = constat.unwrap();
     assert_eq!((constat.usage.jetons, constat.depense_dite), (cumul_de_deux().jetons, false));
+    // Une ligne sans jeton, comme une coupure de l'API avant tout travail, ne fait perdre aucun compte.
+    let vide = assistant(0).replace(":3,", ":0,").replace(":5,", ":0,").replace(":7}", ":0}");
+    gestes.truncate(gestes.len() - 3);
+    gestes.extend([Geste::Dire(&vide), Geste::Dire(&resultat)]);
+    let (constat, _) =
+        jouer(&fausse_claude(&dir, &gestes), &bac, "consigne", DELAI, Some(&self::attendu()), false, None);
+    let constat = constat.unwrap();
+    assert_eq!((constat.usage.jetons, constat.depense_dite), (Jetons::default(), true));
     let _ = fs::remove_dir_all(&dir);
 }
 

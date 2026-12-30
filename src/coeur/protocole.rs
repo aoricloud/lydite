@@ -208,6 +208,12 @@ impl Usage {
     pub(crate) fn est_vide(&self) -> bool {
         self.jetons == Jetons::default() && self.micro_dollars == 0 && self.modeles.is_empty()
     }
+
+    /// Vrai si l'usage ne compte rien, même s'il nomme des modèles : chacun de ses nombres est à zéro.
+    pub(crate) fn est_a_zero(&self) -> bool {
+        let rien = |jetons: &Jetons, micro_dollars: u64| *jetons == Jetons::default() && micro_dollars == 0;
+        rien(&self.jetons, self.micro_dollars) && self.modeles.iter().all(|m| rien(&m.jetons, m.micro_dollars))
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -427,7 +433,7 @@ pub(crate) fn depense_dite(ligne: &Json) -> bool {
         && detail.sortie >= total.sortie
         && detail.cache_ecrit >= total.cache_ecrit
         && detail.cache_lu >= total.cache_lu
-        && !(usage.est_vide() && texte_de(ligne, "subtype") == Some("error_during_execution"))
+        && !(usage.est_a_zero() && texte_de(ligne, "subtype") == Some("error_during_execution"))
 }
 
 /// `apiKeySource` de l'ouverture : une clé (`ANTHROPIC_API_KEY`, `apiKeyHelper`, `/login managed key`), ou `none` quand

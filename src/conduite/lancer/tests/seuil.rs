@@ -159,10 +159,13 @@ fn chaque_main_compte_ce_qu_elle_a_dit_et_sa_part_entiere_si_son_compte_manque()
     let sans_compte = |micro_dollars| Constat { depense_dite: false, ..dite(micro_dollars) };
     let sous_une_cle = Constat { source_cle: Some("ANTHROPIC_API_KEY".into()), ..dite(3 * D / 2) };
     let erreur = || Err(Echec::Erreur("the hand panicked: x".into()));
-    let cas: [(&str, Rendue, u64); 13] = [
+    let mut sans_jeton = base(None, 0);
+    (sans_jeton.usage.jetons, sans_jeton.usage.modeles[0].jetons) = Default::default();
+    let cas: [(&str, Rendue, u64); 14] = [
         ("son compte, sous l'abonnement", Some((Some(dite(3 * D / 2)), pris())), 3 * D / 2),
         ("son compte, sous une clé", Some((Some(sous_une_cle), pris())), 3 * D / 2),
         ("un compte à zéro", Some((Some(Constat { depense_dite: true, ..Constat::default() }), pris())), 0),
+        ("coupée avant tout travail, sous un modèle sans jeton", Some((Some(sans_jeton), pris())), 0),
         ("un compte au-delà de sa part", Some((Some(dite(PART + D)), pris())), PART + D),
         ("morte sans un mot", Some((Some(Constat::default()), pris())), PART),
         ("morte en route, une partie dite", Some((Some(sans_compte(D)), pris())), PART),
@@ -379,6 +382,10 @@ fn le_cout_d_une_main_vient_de_sa_vraie_ligne_result_a_la_bonne_base() {
     let prix = lu(&format!("{api}prix = deepseek-flash 1 2\n"));
     assert_eq!(cout_de("deepseek-flash", &prix, Some(&constat(deepseek))), 11_238);
     assert_eq!(cout_de("deepseek-flash", &lu(api), Some(&constat(deepseek))), PART);
+    // Une main de la sorte `commande` se paie de même au prix du profil, et non au total qu'elle annonce.
+    let commande = lu(&comptes::commande("4"));
+    let de_commande = Constat { compte: true, ..constat(deepseek) };
+    assert_eq!(cout_de(comptes::MODELE, &commande, Some(&de_commande)), 3_373);
 }
 
 #[test]

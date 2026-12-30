@@ -611,7 +611,9 @@ fn la_depense_d_une_main_est_dite_par_un_detail_qui_vaut_au_moins_son_total() {
     // Un résultat à zéro : une main qui n'a rien appelé le dit ; après un plantage, il ne dit rien.
     let zero = r#"{"type":"result","subtype":"success","usage":{"input_tokens":0,"output_tokens":0}}"#;
     assert!(dite(zero).0);
-    assert!(!dite(&zero.replace("success", "error_during_execution")).0);
+    let plante = zero.replace("success", "error_during_execution");
+    let detail = r#","modelUsage":{"m":{"inputTokens":0,"outputTokens":0,"costUSD":0,"costBasis":"list"}}}"#;
+    assert!(!dite(&plante).0 && !dite(&plante.replace("}}", &format!("}}{detail}"))).0);
     assert!(dite(&change("success", "error_during_execution")).0, "ce plantage-ci a gardé son compte");
 }
 

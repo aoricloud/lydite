@@ -37,11 +37,12 @@ Without the Hermes plugin, the tools below are commands: `lydite_lancer` is `lyd
    `lydite launch <profile> "<objective>" --split --verify "<proof>" [--pr main]`. With `--pr` the result is a pull
    request against that branch. Without it there is none: the work is merged into a wave branch of the repository, and
    a line on stderr names it (`wave branch: <name>`; an older version writes `branche de la vague : <name>`).
-   If the user sets a limit on what this launch may spend, add both `--ceiling <dollars>` and `--review-reserve <dollars>`,
-   the part of it that only a review may use. The two amounts are the user's: do not choose or raise them. If they are too
-   low for the profile, the launch is refused (6044) and says the lowest ones; a task that has no room left is refused
-   (7027). With `--split` or `--issue`, the hand that splits the work counts too. A hand can go past its own limit, so do not promise that the launch stays under the ceiling. The tool
-   `lydite_lancer` does not have these flags, nor do version 0.5.3 and earlier.
+   If the user sets a limit on what this launch may spend, add both `--ceiling <dollars>` and `--review-reserve
+   <dollars>`, the part of it that only a review may use. The two amounts are the user's: do not choose or raise them,
+   and if they give only one, ask for the other. If they are too low for the profile, the launch is refused (6044) and
+   says amounts that it would accept; a task that has no room left is refused (7027). With `--split` or `--issue`, the
+   hand that splits the work counts too. A hand can go past its own limit, so do not promise that the launch stays under
+   the ceiling. The tool `lydite_lancer` does not have these flags, nor do version 0.5.3 and earlier.
 5. A launch stays in the foreground until the wave ends, minutes to hours, and prints its progress on stderr. Run it as
    a background command of your shell tool, so that a time limit does not cut it. Wait for that command to end and
    read its exit code (see the codes below), then `lydite status` for the detail. Do not start a second launch on the

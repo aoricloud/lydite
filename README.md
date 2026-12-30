@@ -489,25 +489,26 @@ the hands at work; once none is, the task is refused (7027), the tasks that depe
 launch exits 1. The tasks merged by then go on as in any launch: the critical ones are reviewed and, with `--pr`, the
 branch is published unless the review stops it.
 
-- **The profile's `plafond` decides how low you can go.** The reserve holds at least one, and the ceiling one more: at 20
-  dollars, the default, a ceiling under 40 is refused before anything runs (6044). At 40, one hand starts, and a second one
-  only reviews, unless the first cost nothing. With `--split` or `--issue`, the hand that splits the work counts too: 60
-  at least, unless you add `--dry-run`. For a smaller ceiling, or more hands under the same one, write a lower `plafond` in
-  a profile, and accept it yourself.
-- **What counts.** What Claude Code says that a hand spent, sub-agents included, or, with another provider, the estimate at
-  the profile's `prix`. A subscription counts too, by the equivalent that Claude Code announces, which is not a bill. A hand
-  that ends without a full account of its spend, or with a part of it that Lydite cannot price (a provider's model without a
-  `prix`, for example), counts for its whole `plafond`, or for what it said if that is more. A hand whose program could not
-  start costs nothing.
-- **The reserve pays for one attempt of a review, not for its retry**, and is left unused when nothing is reviewed. If a
-  first review fails and its retry has no room, nothing is pushed (7016); twice the `plafond` in reserve leaves room for
-  both. A correction does not use the reserve: without room, it does not start, no pull request opens (7017), and the work
-  stays on the wave branch. If the second review, the one of the correction, has no room, the correction goes on without
-  it, and the pull request says so. Without room for the retry of a red CI, the pull request stays open and red (8011).
-- **It is not an exact limit.** Claude Code holds each hand to its `plafond` on its own estimate, and we have not measured
-  how far a hand can go past it; with another provider, its real prices can take it further. What a hand spends beyond its
-  `plafond` counts too, and can use up the reserve: the review then does not start, and nothing is pushed (7016). The hands
-  at work always finish.
+- **The profile's `plafond` decides how low you can go.** The reserve holds at least one, and the ceiling one more: at
+  20 dollars, the default, a ceiling under 40 is refused before anything runs (6044). At 40, one hand starts, and a
+  second one only reviews, unless the first cost nothing. With `--split` or `--issue`, the hand that splits the work
+  counts too: 60 at least, unless you add `--dry-run`. For a smaller ceiling, or more hands under the same one, write a
+  lower `plafond` in a profile, and accept it yourself.
+- **What counts.** What Claude Code says that a hand spent, sub-agents included, or, with another provider, the estimate
+  at the profile's `prix`. A subscription counts too, by the equivalent that Claude Code announces, which is not a bill.
+  A hand that ends without a full account of its spend, or with a part of it that Lydite cannot price (a provider's
+  model without a `prix`, for example), counts for its whole `plafond`, or for what it said if that is more. A hand
+  whose program could not start costs nothing.
+- **A reserve of one `plafond` pays for one attempt of a review, not for its retry**, and is left unused when nothing is
+  reviewed. If a first review fails and its retry has no room, nothing is pushed (7016); twice the `plafond` in reserve
+  leaves room for both. A correction does not use the reserve: without room, it does not start, no pull request opens
+  (7017), and the work stays on the wave branch. If the second review, the one of the correction, has no room, the
+  correction goes on without it, and the pull request says so. Without room for the retry of a red CI, the pull request
+  stays open and red (8011).
+- **It is not an exact limit.** Claude Code holds each hand to its `plafond` on its own estimate, and we have not
+  measured how far a hand can go past it; with another provider, its real prices can take it further. What a hand spends
+  beyond its `plafond` counts too, and can use up the reserve: the review then does not start, and nothing is pushed
+  (7016). What Claude Code spends after it has given its result is not counted. The ceiling never stops a hand at work.
 - The count starts from zero at each launch, and the quota per day still holds.
 
 **The French words you meet first in a profile or a plan** (the full lists are `CLES` in `src/coeur/profil.rs`, and
