@@ -1,7 +1,7 @@
 //! Ce qu'un profil `sorte = commande` ne permet pas, constaté sur le binaire par `lydite rehearse`, qui lit le profil
-//! et le plan comme un lancement et ne lance aucune main : un plan né d'un rapport, un effort, une lecture qui montre
-//! un fichier de clés. Le même geste passe sous un profil Claude Code. Le découpage, qui n'a pas d'épreuve, se juge à
-//! côté de son code (`src/conduite/mener/tests/commande.rs`).
+//! et le plan comme un lancement et ne lance aucune main : un plan né d'un rapport, un effort, un modèle sans prix, une
+//! lecture qui montre un fichier de clés. Le même geste passe sous un profil Claude Code. Le découpage, qui n'a pas
+//! d'épreuve, se juge à côté de son code (`src/conduite/mener/tests/commande.rs`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -155,6 +155,36 @@ fn un_effort_de_plan_est_refuse_sous_cette_sorte() {
 }
 
 #[test]
+fn un_modele_de_plan_sans_prix_est_refuse_quota_ou_non() {
+    let essai = Essai::neuf("prix");
+    let quota = essai.racine.join("lydite").join("profils").join("quota");
+    for pose in [false, true] {
+        if pose {
+            fs::write(&quota, "100\n").unwrap();
+        }
+        for (cle, tache) in [("modele", "modele : cher\n"), ("relance", "modele : m\nrelance : cher\n")] {
+            let (preuve, correction) = refuse(&essai.eprouver("commande", "", &plan("", tache)), 6010);
+            let vu = format!(
+                "task a names the model cher (`{cle}`), and the profile commande has no price for it in `prix`"
+            );
+            assert_eq!(preuve, vu);
+            // Ce que la personne fait, mot pour mot : le prix et l'accord, ou un autre modèle.
+            assert_eq!(
+                correction,
+                "Add `cher <input> <output>`, in dollars per million tokens, to the `prix` line of the profile \
+                 commande, then accept it: lydite accept commande. Or name, in the plan, a model that has a price \
+                 there."
+            );
+        }
+    }
+    // Le modèle du profil a son prix, et un plan qui le nomme passe. Sous Claude Code, chez un autre fournisseur, le
+    // même modèle sans prix passe l'épreuve, comme avant.
+    passe(&essai.eprouver("commande", "", &plan("", "modele : m\nrelance : m\n")));
+    let ailleurs = "api = https://api.exemple.test\ncle = CLE_ESSAI\nprix = m 1 2";
+    passe(&essai.eprouver("claude", ailleurs, &plan("", "modele : cher\nrelance : cher\n")));
+}
+
+#[test]
 fn une_lecture_qui_montre_un_fichier_de_cles_est_refusee_sur_sa_ligne() {
     let essai = Essai::neuf("cles");
     let [propre, env, auth, personnel] =
@@ -199,4 +229,15 @@ fn une_lecture_sans_fichier_de_cles_a_sa_racine_passe() {
     let chemins = ["venv", "profond", "autre"].map(|nom| essai.racine.join(nom));
     let ligne = lecture(&[&chemins[0], &chemins[1], &chemins[2], &exemple]);
     passe(&essai.eprouver("commande", &ligne, &plan("", "")));
+}
+
+/// Le refus vient avant que rien ne se joue, et une tâche qui ne nomme que sa relance est jugée.
+#[test]
+fn le_modele_sans_prix_est_refuse_avant_que_rien_ne_se_joue() {
+    let essai = Essai::neuf("prix-avant");
+    for tache in ["modele : cher\n", "relance : cher\n"] {
+        let sortie = essai.eprouver("commande", "", &plan("", tache));
+        refuse(&sortie, 6010);
+        assert!(!dit(&sortie).contains("rehearsal-"), "rien ne se joue avant : {}", dit(&sortie));
+    }
 }

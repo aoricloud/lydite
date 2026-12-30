@@ -287,6 +287,22 @@ fn une_valeur_hors_de_ce_que_cette_sorte_permet_est_refusee_sur_sa_ligne() {
         let vu = format!("faux.profil:10 : « {cle} » : a model name is written in [A-Za-z0-9._:/-]");
         assert!(preuve.contains(&vu), "{preuve}");
     }
+    // Un prix nul à l'entrée et à la sortie, même si le cache a le sien : le plafond et le quota ne compteraient
+    // presque rien. De même pour un modèle que seul un plan nommerait.
+    for faute in [
+        format!("prix = {MODELE} 0 0"),
+        format!("prix = autre 1 2, {MODELE} 0.0 0.000000 1 1"),
+        format!("prix = {MODELE} 1 2, autre 0 0"),
+    ] {
+        let (texte, ligne) = avec("prix", &faute);
+        let (preuve, _) = essai.refuse(&texte, ligne_refusee);
+        let vu = format!("faux.profil:{ligne} : « prix » : under `sorte = commande`, a model has a price: with 0");
+        assert!(preuve.contains(&vu), "{preuve}");
+    }
+    // Un seul des deux passe : le plus petit prix qui s'écrive, de l'autre côté, compte déjà.
+    for (nom, prix) in [("sortie", "0 0.000001"), ("entree", "0.000001 0")] {
+        essai.relire(nom, &avec("prix", &format!("prix = {MODELE} {prix}")).0);
+    }
     // L'hôte de `api`, redit dans `reseau` : la preuve l'aurait. Une autre casse ou le point de la racine, d'un côté
     // ou de l'autre, n'y change rien.
     let (ailleurs, _) = avec("api", "api = https://API.exemple.test./v1");
@@ -347,7 +363,9 @@ fn sous_sorte_claude_les_memes_lignes_gardent_leur_reponse() {
     let deux = "sorte = claude\neffort = high\nsorte = commande\n";
     let (preuve, _) = essai.refuse(deux, ligne_refusee);
     assert!(preuve.ends_with("faux.profil:3 : « sorte » : chaque clé s'écrit une fois"), "{preuve}");
-    // Ce que l'autre sorte refuse passe toujours : une adresse, l'hôte de `api` redit dans `reseau`, aucun prix.
+    // Ce que l'autre sorte refuse passe toujours : un prix nul, une adresse, l'hôte de `api` redit dans `reseau`, aucun
+    // prix.
+    essai.relire("gratuit", &format!("{fournisseur}prix = sonnet 0 0\n"));
     let adresse = "sorte = claude\napi = https://192.0.2.7/v1\ncle = LYDITE_ESSAI_CLE\nreseau = 192.0.2.7\n";
     essai.relire("adresse", adresse);
     let rangees = essai.relire("redit", &format!("{fournisseur}reseau = api.exemple.test\n"));

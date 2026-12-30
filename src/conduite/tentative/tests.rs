@@ -20,6 +20,8 @@ use std::env;
 use std::ffi::OsString;
 use std::fs;
 
+mod commande;
+
 #[test]
 fn l_environnement_de_session_est_retire() {
     // Les marques de session, les jetons, le dossier de configuration de gh, les moyens de s'authentifier comme

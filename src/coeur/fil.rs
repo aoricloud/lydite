@@ -110,7 +110,9 @@
 //! - `main.usage {vague, main, tentative, modele, entree, sortie, cache_ecrit, cache_lu, reflexion, micro_dollars,
 //!   base, foi}` : l'usage d'un modèle de la tentative, un entier par compteur de jetons. Kraken écrit une ligne par
 //!   modèle du détail de l'usage de la main ou, sans détail, une seule ligne du total sous le modèle de la tentative ;
-//!   une tentative à l'usage vide n'en écrit aucune. `modele` est un jeton (de l'ASCII sans blanc, non vide). `base`
+//!   une tentative à l'usage vide n'en écrit aucune, sauf celle d'une main de la sorte `commande` qui est partie et n'a
+//!   pas rendu de compte lisible : une ligne `estime`, au plafond entier du profil au moins (`lancer::usages_de`).
+//!   `modele` est un jeton (de l'ASCII sans blanc, non vide). `base`
 //!   dit d'où vient `micro_dollars`, une dépense en micro-dollars : `forfait`, sous l'abonnement (`apiKeySource`
 //!   `none` et `costBasis` `list`), l'équivalent estimé que Claude Code annonce ; `estime`, sous une clé d'Anthropic
 //!   (une autre `apiKeySource`, et `costBasis` `list`), le coût que Claude Code annonce, ou sous un profil à `api` qui
@@ -118,7 +120,8 @@
 //!   chacun à son prix, la réflexion étant déjà dans la sortie ; arrondi au micro-dollar supérieur) ; `inconnu`
 //!   sinon, `micro_dollars` à 0 : jamais le coût de Claude Code quand sa base n'est pas `list`.
 //!   Seules les lignes `estime` comptent pour le quota du jour (`quota`, voir `lancer.rs`). `foi` vaut toujours
-//!   `declare` : c'est ce que la main a compté, au prix du profil ou à celui que Claude Code annonce. Elle porte
+//!   `declare` : c'est ce que la main a compté, au prix du profil ou à celui que Claude Code annonce ; ou, au
+//!   plafond, ce que Lydite pose faute de compte. Elle porte
 //!   l'origine de la séance.
 //! - `main.duree {vague, main, tentative, duree_ms, tours, foi}` : ce que Claude Code annonce de la tentative dans son
 //!   résultat : le temps qu'il dit avoir pris, en millisecondes (`duration_ms`), et ses tours (`num_turns`), des

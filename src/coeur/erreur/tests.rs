@@ -101,6 +101,7 @@ const TABLE: &[(u16, &str)] = &[
     (7020, "vague.bloquante_hors_de_portee"),
     (7021, "vague.ouverture_executable"),
     (7022, "vague.empreinte_differente"),
+    (7023, "vague.cle_trouvee"),
     (7024, "vague.arret_demande"),
     // --- 8000 : forge ---
     (8001, "forge.distant_illisible"),
@@ -188,7 +189,9 @@ fn les_regles_disent_ce_que_la_sorte_commande_change() {
     assert!(effort.contains("A profile of the kind `commande` allows none"), "{effort}");
     let incomplet = Code::ProfilIncomplet.regle();
     assert!(
-        incomplet.contains("under the kind `commande`, `prix` has a price for each model that the profile names"),
+        incomplet.contains(
+            "under the kind `commande`, `prix` has a price for each model that the profile or the plan names"
+        ),
         "{incomplet}"
     );
 }

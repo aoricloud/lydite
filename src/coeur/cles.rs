@@ -1,5 +1,8 @@
 //! La seule liste des formes de clés de Lydite : [`forme_de_cle`] rend le nom de la première forme que porte une ligne.
 //! Le relevé des points à justifier et le refus de publication (8005) la lisent, et aucun des deux n'a sa propre liste.
+//!
+//! À part, une clé dont Lydite connaît la valeur, celle du fournisseur d'une main de la sorte `commande` : ses traces
+//! ([`traces_de`]) se cherchent telles quelles ([`porte_une_trace`]) dans ce que cette main laisse (7023).
 
 /// Le début d'un en-tête PEM : cinq tirets, `BEGIN`, un blanc.
 const DEBUT_PEM: &str = "-----BEGIN ";
@@ -65,4 +68,38 @@ pub(crate) fn forme_de_cle(texte: &str) -> Option<&'static str> {
     }
     let pem = texte.find(DEBUT_PEM).is_some_and(|i| texte[i + DEBUT_PEM.len()..].contains(FIN_PEM));
     pem.then_some("PEM private key")
+}
+
+/// Ce qui trahit la clé `cle` dans un texte : ses seize derniers signes, ou elle entière si elle est plus courte, sans
+/// les blancs de ses bords (une sortie que Lydite coupe garde sa fin : une clé dont la coupe laisse ces seize signes se
+/// voit encore) ; et, à plus de douze signes, la forme masquée que Hermes Agent en écrit dans la copie d'une demande
+/// ratée (1.0.8, `agent/api_error_summary.py`), ses huit premiers signes, `...`, ses quatre derniers. Les huit premiers
+/// seuls n'en sont pas une : un fournisseur ouvre souvent toutes ses clés de même (`sk-or-v1-`), et un travail honnête
+/// peut parler de ce préfixe. D'une clé de douze signes, Hermes ne montre rien. Rien ne se cherche d'une valeur plus
+/// courte : ce n'est pas une clé, mais le mot posé pour un fournisseur qui n'en demande pas (`none`), qu'un travail
+/// honnête écrit. Chacune en UTF-8 et en UTF-16 : git garde en UTF-8 un fichier UTF-16 sous l'attribut
+/// `working-tree-encoding`.
+// raccourci : une clé coupée, encodée ou masquée autrement n'est pas vue, comme ce que Hermes laisse d'une clé qu'il
+// caviarde dans un texte (six premiers signes, ou quatre) ; monter si ce reste doit refuser aussi
+pub(crate) fn traces_de(cle: &str) -> Vec<Vec<u8>> {
+    let signes: Vec<char> = cle.trim().chars().collect();
+    if signes.len() < 12 {
+        return Vec::new();
+    }
+    let bout = |signes: &[char]| signes.iter().collect::<String>();
+    let mut traces = vec![bout(&signes[signes.len().saturating_sub(16)..])];
+    if signes.len() > 12 {
+        traces.push(format!("{}...{}", bout(&signes[..8]), bout(&signes[signes.len() - 4..])));
+    }
+    let seize = |trace: &str, octets: fn(u16) -> [u8; 2]| trace.encode_utf16().flat_map(octets).collect();
+    traces
+        .into_iter()
+        .flat_map(|trace| [seize(&trace, u16::to_le_bytes), seize(&trace, u16::to_be_bytes), trace.into_bytes()])
+        .collect()
+}
+
+/// `octets` porte une de ces `traces`, telle quelle ; aucune n'est vide.
+pub(crate) fn porte_une_trace(octets: &[u8], traces: &[Vec<u8>]) -> bool {
+    // Le premier octet d'abord : huit fois plus vite, et la vague attend cette recherche.
+    traces.iter().any(|trace| octets.windows(trace.len()).any(|fenetre| fenetre[0] == trace[0] && fenetre == trace))
 }

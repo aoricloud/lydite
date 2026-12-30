@@ -24,7 +24,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 6007 | `lancer.profil_nom_refuse` | A profile name is made of ASCII letters, digits, `_` and `-`. |
 | 6008 | `lancer.profil_illisible` | A profile file is read as UTF-8 (BOM and carriage return tolerated); otherwise its refusal names its path. |
 | 6009 | `lancer.profil_ligne_refusee` | Each line of the profile is `key = value` for a known key, its value in its domain, each key once; no budget. |
-| 6010 | `lancer.profil_incomplet` | A profile says its kind, and gives every key that its kind requires; under the kind `commande`, `prix` has a price for each model that the profile names. |
+| 6010 | `lancer.profil_incomplet` | A profile says its kind, and gives every key that its kind requires; under the kind `commande`, `prix` has a price for each model that the profile or the plan names. |
 | 6011 | `lancer.profil_non_accepte` | A profile, in a file or built in, is launched only once its fingerprint is accepted. |
 | 6012 | `lancer.profil_change` | The launched profile has the accepted fingerprint; a new fingerprint is accepted again by `lydite accept`. |
 | 6013 | `lancer.profil_sans_fichier` | Retired: the built-in profile is accepted like a profile in a file (6011, 6012). |
@@ -80,6 +80,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 7020 | `vague.bloquante_hors_de_portee` | A blocking remark targets a file that the correction cannot touch; the wave stops before any correction and nothing is pushed. |
 | 7021 | `vague.ouverture_executable` | A hand adds or changes no file that runs when the branch is next opened (.mcp.json, .vscode, .idea, a shell or git configuration file); the freeze that carries one is refused before the merge. |
 | 7022 | `vague.empreinte_differente` | A file that the plan pins by `sha256` has that SHA-256 in the commit Lydite freezes; otherwise the task is refused without a retry, and nothing of it is merged. |
+| 7023 | `vague.cle_trouvee` | A hand of the kind `commande` leaves its provider's key neither in what it says, nor in the end of the output of the proofs of its attempt, nor in the files that it changed and that git does not ignore, nor in their names. Lydite looks for the last sixteen characters of the key, and for its masked form (the first eight, `...`, the last four), before it notes or merges anything of this attempt; found, the task is refused without a retry, and the key is to be revoked. The history of the commits that the hand made enters the branch, and is not searched. This is a net for an accident, not a barrier: a key that is cut, encoded or written otherwise is not seen, and a value of fewer than twelve characters is not looked for. Only the wall is a barrier. |
 | 7024 | `vague.arret_demande` | Once `lydite stop` has asked a launch to stop, no new task starts and no failed one is retried, except those of a review or a correction; the hands at work finish. |
 | 8001 | `forge.distant_illisible` | With `--pr`, the target repository has a remote `origin` whose URL names a host, an owner and a repository. |
 | 8002 | `forge.base_inconnue` | The base that `--pr` names is a branch of the remote, which Lydite fetches before the wave. |

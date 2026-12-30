@@ -106,7 +106,8 @@
 //!   (6042, `mener::preparer`). Elle n'a aucun défaut de Claude Code : elle donne toujours `programme`, `conducteur`,
 //!   `api`, `cle`, `modele`, `prix`, `plafond` et `mur = natif`, sinon c'est le refus 6010, qui les dit tous d'un
 //!   coup. `relance` et `relecteur` valent `modele` quand ils se taisent, et le découpeur aussi. Un modèle s'y écrit
-//!   en `[A-Za-z0-9._:/-]`, comme son fournisseur le donne, et chacun de ceux que le profil nomme a son `prix`. Les
+//!   en `[A-Za-z0-9._:/-]`, comme son fournisseur le donne, et chacun de ceux que le profil nomme a son `prix`, qui
+//!   n'est jamais nul à la fois à l'entrée et à la sortie : le plafond et le quota n'y compteraient presque rien. Les
 //!   clés de Claude Code (`outils`, `mcp`, `api_relecteur`, `decoupeur`, les efforts) y sont refusées. L'hôte de `api`
 //!   est un nom, ni une adresse IP ni la machine elle-même, et `reseau` ne nomme ni adresse IP ni cet hôte : la
 //!   preuve, qui rejoue ce que la main a écrit, joindrait le fournisseur. La ligne de commande de sa main reste vide
@@ -596,6 +597,12 @@ impl Profil {
             c if c % 10 == 0 => format!("{dollars}.{}", c / 10),
             c => format!("{dollars}.{c:02}"),
         }
+    }
+
+    /// Ce que compte une main de ce profil qui est partie sans rendre de compte lisible, en micro-dollars : son plafond
+    /// entier, car rien ne dit ce qui manque.
+    pub(crate) fn plancher(&self) -> u64 {
+        self.plafond.saturating_mul(10_000)
     }
 
     /// Ce que `lydite profil` dit de ce profil, une rangée par ligne, dans l'ordre : le nom et sa source, l'empreinte,
@@ -1585,7 +1592,8 @@ pub(crate) struct ListesDuMur {
 ///
 /// La sorte `commande` se reconnaît avant la première ligne jugée : celle dont la clé est `sorte`, où qu'elle soit,
 /// donne sa valeur, et chaque ligne se juge selon elle, même écrite avant. Sous cette sorte, une clé de Claude Code
-/// (`DE_CLAUDE_CODE`) est le refus 6009 de sa ligne, comme un modèle hors de `[A-Za-z0-9._:/-]`, un `mur` autre que
+/// (`DE_CLAUDE_CODE`) est le refus 6009 de sa ligne, comme un modèle hors de `[A-Za-z0-9._:/-]`, un prix nul à
+/// l'entrée et à la sortie, un `mur` autre que
 /// `natif`, un hôte de `api` qui est une adresse IP ou la machine elle-même (6027), et un `reseau` qui nomme une
 /// adresse IP ou l'hôte de `api`. Après la lecture, les clés de `DE_COMMANDE` que le texte ne donne pas sont le refus
 /// 6010, toutes d'un coup, puis le modèle sans prix de `modele`, de `relance` et de `relecteur`. `conducteur` ne va
@@ -1756,6 +1764,12 @@ pub(crate) fn lire(
                     };
                     if prix.iter().any(|(deja, _)| deja == nom_prix) {
                         return refus("un modèle n'a qu'un prix");
+                    }
+                    if commande && (un_prix.entree, un_prix.sortie) == (0, 0) {
+                        return refus(
+                            "under `sorte = commande`, a model has a price: with 0 for both its input and its output, \
+                             `plafond` and the day's quota would count next to nothing",
+                        );
                     }
                     prix.push((nom_prix.into(), un_prix));
                 }

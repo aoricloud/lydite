@@ -22,7 +22,7 @@
 //! donc pas.
 //!
 //! L'énumération ne tient que les codes que le programme construit : 1001, 1002, 1005, 1006, 1009 et 1010 du bloc
-//! 1000, 6001 à 6043 du bloc 6000, 7001 à 7022 et 7024 du bloc 7000 (7023 est réservé), 8001 à 8013 du bloc 8000.
+//! 1000, 6001 à 6043 du bloc 6000, 7001 à 7024 du bloc 7000, 8001 à 8013 du bloc 8000.
 //! Les autres lignes du bloc 1000 de passerelle (1003, 1004, 1007, 1008 et 1011) n'y sont pas ;
 //! `tests::copie_du_bloc_1000` en garde la copie entière, sous `#[cfg(test)]` comme `Code::TOUS` : chaque code de 1000
 //! à 5999 et de 9000 à 9999 en est une ligne, et ceux de ce dépôt vivent dans 6000 à 8999.
@@ -140,7 +140,7 @@ codes! {
          budget.";
     ProfilIncomplet = 6010, "lancer.profil_incomplet",
         "A profile says its kind, and gives every key that its kind requires; under the kind `commande`, `prix` has a \
-         price for each model that the profile names.";
+         price for each model that the profile or the plan names.";
     ProfilNonAccepte = 6011, "lancer.profil_non_accepte",
         "A profile, in a file or built in, is launched only once its fingerprint is accepted.";
     ProfilChange = 6012, "lancer.profil_change",
@@ -314,6 +314,15 @@ codes! {
     EmpreinteDifferente = 7022, "vague.empreinte_differente",
         "A file that the plan pins by `sha256` has that SHA-256 in the commit Lydite freezes; otherwise the task is \
          refused without a retry, and nothing of it is merged.";
+    CleTrouvee = 7023, "vague.cle_trouvee",
+        "A hand of the kind `commande` leaves its provider's key neither in what it says, nor in the end of the output \
+         of the proofs of its attempt, nor in the files that it changed and that git does not ignore, nor in their \
+         names. Lydite looks for the last sixteen characters of the key, and for its masked form (the first eight, \
+         `...`, the last four), before it notes or merges anything of this attempt; found, the task is refused \
+         without a retry, and the key is to be revoked. The history of the commits that the hand made enters the \
+         branch, and is not searched. This is a net for an accident, not a barrier: a key that is cut, encoded \
+         or written otherwise is not seen, and a value of fewer than twelve characters is not looked for. Only the \
+         wall is a barrier.";
     ArretDemande = 7024, "vague.arret_demande",
         "Once `lydite stop` has asked a launch to stop, no new task starts and no failed one is retried, except those \
          of a review or a correction; the hands at work finish.";
