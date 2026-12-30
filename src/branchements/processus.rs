@@ -2,11 +2,12 @@
 //! arbre, la coquille, et l'environnement ôté à une main et à sa preuve.
 
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 #[cfg(target_os = "linux")]
 use std::path;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -289,6 +290,36 @@ pub(crate) fn sans_session(commande: &mut Command, retire: fn(&str) -> bool) -> 
         }
     }
     commande
+}
+
+/// Les variables de Lydite que reçoit le mur d'une main entière (`sorte = commande`), si Lydite les a. Les nommer, au
+/// lieu de retirer celles qu'on connaît, laisse dehors tout ce que le poste de la personne porte d'autre. `HOME` donne
+/// son chemin, que le mur ferme. `PATH` n'y garde que ses dossiers absolus ([`dossiers_absolus`]).
+const NOMMEES: [&str; 8] = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TZ", "CARGO_HOME", "RUSTUP_HOME"];
+
+/// La commande, partie d'un environnement vide où ne passent que les [`NOMMEES`], et jamais `cle`, la variable qui
+/// tient la clé du fournisseur, même si elle en porte le nom.
+pub(crate) fn variables_nommees<'c>(commande: &'c mut Command, cle: Option<&str>) -> &'c mut Command {
+    commande.env_clear();
+    for nom in NOMMEES.into_iter().filter(|nom| Some(*nom) != cle) {
+        let valeur = match env::var_os(nom) {
+            // Aucun dossier absolu : pas de `PATH`, car un `PATH` vide désigne le dossier courant.
+            Some(path) if nom == "PATH" => {
+                env::join_paths(dossiers_absolus(&path)).ok().filter(|absolus| !absolus.is_empty())
+            }
+            valeur => valeur,
+        };
+        if let Some(valeur) = valeur {
+            commande.env(nom, valeur);
+        }
+    }
+    commande
+}
+
+/// Les dossiers absolus de ce `PATH`. Un dossier relatif, ou vide, désignerait un fichier du bac, que la main change :
+/// le mur d'une main entière n'y cherche rien.
+pub(crate) fn dossiers_absolus(path: &OsStr) -> Vec<PathBuf> {
+    env::split_paths(path).filter(|dossier| dossier.is_absolute()).collect()
 }
 
 pub(crate) fn coquille(commande: &str) -> Command {

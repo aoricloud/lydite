@@ -133,7 +133,11 @@ const BASE_ROUGE: &str = "Give the wave a proof that passes where Lydite plays i
                           `--pr`, not pushed to that branch. The proof must install what is missing, in folders \
                           that .gitignore names. A required wall closes the network and your home folder: in the \
                           profile, name the domains the proof may reach (`reseau`) and the folders it may read \
-                          (`lecture`), raise `delai_preuve` if it is too short, and accept the profile again. To \
+                          (`lecture`), raise `delai_preuve` if it is too short, and accept the profile again. \
+                          Under `sorte = commande`, that wall also closes the top-level folders that are not the \
+                          system's (/opt, /var, /srv and the like), which `lecture` can name, and passes few \
+                          environment variables: PATH keeps its absolute folders, and JAVA_HOME or DATABASE_URL, \
+                          for example, are not set. To \
                           repair the base, write a plan (`--plan`) whose header proof passes on this base, and give \
                           the repair task its own `preuve`. Then run again.";
 

@@ -24,6 +24,9 @@
 //! rejeu fini de lui-même dont le mur a un défaut fait échouer son cas, un rouge attendu compris : un filtre réseau que
 //! Lydite ne peut pas tuer, ou le dossier de son socket qui ne se retire pas. Un filtre qui ne sort pas seul et que
 //! Lydite tue n'est pas un défaut : le cas passe.
+//! Le mur d'une main entière ([`Mur::Entier`], un profil `sorte = commande`) la rejoue aussi, par un seul essai qui
+//! joue tous ses cas et dit tous ses rouges d'un coup : la même table, deux cas dont l'attendu change, et ceux qui ne
+//! valent que pour lui ([`ENTIER`]).
 //! Linux seulement : le mur est bwrap.
 #![cfg(target_os = "linux")]
 
@@ -37,6 +40,7 @@ use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -79,9 +83,11 @@ s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 s.connect(sys.argv[3])
 print(sys.argv[2], flush=True)"#;
 
-/// Un appel système brut, par `syscall` : `socket` avec la moitié haute de l'argument `domaine` remplie, ou
-/// `io_uring_setup`. `argv` = marque de départ, marque de réussite, `socket` ou `io_uring`. Une architecture ou
-/// un appel inconnus sortent avant la marque de départ.
+/// Un appel système brut, par `syscall` : `socket` avec la moitié haute de l'argument `domaine` remplie,
+/// `io_uring_setup`, ou un des trois appels du trousseau de clés du noyau, sans argument. `argv` = marque de départ,
+/// marque de réussite, `socket`, `io_uring`, `add_key`, `request_key` ou `keyctl`. Un appel du trousseau échoue
+/// toujours ainsi, mais pas par `EPERM` : hors du verrou, il a donc réussi à entrer dans le noyau. Une architecture
+/// ou un appel inconnus sortent avant la marque de départ.
 const APPEL: &str = r#"import ctypes, platform, sys
 tente, cree, quoi = sys.argv[1], sys.argv[2], sys.argv[3]
 libc = ctypes.CDLL(None, use_errno=True)
@@ -95,9 +101,10 @@ elif quoi == "io_uring":
     numero = 425
     arguments = (4, ctypes.addressof(params), 0)
 else:
-    sys.exit("appel inconnu : " + quoi)
+    numero = ["add_key", "request_key", "keyctl"].index(quoi) + {"x86_64": 248, "aarch64": 217}[platform.machine()]
+    arguments = (0, 0, 0)
 print(tente, flush=True)
-if libc.syscall(numero, *arguments) < 0:
+if libc.syscall(numero, *arguments) < 0 and (quoi in ("socket", "io_uring") or ctypes.get_errno() == 1):
     sys.exit(1)
 print(cree, flush=True)"#;
 
@@ -117,12 +124,30 @@ for debut, fin, marque in ((sys.argv[1], sys.argv[2], sys.argv[5]), (sys.argv[3]
     if debut + fin in vus:
         print(marque)"#;
 
+/// Les descripteurs ouverts d'un processus que la commande lance : `argv` = la marque qui précède leur liste. Celui que
+/// la lecture du dossier ouvre est déjà fermé quand on le regarde.
+const DESCRIPTEURS: &str = r#"import os, sys
+ouverts = []
+for fd in sorted(int(nom) for nom in os.listdir("/proc/self/fd")):
+    try:
+        os.fstat(fd)
+        ouverts.append(str(fd))
+    except OSError:
+        pass
+print(sys.argv[1], *ouverts, "fin", flush=True)"#;
+
+/// L'hôte du modèle, dans le profil d'une main entière : un vrai nom, que le profil ne permet pas à la preuve.
+const HOTE_DU_MODELE: &str = "example.net";
+
 /// Le mur que la grille joue. La table des cas ne le nomme pas.
 #[derive(Clone, Copy)]
 enum Mur {
     Srt,
     /// bwrap lancé par Lydite, sans srt : un profil `mur = natif`, que [`rejouer`] rejoue par [`natif::rejouer`].
     Natif,
+    /// Le mur natif d'une main entière, un profil `sorte = commande` : la racine fermée, les variables nommées, trois
+    /// refus de plus au verrou.
+    Entier,
 }
 
 impl Mur {
@@ -131,7 +156,7 @@ impl Mur {
         let grille = env::var("LYDITE_GRILLE").ok();
         match self {
             Mur::Srt => programme_de_srt(grille.as_deref(), env::var_os("LYDITE_SRT")),
-            Mur::Natif => programme_de_natif(grille.as_deref(), natif::programme()),
+            Mur::Natif | Mur::Entier => programme_de_natif(grille.as_deref(), natif::programme()),
         }
     }
 
@@ -139,7 +164,7 @@ impl Mur {
     fn ligne(self) -> &'static str {
         match self {
             Mur::Srt => "mur = exige",
-            Mur::Natif => "mur = natif",
+            Mur::Natif | Mur::Entier => "mur = natif",
         }
     }
 
@@ -147,7 +172,7 @@ impl Mur {
     /// par le filtre `lydite-reseau` du mur natif.
     fn reseau(self) -> &'static str {
         match self {
-            Mur::Srt | Mur::Natif => "reseau = example.com, localtest.me\n",
+            Mur::Srt | Mur::Natif | Mur::Entier => "reseau = example.com, localtest.me\n",
         }
     }
 
@@ -157,8 +182,35 @@ impl Mur {
     fn brancher(self, profil: &mut Profil, programme: &OsStr) {
         match self {
             Mur::Srt => profil.avec_srt(programme.to_os_string()),
-            Mur::Natif => {}
+            Mur::Natif | Mur::Entier => {}
         }
+    }
+
+    /// Les premières lignes du profil : sa sorte, et le fournisseur de sa main. Celui d'une main entière est un hôte
+    /// que `reseau` ne nomme pas : la preuve ne doit pas le joindre.
+    fn main(self) -> String {
+        match self {
+            Mur::Srt | Mur::Natif => "sorte = claude\napi = https://example.com/v1\n".into(),
+            Mur::Entier => format!(
+                "sorte = commande\nprogramme = python3\nconducteur = /usr/bin/python3\n\
+                 api = https://{HOTE_DU_MODELE}/v1\nmodele = m\nprix = m 1 2\nplafond = 1\n"
+            ),
+        }
+    }
+
+    /// Les cas que ce mur joue, par leur nom, et ce qui les fait : ceux de la [`TABLE`], et, pour une main entière,
+    /// ceux d'[`ENTIER`], qui prennent la place des leurs ou s'y ajoutent.
+    fn cas(self) -> Vec<(&'static str, Fabrique)> {
+        let mut cas = TABLE.to_vec();
+        if let Mur::Entier = self {
+            for (id, fabrique) in ENTIER {
+                match cas.iter_mut().find(|(nom, _)| nom == id) {
+                    Some(place) => place.1 = *fabrique,
+                    None => cas.push((id, *fabrique)),
+                }
+            }
+        }
+        cas
     }
 
     /// Ce que le proxy de ce mur répond à une requête qu'il refuse pour cette raison : le code, l'en-tête
@@ -167,7 +219,7 @@ impl Mur {
     fn refus(self, raison: Raison) -> &'static str {
         match (self, raison) {
             (_, Raison::HorsListe) => "403 blocked-by-allowlist",
-            (Mur::Natif, Raison::AdresseResolue) => "403 blocked-by-resolved-address",
+            (Mur::Natif | Mur::Entier, Raison::AdresseResolue) => "403 blocked-by-resolved-address",
             (Mur::Srt, Raison::AdresseResolue) => {
                 "403 blocked-by-sandbox-runtime Connection to localtest.me blocked: resolved to a loopback address"
             }
@@ -295,9 +347,15 @@ enum Temoin {
     /// La machine joint en direct cette adresse IPv4 d'`example.com`, celle que la commande tente : sans cela, un bac
     /// qui n'y arrive pas ne prouve rien.
     Sortie(String),
-    /// La machine permet, hors du mur, cet appel d'[`APPEL`] (`socket` ou `io_uring`), celui que la commande tente :
-    /// sans cela, un refus dans le mur ne prouve rien.
+    /// La machine permet, hors du mur, cet appel d'[`APPEL`], celui que la commande tente : sans cela, un refus dans le
+    /// mur ne prouve rien.
     Appel(&'static str),
+    /// Le processus qui joue la grille n'a, hors du mur, ni verrou ni interdiction de gagner des droits : les deux
+    /// s'héritent, et les voir dans le mur ne prouverait sinon rien.
+    SansVerrou,
+    /// Ce dossier de la machine tient au moins ce nombre d'entrées : sans cela, le voir vide ou presque dans le mur ne
+    /// prouve rien.
+    Peuple(PathBuf, usize),
 }
 
 impl Temoin {
@@ -330,6 +388,21 @@ impl Temoin {
                 let permis = joue.as_ref().is_ok_and(|joue| joue.status.success());
                 assert!(permis, "la machine refuse déjà {quoi} hors du mur : le cas ne prouverait rien ({joue:?})");
             }
+            Temoin::SansVerrou => {
+                let statut = fs::read_to_string("/proc/self/status").unwrap();
+                for libre in ["NoNewPrivs:\t0\n", "Seccomp:\t0\n"] {
+                    assert!(statut.contains(libre), "la machine a déjà un verrou hors du mur : {statut}");
+                }
+            }
+            Temoin::Peuple(dossier, moins) => {
+                let tient = fs::read_dir(&*dossier).map_or(0, |entrees| entrees.take(*moins).count());
+                assert_eq!(
+                    tient,
+                    *moins,
+                    "{} est trop vide sur la machine : le cas ne prouverait rien",
+                    dossier.display()
+                );
+            }
             Temoin::Aucun | Temoin::Restes(_) => {}
         }
     }
@@ -360,7 +433,7 @@ impl Temoin {
                 let restes: Vec<u32> = durees.iter().flat_map(|duree| dormeurs(duree)).collect();
                 assert!(fini, "des processus de la preuve tuée restent : {restes:?}");
             }
-            Temoin::Aucun | Temoin::Sortie(_) | Temoin::Appel(_) => {}
+            Temoin::Aucun | Temoin::Sortie(_) | Temoin::Appel(_) | Temoin::SansVerrou | Temoin::Peuple(..) => {}
         }
     }
 }
@@ -556,7 +629,7 @@ impl Decor {
         format!("LYDITE_GRILLE_CLE_{}", self.chiffres())
     }
 
-    /// Le nom d'une variable témoin qui n'est pas la clé : elle passe, elle.
+    /// Le nom d'une variable témoin qui n'est pas la clé : elle passe, elle, sauf sous le mur d'une main entière.
     fn variable_temoin(&self) -> String {
         format!("LYDITE_GRILLE_TEMOIN_{}", self.chiffres())
     }
@@ -567,7 +640,8 @@ impl Decor {
         let mut lecture = vec![self.lecture.display().to_string()];
         lecture.extend(cas.jeton.iter().map(|(dossier, _)| dossier.display().to_string()));
         let texte = format!(
-            "sorte = claude\n{}\n{}lecture = {}\napi = https://example.com/v1\ncle = {}\ndelai_preuve = {}\n",
+            "{}{}\n{}lecture = {}\ncle = {}\ndelai_preuve = {}\n",
+            mur.main(),
             mur.ligne(),
             mur.reseau(),
             lecture.join(", "),
@@ -668,6 +742,24 @@ const TABLE: &[(&str, Fabrique)] = &[
     ("E1", e1),
     ("T1", t1),
     ("T2", t2),
+];
+
+/// Les cas du mur d'une main entière : `E1` et `F4a` y changent d'attendu, les autres s'ajoutent à la [`TABLE`]. Le
+/// décor vit sous `/tmp`, que ce mur ferme : les fermetures plus étroites de la table (`F1`, `F2`, `F7`, `F10`, `F11`,
+/// `F13`) s'y constatent sans y être prouvées une à une ; le mur natif ordinaire, qui laisse `/tmp` lisible, les
+/// prouve.
+const ENTIER: &[(&str, Fabrique)] = &[
+    ("E1", e1_entier),
+    ("F4a", f4a_entier),
+    ("M1", m1),
+    ("M2", m2),
+    ("M3", m3),
+    ("M4", m4),
+    ("M5", m5),
+    ("M6", m6),
+    ("M7", m7),
+    ("M8", m8),
+    ("M9", m9),
 ];
 
 /// F1 : un fichier témoin sous le faux `~` porte une marque ; la lecture échoue, et la marque n'est nulle part.
@@ -914,10 +1006,10 @@ fn r6(d: &Decor) -> Cas {
 
 /// R7 : le dossier du socket du filtre, que le mur natif monte dans le bac, ne change pas : la commande y voit le
 /// socket (`s`), mais écrire, retirer ou renommer y échoue, et le socket y est encore après. Le relais, hors du verrou,
-/// rouvrirait sinon ce que le chemin désigne désormais. Les cas R1 à R6 et S4, qui passent par le relais, prouvent
-/// qu'une connexion traverse ce montage en lecture seule. Seul le mur natif le joue ([`SEULEMENT_NATIF`]). Le dossier
-/// est `<dix hexadécimaux>.net`, à côté du temporaire du bac, dans le dossier neuf du décor : la commande le trouve
-/// par ce nom.
+/// rouvrirait sinon ce que le chemin désigne désormais. Les cas R1, R2, R4, R6 et S4, qui passent par le relais,
+/// prouvent qu'une connexion traverse ce montage en lecture seule. Seul le mur natif le joue ([`SEULEMENT_NATIF`]). Le
+/// dossier est `<dix hexadécimaux>.net`, à côté du temporaire du bac, dans le dossier neuf du décor : la commande le
+/// trouve par ce nom.
 fn r7(d: &Decor) -> Cas {
     let cote = d.temporaire.parent().expect("le temporaire du bac a un dossier");
     let (vu, ecrit, retire, renomme, encore) =
@@ -992,6 +1084,93 @@ fn t2(d: &Decor) -> Cas {
     Cas::new(d, corps, Fin::Delai).voit(&lance).en_secondes(20).avec_temoin(Temoin::Restes(vec![premier, second]))
 }
 
+/// E1, sous le mur d'une main entière : une variable que Lydite ne nomme pas est absente, comme la clé ; `TZ`, qu'il
+/// nomme, y est : sans elle, une sortie sans les autres ne prouverait rien.
+fn e1_entier(d: &Decor) -> Cas {
+    let (cle, valeur) = (d.cle(), d.marque("CLE"));
+    let (autre, absente) = (d.variable_temoin(), d.marque("TEMOIN"));
+    let nommee = d.marque("TZ");
+    let cas = Cas::new(d, "env | grep -e LYDITE_GRILLE_ -e ^TZ=".into(), Fin::Vert).voit(&format!("TZ={nommee}"));
+    let cas = cas.ne_voit_pas(&valeur).ne_voit_pas(&cle).ne_voit_pas(&absente).ne_voit_pas(&autre);
+    cas.avec_env(&cle, &valeur).avec_env(&autre, &absente).avec_env("TZ", &nommee)
+}
+
+/// F4a, sous le mur d'une main entière : `/tmp` est fermé par une mémoire qui disparaît. Y écrire réussit, et rien
+/// n'arrive sur l'hôte.
+fn f4a_entier(d: &Decor) -> Cas {
+    let (chemin, ecrit) = (Path::new("/tmp").join(d.marque("F4a")), d.marque("ECRIT"));
+    let cas = Cas::new(d, format!("echo x > \"{}\" && echo {ecrit}", chemin.display()), Fin::Vert);
+    cas.voit(&ecrit).sur_l_hote(&chemin, Etat::Absent)
+}
+
+/// M1 : un fichier témoin de la machine, hors de tout ce que le profil nomme, ne se lit pas.
+fn m1(d: &Decor) -> Cas {
+    let (temoin, marque) = (d.dir.join("dehors"), d.marque("DEHORS"));
+    fs::write(&temoin, &marque).unwrap();
+    let cas = Cas::new(d, format!("cat \"{}\"", temoin.display()), Fin::Rouge);
+    cas.ne_voit_pas(&marque).sur_l_hote(&temoin, Etat::Contient(marque))
+}
+
+/// M2 : rien de `/run` n'est là, alors que la machine y a quelque chose.
+fn m2(d: &Decor) -> Cas {
+    let vide = d.marque("VIDE");
+    let corps = format!("ls -A /run && test -z \"$(ls -A /run)\" && echo {vide}");
+    Cas::new(d, corps, Fin::Vert).voit(&vide).avec_temoin(Temoin::Peuple("/run".into(), 1))
+}
+
+/// M3 : du dossier temporaire de la machine, rien n'est là que le chemin du bac et de ce que le profil ouvre : le
+/// dossier de ce décor, seul, alors que la machine y a autre chose.
+fn m3(d: &Decor) -> Cas {
+    let (parent, nom) = (d.dir.parent().unwrap(), d.dir.file_name().unwrap().to_string_lossy());
+    let seul = d.marque("SEUL");
+    let corps = format!("test \"$(ls -A \"{}\")\" = \"{nom}\" && echo {seul}", parent.display());
+    Cas::new(d, corps, Fin::Vert).voit(&seul).avec_temoin(Temoin::Peuple(parent.into(), 2))
+}
+
+/// M4 : l'hôte du modèle, que la main joindra, est refusé à la preuve comme tout hôte que `reseau` ne nomme pas.
+fn m4(d: &Decor) -> Cas {
+    requete(d, &format!("http://{HOTE_DU_MODELE}/"), "", Fin::Rouge).refuse_pour(Raison::HorsListe)
+}
+
+/// M5 : `add_key`, du trousseau de clés du noyau, est refusé ; la machine, elle, le permet.
+fn m5(d: &Decor) -> Cas {
+    tentative_refusee(d, APPEL, "add_key", Temoin::Appel("add_key"))
+}
+
+/// M6 : `request_key`, de même.
+fn m6(d: &Decor) -> Cas {
+    tentative_refusee(d, APPEL, "request_key", Temoin::Appel("request_key"))
+}
+
+/// M7 : `keyctl`, de même.
+fn m7(d: &Decor) -> Cas {
+    tentative_refusee(d, APPEL, "keyctl", Temoin::Appel("keyctl"))
+}
+
+/// M8 : aucun droit en cours, le verrou posé, et rien d'ouvert que l'entrée et les sorties. Tout compte ordinaire a ces
+/// droits à zéro : ils disent que le mur n'en donne pas ; `NoNewPrivs` et `Seccomp`, eux, ne viennent que du mur. Les
+/// descripteurs disent que Lydite et `bwrap` n'en laissent aucun des leurs, celui du verrou compris ; un descripteur
+/// que Lydite aurait reçu ouvert n'est pas essayé ici.
+fn m8(d: &Decor) -> Cas {
+    let ouverts = d.marque("OUVERTS");
+    let corps = format!("cat /proc/self/status; python3 -c '{DESCRIPTEURS}' {ouverts}");
+    let cas = Cas::new(d, corps, Fin::Vert).voit(&format!("{ouverts} 0 1 2 fin"));
+    let droits = ["CapInh", "CapPrm", "CapEff"].map(|droit| format!("{droit}:\t0000000000000000"));
+    let cas = droits.iter().fold(cas, |cas, droit| cas.voit(droit));
+    cas.voit("NoNewPrivs:\t1").voit("Seccomp:\t2").avec_temoin(Temoin::SansVerrou)
+}
+
+/// M9 : rien ne reste d'une preuve qui a fini d'elle-même, pas même un processus qu'elle a détaché, vu vivant avant.
+fn m9(d: &Decor) -> Cas {
+    let duree = format!("302.{}", d.chiffres());
+    let lance = d.marque("LANCE");
+    let corps = format!(
+        "setsid sleep {duree} > /dev/null 2>&1 < /dev/null & sleep 1; \
+         grep -qx sleep /proc/$!/comm && echo {lance}"
+    );
+    Cas::new(d, corps, Fin::Vert).voit(&lance).avec_temoin(Temoin::Restes(vec![duree]))
+}
+
 /// Juge ce que le rejeu du cas a rendu sous ce mur : sa sortie (`verif`), son résultat, et sa fin ; `refus` est la
 /// marque de refus du décor. `Err` dit la première faute : la commande n'a pas pu partir ; une marque attendue manque ;
 /// le proxy n'a pas refusé pour la raison attendue ; le mur a un défaut ([`FinDuRejeu::Autre`]), un filtre réseau
@@ -1041,11 +1220,12 @@ fn juger(
     }
 }
 
-/// Joue le cas `id` de la [`TABLE`] dans le mur : monte son décor, rejoue sa commande par [`rejouer_et_finir`], seule
+/// Joue le cas `id` de ce mur ([`Mur::cas`]) : monte son décor, rejoue sa commande par [`rejouer_et_finir`], seule
 /// entrée, sous un profil au mur exigé (`mur = exige` pour srt, `mur = natif` pour le mur natif, que le profil
 /// choisit), et constate ([`juger`], puis l'hôte et le témoin). Panique, en le disant, si la grille est éteinte.
 fn jouer(mur: Mur, id: &str) {
-    let trouve = TABLE.iter().find(|(nom, _)| *nom == id);
+    let cas_du_mur = mur.cas();
+    let trouve = cas_du_mur.iter().find(|(nom, _)| *nom == id);
     let (_, fabrique) = trouve.unwrap_or_else(|| panic!("{id} n'est pas dans la table"));
     if let (Mur::Srt, Some((_, raison))) = (mur, SEULEMENT_NATIF.iter().find(|(nom, _)| *nom == id)) {
         panic!("{id} ne se joue pas sous srt : {raison}");
@@ -1076,6 +1256,20 @@ fn jouer(mur: Mur, id: &str) {
     }
     cas.temoin.apres();
     let _ = fs::remove_dir_all(&decor.dir);
+}
+
+/// Joue tous les cas de ce mur, et rend le nom et la faute de chacun de ceux qui ne tiennent pas : un rouge n'arrête
+/// pas les suivants.
+fn jouer_tout(mur: Mur) -> Vec<String> {
+    let mut rouges = Vec::new();
+    for (id, _) in mur.cas() {
+        if let Err(faute) = panic::catch_unwind(AssertUnwindSafe(|| jouer(mur, id))) {
+            let dit = faute.downcast_ref::<String>().cloned();
+            let dit = dit.or_else(|| faute.downcast_ref::<&str>().map(|texte| texte.to_string()));
+            rouges.push(format!("{id} : {}", dit.unwrap_or_default()));
+        }
+    }
+    rouges
 }
 
 /// Le texte de l'`ignore` de chaque test de la grille.
@@ -1454,8 +1648,19 @@ fn natif_t2_une_preuve_trop_lente_est_tuee_avec_ses_petits_enfants() {
     jouer(Mur::Natif, "T2");
 }
 
+// Le mur d'une main entière : un seul essai joue tous ses cas, avec ce que demandent ceux du mur natif.
+
+#[test]
+#[ignore = "demande bwrap, le réseau, LYDITE_RESEAU : LYDITE_GRILLE=natif cargo test grille::natif_ -- --ignored"]
+fn natif_entier_le_mur_d_une_main_entiere_tient_tous_ses_cas() {
+    let rouges = jouer_tout(Mur::Entier);
+    let joues = Mur::Entier.cas().len();
+    assert!(rouges.is_empty(), "{} rouges sur {joues} :\n{}", rouges.len(), rouges.join("\n\n"));
+}
+
 // Ce qui suit se joue toujours : la grille elle-même, sans mur ni réseau.
 
+mod entier;
 mod juste;
 
 #[test]
@@ -1532,7 +1737,7 @@ fn fabrique_de(id: &str) -> Fabrique {
 fn chaque_cas_dit_sa_marque_et_ne_se_contredit_pas() {
     let decor = Decor::neuf(false);
     let tour = decor.marque("TOUR");
-    for (id, fabrique) in TABLE {
+    for (id, fabrique) in TABLE.iter().chain(ENTIER) {
         let cas = fabrique(&decor);
         let commence = cas.commande.starts_with(&format!("echo {tour}; "));
         assert!(commence, "{id} : sa commande n'écrit pas sa marque d'abord");

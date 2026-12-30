@@ -16,6 +16,10 @@
 //!   vers celle qui l'héberge, que l'espace réseau séparé ne ferme pas) : refus `EPERM`, quelle que soit la moitié
 //!   haute (le noyau ne lit que la moitié basse : c'est un `int`) ;
 //! - tout le reste passe.
+//!
+//! Le verrou d'une main entière ([`filtre_de_la_main`]) refuse de plus, par `EPERM`, les trois appels du trousseau de
+//! clés du noyau, `add_key`, `request_key` et `keyctl`, dont un processus hérite de la session qui le lance. Le reste
+//! est le même, à l'instruction près.
 
 /// L'architecture que le filtre garde : celle du processus de la main.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +34,14 @@ impl Architecture {
         match self {
             Architecture::X86_64 => 0xC000_003E,
             Architecture::Aarch64 => 0xC000_00B7,
+        }
+    }
+
+    /// Les numéros de `add_key`, `request_key` et `keyctl`.
+    fn trousseau(self) -> [u32; 3] {
+        match self {
+            Architecture::X86_64 => [248, 249, 250],
+            Architecture::Aarch64 => [217, 218, 219],
         }
     }
 
@@ -95,6 +107,17 @@ enum Etape {
 
 /// Le filtre de `architecture`, en instructions de 8 octets dans l'ordre des octets de la machine.
 pub(crate) fn filtre(architecture: Architecture) -> Vec<u8> {
+    programme(architecture, &IO_URING)
+}
+
+/// Le filtre d'une main entière (`sorte = commande`) : celui de [`filtre`], et le trousseau de clés du noyau refusé.
+pub(crate) fn filtre_de_la_main(architecture: Architecture) -> Vec<u8> {
+    programme(architecture, &[IO_URING, architecture.trousseau()].concat())
+}
+
+/// Le programme de `architecture` qui refuse les appels `refuses`, quels que soient leurs arguments, et les familles de
+/// `socket` de l'en-tête.
+fn programme(architecture: Architecture, refuses: &[u32]) -> Vec<u8> {
     let mut etapes = vec![
         Etape::Charge(OFFSET_ARCHITECTURE),
         Etape::Egal(architecture.audit(), Cible::Suite, Cible::Tue),
@@ -103,8 +126,8 @@ pub(crate) fn filtre(architecture: Architecture) -> Vec<u8> {
     if architecture == Architecture::X86_64 {
         etapes.push(Etape::AuMoins(X32, Cible::Tue, Cible::Suite));
     }
-    for numero in IO_URING {
-        etapes.push(Etape::Egal(numero, Cible::Refuse, Cible::Suite));
+    for numero in refuses {
+        etapes.push(Etape::Egal(*numero, Cible::Refuse, Cible::Suite));
     }
     etapes.push(Etape::Egal(architecture.socket(), Cible::Suite, Cible::Permet));
     etapes.push(Etape::Charge(OFFSET_ARGUMENT_BAS));

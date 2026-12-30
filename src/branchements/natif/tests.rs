@@ -999,3 +999,5 @@ fn le_programme_et_la_maison_se_lisent_de_l_environnement() {
         assert!(erreur.starts_with("HOME ne donne pas de dossier personnel absolu"), "{sans:?} : {erreur}");
     }
 }
+
+mod entier;

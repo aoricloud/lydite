@@ -50,6 +50,19 @@
 //! puis retire le dossier du socket. Le relais ne transmet pas les signaux : la mise à mort vise l'arbre entier.
 //!
 //! Le programme se lit dans `LYDITE_RESEAU`, sinon `lydite-reseau` à côté de l'exécutable de Lydite.
+//!
+//! # Le mur d'une main entière
+//!
+//! Un profil `sorte = commande` ([`Profil::commande`]) mettra la main elle-même dans ce mur. Aucune n'y entre encore ;
+//! sa preuve s'y rejoue déjà, et le mur y change en ceci, qu'une main Claude Code ne voit pas :
+//!
+//! - `bwrap` part d'un environnement vide, où ne passent que les variables nommées ([`variables_nommees`]), `TMPDIR` et
+//!   celles du relais ; et il se lance par son chemin entier ([`chemin_entier`]), qui se monte dans le mur : le second
+//!   `bwrap` s'y retrouve, même rangé sous un dossier que le mur ferme ;
+//! - toute la racine se ferme, sauf le système et ce que le profil nomme ([`racine_fermee`]) ;
+//! - le verrou refuse de plus le trousseau de clés du noyau ([`filtre_de_la_main`]).
+//!
+//! Sous Windows, où aucun mur natif ne tient, rien de cela ne se prépare ([`est_entier`]).
 
 use std::cell::RefCell;
 use std::env;
@@ -64,14 +77,16 @@ use std::time::{Duration, Instant};
 
 use crate::branchements::bac::temporaire_de;
 use crate::branchements::claude::temporaire;
-use crate::branchements::processus::{attendre, echeance, retire_de_la_preuve, sans_session, tuer_et_attendre};
+use crate::branchements::processus::{
+    attendre, dossiers_absolus, echeance, retire_de_la_preuve, sans_session, tuer_et_attendre, variables_nommees,
+};
 use crate::branchements::srt::{FinDuRejeu, Jeu, Rejeu, rejouer_si_tuee};
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::erreur::{entete_et_queue, nommee, queue};
 use crate::coeur::fil::lot;
-use crate::coeur::natif::{Disque, Regles, TOUJOURS_REFUSES, arguments};
+use crate::coeur::natif::{Disque, Regles, TOUJOURS_REFUSES, arguments, deplier, racine_fermee};
 use crate::coeur::profil::Profil;
-use crate::coeur::verrou::{Architecture, filtre};
+use crate::coeur::verrou::{Architecture, filtre, filtre_de_la_main};
 
 /// Le `sh` d'une ligne qui ouvre le filtre (`$1`) sur le descripteur 9, puis lance le second `bwrap` (`$2`) qui le lit
 /// et joue la commande (`$3`). Les trois arrivent en paramètres : aucun d'eux ne passe par une citation.
@@ -116,11 +131,52 @@ fn programme_selon(valeur: Option<OsString>) -> OsString {
     valeur.filter(|valeur| !valeur.is_empty()).unwrap_or_else(|| "bwrap".into())
 }
 
+/// Ce profil demande-t-il le mur d'une main entière ? Jamais sous Windows : sa racine n'est pas celle d'un `bwrap`.
+fn est_entier(profil: &Profil) -> bool {
+    cfg!(unix) && profil.commande().is_some()
+}
+
+/// Le `bwrap` du mur d'une main entière : le chemin réel de [`chemin_entier`], cherché dans le `PATH` de Lydite. Son
+/// erreur est celle du système, seule, comme celle d'un lancement : le refus nomme déjà le programme.
+fn bwrap_entier(programme: &OsStr) -> Result<PathBuf, String> {
+    let chemin = chemin_entier(programme, env::var_os("PATH"))?;
+    fs::canonicalize(chemin).map_err(|e| e.to_string())
+}
+
+/// Le chemin entier de `programme` : lui-même s'il porte un dossier, sinon le premier fichier de ce nom dans les
+/// dossiers absolus de `path` ([`dossiers_absolus`]).
+fn chemin_entier(programme: &OsStr, path: Option<OsString>) -> Result<PathBuf, String> {
+    if Path::new(programme).components().count() > 1 {
+        return path::absolute(programme).map_err(|e| format!("{} : {e}", Path::new(programme).display()));
+    }
+    dossiers_absolus(&path.unwrap_or_default())
+        .into_iter()
+        .map(|dossier| dossier.join(programme))
+        .find(|chemin| chemin.is_file())
+        .ok_or_else(|| format!("{} is in no absolute folder of PATH", Path::new(programme).display()))
+}
+
+/// Le `bwrap` de ce profil part-il ([`bwrap_part`]) ? Celui d'une main entière est celui que son mur lancera, cherché
+/// et lancé de même : par son chemin entier, avec les seules variables nommées.
+pub(crate) fn bwrap_du_profil_part(profil: &Profil, programme: &OsStr) -> Result<(), String> {
+    if !est_entier(profil) {
+        return bwrap_part(programme);
+    }
+    let mut commande = Command::new(bwrap_entier(programme)?);
+    variables_nommees(&mut commande, profil.variable_de_la_cle());
+    part(commande)
+}
+
 /// Le programme `bwrap` part-il ? Il se lance en `--version`, hors de tout mur, sans rien créer : seul compte qu'il
 /// parte, son code de sortie n'est pas jugé. Le texte de l'erreur dit pourquoi il ne part pas. Un `bwrap` qui ne se
 /// termine pas avant l'échéance est tué : il est parti.
-pub(crate) fn bwrap_part(programme: &OsStr) -> Result<(), String> {
-    let mut enfant = Command::new(programme)
+fn bwrap_part(programme: &OsStr) -> Result<(), String> {
+    part(Command::new(programme))
+}
+
+/// [`bwrap_part`], pour cette commande déjà préparée.
+fn part(mut commande: Command) -> Result<(), String> {
+    let mut enfant = commande
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -316,13 +372,15 @@ fn jouer_sous_le_mur(
     reglage: &Reglage,
 ) -> Jeu {
     let delai = profil.delai_preuve();
-    let mur = match preparer(maison, profil, bac, reglage) {
-        Ok(mur) => mur,
+    let entier = est_entier(profil).then(|| bwrap_entier(programme)).transpose();
+    let (entier, mur) = match entier.and_then(|entier| Ok((entier, preparer(maison, profil, bac, reglage)?))) {
+        Ok(prets) => prets,
         Err(erreur) => {
             let erreur = format!("vérification « {commande} » impossible : {erreur}");
             return ((None, Err(erreur)), FinDuRejeu::Autre);
         }
     };
+    let programme = entier.as_deref().map_or(programme, Path::as_os_str);
     let jouee = executer(programme, commande, bac, delai, journal, profil.variable_de_la_cle(), &mur);
     let _ = fs::remove_file(&mur.filtre);
     // Même quand la vérification n'a pas pu partir : le journal que le mur a commencé se lit et s'efface.
@@ -367,6 +425,8 @@ struct Mur {
     notes: Vec<String>,
     /// Le filtre réseau que le profil demande, `None` sans domaine.
     reseau: Option<Reseau>,
+    /// Le mur d'une main entière (`sorte = commande`) : ses variables se nomment, sa racine se ferme.
+    entier: bool,
 }
 
 /// Le filtre réseau d'un rejeu, prévu par [`preparer`] et pas encore lancé : rien de lui n'existe sur le disque.
@@ -453,11 +513,35 @@ fn lire_le_disque(chemin: &Path, echec: &RefCell<Option<String>>) -> Disque {
     }
 }
 
+/// Les entrées de `racine`, fichiers compris, sans les liens : ce qu'un lien désigne est du système, ou se ferme à son
+/// propre endroit. Une seule qui ne se lit pas est une erreur : le mur ne la fermerait pas.
+fn entrees_de_la_racine(racine: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut entrees = Vec::new();
+    for entree in fs::read_dir(racine)? {
+        let entree = entree?;
+        if !entree.file_type()?.is_symlink() {
+            entrees.push(entree.path());
+        }
+    }
+    entrees.sort();
+    Ok(entrees)
+}
+
+/// Le chemin réel de chacun de ces chemins, et le chemin lui-même s'il ne se lit pas. Ils sont absolus, `~/` déjà
+/// déplié ([`deplier`]) : écrit tel quel, il se lirait depuis le dossier courant, le dépôt visé, dont le contenu
+/// déciderait alors de ce que le mur laisse ouvert.
+fn chemins_reels(chemins: Vec<PathBuf>) -> Vec<PathBuf> {
+    chemins.into_iter().map(|chemin| fs::canonicalize(&chemin).unwrap_or(chemin)).collect()
+}
+
 /// Les arguments du mur pour un rejeu dans `bac`, et son fichier du filtre écrit : le dossier temporaire du bac est
 /// recréé vide d'abord, comme sous srt. Rien n'est créé si le profil n'exige pas le mur, ni si le filtre réseau qu'il
 /// demande ne se prévoit pas ([`prevoir_le_reseau`]), ni, du filtre d'appels système, si le mur ne se forme pas.
 fn preparer(maison: &Path, profil: &Profil, bac: &Path, reglage: &Reglage) -> Result<Mur, String> {
-    let absolu = path::absolute(bac).map_err(|e| format!("chemin absolu du bac {} : {e}", bac.display()))?;
+    let entier = est_entier(profil);
+    // Le chemin réel, sous une racine fermée : un lien posé dans un dossier fermé n'est plus là pour mener au bac.
+    let absolu = if entier { fs::canonicalize(bac) } else { path::absolute(bac) };
+    let absolu = absolu.map_err(|e| format!("chemin absolu du bac {} : {e}", bac.display()))?;
     let Some(dossier) = temporaire_de(&absolu) else {
         return Err(format!("le bac {} n'a pas de nom, son dossier temporaire ne se forme pas", bac.display()));
     };
@@ -475,8 +559,17 @@ fn preparer(maison: &Path, profil: &Profil, bac: &Path, reglage: &Reglage) -> Re
     }
 
     let chemins = |liste: &[String]| liste.iter().map(PathBuf::from).collect::<Vec<_>>();
-    let (fermes, lus, ecrits, refuses) =
+    let (mut fermes, lus, ecrits, refuses) =
         (chemins(&listes.fermes), chemins(&listes.lus), chemins(&listes.ecrits), chemins(&listes.refuses));
+    if entier {
+        let racine =
+            entrees_de_la_racine(Path::new("/")).map_err(|e| format!("the root folder cannot be read: {e}"))?;
+        // raccourci : un lien que `lecture` nomme s'ouvre à son chemin réel, et sous un dossier fermé le lien lui-même
+        // n'est plus là ; le recréer (`--symlink`) avant qu'une main entre dans ce mur
+        let ouverts = chemins_reels(deplier(&lus, maison)?);
+        // La racine d'abord : fermer `/home` après `~/` recouvrirait le dossier personnel lui-même.
+        fermes.splice(0..0, racine_fermee(&racine, &ouverts));
+    }
     let regles = Regles {
         maison,
         fermes: &fermes,
@@ -497,11 +590,12 @@ fn preparer(maison: &Path, profil: &Profil, bac: &Path, reglage: &Reglage) -> Re
     let notes = sautes.chain(fermes_absents).map(|note| format!("mur natif : {note}")).collect();
 
     let fichier = dossier.join(format!("verrou-{}.bpf", lot()));
-    if let Err(e) = fs::write(&fichier, filtre(architecture)) {
+    let verrou = if entier { filtre_de_la_main(architecture) } else { filtre(architecture) };
+    if let Err(e) = fs::write(&fichier, verrou) {
         let _ = fs::remove_file(&fichier);
         return Err(nommee(e, format!("filtre {}", fichier.display())).to_string());
     }
-    Ok(Mur { arguments: natif.arguments, filtre: fichier, temporaire: dossier, notes, reseau })
+    Ok(Mur { arguments: natif.arguments, filtre: fichier, temporaire: dossier, notes, reseau, entier })
 }
 
 /// Le filtre réseau lancé : le processus, son entrée que Lydite tient ouverte, et le dossier de son socket. Il s'arrête
@@ -713,10 +807,11 @@ fn executer(
 
 /// Joue la commande dans le bac sous `mur`, sa sortie dans `journal`, sans les variables que [`retire_de_la_preuve`]
 /// désigne, et sans `cle`, la variable qui tient la clé du fournisseur du profil s'il en nomme un : la clé ne va qu'à
-/// la main. `TMPDIR` vaut le dossier temporaire du mur. Avec un filtre réseau (`mur.reseau`, déjà lancé), le dossier du
-/// socket et `lydite-reseau` se montent dans le bac, le relais part avant le verrou, et les variables de proxy de la
-/// commande le désignent. Err si elle n'a pas pu partir (journal impossible à écrire, programme qui ne part pas),
-/// sinon son issue. Au délai, son arbre entier meurt.
+/// la main. Sous le mur d'une main entière, les seules variables nommées passent ([`variables_nommees`]). `TMPDIR` vaut
+/// le dossier temporaire du mur. Avec un filtre réseau (`mur.reseau`, déjà lancé), le dossier du socket et
+/// `lydite-reseau` se montent dans le bac, le relais part avant le verrou, et les variables de proxy de la commande le
+/// désignent. Err si elle n'a pas pu partir (journal impossible à écrire, programme qui ne part pas), sinon son issue.
+/// Au délai, son arbre entier meurt.
 fn jouer_la_commande(
     programme: &OsStr,
     commande: &str,
@@ -740,6 +835,10 @@ fn jouer_la_commande(
         verification.arg("--ro-bind").arg(&reseau.dossier).arg(&reseau.dossier);
         verification.arg("--ro-bind").arg(&reseau.programme).arg(&reseau.programme);
     }
+    if mur.entier {
+        // De même : le mur peut fermer le dossier où `bwrap` est rangé, et le second se lance dedans.
+        verification.arg("--ro-bind").arg(programme).arg(programme);
+    }
     verification.arg("--");
     if let Some(reseau) = &mur.reseau {
         // Le relais écoute, puis lance ce qui suit : le second `bwrap`, qui pose le verrou, n'est donc pas encore là.
@@ -748,10 +847,14 @@ fn jouer_la_commande(
     }
     verification.args(["sh", "-c", POSE_LE_VERROU, "sh"]);
     verification.arg(&mur.filtre).arg(programme).arg(commande);
-    if let Some(cle) = cle {
-        verification.env_remove(cle);
+    if mur.entier {
+        variables_nommees(&mut verification, cle);
+    } else {
+        if let Some(cle) = cle {
+            verification.env_remove(cle);
+        }
+        sans_session(&mut verification, retire_de_la_preuve);
     }
-    sans_session(&mut verification, retire_de_la_preuve);
     if mur.reseau.is_some() {
         let proxy = format!("http://{ECOUTE}");
         for nom in VARIABLES_DU_PROXY {

@@ -111,7 +111,8 @@
 //!   est un nom, ni une adresse IP ni la machine elle-même, et `reseau` ne nomme ni adresse IP ni cet hôte : la
 //!   preuve, qui rejoue ce que la main a écrit, joindrait le fournisseur. La ligne de commande de sa main reste vide
 //!   ([`Profil::demande_avec`]), Lydite ne lui pose ni `ANTHROPIC_BASE_URL` ni `ANTHROPIC_API_KEY`, et la variable que
-//!   `cle` nomme est retirée de sa main comme de la preuve. Cette main tiendra la clé de son fournisseur et parlera
+//!   `cle` nomme est retirée de sa main comme de la preuve, qui ne reçoit d'ailleurs que des variables nommées
+//!   (`branchements::natif`). Cette main tiendra la clé de son fournisseur et parlera
 //!   au réseau : le texte d'un tiers n'a rien à y faire, ni les clés d'un autre agent, et un effort est un réglage de
 //!   Claude Code, qu'elle ignorerait en silence. Sous cette sorte, Lydite refuse donc le découpage d'un objectif et
 //!   d'une issue (6042), un plan écrit d'un rapport (`report`, 6042), un `effort` de tâche (6033), et une `lecture`

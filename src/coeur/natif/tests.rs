@@ -484,3 +484,5 @@ fn un_refuse_que_la_fermeture_cache_n_est_pas_monte() {
     let args = cas.args(&faux);
     assert_eq!(destinations(&args, "--ro-bind"), ["/srv/maison/bac/.git"], "{args:?}");
 }
+
+mod entier;
