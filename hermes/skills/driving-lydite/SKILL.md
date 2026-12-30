@@ -37,6 +37,12 @@ Without the Hermes plugin, the tools below are commands: `lydite_lancer` is `lyd
    `lydite launch <profile> "<objective>" --split --verify "<proof>" [--pr main]`. With `--pr` the result is a pull
    request against that branch. Without it there is none: the work is merged into a wave branch of the repository, and
    a line on stderr names it (`wave branch: <name>`; an older version writes `branche de la vague : <name>`).
+   If the user sets a limit on what this launch may spend, add both `--ceiling <dollars>` and `--review-reserve
+   <dollars>`, the part of it that only a review may use. The two amounts are the user's: do not choose or raise them,
+   and if they give only one, ask for the other. If they are too low for the profile, the launch is refused (6044) and
+   says the lowest ones; a task that has no room left is refused (7027). With `--split` or `--issue`, the
+   hand that splits the work counts too. A hand can go past its own limit, so do not promise that the launch stays under
+   the ceiling. The tool `lydite_lancer` does not have these flags, nor do version 0.5.3 and earlier.
 5. A launch stays in the foreground until the wave ends, minutes to hours, and prints its progress on stderr. Run it as
    a background command of your shell tool, so that a time limit does not cut it. Wait for that command to end and
    read its exit code (see the codes below), then `lydite status` for the detail. Do not start a second launch on the
@@ -47,11 +53,12 @@ Without the Hermes plugin, the tools below are commands: `lydite_lancer` is `lyd
    launch holds the folder, and 1 while a launch holds it, even before that launch opens a wave. A launch refused before
    it opened one leaves nothing in the record: `lydite status` then says the wave before. Read that launch's own exit
    code.
-7. If the user asks to stop a launch, run `lydite stop`: no new task starts and the hands at work finish. The merged tasks
-   that the plan marks critical are still reviewed and corrected; with `--pr`, what is merged is published, unless the
-   review stops it. The launch can take hours to end: keep waiting for it (step 5, or step 6 if you did not start it).
-   Never kill the `lydite` process instead: its hands may go on without it, and spend. Version 0.5.3 and earlier have no
-   `stop`.
+7. If the user asks to stop a launch, run `lydite stop`: no new task starts and the hands at work finish. The merged
+   tasks that the plan marks critical are still reviewed and corrected, unless the API refused the key that the
+   reviewer would use, or the launch has no room left under its ceiling; with `--pr`, what is merged is published,
+   unless the review stops it. The launch can take hours to end: keep waiting for it (step 5, or step 6 if you did not
+   start it). Never kill the `lydite` process instead: its hands may go on without it, and spend. Version 0.5.3 and
+   earlier have no `stop`.
 8. Your environment goes to the hands, their commands and the proof, but for the `CLAUDE*` variables (not
    `CLAUDE_CONFIG_DIR`), GitHub tokens, SSH agent variables, git's repository variables, cargo's registry tokens and the
    variables that move cargo's build folder. Tell the user if your shell holds a key for another service.
@@ -130,8 +137,10 @@ critique : oui
   with `--pr` it pushes nothing of a wave that changes `.github/`.
 - `red` (the test first), to fix a defect, or when the user wants a test that fails first: the file of the new test,
   apart from the code, where the proof already runs tests (`tests/` in Rust, `test_*.py` in Python), and named in
-  `fichiers` too. Lydite adds that file alone to the code as it is and requires the proof to fail, then to pass with the
-  whole change.
+  `fichiers` too. One `red` line per test: its file first, then, separated by blanks, the changed files it reads, even
+  when another test reads them too (Lydite 0.5.3 takes a file on one line only); a test is named on one line only.
+  Lydite adds the files of these lines alone to the code as it is and requires the proof to fail, then the same with
+  each line alone if there are several, then the proof to pass with the whole change.
 - `critique : oui` (critical: yes): another hand reviews this task's work. Put it on each task that touches what the
   user, or the repository's `AGENTS.md` or `CLAUDE.md`, calls critical; in doubt, ask. If no task has it, nothing is
   reviewed: tell the user.

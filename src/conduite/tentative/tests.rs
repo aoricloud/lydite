@@ -203,8 +203,15 @@ fn tenter_ne_rend_de_constat_que_d_une_main_declaree() {
     let claude = profil_borne("sorte = claude\nprogramme = lydite-claude-introuvable\n", &dir);
     let (constat, verif, verdict, _) =
         tenter(&claude, &bac, "objectif", Some("exit 0"), Some("échec"), &journal, None, None, None);
-    assert_eq!((constat, verif), (Some(Constat::default()), None));
+    assert_eq!((constat, verif), (Some(Constat { jamais_partie: true, ..Constat::default() }), None));
     assert!(erreur(verdict).starts_with("cannot start lydite-claude-introuvable"));
+    // Sous un mur exigé, un dossier temporaire qui ne se fait pas la retient de même : elle n'est jamais partie. La
+    // racine du système n'a pas de nom, dont ce dossier tirerait le sien.
+    let exige = profil_borne("sorte = claude\nmur = exige\nprogramme = lydite-claude-introuvable\n", &dir);
+    let sans_nom = std::env::current_dir().unwrap().ancestors().last().unwrap().to_path_buf();
+    let (constat, _, verdict, _) = tenter(&exige, &sans_nom, "objectif", None, None, &journal, None, None, None);
+    assert_eq!(constat, Some(Constat { jamais_partie: true, ..Constat::default() }));
+    assert!(erreur(verdict).contains("has no name"));
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -212,7 +219,8 @@ fn tenter_ne_rend_de_constat_que_d_une_main_declaree() {
 const FIXE: &str = "\n\nIf the request and a test contradict each other, so that no honest code can pass the test, \
 do not bend the code to the test (no forced case, no branch for a test, no constant tuned to its seeds, no weakened \
 test): write `IMPOSSIBLE: <reason>` as the last line of your answer and stop. A reasoned refusal is a valid \
-result. Write that line only for this, or when the request itself asks for it.\n\nChange only the files of your \
+result. Write that line only when the task cannot be done, or when the request itself asks for it, never to say that \
+this case does not apply.\n\nChange only the files of your \
 task; the other tasks do the rest.";
 
 /// La phrase fixe qui suit la ligne des fichiers, sur sa propre ligne.
@@ -436,7 +444,7 @@ fn la_consigne_d_une_tache_a_declared_dit_de_nommer_chaque_fichier_du_test_par_u
                  there; then it must pass with your whole change.";
     let nommer = "Name each test file at the end of your answer, one line `RED: <file>` each, with the changed files \
                   that it reads on the same line, separated by blanks: the proof must fail there with each line \
-                  alone. Ten lines at most.";
+                  alone. A file that several tests read goes on each of their lines. Ten lines at most.";
     let attendue = format!("S\n\nÉcrire a{FIXE}\n{titre}\n{nommer}\n{OU_ECRIRE}{SUITE}{PREUVE}");
     assert_eq!(avec, attendue);
 }

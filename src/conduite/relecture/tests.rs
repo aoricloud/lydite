@@ -831,6 +831,123 @@ fn sans_tache_critique_assemblee_il_n_y_a_pas_de_relecture() {
     rien_ne_demeure(&racines);
 }
 
+/// Fixe le plafond et la réserve de cet essai, en dollars. Une main nue ne rend pas de compte : chacune vaut sa part,
+/// les 20 $ du défaut.
+fn fixer_le_plafond(essai: &Essai, plafond: u64, reserve: u64) {
+    let seuil = crate::conduite::seuil::Seuil { plafond: plafond * 1_000_000, reserve: reserve * 1_000_000 };
+    crate::conduite::seuil::fixer(&essai.kraken, &essai.profil, "faux", seuil, false).unwrap();
+}
+
+/// Le plan d'une seule tâche, critique.
+fn plan_d_une_critique() -> Plan {
+    Plan::lire(PLAN_DE_VAGUE.split("tache b").next().unwrap().as_bytes()).unwrap()
+}
+
+#[test]
+fn au_plafond_le_relecteur_part_sur_la_reserve_et_la_pr_s_ouvre_avec_ce_qui_est_pris() {
+    let essai = Essai::nouveau("relecture-seuil-reserve");
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    essai.remarques(1, SANS_REMARQUE);
+    // 20 $ pour les tâches : a part, b attend, puis est refusée. La réserve paie la relecture de a.
+    fixer_le_plafond(&essai, 40, 20);
+    let plan = Plan::lire(PLAN_DE_VAGUE.as_bytes()).unwrap();
+    assert_eq!(essai.mener(&plan, Some(&gh)), ExitCode::FAILURE, "le plan n'est pas fait en entier");
+    let fil = essai.fil();
+    let ouvertes = ouvertes(&fil);
+    let [v, r] = &ouvertes[..] else { panic!("la vague, puis le relecteur : {ouvertes:?}") };
+    // `a` est critique, et n'est pas encore relue quand `b` est refusée : le conseil le sait.
+    let regarder = "but look yourself at each critical one that was not reviewed";
+    let refusee = |e: &Evenement| match e {
+        Evenement::Refus { vague, main: 2, code: 7027, correction, .. } => vague == v && correction.contains(regarder),
+        _ => false,
+    };
+    assert!(fil.iter().any(refusee), "{fil:?}");
+    assert!(fil.iter().any(|e| matches!(e, Evenement::Relecture { vague, bloquantes: 0, .. } if vague == r)));
+    // La PR porte la tête relue, dit la tâche refusée par sa règle, et ne dit aucune somme.
+    assert_eq!(essai.distante(&format!("lydite/vague-{v}")), Some(tete_de(&fil, v)));
+    let corps = essai.corps();
+    assert!(corps.contains("b: refused (7027): ") && !corps.contains("$20"), "{corps}");
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn la_reserve_ne_paie_pas_la_relance_du_relecteur_et_rien_n_est_pousse() {
+    let essai = Essai::nouveau("relecture-seuil-relance");
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    // Aucune remarque à sa première tentative : elle est rouge. Sur un compte qui repartirait de zéro, la seconde, qui
+    // les rend, aurait de la place.
+    essai.remarques(2, SANS_REMARQUE);
+    fixer_le_plafond(&essai, 40, 20);
+    assert_eq!(essai.mener(&plan_d_une_critique(), Some(&gh)), ExitCode::FAILURE);
+    let fil = essai.fil();
+    let v = &ouvertes(&fil)[0];
+    let refus = refus_de_forge(&fil, v);
+    let [(7016, preuve)] = &refus[..] else { panic!("{refus:?}") };
+    assert!(preuve.contains("refused (7027)"), "{preuve}");
+    assert!(essai.garde("relecture-2").is_none(), "le relecteur n'est pas reparti");
+    assert_eq!(essai.distante(&format!("lydite/vague-{v}")), None);
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn deux_parts_de_reserve_paient_aussi_la_relance_du_relecteur() {
+    let essai = Essai::nouveau("relecture-seuil-deux-parts");
+    essai.remarques(2, SANS_REMARQUE);
+    fixer_le_plafond(&essai, 60, 40);
+    assert_eq!(essai.mener(&plan_d_une_critique(), None), ExitCode::SUCCESS);
+    assert!(essai.garde("relecture-2").is_some(), "le relecteur est reparti");
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn une_correction_sans_place_ne_part_pas_et_le_travail_reste_sur_la_branche() {
+    let essai = Essai::nouveau("relecture-seuil-correction");
+    distant_nu(&essai.racine, &essai.depot);
+    let gh = gh_qui_suit(&essai.racine, &essai.depot);
+    essai.remarques(1, &remarques_justes());
+    essai.secondes(1, SANS_REMARQUE);
+    // La tâche et sa relecture ont pris 40 $. Il y en a 79 en tout, dont 20 de réserve : une correction n'y tient plus,
+    // à un dollar près, alors qu'elle partirait sur un compte qui repart de zéro.
+    fixer_le_plafond(&essai, 79, 20);
+    assert_eq!(essai.mener(&plan_d_une_critique(), Some(&gh)), ExitCode::FAILURE);
+    let fil = essai.fil();
+    let v = &ouvertes(&fil)[0];
+    let refus = refus_de_forge(&fil, v);
+    let [(7017, preuve)] = &refus[..] else { panic!("{refus:?}") };
+    assert!(preuve.contains("refused (7027)"), "{preuve}");
+    assert!(essai.garde("consigne-correction.txt").is_none(), "la correction n'est pas partie");
+    let branche = format!("lydite/vague-{v}");
+    assert_eq!((essai.distante(&branche), git(&essai.depot, &["rev-parse", &branche])), (None, tete_de(&fil, v)));
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn la_seconde_relecture_part_sur_la_reserve_et_sa_relance_n_y_tient_pas() {
+    // 20 $ chacune : la tâche, la relecture, la correction (60 $, juste), la seconde relecture (80 $, juste).
+    let essai = Essai::nouveau("relecture-seuil-seconde");
+    let mut racines = vec![essai.racine.clone()];
+    essai.remarques(1, &remarques_justes());
+    essai.secondes(1, SANS_REMARQUE);
+    fixer_le_plafond(&essai, 80, 20);
+    assert_eq!(essai.mener(&plan_d_une_critique(), None), ExitCode::SUCCESS);
+    let relectures = |essai: &Essai| essai.fil().iter().filter(|e| matches!(e, Evenement::Relecture { .. })).count();
+    assert_eq!(relectures(&essai), 2);
+    let _ = fs::remove_dir_all(&essai.racine);
+    // Rouge à sa première tentative, la seconde relecture n'a pas de quoi repartir : elle est laissée de côté.
+    let essai = Essai::nouveau("relecture-seuil-seconde-rouge");
+    racines.push(essai.racine.clone());
+    essai.remarques(1, &remarques_justes());
+    essai.secondes(2, SANS_REMARQUE);
+    fixer_le_plafond(&essai, 80, 20);
+    assert_eq!(essai.mener(&plan_d_une_critique(), None), ExitCode::SUCCESS, "la correction part sans elle");
+    assert!(essai.garde("seconde-relecture-1").is_some() && essai.garde("seconde-relecture-2").is_none());
+    assert_eq!(relectures(&essai), 1);
+    let _ = fs::remove_dir_all(&essai.racine);
+    rien_ne_demeure(&racines);
+}
+
 #[test]
 fn seules_les_taches_critiques_assemblees_se_relisent() {
     // a et c sont critiques ; c est classée (sa preuve est rouge) et reste dehors : la consigne, le diff et la
@@ -1003,7 +1120,15 @@ fn une_lecon_ecrite_par_une_main_n_atteint_ni_le_relecteur_ni_la_correction() {
     let pris = || Ok(Pris { sortie: String::new(), prouve: true });
     let id = crate::coeur::fil::lot();
     let issues = vec![(format!("main-{id}-1"), pris()), (format!("main-{id}-2"), pris())];
-    let menee = Menee { id, branche: None, tete: Some(tete.clone()), arretee: false, issues, lecons: Vec::new() };
+    let menee = Menee {
+        id,
+        branche: None,
+        tete: Some(tete.clone()),
+        arretee: false,
+        cle_refusee: None,
+        issues,
+        lecons: Vec::new(),
+    };
     let Relue::Prise(Prise { n: 2, bloquantes: 1, correction: Some(correction), .. }) =
         relire_sous(&essai, &menee, &base, Origine::Plan)
     else {
@@ -1810,7 +1935,7 @@ fn vague_qui_pese(essai: &Essai, taille: usize) -> (Menee, String) {
     let pris = || Ok(Pris { sortie: String::new(), prouve: true });
     let id = crate::coeur::fil::lot();
     let issues = vec![(format!("main-{id}-1"), pris()), (format!("main-{id}-2"), pris())];
-    (Menee { id, branche: None, tete: Some(tete), arretee: false, issues, lecons: Vec::new() }, base)
+    (Menee { id, branche: None, tete: Some(tete), arretee: false, cle_refusee: None, issues, lecons: Vec::new() }, base)
 }
 
 /// La relecture de cette vague du plan des essais, sous cette origine.

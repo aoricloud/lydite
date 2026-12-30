@@ -11,10 +11,10 @@ use crate::essais::mains::bac_jetable;
 use std::ffi::OsString;
 
 /// Le modèle du profil, celui de la tentative.
-const MODELE: &str = "Vendeur/Modele-1";
+pub(super) const MODELE: &str = "Vendeur/Modele-1";
 
 /// Un profil de cette sorte, à ce plafond en dollars, qui donne aussi un prix à `autre`.
-fn commande(plafond: &str) -> String {
+pub(super) fn commande(plafond: &str) -> String {
     let conducteur = if cfg!(windows) { r"C:\conducteur.py" } else { "/conducteur.py" };
     format!(
         "sorte = commande\nprogramme = python\nconducteur = {conducteur}\napi = https://api.exemple.test/v1\n\

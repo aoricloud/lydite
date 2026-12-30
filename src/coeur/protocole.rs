@@ -161,9 +161,16 @@ pub(crate) struct Constat {
     pub(crate) coupure: Option<u16>,
     /// La ligne `result` dit que la main a atteint son plafond de dépense ([`plafond_atteint`]).
     pub(crate) plafond: bool,
-    /// La ligne `result` dit le compte de la main ([`compte_lisible`]) ; faux sans cette ligne. Seule la sorte
+    /// La ligne `result` dit le compte de la main ([`compte_lisible`]) ; faux sans cette ligne. Au fil, seule la sorte
     /// `commande` s'y fie : sans compte, sa main vaut son plafond entier (`Profil::plancher`).
     pub(crate) compte: bool,
+    /// Le même jugement pour une main Claude Code, dont le détail compte aussi les sous-agents ([`depense_dite`]) : le
+    /// plafond d'un lancement s'y fie (`lancer::cout_de`).
+    pub(crate) depense_dite: bool,
+    /// Son programme n'a pas pu partir : elle n'a rien dépensé. Faux dans tout autre cas, celui d'un doute compris.
+    pub(crate) jamais_partie: bool,
+    /// La ligne `result` dit que l'API a refusé la clé ou la connexion de la main ([`cle_refusee`]).
+    pub(crate) cle_refusee: bool,
 }
 
 /// Les jetons d'une main, ou d'un de ses modèles.
@@ -202,6 +209,12 @@ impl Usage {
     /// Vrai si l'usage n'a ni jeton, ni dépense, ni modèle (la durée et les tours n'y comptent pas).
     pub(crate) fn est_vide(&self) -> bool {
         self.jetons == Jetons::default() && self.micro_dollars == 0 && self.modeles.is_empty()
+    }
+
+    /// Vrai si l'usage ne compte rien, même s'il nomme des modèles : chacun de ses nombres est à zéro.
+    pub(crate) fn est_a_zero(&self) -> bool {
+        let rien = |jetons: &Jetons, micro_dollars: u64| *jetons == Jetons::default() && micro_dollars == 0;
+        rien(&self.jetons, self.micro_dollars) && self.modeles.iter().all(|m| rien(&m.jetons, m.micro_dollars))
     }
 }
 
@@ -366,7 +379,7 @@ pub(crate) fn resultat(ligne: &Json) -> Result<String, String> {
     Err(format!("hand: result in error ({subtype}){texte}"))
 }
 
-/// Un statut HTTP d'API qui est une coupure : 408, 429, ou 500 et plus. Un autre statut (400, 401…) est une erreur.
+/// Un statut HTTP d'API qui est une coupure : 408, 429, ou 500 et plus. Un autre statut (400, 404…) est une erreur.
 pub(crate) fn statut_de_coupure(statut: u64) -> bool {
     matches!(statut, 408 | 429) || statut >= 500
 }
@@ -376,11 +389,26 @@ pub(crate) fn statut_de_coupure(statut: u64) -> bool {
 /// [`statut_de_coupure`] : le fournisseur surchargé, une limite de débit, une erreur 5xx. Un autre statut, `null` ou
 /// absent reste une erreur, que [`resultat`] rend de même dans les deux cas.
 pub(crate) fn coupure(ligne: &Json) -> Option<u16> {
+    statut_en_erreur(ligne).filter(|statut| statut_de_coupure(u64::from(*statut)))
+}
+
+/// Une ligne `result` dit que l'API a refusé la clé ou la connexion de la main : un résultat en erreur dont
+/// `api_error_status` est 401 (vu avec Claude Code 2.1.332, « Invalid API key · Fix external API key »). Un 403 n'en
+/// est pas un : un relais, une région ou un droit qui manque le rendent aussi, et une autre clé n'y change pas toujours
+/// quelque chose. Le texte ne décide pas.
+// raccourci : une main sans aucune connexion (« Not logged in ») n'appelle pas l'API et ne porte pas de statut : elle
+// reste une erreur ordinaire, relancée une fois ; monter vers un champ qui le dise si une vague y perd du temps
+pub(crate) fn cle_refusee(ligne: &Json) -> bool {
+    statut_en_erreur(ligne) == Some(401)
+}
+
+/// `api_error_status` d'un résultat en erreur (`is_error` vrai), `None` s'il manque ou n'est pas un statut.
+fn statut_en_erreur(ligne: &Json) -> Option<u16> {
     if champ(ligne, "is_error") != Some(&Json::Booleen(true)) {
         return None;
     }
     let Some(Json::Nombre(nombre)) = champ(ligne, "api_error_status") else { return None };
-    nombre.parse::<u16>().ok().filter(|statut| statut_de_coupure(u64::from(*statut)))
+    nombre.parse().ok()
 }
 
 /// Une ligne `result` dit que la main a atteint son plafond de dépense (`--max-budget-usd`) : son `subtype` est
@@ -404,6 +432,25 @@ pub(crate) fn compte_lisible(ligne: &Json) -> bool {
     ["usage.input_tokens", "usage.output_tokens"].iter().all(lu)
         && ["usage.cache_read_input_tokens", "usage.cache_creation_input_tokens"].iter().all(|c| tu(c) || lu(c))
         && (modeles.is_empty() || detail == total)
+}
+
+/// Une ligne `result` de Claude Code dit toute la dépense de sa main. Son total (`usage`) ne compte que la main
+/// elle-même ; son détail (`modelUsage`), d'où vient la dépense, compte aussi ses sous-agents : il dit donc au moins
+/// autant, compteur par compteur, et un détail qui dit moins, ou qui manque sous un total non nul, a perdu quelque
+/// chose. Un résultat à zéro après un plantage (`error_during_execution`) ne dit rien : Claude Code peut y mettre
+/// chaque compte à zéro (sa page sur le suivi des coûts, lue le 30/12/2026).
+pub(crate) fn depense_dite(ligne: &Json) -> bool {
+    let lu = |chemin: &&str| flottant(ligne, chemin).is_some();
+    let usage = usage_du_resultat(ligne);
+    let mut detail = Jetons::default();
+    usage.modeles.iter().for_each(|modele| ajouter(&mut detail, &modele.jetons));
+    let total = usage.jetons;
+    ["usage.input_tokens", "usage.output_tokens"].iter().all(lu)
+        && detail.entree >= total.entree
+        && detail.sortie >= total.sortie
+        && detail.cache_ecrit >= total.cache_ecrit
+        && detail.cache_lu >= total.cache_lu
+        && !(usage.est_a_zero() && texte_de(ligne, "subtype") == Some("error_during_execution"))
 }
 
 /// `apiKeySource` de l'ouverture : une clé (`ANTHROPIC_API_KEY`, `apiKeyHelper`, `/login managed key`), ou `none` quand

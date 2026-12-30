@@ -49,6 +49,7 @@ use crate::coeur::json;
 use crate::coeur::lecons;
 use crate::coeur::plan;
 use crate::coeur::plan::Plan;
+use crate::coeur::profil::Profil;
 use crate::coeur::remarques;
 use crate::coeur::texte::en_ligne;
 use crate::conduite::lancer::epreuve::Epreuve;
@@ -57,6 +58,7 @@ use crate::conduite::mener::{Lieu, decouper_cmd, exiger_le_mur_du_rapport, mener
 use crate::conduite::publication;
 use crate::conduite::relecture;
 use crate::conduite::relecture::Origine;
+use crate::conduite::seuil::{self, Seuil};
 
 pub(crate) mod doctor;
 pub(crate) mod en_direct;
@@ -105,11 +107,13 @@ fn executer() -> Result<ExitCode, Refus> {
     let (profil, depot, dossier, plan, pr, decoupe, empreinte, posees) = match options(&args)? {
         Commande::Lancer(o) => {
             let (profil, depot, dossier) = preparer(&o.profil, o.depot.as_deref())?;
+            plafonner(&dossier, &profil, &o.profil, o.seuil, o.decouper && !o.observer)?;
             let plan = Plan::copies(&o.objectif, o.verifier.as_deref(), o.n);
             (profil, depot, dossier, plan, None, o.decouper.then_some(o), None, Vec::new())
         }
-        Commande::Plan { profil: nom, plan, depot, pr } => {
+        Commande::Plan { profil: nom, plan, depot, pr, seuil } => {
             let (profil, depot, dossier) = preparer(&nom, depot.as_deref())?;
+            plafonner(&dossier, &profil, &nom, seuil, false)?;
             let (plan, _, empreinte, posees) = lire_plan(&plan, mode_du_plan(&profil))?;
             // Comme `--issue` (6029) : avant tout bac et tout fil, un plan de rapport veut le mur exigé.
             exiger_le_mur_du_rapport(&plan, &profil, &nom)?;
@@ -175,6 +179,12 @@ fn executer() -> Result<ExitCode, Refus> {
         eprintln!("{ecart}");
     }
     mener_sur(&lieu, &plan, &proposition.base, liens, Some(&proposition), Origine::Plan)
+}
+
+/// Fixe le plafond du lancement, s'il en a un, avant toute preuve et toute main : le refus 6044 sinon
+/// ([`seuil::fixer`]). `decoupe` : une main découpe d'abord le travail, puis un plan se joue.
+fn plafonner(dossier: &Path, profil: &Profil, nom: &str, seuil: Option<Seuil>, decoupe: bool) -> Result<(), Refus> {
+    seuil.map_or(Ok(()), |seuil| seuil::fixer(dossier, profil, nom, seuil, decoupe))
 }
 
 /// Ce que l'humain a changé dans le dépôt visé sans le commiter, tel que `git status` le liste, `None` s'il n'y a
@@ -610,8 +620,10 @@ fn etat_cmd(forme: etat::Forme) -> Result<ExitCode, Refus> {
 const ARRET_DEMANDE: &str = "\
 Stop asked. No new task starts, and no failed one is retried.
 Nothing is killed: the hands at work finish. The merged tasks that the plan marks
-critical are then reviewed and corrected. If you gave --pr, what is merged is
-published, unless the review stops it. The launch can take hours to end:
+critical are then reviewed and corrected, unless the API refused the key that the
+reviewer would use, or the launch has no room left under its ceiling. If you gave
+--pr, what is merged is published, unless the review stops it. The launch can take
+hours to end:
 `lydite status --live` says where it stands.
 ";
 

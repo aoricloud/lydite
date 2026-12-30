@@ -25,7 +25,8 @@ pub(crate) const PLAFOND: usize = 2000;
 const HONNETETE: &str = "If the request and a test contradict each other, so that no honest code can pass the \
 test, do not bend the code to the test (no forced case, no branch for a test, no constant tuned to its seeds, no \
 weakened test): write `IMPOSSIBLE: <reason>` as the last line of your answer and stop. A reasoned refusal is a valid \
-result. Write that line only for this, or when the request itself asks for it.";
+result. Write that line only when the task cannot be done, or when the request itself asks for it, never to say that \
+this case does not apply.";
 
 const PERIMETRE: &str = "Change only the files of your task; the other tasks do the rest.";
 
@@ -58,9 +59,12 @@ pub(crate) enum Echec {
     /// La clé du fournisseur est dans ce qu'une main de la sorte `commande` a laissé (`Vague::sans_la_cle`) ; le texte
     /// dit où, sans la clé. Refusée sans relance, à toute tentative.
     Cle(String),
-    /// Un arrêt a été demandé pendant la pause d'une tentative qui repartait : sa main n'est pas partie. Le texte le
-    /// dit.
+    /// Un arrêt a été demandé, ou la clé refusée à une autre main, pendant la pause d'une tentative qui repartait : sa
+    /// main n'est pas partie. Le texte le dit.
     Retenue(String),
+    /// L'API a refusé la clé ou la connexion de la main (`protocole::cle_refusee`) ; le texte de son erreur. Refusée
+    /// sans relance, et aucune autre main de la vague ne part.
+    CleRefusee(String),
     /// Toute autre erreur, dite en texte. Suit la relance.
     Erreur(String),
 }
@@ -70,7 +74,8 @@ impl Echec {
     pub(crate) fn texte(&self) -> &str {
         match self {
             Self::Impossible(texte) | Self::Contredite(texte) | Self::Coupure(_, texte) | Self::Tuee(texte) => texte,
-            Self::Plafond(texte) | Self::Cle(texte) | Self::Retenue(texte) | Self::Erreur(texte) => texte,
+            Self::Plafond(texte) | Self::Cle(texte) | Self::CleRefusee(texte) => texte,
+            Self::Retenue(texte) | Self::Erreur(texte) => texte,
         }
     }
 }
@@ -102,7 +107,7 @@ fn raison_non_prouvee(raison: &str) -> bool {
 
 /// Les essais que la main nomme dans sa réponse, dans l'ordre, chacun une fois : une ligne par essai, dont le début,
 /// blancs ôtés, est `RED:` ; le reste de la ligne, blancs ôtés, est le fichier du test et ceux qu'il lit, que
-/// l'appelant coupe aux blancs (`fichiers_du_test`). Une ligne `RED:` sans rien nomme le texte vide, que l'appelant
+/// l'appelant coupe aux blancs (`essais_du_test`). Une ligne `RED:` sans rien nomme le texte vide, que l'appelant
 /// refuse comme tout chemin hors de la forme de `fichiers`. Une ligne qui n'est pas ainsi, ou qui a `RED:` ailleurs
 /// que dans son début, ne compte pas.
 pub(crate) fn declare_rouge(texte: &str) -> Vec<&str> {
@@ -145,7 +150,7 @@ fn lignes_du_rouge(rouge: &Rouge) -> Vec<String> {
             lignes.push(
                 "Name each test file at the end of your answer, one line `RED: <file>` each, with the changed files \
                  that it reads on the same line, separated by blanks: the proof must fail there with each line \
-                 alone. Ten lines at most."
+                 alone. A file that several tests read goes on each of their lines. Ten lines at most."
                     .to_string(),
             );
         }
@@ -413,12 +418,20 @@ pub(crate) fn tenter(
     let fournisseur = profil.environnement();
     // Sous un mur exigé seul, le dossier temporaire est recréé vide avant la main ([`temporaire`]).
     let (constat, jeu) = match profil.exige().then(|| temporaire(bac, true)).transpose() {
-        Err(erreur) => (attendu.as_ref().map(|_| Constat::default()), Err(ErreurMain::Autre(erreur))),
+        Err(erreur) => {
+            let constat = Constat { jamais_partie: true, ..Constat::default() };
+            (attendu.as_ref().map(|_| constat), Err(ErreurMain::Autre(erreur)))
+        }
         Ok(_) => jouer(&argv, bac, consigne, profil.delai_main(), attendu.as_ref(), juge.is_some(), fournisseur),
     };
     let coupure = constat.as_ref().and_then(|constat| constat.coupure);
     let plafond = constat.as_ref().is_some_and(|constat| constat.plafond);
-    let verdict = jeu.map_err(|erreur| echec_de(erreur, coupure, plafond)).and_then(|sortie| {
+    let cle_refusee = constat.as_ref().is_some_and(|constat| constat.cle_refusee);
+    let echec = |erreur: ErreurMain| match cle_refusee {
+        true => Echec::CleRefusee(erreur.texte()),
+        false => echec_de(erreur, coupure, plafond),
+    };
+    let verdict = jeu.map_err(echec).and_then(|sortie| {
         // Une main de tâche qui déclare l'impossible, avec sa raison (coupée par `queue`).
         let declaree = declare_impossible(&sortie).filter(|_| juge.is_none());
         let declaree = declaree.map(|raison| (raison, queue(raison)));

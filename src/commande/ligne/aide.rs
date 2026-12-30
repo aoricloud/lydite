@@ -136,7 +136,17 @@ With --pr, if a task was merged and nothing stops it, such as this review,
 Lydite pushes the branch, opens a pull request against <branch> and waits for
 its CI, up to 30 minutes. If the CI is red and no task is critical, Lydite may
 run one more task to correct it, and pushes again if it passes. Lydite never
-merges the pull request. Without --pr, the branch stays local.",
+merges the pull request. Without --pr, the branch stays local.
+--ceiling bounds what the hands of this launch may spend together, and only a
+review may use the part of it that --review-reserve keeps. A hand starts only if
+its whole `plafond` fits. With a `plafond` of $20, the default, the least is a
+ceiling of 40 and a reserve of 20: one hand starts, and a second one only
+reviews, unless the first cost nothing. In forms 3 and 4 without --dry-run, the
+hand that splits counts too: the least is 60. For less, write a profile with a
+lower `plafond`, and accept it. A task, or its retry, that never has room is
+refused (7027), and the exit code is 1. This is not an exact limit: a hand can
+go past its `plafond`. A subscription counts too, by the equivalent that Claude
+Code announces.",
         exige: "\
 - a profile accepted with `lydite accept`, and a git repository with a commit;
   - Claude Code, with your sign-in or, if the profile names another provider,
@@ -191,19 +201,23 @@ to wait for, and exits 2.",
         phrase: "Asks the running launch to start no new task, and to finish.",
         detail: "\
 It kills nothing. No new task starts, and a failed one that would have been
-retried is not: they are refused, with the code 7024. The hands at work finish,
-and what passes its proof is merged. The merged tasks that the plan marks
-critical are still reviewed and corrected. With --pr, the pull request opens
-with the tasks merged so far, if there are any and the review does not stop it;
-a red CI is not retried. With an objective alone (neither --plan nor --split),
-nothing is merged, as without a stop: the work of each hand stays in its copy.
-The launch can then take hours to end: a hand may run up to its time limit,
-which `lydite profile <profile>` shows, and the proof, the review, a correction
-and the CI come after. This command does not wait: `lydite wait` does.
+retried is not: they are refused, with the code 7024, or 7025 if the API also
+refused the key. The hands at work finish, and what passes its proof is merged.
+The merged tasks that the plan marks critical are still reviewed and corrected,
+unless the API refused the key that the reviewer would use, or the launch has no
+room left under its ceiling.
+With --pr, the pull request opens with the tasks merged so far, if there are any
+and the review does not stop it; a red CI is not retried. With an objective
+alone (neither --plan nor --split), nothing is merged, as without a stop: the
+work of each hand stays in its copy. The launch can then take hours to end: a
+hand may run up to its time limit, which `lydite profile <profile>` shows, and
+the proof, the review, a correction and the CI come after. This command does not
+wait: `lydite wait` does.
 Exit code: 0 once asked, 1 if no launch holds Lydite's folder. A launch takes
 that folder after its first checks: just after its start, try again.
-The launch itself exits 1 if a task was held back (7024), and 2 if a wave did
-not open (6043), as when you stop --split before the wave of its plan opens.",
+The launch itself exits 1 if a task was held back (7024 or 7025), and 2 if a
+wave did not open (6043), as when you stop --split before the wave of its plan
+opens.",
         exige: "nothing.",
         exemple: "lydite stop",
     },

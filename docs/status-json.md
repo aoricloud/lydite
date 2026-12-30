@@ -71,6 +71,7 @@ Claude Code or the provider gives: a cloud provider can name a model by an ident
 | `repository` | text or `null` | the path of the target repository on this machine |
 | `opened` | instant or `null` | the first line of its first wave: the checks before it do not count, not even the proof on the base, which has its own [run](#a-proof-run) |
 | `updated` | instant or `null` | the last note of its waves; the times of its proofs, the closing seal and the end of the launch do not move it |
+| `ceiling` | object or `null` | the ceiling that `--ceiling` gave it, see [below](#a-ceiling); `null` without one |
 | `cost` | object | see [below](#a-cost) |
 | `waves` | list | its waves, in the order of the thread |
 
@@ -120,7 +121,7 @@ Claude Code or the provider gives: a cloud provider can name a model by an ident
 | `effort` | text or `null` | the effort of the first attempt; `null`: Claude Code's default |
 | `retry_effort` | text or `null` | the effort of the retry |
 | `red_first` | boolean | whether its test must fail before the fix |
-| `red_files` | list | the files of the `red` lines: the tests and what they read; empty with `red_first`: the hand names them |
+| `red_files` | list | the files of the `red` lines, each once: the tests and what they read; empty with `red_first`: the hand names them |
 | `pins` | list | the files the plan pins: `file` and `sha256` |
 
 A card is what the plan and the profile ask, not what the hand did. The files that a hand did change are not in the object.
@@ -195,13 +196,26 @@ stderr; [thread.md](thread.md#vaguepreuve) has the whole list. Such a time is un
 To time a hand without its proof, go from the `started` of its attempt to the `started` of its `task` run. That includes the
 plan's formatting command and, in the attempt that follows an `outage`, the minute that Lydite waits first.
 
+### A ceiling
+
+| Key | Value | Meaning |
+|---|---|---|
+| `micro_dollars` | integer | what the hands of the launch may spend together, the reserve included |
+| `review_reserve_micro_dollars` | integer | the part of it that only a review may use |
+
+The object does not say how much of it the launch has used, and its `cost` does not either: against the ceiling, a hand at
+work counts for the `plafond` of its profile, and so does a hand that ended without a full account of its spend, or for
+more if it said more; a hand whose program could not start counts for nothing. A task that had no room is `refused`, with
+the code 7027; while a retry waits for room, its task still reads `running`. The `status --json` of 0.5.3 does not have
+the key `ceiling`.
+
 ### A cost
 
 | Key | Value | Meaning |
 |---|---|---|
 | `estimated_micro_dollars` | integer | the attempts priced with the profile's `prix` or, on an Anthropic API key, at the list price that Claude Code announces |
 | `subscription_micro_dollars` | integer | the equivalent that Claude Code announces when it names no API key: a subscription, but also a bearer token or a cloud provider |
-| `unknown_attempts` | integer | the attempts with no usage in the thread, or a part of it without a price, the running ones included, and so is one that a stop held back while it waited after an outage, although it spent nothing |
+| `unknown_attempts` | integer | the attempts with no usage in the thread, or a part of it without a price, the running ones included, and so is one that a stop or a refused key held back while it waited after an outage, although it spent nothing |
 
 If `unknown_attempts` is not 0, the two sums are partial. They can be short by a little even when it is 0: a killed hand
 that is priced with `prix` is counted only for what it had said it used.

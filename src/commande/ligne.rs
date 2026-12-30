@@ -8,8 +8,10 @@ use super::etat::Forme;
 use super::nouveau::{Demande, Langue};
 use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::fil::NOMBRE_MAX;
+use crate::coeur::profil::centimes;
 use crate::coeur::texte::a_ecrire;
 use crate::conduite::mener::Options;
+use crate::conduite::seuil::Seuil;
 
 mod aide;
 
@@ -19,11 +21,13 @@ mod aide;
 const USAGE: &str = concat!(
     "lydite new <folder> [--lang en|fr] [--verify \"<proof>\"] [--keep]",
     " or lydite launch <profile> \"<objective>\" [--n N] [--verify \"<command>\"] [--repo <path>]",
+    " [--ceiling <dollars> --review-reserve <dollars>]",
     " or lydite launch <profile> --plan <file> [--repo <path>] [--pr <branch>]",
+    " [--ceiling <dollars> --review-reserve <dollars>]",
     " or lydite launch <profile> \"<objective>\" --split --verify \"<proof>\" [--dry-run] [--repo <path>]",
-    " [--pr <branch>]",
+    " [--pr <branch>] [--ceiling <dollars> --review-reserve <dollars>]",
     " or lydite launch <profile> --issue <n> --split --verify \"<proof>\" [--dry-run] [--repo <path>]",
-    " [--pr <branch>]",
+    " [--pr <branch>] [--ceiling <dollars> --review-reserve <dollars>]",
     " or lydite rehearse <profile> --plan <file> --reference <commit> [--repo <path>]",
     " or lydite plan [--split] <file>",
     " or lydite remarks <file>",
@@ -58,14 +62,15 @@ const ALIAS_DRAPEAUX: [(&str, &str); 4] =
     [("--verifier", "--verify"), ("--depot", "--repo"), ("--decouper", "--split"), ("--observer", "--dry-run")];
 
 /// Les drapeaux de `launch` qui prennent une valeur, chacun une fois : `--pr` et `--issue` n'y vont qu'avec
-/// `--split`. Ce sont les mots anglais, que `anglais` rend de leur double français.
-const DRAPEAUX: [&str; 5] = ["--n", "--verify", "--repo", "--pr", "--issue"];
+/// `--split`, `--ceiling` et `--review-reserve` que l'un avec l'autre. Ce sont les mots anglais, que `anglais` rend de
+/// leur double français.
+const DRAPEAUX: [&str; 7] = ["--n", "--verify", "--repo", "--pr", "--issue", "--ceiling", "--review-reserve"];
 
 /// Les drapeaux de `launch` qui ne prennent pas de valeur, chacun une fois : `--dry-run` n'y va qu'avec `--split`.
 const DRAPEAUX_SANS_VALEUR: [&str; 2] = ["--split", "--dry-run"];
 
 /// Les drapeaux de `launch --plan`, chacun une fois avec sa valeur : les seuls qui vont avec lui.
-const DRAPEAUX_PLAN: [&str; 3] = ["--plan", "--repo", "--pr"];
+const DRAPEAUX_PLAN: [&str; 5] = ["--plan", "--repo", "--pr", "--ceiling", "--review-reserve"];
 
 /// Les drapeaux de `rehearse`, chacun une fois avec sa valeur.
 const DRAPEAUX_EPREUVE: [&str; 3] = ["--plan", "--reference", "--repo"];
@@ -100,8 +105,8 @@ pub(crate) enum Commande {
     /// `launch` : la vague d'un objectif, ou de ses copies.
     Lancer(Options),
     /// La vague d'un plan. Les deux chemins gardent leur `OsString` ; `pr` est la branche du distant que `--pr` nomme,
-    /// base de la PR de la vague.
-    Plan { profil: String, plan: PathBuf, depot: Option<PathBuf>, pr: Option<String> },
+    /// base de la PR de la vague ; `seuil`, le plafond du lancement.
+    Plan { profil: String, plan: PathBuf, depot: Option<PathBuf>, pr: Option<String>, seuil: Option<Seuil> },
     /// `rehearse` : l'épreuve d'un plan, sans main. `reference` nomme le commit qui tient lieu du travail des mains.
     Epreuve { profil: String, plan: PathBuf, depot: Option<PathBuf>, reference: String },
     /// Le nom du profil dont le fichier s'accepte.
@@ -379,8 +384,9 @@ fn forme(args: &[OsString], commande: &str) -> Result<Forme, Refus> {
 }
 
 /// Lit ce qui suit `launch` quand `--plan` y paraît : le profil, premier mot et pas un drapeau, puis
-/// `--plan <fichier>`, `--repo <chemin>` et `--pr <branche>`, chacun une fois avec sa valeur, dans l'ordre
-/// qu'on veut. Un chemin garde son `OsString`, et une valeur n'est jamais l'un des trois drapeaux. La branche de
+/// `--plan <fichier>`, `--repo <chemin>`, `--pr <branche>`, et `--ceiling` avec `--review-reserve` ([`seuil_de`]),
+/// chacun une fois avec sa valeur, dans l'ordre
+/// qu'on veut. Un chemin garde son `OsString`, et une valeur n'est jamais l'un de ces drapeaux. La branche de
 /// `--pr` ne commence pas par `-` : git la prendrait pour une option. Tout autre mot (`--n`, `--verify`, un
 /// objectif) est le refus 1006, qui le nomme : un drapeau ignoré en silence ferait croire à n copies, ou à une
 /// autre preuve.
@@ -397,14 +403,15 @@ fn options_plan(args: &[OsString]) -> Result<Commande, Refus> {
         let anglais = drapeau_anglais(arg)?;
         DRAPEAUX_PLAN.into_iter().find(|nom| *nom == anglais)
     };
-    let (mut plan, mut depot, mut pr) = (None, None, None);
+    let (mut plan, mut depot, mut pr, mut plafond, mut reserve) = (None, None, None, None, None);
     // Les drapeaux vus : le mot anglais, et le mot que l'humain a écrit.
     let mut vus: Vec<(&str, &str)> = Vec::new();
     let mut reste = reste.iter();
     while let Some(vu) = reste.next() {
         let (Some(nom), Some(tape)) = (drapeau(vu), vu.to_str()) else {
             let preuve = format!(
-                "with --plan, only --plan, --repo and --pr go after the profile, and {} is not one of them",
+                "with --plan, only --plan, --repo, --pr, --ceiling and --review-reserve go after the profile, and {} \
+                 is not one of them",
                 mot(vu)
             );
             return Err(mal_formee(preuve));
@@ -419,13 +426,39 @@ fn options_plan(args: &[OsString]) -> Result<Commande, Refus> {
         match nom {
             "--plan" => plan = Some(PathBuf::from(valeur)),
             "--repo" => depot = Some(PathBuf::from(valeur)),
+            "--ceiling" => plafond = Some(montant(nom, valeur)?),
+            "--review-reserve" => reserve = Some(montant(nom, valeur)?),
             _ => pr = Some(branche_de_pr(valeur)?),
         }
     }
     let Some(plan) = plan else {
         return Err(mal_formee("`launch --plan`: `--plan <file>` is missing".into()));
     };
-    Ok(Commande::Plan { profil, plan, depot, pr })
+    Ok(Commande::Plan { profil, plan, depot, pr, seuil: seuil_de(plafond, reserve)? })
+}
+
+/// Le montant que donne `--ceiling` ou `--review-reserve`, en micro-dollars : un nombre positif de dollars, deux
+/// décimales au plus, comme le `plafond` d'un profil.
+fn montant(nom: &str, valeur: &OsStr) -> Result<u64, Refus> {
+    let lu = valeur.to_str().and_then(centimes).and_then(|centimes| centimes.checked_mul(10_000));
+    lu.ok_or_else(|| {
+        let preuve =
+            format!("{nom} wants a positive number of dollars, two decimals at most (12.50), not {}", mot(valeur));
+        refus_de_ligne(Code::CommandeMalFormee, preuve)
+    })
+}
+
+/// Le plafond d'un lancement : ses deux montants ensemble, ou aucun. Un plafond sans réserve pourrait finir sans de
+/// quoi relire, et une réserve sans plafond ne bornerait rien.
+fn seuil_de(plafond: Option<u64>, reserve: Option<u64>) -> Result<Option<Seuil>, Refus> {
+    match (plafond, reserve) {
+        (Some(plafond), Some(reserve)) => Ok(Some(Seuil { plafond, reserve })),
+        (None, None) => Ok(None),
+        _ => {
+            let preuve = "`launch`: --ceiling <dollars> and --review-reserve <dollars> go together, or neither";
+            Err(refus_de_ligne(Code::CommandeMalFormee, preuve))
+        }
+    }
 }
 
 /// Lit ce qui suit `rehearse` : le profil, premier mot et pas un drapeau, puis `--plan <fichier>`,
@@ -553,6 +586,7 @@ fn branche_de_pr(valeur: &OsStr) -> Result<String, Refus> {
 /// exclut `--n` ;
 /// `--dry-run` et `--pr` ne vont qu'avec lui. `--issue <n>`, un entier positif, tient lieu d'objectif : le profil
 /// n'est suivi que des drapeaux, un objectif donné avec lui est refusé, et il ne va qu'avec `--split` (1006).
+/// `--ceiling` et `--review-reserve` vont ensemble, sous toutes les formes ([`seuil_de`]).
 fn options_lancer(args: &[OsString]) -> Result<Commande, Refus> {
     let manquant = |manque: &str| refus_de_ligne(Code::CommandeMalFormee, format!("`launch`: {manque}"));
     let est_drapeau = |arg: &OsStr| drapeau_anglais(arg).is_some_and(drapeau_connu);
@@ -606,7 +640,9 @@ fn options_lancer(args: &[OsString]) -> Result<Commande, Refus> {
         observer: false,
         pr: None,
         issue: None,
+        seuil: None,
     };
+    let (mut plafond, mut reserve) = (None, None);
     // Les drapeaux vus : le mot anglais, et le mot que l'humain a écrit.
     let mut vus: Vec<(&str, &str)> = Vec::new();
     let mut reste = reste.iter();
@@ -669,6 +705,8 @@ fn options_lancer(args: &[OsString]) -> Result<Commande, Refus> {
                 o.verifier = Some(commande);
             }
             "--pr" => o.pr = Some(branche_de_pr(valeur)?),
+            "--ceiling" => plafond = Some(montant(nom, valeur)?),
+            "--review-reserve" => reserve = Some(montant(nom, valeur)?),
             "--issue" => {
                 let n = valeur.to_str().and_then(|n| n.parse::<u64>().ok()).filter(|n| *n > 0);
                 o.issue = Some(n.ok_or_else(|| {
@@ -679,6 +717,7 @@ fn options_lancer(args: &[OsString]) -> Result<Commande, Refus> {
             _ => o.depot = Some(valeur.into()),
         }
     }
+    o.seuil = seuil_de(plafond, reserve)?;
     let mal_formee = |preuve: &str| refus_de_ligne(Code::CommandeMalFormee, preuve);
     if o.observer && !o.decouper {
         return Err(mal_formee("`launch`: --dry-run goes only with --split"));

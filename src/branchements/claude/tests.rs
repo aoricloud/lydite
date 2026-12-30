@@ -188,7 +188,7 @@ fn une_main_sans_programme_est_une_erreur() {
         assert!(matches!(erreur, ErreurMain::Autre(_)), "une main qui ne part pas n'est pas tuée : {erreur:?}");
         let erreur = erreur.texte();
         assert!(erreur.starts_with("hand: no program to start"), "{erreur}");
-        assert_eq!(constat, attendu.map(|_| Constat::default()), "rien ne s'est lu");
+        assert_eq!(constat, attendu.map(|_| Constat { jamais_partie: true, ..Constat::default() }), "rien ne s'est lu");
     }
     assert!(!temporaire_de(&bac).unwrap().exists(), "rien n'est parti, rien n'est créé");
     let _ = fs::remove_dir_all(&dir);
@@ -307,6 +307,7 @@ fn une_main_claude_remplit_son_usage_avec_assistant_puis_result() {
         UsageModele { modele: "claude-haiku-5-5".into(), jetons, micro_dollars: 2500, base: Some("list".into()) };
     let attendu = Usage { jetons, micro_dollars: 2500, duree_ms: Some(900), tours: Some(2), modeles: vec![haiku] };
     assert_eq!(constat.usage, attendu, "le résultat remplace le cumul");
+    assert!(constat.depense_dite);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -325,6 +326,25 @@ fn un_result_sans_usage_garde_le_cumul_des_lignes_assistant() {
     let Some(constat) = constat else { panic!("un constat") };
     let attendu = Usage { duree_ms: Some(700), tours: Some(3), ..cumul_de_deux() };
     assert_eq!(constat.usage, attendu, "un result sans usage garde le cumul, et prend sa durée et ses tours");
+    let _ = fs::remove_dir_all(&dir);
+    // À zéro, il garde le cumul de même, qui ne dit pas la dépense : ses jetons de sortie sont provisoires.
+    let (dir, bac) = bac_jetable("usage-zero");
+    let zero = r#""num_turns":3,"usage":{"input_tokens":0,"output_tokens":0},"modelUsage":{},"#;
+    let resultat = RESULTAT.replace(r#""num_turns":1,"#, zero);
+    gestes.pop();
+    gestes.push(Geste::Dire(&resultat));
+    let (constat, _) =
+        jouer(&fausse_claude(&dir, &gestes), &bac, "consigne", DELAI, Some(&self::attendu()), false, None);
+    let constat = constat.unwrap();
+    assert_eq!((constat.usage.jetons, constat.depense_dite), (cumul_de_deux().jetons, false));
+    // Une ligne sans jeton, comme une coupure de l'API avant tout travail, ne fait perdre aucun compte.
+    let vide = assistant(0).replace(":3,", ":0,").replace(":5,", ":0,").replace(":7}", ":0}");
+    gestes.truncate(gestes.len() - 3);
+    gestes.extend([Geste::Dire(&vide), Geste::Dire(&resultat)]);
+    let (constat, _) =
+        jouer(&fausse_claude(&dir, &gestes), &bac, "consigne", DELAI, Some(&self::attendu()), false, None);
+    let constat = constat.unwrap();
+    assert_eq!((constat.usage.jetons, constat.depense_dite), (Jetons::default(), true));
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -540,7 +560,7 @@ fn un_bac_sans_nom_n_a_pas_de_dossier_temporaire() {
     for attendu in [None, Some(&demande)] {
         let (constat, sortie) = jouer(&rapide(), &racine, "consigne", DELAI, attendu, false, None);
         assert_eq!(sortie.unwrap_err().texte(), erreur);
-        assert_eq!(constat, attendu.map(|_| Constat::default()), "rien ne s'est lu");
+        assert_eq!(constat, attendu.map(|_| Constat { jamais_partie: true, ..Constat::default() }), "rien ne s'est lu");
     }
 }
 
@@ -629,14 +649,15 @@ fn un_resultat_en_erreur_de_l_api_est_une_coupure_dans_le_constat() {
             .replace(r#""is_error":false"#, &format!(r#""is_error":true,"api_error_status":{statut}"#))
             .replace("fait\\nPREUVE: vert", "API Error")
     };
-    // 529 (le fournisseur surchargé) est une coupure, quel que soit le code de sortie de la main ; 401 reste une
-    // erreur.
+    // 529 (le fournisseur surchargé) est une coupure, quel que soit le code de sortie de la main ; 401 est une clé
+    // refusée.
     for (statut, code, coupure) in [("529", 0, Some(529)), ("429", 3, Some(429)), ("401", 0, None), ("null", 0, None)] {
         let gestes = [Geste::Dire(OUVERTURE), Geste::Dire(&en_erreur(statut)), Geste::Sortir(code)];
         let (constat, sortie) = jouer(&fidele(&dir, gestes), &bac, "consigne", DELAI, Some(&attendu()), false, None);
         let dit = ErreurMain::Autre("hand: result in error (success) : API Error".into());
         assert_eq!(sortie, Err(dit), "{statut} code {code}");
-        assert_eq!(constat.unwrap().coupure, coupure, "{statut} code {code}");
+        let constat = constat.unwrap();
+        assert_eq!((constat.coupure, constat.cle_refusee), (coupure, statut == "401"), "{statut} code {code}");
     }
     // Une main qui réussit n'a pas de coupure.
     let gestes = [Geste::Dire(OUVERTURE), Geste::Dire(RESULTAT)];

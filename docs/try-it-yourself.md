@@ -189,7 +189,8 @@ The proof is worth what its inputs are worth: on `1e30`, not among the 46, the v
 - **If it passes in your terminal and not in Lydite**, look first at what a fresh copy of your commit lacks (files not
   committed, or ignored; with `--pr`, commits not pushed), then at the wall: in a [profile](../README.md#try-it) of your
   own, `lecture` names what your proof may read in your home folder, and `reseau` the domains it may reach.
-- **With `--pr`**, nothing is pushed if no task passed (8004); otherwise the pull request carries only the tasks that
+- **With `--pr`**, nothing is pushed if no task passed (8004, or 7025 *(not in 0.5.3)* when the API refused the key
+  or the login of a hand); otherwise the pull request carries only the tasks that
   passed, unless something stops it, such as a review, a publishing rule, a failed push or `gh` failing to open it. If
   its CI is red, Lydite has it corrected once at most, and not when a task is marked critical (8011) or the base has
   moved (8009); still red, it stays open.

@@ -628,3 +628,79 @@ fn oter_la_cle_du_depot_est_un_travail_honnete() {
     ecrire(&banc.bac, "intact.txt", "ôtée\n");
     assert_eq!(banc.repondre(&profil, "fait").issue.map(|pris| pris.sortie), Ok("fait".to_string()));
 }
+
+/// Le refus 7025 que la vague retient pour ses autres mains, après ce message d'une main dont l'API a refusé la clé, et
+/// ce qu'elle a fait de sa tâche.
+fn refusee_par_l_api(banc: &Banc, profil: &Profil, role: Role, erreur: &str) -> (Vu, Refus) {
+    let (id, plan) = (lot(), Plan::copies("objectif", None, 1));
+    let mut vague = vague_d_une_copie(&id, &banc.depot, &banc.kraken, profil, &plan, &banc.base);
+    vague.role = role;
+    vague.baux.ouvrir(1, Instant::now(), BAIL).unwrap();
+    let (bac, depart, echeance) = (banc.bac.clone(), banc.base.clone(), instant(maintenant()));
+    vague.taches[0] = Etat::Partie { bac, depart, echeance };
+    let jetons = crate::coeur::protocole::Jetons { entree: 3_000, ..Default::default() };
+    let usage = Usage { jetons, ..Usage::default() };
+    let constat = Constat { usage, compte: true, cle_refusee: true, ..Constat::default() };
+    let rendu = (Some(constat), None, Err(Echec::CleRefusee(erreur.into())), None, Vec::new());
+    let (envoi, _recu) = mpsc::channel();
+    thread::scope(|s| vague.recevoir(s, &envoi, Message { main: 1, tentative: 1, rendu }));
+    assert!(vague.retenue(), "plus aucune main ne part");
+    let Etat::Finie(issue) = mem::replace(&mut vague.taches[0], Etat::Attente) else { panic!("une tâche finie") };
+    let refus = vague.cle_refusee.get().unwrap().clone();
+    (Vu { main: vague.main(1), issue, histoire: banc.histoire(&id) }, refus)
+}
+
+#[test]
+fn une_cle_refusee_par_l_api_retient_les_autres_mains_que_son_erreur_la_redise_ou_non() {
+    let (banc, cle) = (Banc::neuf("cle-refusee"), cle());
+    let profil = banc.profil(&commande(), &cle);
+    // Redite, la clé est d'abord à révoquer (7023) ; dans les deux cas, la main est comptée, et la vague sait que l'API
+    // refuse sa clé.
+    let redite = format!("API Error: 401 {MASQUEE}");
+    for (erreur, code) in [("API Error: 401", 7025), (redite.as_str(), 7023), (cle.as_str(), 7023)] {
+        let (vu, refus) = refusee_par_l_api(&banc, &profil, Role::Main, erreur);
+        let texte = refusee(&vu.main, &vu.issue, code);
+        assert!(texte.contains("CLE_ESSAI"), "{texte}");
+        assert_eq!(
+            vu.histoire,
+            ["constat 1", "usage 1 m Estime", "fin 1 Rouge Constate", &format!("refus {code}")],
+            "{erreur}"
+        );
+        assert_eq!(refus.code, Code::CleRefusee, "{refus}");
+        assert!(refus.preuve.contains("the environment variable CLE_ESSAI holds"), "{refus}");
+        assert!(!refus.to_string().contains("wxyz") && !texte.contains("wxyz"), "{refus} {texte}");
+    }
+    // Une main qui relit ou corrige vient après un travail qui n'est pas bon à prendre tel quel ; de même la relance de
+    // la CI.
+    for (role, prendre) in [
+        (Role::Main, true),
+        (Role::Decoupeur, true),
+        (Role::Relecteur, false),
+        (Role::Correction, false),
+        (Role::Relance, false),
+    ] {
+        let conseil = refusee_par_l_api(&banc, &profil, role, "API Error: 401").1.correction;
+        assert!(conseil.contains("put a key that the provider accepts in CLE_ESSAI"), "{role:?} : {conseil}");
+        assert_eq!(conseil.contains("bring them into your base"), prendre, "{role:?} : {conseil}");
+        assert_eq!(conseil.contains("do not take that work as it is"), !prendre, "{role:?} : {conseil}");
+    }
+    let ecrit = banc.ecrit();
+    assert!(!ecrit.contains(&cle) && !ecrit.contains(MASQUEE), "{ecrit}");
+}
+
+#[test]
+fn un_changement_cache_a_git_n_echappe_pas_a_la_recherche_et_ne_l_arrete_pas() {
+    // La clé est dans le fichier caché, puis dans un fichier que git voit, à côté d'un autre qui est caché.
+    let cle = cle();
+    for marque in ["--assume-unchanged", "--skip-worktree"] {
+        for (porte, autre) in [("suivi.txt", "neuf.txt"), ("neuf.txt", "suivi.txt")] {
+            let banc = Banc::neuf("cle-cachee");
+            git(&banc.bac, &["update-index", marque, "suivi.txt"]);
+            ecrire(&banc.bac, porte, &cle);
+            ecrire(&banc.bac, autre, "autre\n");
+            let vu = banc.repondre(&banc.profil(&commande(), &cle), "fait");
+            refusee_pour_sa_cle(&vu, &format!("the file {porte}, changed in its sandbox"), &cle);
+            assert!(!banc.ecrit().contains(&cle), "{marque}, {porte}");
+        }
+    }
+}

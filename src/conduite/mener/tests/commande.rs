@@ -28,6 +28,7 @@ fn une_commande_ne_decoupe_ni_un_objectif_ni_une_issue() {
             observer: true,
             pr: None,
             issue,
+            seuil: None,
         };
         decouper_cmd(&lieu, &options).unwrap_err()
     };

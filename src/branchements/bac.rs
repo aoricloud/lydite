@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::branchements::git::{faire, geste, lieux};
+use crate::branchements::git::{changes_caches, faire, geste, lieux};
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::natif::TOUJOURS_REFUSES;
@@ -28,7 +28,8 @@ pub(crate) fn bac(depot: &Path, dossier: &Path, id: &str, depart: &str) -> Resul
 
 /// Pose `worktree`, un worktree du dépôt visé sur `depart`, avec ces `options` de `git worktree add -q`, puis lit son
 /// git-dir et son work-tree, que tout geste de Kraken dans `worktree` portera ([`crate::branchements::git::lieux`]).
-/// Rend ce que git a refusé.
+/// Rend ce que git a refusé. Dans un clone partiel, git va chercher ici, avant toute main, les fichiers qui lui
+/// manquent ; s'il n'y arrive pas, il ne laisse pas de worktree.
 pub(crate) fn poser(depot: &Path, worktree: &Path, options: &[&str], depart: &str) -> Result<(), String> {
     let mut pose = geste(depot, &["worktree", "add", "-q"]);
     pose.args(options).arg(worktree).arg(depart);
@@ -136,9 +137,17 @@ pub(crate) fn exclusions_de_l_etat() -> Vec<String> {
 /// `-z` : chaque chemin finit par NUL, tel quel. Sans lui, git met entre guillemets un chemin accentué, ses octets en
 /// octal : il se nommerait illisible, et une butée du mur à ce nom ne se reconnaîtrait pas.
 ///
+/// Et ce qu'une marque de l'index leur ferait taire ([`changes_caches`]).
+///
 /// Triés, chacun une fois. Un échec de git, qu'il ne parte pas ou qu'il refuse, est le refus 7009, jamais un bac
 /// propre : une sortie vide ne vaut « rien sous `.claude` » que si git a réussi.
 pub(crate) fn chemins_sous_claude(bac: &Path, depart: &str) -> Result<Vec<String>, Refus> {
+    let rate = |vu: String| {
+        let correction = "Check that git starts and that the sandbox is a worktree of the target repository: the \
+                          task is refused without being retried or frozen.";
+        Refus::new(Code::GitImpossible, vu, correction)
+    };
+    let mut vus = changes_caches(bac, &CLAUDE).map_err(rate)?;
     let suivi = geste(bac, &["diff", "--name-only", "-z", depart, "--"]);
     // `-m` : une fusion dit ses fichiers, que `--name-only` taît sans lui. `--full-history` : git n'élague aucun côté
     // d'une fusion (essai joué, git 2.54 : `-m` l'implique déjà ; on le dit pour n'en pas dépendre).
@@ -151,14 +160,9 @@ pub(crate) fn chemins_sous_claude(bac: &Path, depart: &str) -> Result<Vec<String
     let mut non_suivi = geste(bac, &["ls-files", "--others", "-z", "--"]);
     non_suivi.args(exclusions_de_l_etat());
     let index = geste(bac, &["diff", "--cached", "--name-only", "-z", depart, "--"]);
-    let mut vus = Vec::new();
     for (rang, mut commande) in [suivi, commite, non_suivi, index].into_iter().enumerate() {
         commande.args(CLAUDE);
-        let sortie = faire(commande).map_err(|vu| {
-            let correction = "Check that git starts and that the sandbox is a worktree of the target repository: the \
-                              task is refused without being retried or frozen.";
-            Refus::new(Code::GitImpossible, vu, correction)
-        })?;
+        let sortie = faire(commande).map_err(rate)?;
         // Le rang 2 est le non-suivi : une butée du mur n'y compte pas. Un nom hors de l'UTF-8 se lit avec U+FFFD, qui
         // peut être le nom d'un autre fichier : il n'en est jamais une.
         let butee = |nom: &str| rang == 2 && !nom.contains(char::REPLACEMENT_CHARACTER) && est_une_butee(bac, nom);
