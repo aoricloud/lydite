@@ -1350,9 +1350,9 @@ fn live_se_lit_seul_apres_status_et_nulle_part_ailleurs() {
         assert_eq!(options(&args(&[mot, "--live"])), Ok(Commande::Direct));
     }
     for (mots, attendu) in [
-        (&["status", "--live", "--json"][..], "`status` takes only one of `--json` and `--live`, and « --json »"),
-        (&["status", "--json", "--live"], "`status` takes only one of `--json` and `--live`, and « --live »"),
-        (&["status", "--lives"], "`status` takes only one of `--json` and `--live`, and « --lives »"),
+        (&["status", "--live", "--json"][..], "`status` takes only `--json` or `--live`, not both, and « --json »"),
+        (&["status", "--json", "--live"], "`status` takes only `--json` or `--live`, not both, and « --live »"),
+        (&["status", "--lives"], "`status` takes only `--json` or `--live`, not both, and « --lives »"),
         (&["wait", "--live"], "`wait` takes no argument but `--json`, and « --live »"),
         (&["wait", "--live", "x"], "`wait` takes no argument but `--json`, and « --live »"),
     ] {

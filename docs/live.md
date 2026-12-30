@@ -62,7 +62,7 @@ Every key is always there. An instant is in UTC, on the clock of the machine tha
 | `kind` | text or `null` | the kind of the wave: `plan`, `copies`, `split`, `review`, `correction` or `ci_retry`, as in [status-json.md](status-json.md#a-wave); `null` outside a wave: before the first one, between two, and during `publishing` and `ci` |
 | `wave` | text or `null` | the id of the wave, once it is in the thread; `null` outside a wave |
 | `merging` | text or `null` | during `merge`, the `name` of the hand whose work is merged |
-| `hands` | list | the hands of the wave, at work or paused, whose result Lydite has not read yet. One that outlives its lease stays until it answers, although its task is refused |
+| `hands` | list | the hands of the wave that have started and whose result Lydite has not read yet. One that outlives its lease stays until it answers, although its task is refused |
 
 A hand:
 
@@ -78,7 +78,7 @@ The steps:
 
 | Step | Meaning |
 |---|---|
-| `preparing` | Lydite prepares what comes next |
+| `preparing` | Lydite gets a wave ready, or wraps up after one |
 | `base_proof` | it plays the proof on the commit the wave starts from, before any hand; with `--split`, once before the split too |
 | `hands` | the hands of the wave work |
 | `merge` | it checks and merges the work of a task, then replays the proofs; the other hands go on |

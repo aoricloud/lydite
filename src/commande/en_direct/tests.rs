@@ -41,7 +41,7 @@ fn chaque_etape_du_lancement_se_dit_avec_son_age() {
     for (pas, genre, attendu) in [
         ("base_proof", Some("plan"), "proof on the base, for 5 min"),
         ("base_proof", Some("split"), "split: proof on the base, for 5 min"),
-        ("preparing", Some("review"), "review: preparing the next step, for 5 min"),
+        ("preparing", Some("review"), "review: getting ready, or wrapping up, for 5 min"),
         ("hands", Some("copies"), "no hand at work"),
         (
             "merge",
@@ -129,11 +129,11 @@ fn un_fichier_sans_lancement_est_perime_et_un_lancement_sans_fichier_se_dit() {
     let ecrit = fs::read(&fichier).unwrap();
     let (dit, code) = vu(&racine, &[tenu, tenu]);
     assert_eq!(code, ExitCode::SUCCESS);
-    assert!(dit.starts_with("preparing the next step, for "), "{dit}");
+    assert!(dit.starts_with("getting ready, or wrapping up, for "), "{dit}");
     // Le même fichier, sans lancement : périmé, et son étape ne se montre pas.
     let (dit, code) = vu(&racine, &[libre, libre]);
     assert_eq!(code, ExitCode::FAILURE);
-    assert!(dit.starts_with("No launch is running. direct.json is stale: ") && !dit.contains("preparing"), "{dit}");
+    assert!(dit.starts_with("No launch is running. direct.json is stale: ") && !dit.contains("getting ready"), "{dit}");
 
     // Le lancement finit entre la lecture et la seconde sonde, et retire son fichier : il n'est pas dit périmé.
     let retirer = || fs::remove_file(&fichier).unwrap();

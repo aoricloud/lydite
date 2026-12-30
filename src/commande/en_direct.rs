@@ -39,7 +39,7 @@ fn voir(dossier: &Path, sonder: &mut dyn FnMut() -> Result<bool, Refus>) -> Resu
         (false, Ok(None)) => "No launch is running.".into(),
         (false, _) => format!(
             "No launch is running. {FICHIER} is stale: the launch that wrote it ended without removing it, probably \
-             killed. `lydite status` says the last wave of the journal, which may be an earlier one."
+             killed. `lydite status` says the last wave of the journal, which may come from an earlier launch."
         ),
     };
     Ok((texte, ExitCode::FAILURE))
@@ -59,7 +59,7 @@ fn dire(direct: &Direct, maintenant: u128) -> String {
     };
     let pas = match direct.pas.as_str() {
         direct::MAINS => None,
-        direct::PREPARE => Some("preparing the next step".into()),
+        direct::PREPARE => Some("getting ready, or wrapping up".into()),
         direct::BASE => Some("proof on the base".into()),
         direct::FUSION => {
             let main = en_ligne(direct.main.as_deref().unwrap_or("a hand"));

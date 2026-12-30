@@ -369,7 +369,7 @@ fn forme(args: &[OsString], commande: &str) -> Result<Forme, Refus> {
         [direct, autre, ..] if direct == "--live" && commande == "status" => autre,
         [autre, ..] => autre,
     };
-    let permis = if commande == "status" { "only one of `--json` and `--live`" } else { "no argument but `--json`" };
+    let permis = if commande == "status" { "only `--json` or `--live`, not both" } else { "no argument but `--json`" };
     let preuve = format!("`{commande}` takes {permis}, and {} follows it", mot(autre));
     Err(refus_de_ligne(Code::CommandeMalFormee, preuve))
 }

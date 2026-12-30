@@ -236,7 +236,7 @@ fn nombre(lu: &Json, nom: &str) -> Result<u64, String> {
 struct Tenu {
     dossier: PathBuf,
     direct: Direct,
-    /// La dernière écriture a raté : elle s'est dite, et la suivante ne se réessaie pas.
+    /// La dernière écriture a raté, et cela s'est dit : la suivante, si elle rate, ne le redit pas.
     rate: bool,
 }
 
@@ -284,9 +284,8 @@ fn ecrire(tenu: &mut Tenu) {
     #[cfg(test)]
     ECRITS.lock().unwrap_or_else(PoisonError::into_inner).push((tenu.dossier.clone(), tenu.direct.clone()));
     let (chemin, voisin) = (tenu.dossier.join(FICHIER), tenu.dossier.join(format!("{FICHIER}.tmp")));
-    let reessais = if tenu.rate { 0 } else { REESSAIS };
     let ecrit = fs::write(&voisin, tenu.direct.en_json() + "\n")
-        .and_then(|()| insister(reessais, || fs::rename(&voisin, &chemin)));
+        .and_then(|()| insister(REESSAIS, || fs::rename(&voisin, &chemin)));
     if let Err(e) = &ecrit {
         let _ = fs::remove_file(&voisin);
         // Un programme qui le tient ouvert peut empêcher de le retirer et permettre d'y écrire : vidé, il ne ment plus.
