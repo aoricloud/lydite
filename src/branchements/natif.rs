@@ -136,10 +136,11 @@ fn est_entier(profil: &Profil) -> bool {
     cfg!(unix) && profil.commande().is_some()
 }
 
-/// Le `bwrap` du mur d'une main entière : le chemin réel de [`chemin_entier`], cherché dans le `PATH` de Lydite.
+/// Le `bwrap` du mur d'une main entière : le chemin réel de [`chemin_entier`], cherché dans le `PATH` de Lydite. Son
+/// erreur est celle du système, seule, comme celle d'un lancement : le refus nomme déjà le programme.
 fn bwrap_entier(programme: &OsStr) -> Result<PathBuf, String> {
     let chemin = chemin_entier(programme, env::var_os("PATH"))?;
-    fs::canonicalize(&chemin).map_err(|e| format!("{} : {e}", chemin.display()))
+    fs::canonicalize(chemin).map_err(|e| e.to_string())
 }
 
 /// Le chemin entier de `programme` : lui-même s'il porte un dossier, sinon le premier fichier de ce nom dans les
