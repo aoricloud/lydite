@@ -136,7 +136,17 @@ With --pr, if a task was merged and nothing stops it, such as this review,
 Lydite pushes the branch, opens a pull request against <branch> and waits for
 its CI, up to 30 minutes. If the CI is red and no task is critical, Lydite may
 run one more task to correct it, and pushes again if it passes. Lydite never
-merges the pull request. Without --pr, the branch stays local.",
+merges the pull request. Without --pr, the branch stays local.
+--ceiling bounds what the hands of this launch may spend together, and only a
+review may use the part of it that --review-reserve keeps. A hand starts only if
+its whole `plafond` fits. With a `plafond` of $20, the default, the least is a
+ceiling of 40 and a reserve of 20: one hand starts, and a second one only
+reviews, unless the first cost nothing. In forms 3 and 4 without --dry-run, the
+hand that splits counts too: the least is 60. For less, write a profile with a
+lower `plafond`, and accept it. A task, or its retry, that never has room is
+refused (7027), and the exit code is 1. This is not an exact limit: a hand can
+go past its `plafond`. A subscription counts too, by the equivalent that Claude
+Code announces.",
         exige: "\
 - a profile accepted with `lydite accept`, and a git repository with a commit;
   - Claude Code, with your sign-in or, if the profile names another provider,

@@ -139,7 +139,7 @@ fn une_preuve_qui_laisse_un_fichier_est_refusee_avant_toute_main() {
 }
 
 #[test]
-fn une_base_rouge_dit_ou_la_preuve_se_joue() {
+fn une_base_rouge_dit_ou_la_preuve_se_joue_sauf_sous_un_plafond_refuse_avant_elle() {
     let essai = Essai::neuf("rouge");
     // Verte chez la personne, par un fichier qu'elle n'a pas commité ; rouge dans la copie neuve où Lydite la joue.
     fs::write(essai.dir.join("depot").join("chez-moi.txt"), "la\n").unwrap();
@@ -150,6 +150,50 @@ fn une_base_rouge_dit_ou_la_preuve_se_joue() {
         let erreur = essai.refuse(&sortie);
         assert!(erreur.contains("fresh copy of the base commit") && erreur.contains(".gitignore"), "{erreur}");
     }
+    // Un plafond de lancement qui ne peut pas marcher est refusé avant tout : la preuve sur la base, rouge, ne se joue
+    // pas encore. Le `plafond` du profil vaut 20 $, le défaut. Les quatre formes de `launch` passent par là.
+    let plan = essai.dir.join("essai.plan").to_string_lossy().into_owned();
+    let formes = [
+        vec!["launch", "libre", "--plan", &plan],
+        vec!["launch", "libre", "Change a.", "--verify", preuve],
+        vec!["launch", "libre", "Change a.", "--split", "--verify", preuve],
+        vec!["launch", "libre", "--issue", "7", "--split", "--verify", preuve],
+    ];
+    let bacs = || fs::read_dir(essai.dir.join("lydite").join("bacs")).unwrap().count();
+    let avant = bacs();
+    for forme in &formes {
+        for (plafond, reserve) in [("39.99", "20"), ("100", "19.99")] {
+            let sortie = essai.lydite(&[&forme[..], &["--ceiling", plafond, "--review-reserve", reserve]].concat());
+            let erreur = String::from_utf8_lossy(&sortie.stderr);
+            assert_eq!(sortie.status.code(), Some(2), "{}", dit(&sortie));
+            assert!(erreur.contains("lydite : 6044 lancer.plafond_trop_bas"), "{forme:?} : {erreur}");
+            assert!(erreur.contains("lydite accept <profile>"), "{erreur}");
+            assert!(!essai.dir.join("lydite").join("fil.jsonl").exists() && bacs() == avant, "ni fil, ni bac");
+        }
+    }
+    // Un travail à découper, puis à jouer, demande une main de plus ; à découper seulement, non.
+    let quarante = ["--ceiling", "40", "--review-reserve", "20"];
+    for forme in &formes[2..] {
+        let sortie = essai.lydite(&[&forme[..], &quarante].concat());
+        let erreur = String::from_utf8_lossy(&sortie.stderr);
+        assert!(
+            erreur.contains("lydite : 6044 ") && erreur.contains("`--ceiling 60.00 --review-reserve 20.00`"),
+            "{forme:?} : {erreur}"
+        );
+    }
+    essai.refuse(&essai.lydite(&[&formes[2][..], &["--dry-run"], &quarante].concat()));
+    // Un plafond qui suffit laisse le lancement aller jusqu'à la preuve.
+    essai.refuse(&essai.lydite(&[&formes[0][..], &["--ceiling", "40", "--review-reserve", "20"]].concat()));
+    // Sur une base verte, il se note sur la vague, et `status --json` le dit. Une main qui n'a pas pu partir ne coûte
+    // rien : les trois tâches, dont le programme manque, échouent chacune, et aucune n'est refusée au plafond.
+    let taches = ["a", "b", "c"].map(|id| format!("tache {id}\n    Change {id}.\n")).concat();
+    fs::write(&plan, format!("plan 1\nobjectif : un essai\npreuve : exit 0\n\n{taches}")).unwrap();
+    let sortie = essai.lydite(&[&formes[0][..], &["--review-reserve", "20", "--ceiling", "40.50"]].concat());
+    let erreur = String::from_utf8_lossy(&sortie.stderr);
+    assert_eq!((sortie.status.code(), erreur.matches("set aside: ").count()), (Some(1), 3), "{}", dit(&sortie));
+    let objet = String::from_utf8(essai.lydite(&["status", "--json"]).stdout).unwrap();
+    let plafond = r#""ceiling":{"micro_dollars":40500000,"review_reserve_micro_dollars":20000000}"#;
+    assert!(objet.contains(plafond), "{objet}");
 }
 
 #[test]

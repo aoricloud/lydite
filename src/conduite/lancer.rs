@@ -37,6 +37,10 @@
 //! et avant chaque relance : plus rien ne part (6043, 7024), rien n'est tué, et ce qui est pris s'assemble. La
 //! relecture et la correction d'un travail déjà fait partent encore.
 //!
+//! Sous un plafond de lancement (`--ceiling`, `seuil.rs`), chaque départ, relance comprise, demande sa place en tête de
+//! [`Vague::depart`], la seule porte des mains. Sans place, la tentative attend qu'une autre main de la vague finisse
+//! ([`Etat::Suspendue`] pour une relance), puis est refusée (7027) quand plus aucune ne court.
+//!
 //! Une vague de découpage, de relecture ou de correction porte de plus ses [`Liens`] : le juge de sa main, ce que
 //! Kraken pose dans le bac de sa main avant qu'elle parte (le `DIFF.lydite` du relecteur), le découpage dont elle joue
 //! le plan, la vague qu'elle corrige, et celle que relit son relecteur.
@@ -67,7 +71,7 @@ use crate::coeur::bail::Baux;
 use crate::coeur::cles::{porte_une_trace, traces_de};
 use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::fil::{Base, Couleur, Evenement, Foi, IssueVague, LancementVague, Verdict};
-use crate::coeur::fil::{Heures, Jouee, PreuveVague};
+use crate::coeur::fil::{Heures, Jouee, PreuveVague, SeuilVague};
 use crate::coeur::fil::{Role, instant, lot, maintenant, refus_en_clair};
 use crate::coeur::lecons::{self, Lecon};
 use crate::coeur::plan::{Plan, Rouge, Tache, couvre, dossiers_sans_barre, hors_forme};
@@ -78,6 +82,7 @@ use crate::conduite::assemblage::{self, Assemblage, Jouees};
 use crate::conduite::decoupage::chemins_de;
 use crate::conduite::heures::rejouer_a_l_heure;
 use crate::conduite::relecture::{DIFF, FICHIER_PREUVE};
+use crate::conduite::seuil;
 use crate::conduite::tentative::{Echec, IMPOSSIBLE, Juge, Pris, consigne_de, contradiction, declare_rouge, tenter};
 
 /// Ce que devient chaque tâche d'une vague, dans l'ordre du plan : l'id de sa main, `main-<vague>-<k>`, qui nomme aussi
@@ -187,6 +192,17 @@ const CLE_A_REVOQUER: &str = "Revoke this key at your provider, set a new one in
 /// La correction d'un arrêt demandé, pour une tâche (7024) comme pour une vague (6043).
 const APRES_L_ARRET: &str = "The next launch forgets this stop. If tasks were merged, bring them into your base first, \
                              then launch what is left.";
+
+/// La correction d'une tâche que le plafond du lancement ne laisse pas partir (7027).
+const AU_PLAFOND: &str = "A new launch counts from zero. If tasks were merged, bring them into your base first, then \
+                          launch what is left, with a ceiling that suits it. Under a subscription, these amounts are \
+                          an equivalent, not a bill.";
+
+/// La même, pour une main qui devait relire ou corriger un travail déjà fait : il n'est pas bon à prendre tel quel.
+const AU_PLAFOND_APRES_COUP: &str = "This hand was to review or correct work that is already done: do not take \
+                                     that work as it is, look at it yourself first. A new launch counts from \
+                                     zero: give it a ceiling, or a reserve, with room for this hand. Under a \
+                                     subscription, these amounts are an equivalent, not a bill.";
 
 /// La durée du bail de chaque main de la vague : le délai de la main, quatre délais de preuve (la preuve et le rouge,
 /// chacun rejoué une fois s'il est tué), et une minute de marge. Une tentative conclut donc avant son échéance, qui ne
@@ -393,6 +409,13 @@ pub(crate) fn lancer_avec(
         .try_for_each(|note| fil.noter(note))
         .and_then(|()| match liens.issue {
             Some(issue) => fil.noter_issue(&IssueVague { vague: id.clone(), issue }),
+            None => Ok(()),
+        })
+        // Le plafond du lancement, s'il en a un, sur sa première vague seulement.
+        .and_then(|()| match seuil::a_noter(dossier) {
+            Some(seuil::Seuil { plafond, reserve }) => {
+                fil.noter_seuil(&SeuilVague { vague: id.clone(), plafond, reserve })
+            }
             None => Ok(()),
         })
         // La base s'est éprouvée avant la première ligne de la vague : ses heures se notent une fois la vague au fil.
@@ -1042,6 +1065,9 @@ enum Etat {
     Attente,
     /// Sa main court, dans son bac parti de `depart`, jusqu'à l'échéance de son bail.
     Partie { bac: PathBuf, depart: String, echeance: String },
+    /// Sa tentative d'avant a fini, et le plafond du lancement n'a pas de place pour la suivante tant que les autres
+    /// mains courent : elle attend, sans bail, avec ce que [`Vague::depart`] recevra.
+    Suspendue { bac: PathBuf, depart: String, precedente: Option<String>, repartie: bool },
     /// Son issue, que plus rien ne change.
     Finie(Result<Pris, String>),
 }
@@ -1156,6 +1182,10 @@ impl<'a> Vague<'a> {
                 let issue = match etat {
                     Etat::Finie(issue) => issue,
                     Etat::Attente | Etat::Partie { .. } => Err(arretee.clone()),
+                    // Sa dernière erreur est déjà au fil, et reste dans l'issue.
+                    Etat::Suspendue { precedente, repartie, .. } => {
+                        Err(self.hors_du_fil(derniere_erreur(precedente.as_deref(), repartie).unwrap_or_default()))
+                    }
                 };
                 (self.main(k), issue)
             })
@@ -1165,12 +1195,25 @@ impl<'a> Vague<'a> {
     /// Fait partir, dans l'ordre du plan, chaque tâche en attente dont toutes les dépendances sont assemblées, tant que
     /// moins de [`MAINS_A_LA_FOIS`] mains sont en vol ; saute sans bac, de proche en proche, celles dont une dépendance
     /// ne sera jamais assemblée. Une vague arrêtée ne fait plus rien partir. Après un arrêt demandé, chaque tâche en
-    /// attente est refusée (7024), qu'elle ait été prête ou non : les mains en vol finissent, et rien ne les suit.
+    /// attente est refusée (7024), qu'elle ait été prête ou non : les mains en vol finissent, et rien ne les suit. Une
+    /// tentative que le plafond du lancement a fait attendre passe avant toute tâche qui n'a rien commencé.
     fn partir<'s>(&mut self, s: &'s Scope<'s, '_>, envoi: &Sender<Message>)
     where
         'a: 's,
     {
         let plan = self.plan;
+        for k in 1..=self.taches.len() {
+            if self.arret.is_some() {
+                return;
+            }
+            let Etat::Suspendue { precedente, repartie, .. } = &self.taches[k - 1] else { continue };
+            let (precedente, repartie) = (precedente.clone(), *repartie);
+            if self.retenue() {
+                self.retenir(k, derniere_erreur(precedente.as_deref(), repartie));
+            } else if self.en_vol.len() < MAINS_A_LA_FOIS {
+                self.depart(s, envoi, k, precedente, repartie);
+            }
+        }
         // Un saut peut en entraîner un autre, plus haut dans le plan : un tour de plus, jusqu'à ce que rien ne change.
         let mut encore = true;
         while encore {
@@ -1210,6 +1253,27 @@ impl<'a> Vague<'a> {
         self.refuser(k, Refus::new(Code::ArretDemande, preuve, APRES_L_ARRET), None);
     }
 
+    /// La tentative de la tâche `k` n'a pas de place sous le plafond du lancement, `manque` dit pourquoi. Tant qu'une
+    /// autre main de la vague court, elle attend : ce que celle-ci rendra peut suffire. Sinon la tâche est refusée
+    /// (7027), et rien ne part.
+    fn sans_place(&mut self, k: usize, precedente: Option<String>, repartie: bool, manque: &str) {
+        if self.en_vol.is_empty() {
+            let qui = format!("{} ({})", self.main(k), self.plan.taches[k - 1].id);
+            let preuve = match derniere_erreur(precedente.as_deref(), repartie) {
+                None => format!("{qui} does not start: {manque}"),
+                Some(erreur) => format!("{qui} is not retried: {manque}; its last attempt: {erreur}"),
+            };
+            let correction = match self.role {
+                Role::Relecteur | Role::Correction | Role::Relance => AU_PLAFOND_APRES_COUP,
+                Role::Main | Role::Decoupeur => AU_PLAFOND,
+            };
+            self.refuser(k, Refus::new(Code::PlafondDuLancement, preuve, correction), None);
+        } else if let Etat::Partie { bac, depart, .. } = &self.taches[k - 1] {
+            let (bac, depart) = (bac.clone(), depart.clone());
+            self.taches[k - 1] = Etat::Suspendue { bac, depart, precedente, repartie };
+        }
+    }
+
     fn assemblee(&self, id: &str) -> bool {
         self.rangs.get(id).is_some_and(|&rang| matches!(self.taches[rang], Etat::Finie(Ok(_))))
     }
@@ -1230,6 +1294,9 @@ impl<'a> Vague<'a> {
     /// couvre. Une main verte dont la tâche a des
     /// `fichiers` rend une tentative rouge si elle a changé un chemin hors d'eux (`dans_ses_fichiers`). Le juge de la
     /// vague, s'il y en a un, rend le verdict de la main (`tenter`).
+    ///
+    /// Elle est la seule porte des mains, relances comprises : le plafond du lancement s'y regarde d'abord, avant de
+    /// rien poser, et sans place, la tentative ne part pas ([`Vague::sans_place`]).
     fn depart<'s>(
         &mut self,
         s: &'s Scope<'s, '_>,
@@ -1240,10 +1307,25 @@ impl<'a> Vague<'a> {
     ) where
         'a: 's,
     {
+        let part = self.profil.plancher();
+        if let Err(manque) = seuil::place(self.fil.dossier(), self.role == Role::Relecteur, part) {
+            self.sans_place(k, precedente, repartie, &manque);
+            return;
+        }
         let plan = self.plan;
         let tache = &plan.taches[k - 1];
         let (bac, depart) = match &self.taches[k - 1] {
             Etat::Partie { bac, depart, .. } => (bac.clone(), depart.clone()),
+            // D'autres mains ont couru depuis la garde de son `.claude/` ([`Vague::relancer`], [`Vague::repartir`]) :
+            // elle se rejoue.
+            Etat::Suspendue { bac, depart, .. } => {
+                let (bac, depart) = (bac.clone(), depart.clone());
+                if let Err(refus) = sans_claude(&bac, &depart) {
+                    self.refuser(k, refus, None);
+                    return;
+                }
+                (bac, depart)
+            }
             Etat::Attente | Etat::Finie(_) => {
                 let depart = match &self.assemblage {
                     Some(assemblage) if !tache.depend.is_empty() => assemblage.tete().to_string(),
@@ -1295,7 +1377,7 @@ impl<'a> Vague<'a> {
         }
         // Un second regard, juste avant le bail : l'arrêt a pu être demandé pendant que la main se préparait.
         if self.retenue() {
-            self.retenir(k, precedente.as_deref());
+            self.retenir(k, derniere_erreur(precedente.as_deref(), repartie));
             return;
         }
         let (depuis, ms) = (Instant::now(), maintenant());
@@ -1335,6 +1417,8 @@ impl<'a> Vague<'a> {
         }
         self.taches[k - 1] = Etat::Partie { bac: bac.clone(), depart: depart.clone(), echeance };
         self.en_vol.push((k, tentative));
+        // Un seul fil d'exécution fait partir les mains : la place vue plus haut est encore là.
+        seuil::partir(self.fil.dossier(), part);
         let id = self.ids_au_direct.then_some(tache.id.as_str());
         let etape = if pause.is_zero() { direct::AU_TRAVAIL } else { direct::EN_PAUSE };
         direct::changer(self.fil.dossier(), |direct| direct.partir(self.main(k), id, tentative, etape));
@@ -1503,7 +1587,8 @@ impl<'a> Vague<'a> {
     /// Reçoit le message d'une main. Son bail se conclut, ou son résultat est périmé ; puis son constat, s'il y en a
     /// un, sa fin et les heures de ses preuves se notent, et la suite dépend d'elle : rouge à la première tentative, la
     /// relance, si rien ne l'interdit ; rouge à la seconde, la tâche classée ; verte, la tâche prise, puis assemblée
-    /// pour un plan. Avant tout cela, la clé de son fournisseur s'y cherche ([`Vague::sans_la_cle`]).
+    /// pour un plan. Avant tout cela, elle rend sa part du plafond du lancement et compte ce qu'elle a coûté, même si
+    /// son résultat est périmé ; puis la clé de son fournisseur s'y cherche ([`Vague::sans_la_cle`]).
     fn recevoir<'s>(&mut self, s: &'s Scope<'s, '_>, envoi: &Sender<Message>, message: Message)
     where
         'a: 's,
@@ -1511,6 +1596,7 @@ impl<'a> Vague<'a> {
         let Message { main: k, tentative, rendu } = message;
         self.en_vol.retain(|&vol| vol != (k, tentative));
         direct::changer(self.fil.dossier(), |direct| direct.recevoir(&self.main(k)));
+        seuil::rendre(self.fil.dossier(), self.profil.plancher(), self.cout(k, &rendu));
         let (constat, verif, verdict, rouge, preuves) = self.sans_la_cle(k, rendu);
         let (couleur, foi, texte) = match &verdict {
             Ok(Pris { sortie, prouve: true }) => (Couleur::Vert, Foi::Constate, sortie.clone()),
@@ -1958,12 +2044,26 @@ impl<'a> Vague<'a> {
     /// modèle ni usage.
     fn usages(&self, k: usize, tentative: usize, constat: &Constat) -> Vec<Evenement> {
         let profil = profil_de(self.profil, &self.plan.taches[k - 1]);
-        // Une relance porte l'erreur d'avant ; une tentative qui repart sur une coupure n'en est pas une.
-        let modele = if self.precedentes[k - 1].is_some() { profil.relance() } else { profil.modele() };
-        let Some(modele) = modele else { return Vec::new() };
+        let Some(modele) = self.modele(k, &profil) else { return Vec::new() };
         let mut notes = usages_de(&self.id, k, tentative, modele, &profil, constat);
         notes.extend(duree_de(&self.id, k, tentative, constat));
         notes
+    }
+
+    /// Le modèle de la dernière tentative partie de la tâche `k`, sous `profil`, celui de la tâche ; `None` pour une
+    /// main brute. Une relance porte l'erreur d'avant ; une tentative qui repart sur une coupure n'en est pas une.
+    fn modele<'p>(&self, k: usize, profil: &'p Profil) -> Option<&'p str> {
+        if self.precedentes[k - 1].is_some() { profil.relance() } else { profil.modele() }
+    }
+
+    /// Ce que la dernière tentative partie de la tâche `k` a coûté au plafond du lancement, d'après ce qu'elle a rendu
+    /// ([`cout_de`]).
+    fn cout(&self, k: usize, (constat, _, verdict, ..): &Rendu) -> u64 {
+        if matches!(verdict, Err(Echec::Retenue(_))) {
+            return 0;
+        }
+        let profil = profil_de(self.profil, &self.plan.taches[k - 1]);
+        cout_de(self.modele(k, &profil).unwrap_or_default(), &profil, constat.as_ref())
     }
 
     /// Note l'événement au fil. Une note ratée arrête la vague, sur le refus 7012, dont la preuve nomme le fil :
@@ -2043,8 +2143,9 @@ impl<'a> Vague<'a> {
 /// Une main de la sorte `commande` n'a qu'une ligne, son total sous `modele` : son conducteur n'appelle que lui, et les
 /// noms qu'elle écrit n'entrent pas au fil. Si elle a un constat, elle est tenue pour partie : sans compte lisible,
 /// elle vaut au moins son plafond entier ([`Profil::plancher`]), quels que soient les jetons déjà lus. Un compte
-/// lisible à zéro ne coûte rien. La fonction qui lancera cette sorte rendra donc un constat dès que la main est partie,
-/// et `None` sinon, là où `claude::jouer` rend un constat vide.
+/// lisible à zéro ne coûte rien. La fonction qui lancera cette sorte rendra donc un constat dès que la main est partie.
+/// Jamais partie, elle ne doit rien coûter ni ici ni au plafond du lancement ([`cout_de`]), qui compte une part entière
+/// sans constat : il faudra alors un constat `jamais_partie`, et n'en noter aucun usage.
 fn usages_de(
     vague: &str,
     main: usize,
@@ -2096,6 +2197,46 @@ fn usages_de(
             }
         })
         .collect()
+}
+
+/// Ce qu'une main partie coûte au plafond du lancement, en micro-dollars : ce qu'elle dit avoir dépensé, tel que ses
+/// `main.usage` le disent ([`usages_de`]), l'équivalent d'un abonnement compris. Si son compte manque
+/// ([`Constat::depense_dite`], ou [`Constat::compte`] sous la sorte `commande`), si une de ses lignes n'a pas de base
+/// connue, ou si elle n'a pas de constat (son fil d'exécution a paniqué), rien ne borne ce qui manque : elle vaut sa
+/// part entière ([`Profil::plancher`]), ou ce que son constat garde de ce qu'elle a dit, si c'est plus. De même hors
+/// d'un fournisseur si Claude Code annonce des jetons et aucun dollar : un montant qui ne se lit pas vaut zéro
+/// ([`usage_du_resultat`](crate::coeur::protocole::usage_du_resultat)). Une main dont le programme n'est jamais parti
+/// ne coûte rien. Rien d'ici n'entre au fil.
+fn cout_de(modele: &str, profil: &Profil, constat: Option<&Constat>) -> u64 {
+    let part = profil.plancher();
+    let Some(constat) = constat else { return part };
+    if constat.jamais_partie {
+        return 0;
+    }
+    let compte = if profil.commande().is_some() { constat.compte } else { constat.depense_dite };
+    let (mut dit, mut entier) = (0u64, compte);
+    for usage in usages_de("", 1, 1, modele, profil, constat) {
+        if let Evenement::Usage { micro_dollars, base, entree, sortie, cache_ecrit, cache_lu, .. } = usage {
+            dit = dit.saturating_add(micro_dollars);
+            // Une ligne sans jeton ne cache aucune dépense : une coupure de l'API en laisse une, au nom d'un modèle
+            // qui n'existe pas.
+            entier &= base != Base::Inconnu || [entree, sortie, cache_ecrit, cache_lu] == [0; 4];
+        }
+    }
+    // Le total annoncé est aux prix de Claude Code : il ne vaut pas chez un fournisseur, sauf si le compte manque.
+    let (total, ailleurs) = (constat.usage.micro_dollars, profil.parle_a_un_fournisseur());
+    entier &= ailleurs || total > 0 || constat.usage.est_a_zero();
+    match (entier, ailleurs) {
+        (true, true) => dit,
+        (true, false) => dit.max(total),
+        (false, _) => part.max(dit).max(total),
+    }
+}
+
+/// Ce que dit de sa dernière tentative une tâche qui allait repartir : son erreur, ou la coupure de l'API ; `None` si
+/// elle n'a rien commencé.
+fn derniere_erreur(precedente: Option<&str>, repartie: bool) -> Option<&str> {
+    if repartie { Some("API outage") } else { precedente }
 }
 
 /// Le `main.duree` d'une tentative : la durée et les tours que Claude Code annonce ; aucun s'il ne dit ni l'un ni

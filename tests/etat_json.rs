@@ -837,6 +837,45 @@ fn les_vagues_se_groupent_par_lancement() {
 }
 
 #[test]
+fn le_plafond_d_un_lancement_se_dit_sur_le_lancement_et_vaut_null_sans_lui() {
+    // La première vague du lancement le porte : ici la relecture suit la vague d'un plan.
+    let mut fil = Fil::neuf("plafond");
+    fil.a_plan(V, &[("a", "")]).noter("vague.seuil", V, r#""plafond":40500000,"reserve":20000000"#);
+    fil.lancement(V, None).copie(R).lancement(R, None).fin(R, 1);
+    let autre = "2000_9_0";
+    fil.copie(autre).lancement(autre, None).fin(autre, 1);
+    let (objet, _, erreur) = fil.objet();
+    let lancements = objet["launches"].liste();
+    assert_eq!((lancements.len(), objet["faults"].clone(), erreur.as_str()), (2, Json::Entier(0), ""));
+    let plafond = &lancements[0]["ceiling"];
+    assert_eq!(plafond["micro_dollars"], Json::Entier(40_500_000));
+    assert_eq!(plafond["review_reserve_micro_dollars"], Json::Entier(20_000_000));
+    assert_eq!(plafond.cles().len(), 2);
+    assert_eq!(lancements[1]["ceiling"], Json::Nul);
+    // La page dit ces deux clés, à leur table.
+    let page = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs").join("status-json.md")).unwrap();
+    let page = page.replace("\r\n", "\n");
+    let table = page.split_once("### A ceiling\n").unwrap().1.split("\n#").next().unwrap();
+    for cle in plafond.cles() {
+        assert!(table.contains(&format!("| `{cle}` | integer | ")), "{cle} : {table}");
+    }
+    assert_eq!(table.matches("\n| `").count(), 2, "{table}");
+    // Une ligne mal formée ne donne pas de plafond, et se compte.
+    for faux in [
+        r#""plafond":40500000"#,
+        r#""plafond":40500000,"reserve":"20000000""#,
+        r#""plafond":40500000,"reserve":0"#,
+        r#""plafond":20000000,"reserve":20000000"#,
+        r#""plafond":40500000,"reserve":20000000,"foi":"constate""#,
+    ] {
+        let mut fil = Fil::neuf("plafond-faux");
+        fil.copie(V).noter("vague.seuil", V, faux).lancement(V, None).fin(V, 1);
+        let (objet, _, _) = fil.objet();
+        assert_eq!((&objet["launches"][0]["ceiling"], &objet["faults"]), (&Json::Nul, &Json::Entier(1)), "{faux}");
+    }
+}
+
+#[test]
 fn le_genre_d_une_vague_vient_de_ses_liens() {
     let (d, v, r, c, s) = ("1_7_0", "2_7_3", "3_7_6", "4_7_9", "5_7_12");
     let mut fil = Fil::neuf("genres");

@@ -161,9 +161,14 @@ pub(crate) struct Constat {
     pub(crate) coupure: Option<u16>,
     /// La ligne `result` dit que la main a atteint son plafond de dépense ([`plafond_atteint`]).
     pub(crate) plafond: bool,
-    /// La ligne `result` dit le compte de la main ([`compte_lisible`]) ; faux sans cette ligne. Seule la sorte
+    /// La ligne `result` dit le compte de la main ([`compte_lisible`]) ; faux sans cette ligne. Au fil, seule la sorte
     /// `commande` s'y fie : sans compte, sa main vaut son plafond entier (`Profil::plancher`).
     pub(crate) compte: bool,
+    /// Le même jugement pour une main Claude Code, dont le détail compte aussi les sous-agents ([`depense_dite`]) : le
+    /// plafond d'un lancement s'y fie (`lancer::cout_de`).
+    pub(crate) depense_dite: bool,
+    /// Son programme n'a pas pu partir : elle n'a rien dépensé. Faux dans tout autre cas, celui d'un doute compris.
+    pub(crate) jamais_partie: bool,
 }
 
 /// Les jetons d'une main, ou d'un de ses modèles.
@@ -202,6 +207,12 @@ impl Usage {
     /// Vrai si l'usage n'a ni jeton, ni dépense, ni modèle (la durée et les tours n'y comptent pas).
     pub(crate) fn est_vide(&self) -> bool {
         self.jetons == Jetons::default() && self.micro_dollars == 0 && self.modeles.is_empty()
+    }
+
+    /// Vrai si l'usage ne compte rien, même s'il nomme des modèles : chacun de ses nombres est à zéro.
+    pub(crate) fn est_a_zero(&self) -> bool {
+        let rien = |jetons: &Jetons, micro_dollars: u64| *jetons == Jetons::default() && micro_dollars == 0;
+        rien(&self.jetons, self.micro_dollars) && self.modeles.iter().all(|m| rien(&m.jetons, m.micro_dollars))
     }
 }
 
@@ -404,6 +415,25 @@ pub(crate) fn compte_lisible(ligne: &Json) -> bool {
     ["usage.input_tokens", "usage.output_tokens"].iter().all(lu)
         && ["usage.cache_read_input_tokens", "usage.cache_creation_input_tokens"].iter().all(|c| tu(c) || lu(c))
         && (modeles.is_empty() || detail == total)
+}
+
+/// Une ligne `result` de Claude Code dit toute la dépense de sa main. Son total (`usage`) ne compte que la main
+/// elle-même ; son détail (`modelUsage`), d'où vient la dépense, compte aussi ses sous-agents : il dit donc au moins
+/// autant, compteur par compteur, et un détail qui dit moins, ou qui manque sous un total non nul, a perdu quelque
+/// chose. Un résultat à zéro après un plantage (`error_during_execution`) ne dit rien : Claude Code peut y mettre
+/// chaque compte à zéro (sa page sur le suivi des coûts, lue le 30/12/2026).
+pub(crate) fn depense_dite(ligne: &Json) -> bool {
+    let lu = |chemin: &&str| flottant(ligne, chemin).is_some();
+    let usage = usage_du_resultat(ligne);
+    let mut detail = Jetons::default();
+    usage.modeles.iter().for_each(|modele| ajouter(&mut detail, &modele.jetons));
+    let total = usage.jetons;
+    ["usage.input_tokens", "usage.output_tokens"].iter().all(lu)
+        && detail.entree >= total.entree
+        && detail.sortie >= total.sortie
+        && detail.cache_ecrit >= total.cache_ecrit
+        && detail.cache_lu >= total.cache_lu
+        && !(usage.est_a_zero() && texte_de(ligne, "subtype") == Some("error_during_execution"))
 }
 
 /// `apiKeySource` de l'ouverture : une clé (`ANTHROPIC_API_KEY`, `apiKeyHelper`, `/login managed key`), ou `none` quand

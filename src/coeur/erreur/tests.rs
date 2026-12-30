@@ -78,6 +78,7 @@ const TABLE: &[(u16, &str)] = &[
     (6041, "lancer.fichier_deja_la"),
     (6042, "lancer.sorte_refusee"),
     (6043, "lancer.arret_demande"),
+    (6044, "lancer.plafond_trop_bas"),
     // --- 7000 : vague ---
     (7001, "vague.bac_impossible"),
     (7002, "vague.main_active"),
@@ -103,6 +104,7 @@ const TABLE: &[(u16, &str)] = &[
     (7022, "vague.empreinte_differente"),
     (7023, "vague.cle_trouvee"),
     (7024, "vague.arret_demande"),
+    (7027, "vague.plafond_du_lancement"),
     // --- 8000 : forge ---
     (8001, "forge.distant_illisible"),
     (8002, "forge.base_inconnue"),

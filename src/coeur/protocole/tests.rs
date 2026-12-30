@@ -586,6 +586,38 @@ fn l_usage_se_lit_des_lignes_result_reelles() {
 }
 
 #[test]
+fn la_depense_d_une_main_est_dite_par_un_detail_qui_vaut_au_moins_son_total() {
+    let dite = |ligne: &str| (depense_dite(&ligne_json(ligne)), compte_lisible(&ligne_json(ligne)));
+    // Les deux lignes réelles : le détail y vaut le total.
+    assert_eq!((dite(RESULT_ABONNEMENT), dite(RESULT_DEEPSEEK)), ((true, true), (true, true)));
+    let change = |vieux: &str, neuf: &str| {
+        assert_eq!(RESULT_ABONNEMENT.matches(vieux).count(), 1, "{vieux}");
+        RESULT_ABONNEMENT.replace(vieux, neuf)
+    };
+    // Un sous-agent est au détail et non au total : la dépense est dite, bien que les deux ne soient pas égaux.
+    let sous_agent = r#""modelUsage":{"m":{"inputTokens":9,"outputTokens":9,"costUSD":1,"costBasis":"list"},"#;
+    assert_eq!(dite(&change(r#""modelUsage":{"#, sous_agent)), (true, false));
+    // Un détail qui dit moins que le total, sur un seul compteur, ou qui manque, a perdu quelque chose.
+    for (vieux, neuf) in [
+        (r#""inputTokens":2,"#, r#""inputTokens":1,"#),
+        (r#""outputTokens":4,"#, r#""outputTokens":3,"#),
+        (r#""cacheReadInputTokens":11382,"#, r#""cacheReadInputTokens":11381,"#),
+        (r#""cacheCreationInputTokens":11436,"#, r#""cacheCreationInputTokens":11435,"#),
+        (r#""modelUsage":"#, r#""modelUsageDit":"#),
+        (r#""usage":{"input_tokens":2,"#, r#""usage":{"#),
+    ] {
+        assert!(!dite(&change(vieux, neuf)).0, "{neuf}");
+    }
+    // Un résultat à zéro : une main qui n'a rien appelé le dit ; après un plantage, il ne dit rien.
+    let zero = r#"{"type":"result","subtype":"success","usage":{"input_tokens":0,"output_tokens":0}}"#;
+    assert!(dite(zero).0);
+    let plante = zero.replace("success", "error_during_execution");
+    let detail = r#","modelUsage":{"m":{"inputTokens":0,"outputTokens":0,"costUSD":0,"costBasis":"list"}}}"#;
+    assert!(!dite(&plante).0 && !dite(&plante.replace("}}", &format!("}}{detail}"))).0);
+    assert!(dite(&change("success", "error_during_execution")).0, "ce plantage-ci a gardé son compte");
+}
+
+#[test]
 fn l_usage_absent_ou_mal_type_est_vide() {
     assert_eq!(usage_du_resultat(&ligne_json(RESULTAT)), Usage { tours: Some(1), ..Usage::default() });
     let faux = concat!(

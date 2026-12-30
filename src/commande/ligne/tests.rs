@@ -107,6 +107,7 @@ fn options_lues() {
             observer: false,
             pr: None,
             issue: None,
+            seuil: None,
         }))
     );
     assert!(matches!(options(&args(&["lancer", "claude", "obj"])), Ok(Commande::Lancer(Options { n: 1, .. }))));
@@ -617,12 +618,14 @@ fn la_correction_d_un_refus_de_la_ligne_dit_l_aide_puis_les_noms_ou_les_formes_d
     // Une commande mal écrite, dans les deux langues : ses quatre formes, écrites ici en entier, et aucune autre.
     let launch = concat!(
         "For help, type `lydite launch --help`. Write the command as its usage shows: ",
-        r#"lydite launch <profile> "<objective>" [--n N] [--verify "<command>"] [--repo <path>] or "#,
-        "lydite launch <profile> --plan <file> [--repo <path>] [--pr <branch>] or ",
+        r#"lydite launch <profile> "<objective>" [--n N] [--verify "<command>"] [--repo <path>] "#,
+        "[--ceiling <dollars> --review-reserve <dollars>] or ",
+        "lydite launch <profile> --plan <file> [--repo <path>] [--pr <branch>] ",
+        "[--ceiling <dollars> --review-reserve <dollars>] or ",
         r#"lydite launch <profile> "<objective>" --split --verify "<proof>" [--dry-run] [--repo <path>] "#,
-        "[--pr <branch>] or ",
+        "[--pr <branch>] [--ceiling <dollars> --review-reserve <dollars>] or ",
         r#"lydite launch <profile> --issue <n> --split --verify "<proof>" [--dry-run] [--repo <path>] "#,
-        "[--pr <branch>].",
+        "[--pr <branch>] [--ceiling <dollars> --review-reserve <dollars>].",
     );
     for mots in ["launch", "lancer", "launch claude --help"] {
         assert_eq!(correction(mots), launch, "{mots}");
@@ -683,7 +686,7 @@ fn l_aide_ailleurs_sur_la_ligne_est_le_refus_1006_qui_la_nomme() {
 fn options_plan_lu() {
     let attendu = |depot: Option<&str>, pr: Option<&str>| {
         let (depot, pr) = (depot.map(PathBuf::from), pr.map(String::from));
-        Ok(Commande::Plan { profil: "claude".into(), plan: "p.txt".into(), depot, pr })
+        Ok(Commande::Plan { profil: "claude".into(), plan: "p.txt".into(), depot, pr, seuil: None })
     };
     assert_eq!(options(&args(&["lancer", "claude", "--plan", "p.txt"])), attendu(None, None));
     // `--depot` vient avant ou après `--plan`.
@@ -815,6 +818,7 @@ fn options_decouper_lues() {
             observer,
             pr: pr.map(String::from),
             issue: None,
+            seuil: None,
         }))
     };
     // `--decouper` ne prend pas de valeur : il se lit où qu'il vienne, avant ou après `--verifier`.
@@ -850,6 +854,65 @@ fn options_decouper_lues() {
     assert_eq!(o.depot, Some(PathBuf::from(mauvais)));
 }
 
+/// Le plafond d'un lancement que ces mots demandent.
+fn seuil_lu(mots: &[&str]) -> Option<crate::conduite::seuil::Seuil> {
+    match options(&args(mots)) {
+        Ok(Commande::Lancer(Options { seuil, .. }) | Commande::Plan { seuil, .. }) => seuil,
+        autre => panic!("{mots:?} : {autre:?}"),
+    }
+}
+
+#[test]
+fn le_plafond_et_la_reserve_se_lisent_ensemble_sous_les_quatre_formes_de_launch() {
+    let formes = [
+        &["launch", "claude", "--plan", "p.txt", "--pr", "main"][..],
+        &["launch", "claude", "obj", "--n", "2"],
+        &["launch", "claude", "obj", "--split", "--verify", "cargo test", "--dry-run"],
+        &["launch", "claude", "--issue", "7", "--split", "--verify", "cargo test"],
+    ];
+    let attendu = crate::conduite::seuil::Seuil { plafond: 60_000_000, reserve: 12_500_000 };
+    for forme in formes {
+        assert_eq!(seuil_lu(forme), None, "{forme:?}");
+        for ordre in
+            [["--ceiling", "60", "--review-reserve", "12.50"], ["--review-reserve", "12.5", "--ceiling", "60.00"]]
+        {
+            assert_eq!(seuil_lu(&[forme, &ordre].concat()), Some(attendu), "{forme:?} {ordre:?}");
+        }
+        let refus = |suite: &[&str]| {
+            let refus = options(&args(&[forme, suite].concat())).unwrap_err();
+            assert_eq!(refus.code, Code::CommandeMalFormee, "{forme:?} {suite:?} : {refus}");
+            assert_eq!(refus.correction, correction_due("launch"), "{refus}");
+            refus.preuve
+        };
+        // L'un sans l'autre, sans valeur, ou redit.
+        let ensemble = "`launch`: --ceiling <dollars> and --review-reserve <dollars> go together, or neither";
+        assert_eq!(refus(&["--ceiling", "60"]), ensemble);
+        assert_eq!(refus(&["--review-reserve", "20"]), ensemble);
+        assert_eq!(refus(&["--ceiling", "--review-reserve", "20"]), "flag without a value: --ceiling");
+        assert_eq!(refus(&["--ceiling", "60", "--review-reserve"]), "flag without a value: --review-reserve");
+        let redit = ["--ceiling", "60", "--review-reserve", "20", "--ceiling", "70"];
+        assert_eq!(refus(&redit), "flag repeated: --ceiling");
+        // Un montant est un nombre positif de dollars, deux décimales au plus, sans signe ni devise.
+        for faux in
+            ["0", "0.00", "-5", "+5", "1.234", "1.", ".5", "1,5", "$60", "1e2", "", "60 ", "99999999999999999999"]
+        {
+            for (nom, suite) in [
+                ("--ceiling", ["--ceiling", faux, "--review-reserve", "20"]),
+                ("--review-reserve", ["--ceiling", "60", "--review-reserve", faux]),
+            ] {
+                let attendu =
+                    format!("{nom} wants a positive number of dollars, two decimals at most (12.50), not « {faux} »");
+                assert_eq!(refus(&suite), attendu);
+            }
+        }
+    }
+    // Ils ne vont qu'avec `launch`.
+    assert_eq!(
+        code(&["rehearse", "claude", "--plan", "p", "--reference", "r", "--ceiling", "60"]),
+        Code::CommandeMalFormee
+    );
+}
+
 #[test]
 fn options_issue_lues() {
     // `--issue <n>` remplace l'objectif : le profil est suivi des seuls drapeaux, dans l'ordre qu'on veut.
@@ -864,6 +927,7 @@ fn options_issue_lues() {
             observer,
             pr: pr.map(String::from),
             issue: Some(42),
+            seuil: None,
         }))
     };
     let seule = ["lancer", "claude", "--issue", "42", "--decouper", "--verifier", "cargo test", "--depot", "d"];
