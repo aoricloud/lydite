@@ -26,6 +26,7 @@ macro_rules! eprintln {
 mod branchements {
     pub(crate) mod bac;
     pub(crate) mod claude;
+    pub(crate) mod direct;
     pub(crate) mod dossier;
     pub(crate) mod git;
     pub(crate) mod github;
