@@ -136,6 +136,12 @@ fn un_argument_non_utf8_ne_panique_pas() {
     assert_eq!(refus(kraken().args(["lancer", "claude", "objectif", "--verifier"]).arg(&mauvais)), mal_formee);
 }
 
+#[test]
+fn une_variable_non_utf8_ne_panique_pas() {
+    let sortie = kraken().arg("--version").env("ESSAI_DE_LYDITE", non_utf8()).output().unwrap();
+    assert_eq!(sortie.status.code(), Some(0), "{}", String::from_utf8_lossy(&sortie.stderr));
+}
+
 /// `kraken`, prêt à lancer sans qu'aucune vraie main ne puisse partir ni rien de l'humain ne soit lu : le dossier de
 /// Kraken donné (un dossier jetable), le dépôt visé pour dossier courant, un `claude` qui n'existe pas, et les leurres
 /// de `kraken()` pour les dossiers de connexion de Claude.

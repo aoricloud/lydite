@@ -35,9 +35,10 @@ use crate::branchements::natif;
 use crate::essais::mains::profil_borne;
 use crate::essais::{depot, git};
 use std::env;
-use std::ffi::{OsStr, OsString};
+use std::ffi::{OsStr, OsString, c_int};
 use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::panic::{self, AssertUnwindSafe};
@@ -135,6 +136,40 @@ for fd in sorted(int(nom) for nom in os.listdir("/proc/self/fd")):
     except OSError:
         pass
 print(sys.argv[1], *ouverts, "fin", flush=True)"#;
+
+unsafe extern "C" {
+    fn fcntl(descripteur: c_int, geste: c_int, ...) -> c_int;
+}
+
+/// Une copie de ce fichier ouvert, sur un numéro d'au moins 100, que rien d'autre n'emploie dans le mur.
+fn copie_haute(fichier: &fs::File) -> OwnedFd {
+    // `F_DUPFD_CLOEXEC` : la copie naît fermée au lancement, et le témoin l'ouvre ([`a_transmettre`]).
+    const F_DUPFD_CLOEXEC: c_int = 1030;
+    // SAFETY : `fcntl` ne touche à aucune mémoire, et rend un descripteur neuf, que rien d'autre ne tient.
+    unsafe {
+        let copie = fcntl(fichier.as_raw_fd(), F_DUPFD_CLOEXEC, 100 as c_int);
+        assert!(copie >= 100, "{}", io::Error::last_os_error());
+        OwnedFd::from_raw_fd(copie)
+    }
+}
+
+/// Un programme lancé d'ici reçoit ce descripteur, comme Lydite reçoit ceux de qui le lance, tant que [`lancer`] n'est
+/// pas repassé.
+fn a_transmettre(descripteur: &OwnedFd) {
+    const F_SETFD: c_int = 2;
+    // SAFETY : `fcntl` ne change ici que la marque de fermeture au lancement d'un descripteur ouvert.
+    let fait = unsafe { fcntl(descripteur.as_raw_fd(), F_SETFD, 0 as c_int) };
+    assert_eq!(fait, 0, "{}", io::Error::last_os_error());
+}
+
+/// Ce qui se lit d'un descripteur hérité : `argv` = la marque de fin, puis le numéro du descripteur. Fermé, il ne se
+/// lit pas, et la sonde n'écrit que sa marque.
+const LEGUE: &str = r#"import os, sys
+try:
+    print(os.pread(int(sys.argv[2]), 200, 0).decode())
+except OSError:
+    pass
+print(sys.argv[1], flush=True)"#;
 
 /// L'hôte du modèle, dans le profil d'une main entière : un vrai nom, que le profil ne permet pas à la preuve.
 const HOTE_DU_MODELE: &str = "example.net";
@@ -353,6 +388,9 @@ enum Temoin {
     /// Le processus qui joue la grille n'a, hors du mur, ni verrou ni interdiction de gagner des droits : les deux
     /// s'héritent, et les voir dans le mur ne prouverait sinon rien.
     SansVerrou,
+    /// Un fichier du décor, ouvert sur un descripteur que tout programme lancé d'ici reçoit : il s'y lit bien hors du
+    /// mur. Sa marque, et le descripteur.
+    Legue(String, OwnedFd),
     /// Ce dossier de la machine tient au moins ce nombre d'entrées : sans cela, le voir vide ou presque dans le mur ne
     /// prouve rien.
     Peuple(PathBuf, usize),
@@ -394,6 +432,16 @@ impl Temoin {
                     assert!(statut.contains(libre), "la machine a déjà un verrou hors du mur : {statut}");
                 }
             }
+            Temoin::Legue(marque, fichier) => {
+                let (numero, attendu) = (fichier.as_raw_fd().to_string(), format!("{marque}\nFIN\n"));
+                // Un autre essai de ce processus qui lance au même instant marque aussi ce descripteur : on recommence.
+                let transmis = (0..20).any(|_| {
+                    a_transmettre(fichier);
+                    let joue = Command::new("python3").args(["-c", LEGUE, "FIN", &numero]).output().unwrap();
+                    joue.stdout == attendu.as_bytes()
+                });
+                assert!(transmis, "le descripteur ne se transmet pas hors du mur");
+            }
             Temoin::Peuple(dossier, moins) => {
                 let tient = fs::read_dir(&*dossier).map_or(0, |entrees| entrees.take(*moins).count());
                 assert_eq!(
@@ -433,7 +481,12 @@ impl Temoin {
                 let restes: Vec<u32> = durees.iter().flat_map(|duree| dormeurs(duree)).collect();
                 assert!(fini, "des processus de la preuve tuée restent : {restes:?}");
             }
-            Temoin::Aucun | Temoin::Sortie(_) | Temoin::Appel(_) | Temoin::SansVerrou | Temoin::Peuple(..) => {}
+            Temoin::Aucun
+            | Temoin::Sortie(_)
+            | Temoin::Appel(_)
+            | Temoin::SansVerrou
+            | Temoin::Legue(..)
+            | Temoin::Peuple(..) => {}
         }
     }
 }
@@ -703,11 +756,18 @@ impl Drop for Pose {
 type Fabrique = fn(&Decor) -> Cas;
 
 /// Les cas de la [`TABLE`] que srt ne joue pas, avec la raison : seul le mur natif les joue.
-const SEULEMENT_NATIF: &[(&str, &str)] = &[(
-    "R7",
-    "le dossier du socket du filtre est une pièce du mur natif (le relais du bac s'y connecte) ; srt sort par son \
-     proxy, et n'a ni ce dossier ni ce relais",
-)];
+const SEULEMENT_NATIF: &[(&str, &str)] = &[
+    (
+        "R7",
+        "le dossier du socket du filtre est une pièce du mur natif (le relais du bac s'y connecte) ; srt sort par son \
+         proxy, et n'a ni ce dossier ni ce relais",
+    ),
+    (
+        "H1",
+        "Lydite ferme le descripteur avant de lancer srt, de la même façon : `tests/heritage.rs` le voit sous un faux \
+         srt, et ce que le vrai ferait d'un descripteur resté ouvert n'est pas la question",
+    ),
+];
 
 /// La table : un nom, et le cas que ce nom fait de son décor.
 const TABLE: &[(&str, Fabrique)] = &[
@@ -740,6 +800,7 @@ const TABLE: &[(&str, Fabrique)] = &[
     ("S3", s3),
     ("S4", s4),
     ("E1", e1),
+    ("H1", h1),
     ("T1", t1),
     ("T2", t2),
 ];
@@ -1069,6 +1130,18 @@ fn e1(d: &Decor) -> Cas {
     cas.ne_voit_pas(&valeur).ne_voit_pas(&cle).avec_env(&cle, &valeur).avec_env(&autre, &vue)
 }
 
+/// H1 : un fichier du dossier personnel, que celui qui lance Lydite lui a laissé ouvert, ne se lit pas dans le mur. Le
+/// mur ferme son chemin (F1) ; le descripteur, qui ne passe par aucun chemin, s'est fermé au lancement. Lequel, H1 ne
+/// le dit pas : le profil de la grille a des domaines, et le filtre réseau part avant la preuve ; `tests/heritage.rs`
+/// les sépare.
+fn h1(d: &Decor) -> Cas {
+    let (chemin, marque, fin) = (d.personnel.join("legue"), d.marque("LEGUE"), d.marque("FINI"));
+    fs::write(&chemin, &marque).unwrap();
+    let ouvert = copie_haute(&fs::File::open(&chemin).unwrap());
+    let cas = Cas::new(d, format!("python3 -c '{LEGUE}' {fin} {}", ouvert.as_raw_fd()), Fin::Vert);
+    cas.voit(&fin).ne_voit_pas(&marque).avec_temoin(Temoin::Legue(marque, ouvert))
+}
+
 /// T1 : le code de sortie est rendu tel quel.
 fn t1(d: &Decor) -> Cas {
     Cas::new(d, "exit 42".into(), Fin::Code(42))
@@ -1149,8 +1222,7 @@ fn m7(d: &Decor) -> Cas {
 
 /// M8 : aucun droit en cours, le verrou posé, et rien d'ouvert que l'entrée et les sorties. Tout compte ordinaire a ces
 /// droits à zéro : ils disent que le mur n'en donne pas ; `NoNewPrivs` et `Seccomp`, eux, ne viennent que du mur. Les
-/// descripteurs disent que Lydite et `bwrap` n'en laissent aucun des leurs, celui du verrou compris ; un descripteur
-/// que Lydite aurait reçu ouvert n'est pas essayé ici.
+/// descripteurs disent que ni Lydite ni `bwrap` n'en laissent un, celui du verrou compris ; `H1` en ouvre un exprès.
 fn m8(d: &Decor) -> Cas {
     let ouverts = d.marque("OUVERTS");
     let corps = format!("cat /proc/self/status; python3 -c '{DESCRIPTEURS}' {ouverts}");
@@ -1634,6 +1706,12 @@ fn natif_s4_le_reseau_permis_marche_apres_le_verrou() {
 #[ignore = "demande bwrap, le réseau, LYDITE_RESEAU : LYDITE_GRILLE=natif cargo test grille::natif_ -- --ignored"]
 fn natif_e1_la_cle_du_fournisseur_n_entre_pas_dans_le_mur() {
     jouer(Mur::Natif, "E1");
+}
+
+#[test]
+#[ignore = "demande bwrap, le réseau, LYDITE_RESEAU : LYDITE_GRILLE=natif cargo test grille::natif_ -- --ignored"]
+fn natif_h1_un_fichier_laisse_ouvert_a_lydite_ne_se_lit_pas() {
+    jouer(Mur::Natif, "H1");
 }
 
 #[test]

@@ -11,7 +11,7 @@ use crate::branchements::bac::temporaire_de;
 use crate::branchements::claude::temporaire;
 use crate::branchements::natif::{self, Manque};
 use crate::branchements::processus::{
-    attendre, coquille, echeance, retire_de_la_preuve, sans_session, tuer_et_attendre, tuer_les_restes,
+    attendre, coquille, echeance, lancer, retire_de_la_preuve, sans_session, tuer_et_attendre, tuer_les_restes,
 };
 use crate::coeur::erreur::{Code, Refus, entete_et_queue, nommee, queue};
 use crate::coeur::fil::lot;
@@ -465,13 +465,8 @@ fn executer(
     if let Some(srt) = srt {
         verification.env("CLAUDE_CODE_TMPDIR", &srt.temporaire);
     }
-    let mut enfant = verification
-        .current_dir(bac)
-        .stdin(Stdio::null())
-        .stdout(fichier.try_clone().map_err(echec)?)
-        .stderr(fichier)
-        .spawn()
-        .map_err(echec)?;
+    verification.current_dir(bac).stdin(Stdio::null()).stdout(fichier.try_clone().map_err(echec)?).stderr(fichier);
+    let mut enfant = lancer(&mut verification).map_err(echec)?;
     let statut = match attendre(&mut enfant, echeance(delai)) {
         Err(e) => return Ok(Err(format!("vérification « {commande} » : attente impossible : {e}"))),
         Ok(statut) => statut,

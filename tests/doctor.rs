@@ -136,6 +136,30 @@ fn doctor_sort_en_0_et_finit_sur_ready_quand_tout_est_la() {
 }
 
 #[test]
+fn doctor_ne_donne_pas_une_variable_qui_nomme_un_descripteur() {
+    // Joué partout, Windows compris ; `tests/numeros.rs` regarde chaque autre porte, sous Linux.
+    let dir = neuf("numeros");
+    let notes = dir.join("notes.txt");
+    let mut commande = kraken();
+    avec_les_faux(commande.arg("doctor").env("LYDITE_DOSSIER", dossier_absent("numeros", &dir)), &dir);
+    // Ce `gh` note ses variables, puis fait comme l'autre.
+    let gh = dir.join(if cfg!(windows) { "gh.bat" } else { "gh" });
+    let (debut, note) = if cfg!(windows) { ("@echo off\r\n", "set") } else { ("--chauffe ] && exit 0\n", "env") };
+    let texte = fs::read_to_string(&gh).unwrap();
+    assert!(texte.contains(debut), "{texte}");
+    let fin = if cfg!(windows) { "\r\n" } else { "\n" };
+    fs::write(&gh, texte.replace(debut, &format!("{debut}{note} >> \"{}\"{fin}", notes.display()))).unwrap();
+    #[cfg(unix)]
+    chauffer(&gh);
+    let recues = [("GIT_TRACE_ESSAI_TROIS", "3"), ("NODE_CHANNEL_FD", "3"), ("GIT_TRACE_ESSAI_DEUX", "2")];
+    jouer(commande.envs(recues));
+    let vues = fs::read_to_string(&notes).unwrap();
+    let vue = |nom: &str| vues.lines().any(|ligne| ligne.starts_with(&format!("{nom}=")));
+    assert_eq!(recues.map(|(nom, _)| vue(nom)), [false, false, true], "{vues}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn un_gh_qui_n_existe_pas_est_un_manque_et_le_code_1() {
     let dir = neuf("sans-gh");
     let dossier = dossier_absent("sans-gh", &dir);

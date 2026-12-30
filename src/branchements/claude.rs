@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use crate::branchements::bac::temporaire_de;
 use crate::branchements::git::IDENTITE;
 use crate::branchements::processus::{
-    SORTIE, attendre, echeance, retire_de_l_env, sans_session, tuer_et_attendre, tuer_les_restes,
+    SORTIE, attendre, echeance, lancer, retire_de_l_env, sans_session, tuer_et_attendre, tuer_les_restes,
 };
 use crate::coeur::erreur::queue;
 use crate::coeur::profil::Environnement;
@@ -180,7 +180,7 @@ fn partir(
     // voient encore la clé du fournisseur ; monter quand le mur sera exigé partout, ou quand la main passera en mode
     // `default` avec des règles `allow`.
     let mut enfant =
-        sans_session(&mut commande, retire_de_l_env).spawn().map_err(|e| format!("cannot start {programme}: {e}"))?;
+        lancer(sans_session(&mut commande, retire_de_l_env)).map_err(|e| format!("cannot start {programme}: {e}"))?;
     let (envoi, lu) = mpsc::channel();
     lire_en_fond(enfant.stdout.take().expect("stdout en tuyau"), Voie::Sortie, envoi.clone());
     lire_en_fond(enfant.stderr.take().expect("stderr en tuyau"), Voie::Erreur, envoi);

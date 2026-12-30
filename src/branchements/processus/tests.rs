@@ -152,3 +152,18 @@ fn la_preuve_rejouee_perd_la_connexion_que_la_main_garde() {
         assert!(!retire_de_l_env(nom) && !retire_de_la_preuve(nom), "{nom} passe à la main et à la preuve");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn rien_ne_se_lance_si_les_descripteurs_ouverts_ne_se_lisent_pas() {
+    let dir = crate::essais::dossier("processus-descripteurs");
+    let trace = dir.join("trace");
+    let mut commande = Command::new("touch");
+    commande.arg(&trace);
+    let absent = dir.join("absent").display().to_string();
+    let erreur = lancer_selon(&mut commande, &absent).unwrap_err();
+    assert!(erreur.to_string().contains(&format!("open descriptors in {absent}")), "{erreur}");
+    assert!(!trace.exists(), "le programme est parti");
+    assert!(lancer(&mut commande).unwrap().wait().unwrap().success() && trace.exists());
+    let _ = fs::remove_dir_all(&dir);
+}
