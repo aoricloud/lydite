@@ -143,6 +143,13 @@ fn executer() -> Result<ExitCode, Refus> {
     if let Some(ecart) = non_commites(&depot) {
         eprintln!("{ecart}");
     }
+    // Un sceau rompu ne refuse pas le lancement, qui ne tient compte d'aucun : l'exiger ferait mettre le fil de côté,
+    // donc repartir de zéro la dépense que le quota compte. Mais ses vagues, payées, ne se verront pas : cela se dit
+    // avant.
+    if let Ok((_, _, Some(sceau))) = dossier::lire_scelle(&dossier) {
+        etat::dire_le_sceau_rompu(&mut std::io::stderr(), &dossier, &sceau);
+        eprintln!("a broken seal does not stop a launch, but lydite status shows no wave written to this thread");
+    }
     let (gh, personnel) = (github::programme_gh(), env::home_dir());
     let lieu = Lieu {
         profil: &profil,

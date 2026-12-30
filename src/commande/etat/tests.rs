@@ -1673,6 +1673,7 @@ fn un_fil_au_sceau_rompu_rend_2_et_un_fil_illisible_est_un_refus() {
     // Le sceau rompu se dit par son propre message, non par celui d'un lancement sans vague.
     let erreur = String::from_utf8(erreur).unwrap();
     assert!(erreur.contains("no longer matches the seal") && !erreur.contains(SANS_VAGUE), "{erreur}");
+    assert!(erreur.contains("\n  fix: While no launch runs, move "), "{erreur}");
     let _ = fs::remove_dir_all(&dossier);
     // Un fil qu'on ne lit pas (ici un dossier à la place du fichier) : le refus, que `principal` sort en 2.
     let illisible = dossier_d_attente("illisible");
