@@ -2201,9 +2201,8 @@ fn cout_de(modele: &str, profil: &Profil, constat: Option<&Constat>) -> u64 {
         }
     }
     // Le total annoncé est aux prix de Claude Code : il ne vaut pas chez un fournisseur, sauf si le compte manque.
-    let ailleurs = profil.parle_a_un_fournisseur() || profil.commande().is_some();
     let total = constat.usage.micro_dollars;
-    match (entier, ailleurs) {
+    match (entier, profil.parle_a_un_fournisseur()) {
         (true, true) => dit,
         (true, false) => dit.max(total),
         (false, _) => part.max(dit).max(total),

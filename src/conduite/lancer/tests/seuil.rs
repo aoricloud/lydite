@@ -254,13 +254,20 @@ fn une_relance_sans_place_est_refusee_quand_plus_rien_ne_court() {
 
 #[test]
 fn un_arret_demande_pendant_qu_une_relance_attend_sa_place_la_retient() {
-    let banc = Banc::neuf("seuil-relance-arret", Some((12 * D, PART)));
-    let echec = || Echec::Erreur("la preuve est rouge".into());
-    let mut arreter = || demander_l_arret(&banc.kraken).unwrap();
-    let ((issues, _), vue) = une_relance_sans_place(&banc, echec, 0, &mut arreter);
-    assert_eq!(vue, None, "elle ne repart pas");
-    let refus = retenue(&issues[0]);
-    assert!(refus.contains("is not retried: a stop was asked") && refus.contains("la preuve est rouge"), "{refus}");
+    // Que la place soit revenue ou non quand la 2 finit, c'est l'arrêt qui la retient, et il dit sa dernière tentative.
+    for seconde in [0, D] {
+        for (echec, dit) in [
+            ((|| Echec::Erreur("la preuve est rouge".into())) as fn() -> Echec, "la preuve est rouge"),
+            (|| Echec::Coupure(529, "surcharge".into()), "API outage"),
+        ] {
+            let banc = Banc::neuf("seuil-relance-arret", Some((12 * D, PART)));
+            let mut arreter = || demander_l_arret(&banc.kraken).unwrap();
+            let ((issues, _), vue) = une_relance_sans_place(&banc, echec, seconde, &mut arreter);
+            assert_eq!(vue, None, "elle ne repart pas");
+            let refus = retenue(&issues[0]);
+            assert!(refus.contains("is not retried: a stop was asked") && refus.contains(dit), "{refus}");
+        }
+    }
 }
 
 #[test]
