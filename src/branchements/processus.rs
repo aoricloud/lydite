@@ -1,5 +1,5 @@
 //! Les outils de processus de la main, de sa preuve et de la forge : l'échéance, l'attente, la mise à mort d'un
-//! arbre, la coquille, et l'environnement ôté à une main et à sa preuve.
+//! arbre, la coquille, l'environnement ôté à une main et à sa preuve, et les descripteurs qu'elles n'héritent pas.
 
 use std::env;
 use std::ffi::OsStr;
@@ -13,6 +13,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::branchements::git::VARIABLES_DE_DEPOT;
+#[cfg(unix)]
+use crate::coeur::erreur::nommee;
 
 /// Le temps qu'a une main pour sortir après son résultat, et pour finir ses voies (sortie et erreurs) une fois sortie.
 pub(crate) const SORTIE: Duration = Duration::from_secs(10);
@@ -320,6 +322,57 @@ pub(crate) fn variables_nommees<'c>(commande: &'c mut Command, cle: Option<&str>
 /// le mur d'une main entière n'y cherche rien.
 pub(crate) fn dossiers_absolus(path: &OsStr) -> Vec<PathBuf> {
     env::split_paths(path).filter(|dossier| dossier.is_absolute()).collect()
+}
+
+/// Lance une main, sa preuve ou le filtre réseau, sans lui laisser ce que Lydite a reçu ouvert de celui qui l'a lancé :
+/// elle n'a que son entrée et ses deux sorties. Un fichier déjà ouvert se lirait à travers un mur, qui n'en ferme que
+/// le chemin. Les descripteurs que Lydite ouvre lui-même se ferment déjà au lancement (la bibliothèque standard les
+/// ouvre ainsi) ; les autres sont marqués ici pour s'y fermer aussi. Lydite les garde ouverts : un plan peut lui être
+/// donné par l'un d'eux (`--plan <(…)`). S'ils ne peuvent pas être marqués, rien n'est lancé, et l'erreur le dit.
+// raccourci : sous Windows, une poignée que Lydite a reçue héritable passe encore ; monter quand un mur y tiendra
+pub(crate) fn lancer(commande: &mut Command) -> io::Result<Child> {
+    lancer_selon(commande, if cfg!(target_os = "linux") { "/proc/self/fd" } else { "/dev/fd" })
+}
+
+/// [`lancer`], le dossier où le système montre les descripteurs ouverts étant donné. Windows n'en a pas.
+#[cfg_attr(not(unix), expect(unused_variables))]
+fn lancer_selon(commande: &mut Command, descripteurs: &str) -> io::Result<Child> {
+    #[cfg(unix)]
+    fermer_au_lancement(descripteurs)?;
+    commande.spawn()
+}
+
+/// Marque tout descripteur ouvert, sauf l'entrée et les deux sorties, pour qu'il se ferme quand un programme se lance.
+#[cfg(unix)]
+fn fermer_au_lancement(dossier: &str) -> io::Result<()> {
+    use std::ffi::c_int;
+    unsafe extern "C" {
+        fn fcntl(descripteur: c_int, geste: c_int, ...) -> c_int;
+    }
+    // Les mêmes valeurs sous Linux, macOS et les BSD.
+    const F_SETFD: c_int = 2;
+    const FD_CLOEXEC: c_int = 1;
+    // Le code d'erreur d'un descripteur qui n'est pas ouvert.
+    const EBADF: i32 = 9;
+    let echec = |e: io::Error| nommee(e, format!("open descriptors in {dossier}"));
+    let mut ouverts: Vec<c_int> = Vec::new();
+    for entree in fs::read_dir(dossier).map_err(echec)? {
+        let nom = entree.map_err(echec)?.file_name();
+        ouverts.extend(nom.to_str().and_then(|nom| nom.parse::<c_int>().ok()).filter(|descripteur| *descripteur > 2));
+    }
+    for descripteur in ouverts {
+        // SAFETY : `fcntl` avec `F_SETFD` ne touche à aucune mémoire, et ne ferme, ne lit ni n'écrit rien : il pose la
+        // marque d'un descripteur, et échoue sans rien changer si le numéro n'est pas ouvert. Repris entre-temps par un
+        // fichier de Lydite, il la portait déjà.
+        if unsafe { fcntl(descripteur, F_SETFD, FD_CLOEXEC) } == -1 {
+            let erreur = io::Error::last_os_error();
+            // Fermé depuis la lecture du dossier, comme le dossier lui-même : il n'y a plus rien à transmettre.
+            if erreur.raw_os_error() != Some(EBADF) {
+                return Err(echec(erreur));
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn coquille(commande: &str) -> Command {

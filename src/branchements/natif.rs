@@ -15,7 +15,8 @@
 //!
 //! Le fichier du filtre s'écrit dans le dossier temporaire du bac (`verrou-<lot>.bpf`) et se retire quelle que soit la
 //! fin. La commande part après que le filtre est ouvert, jamais avant. `TMPDIR` y vaut le dossier temporaire du bac, le
-//! seul endroit hors du bac où la preuve écrit, comme sous srt. Les chemins que le mur a sautés parce qu'ils manquent
+//! seul endroit hors du bac où la preuve écrit, comme sous srt. Ni la commande ni le filtre du réseau ne reçoivent un
+//! descripteur que Lydite aurait reçu ouvert ([`lancer`]). Les chemins que le mur a sautés parce qu'ils manquent
 //! s'écrivent en tête du journal, une ligne chacun.
 //!
 //! # Le réseau
@@ -78,7 +79,8 @@ use std::time::{Duration, Instant};
 use crate::branchements::bac::temporaire_de;
 use crate::branchements::claude::temporaire;
 use crate::branchements::processus::{
-    attendre, dossiers_absolus, echeance, retire_de_la_preuve, sans_session, tuer_et_attendre, variables_nommees,
+    attendre, dossiers_absolus, echeance, lancer, retire_de_la_preuve, sans_session, tuer_et_attendre,
+    variables_nommees,
 };
 use crate::branchements::srt::{FinDuRejeu, Jeu, Rejeu, rejouer_si_tuee};
 use crate::coeur::empreinte::{hex, sha256};
@@ -708,7 +710,8 @@ fn attendre_pret(lignes: &Receiver<String>, delai: Duration) -> Result<(), Silen
 /// Le lancement de [`demarrer_le_filtre`], le dossier du socket étant déjà créé.
 fn lancer_le_filtre(reseau: &Reseau) -> Result<Filtre, String> {
     let nom = reseau.programme.display();
-    let mut enfant = Command::new(&reseau.programme)
+    let mut filtre = Command::new(&reseau.programme);
+    filtre
         .env_clear()
         .arg("filtre")
         .arg("--socket")
@@ -719,9 +722,8 @@ fn lancer_le_filtre(reseau: &Reseau) -> Result<Filtre, String> {
         .arg(&reseau.journal)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("cannot start the network filter {nom}: {e}"))?;
+        .stderr(Stdio::piped());
+    let mut enfant = lancer(&mut filtre).map_err(|e| format!("cannot start the network filter {nom}: {e}"))?;
     let (Some(entree), Some(sortie), Some(erreurs)) = (enfant.stdin.take(), enfant.stdout.take(), enfant.stderr.take())
     else {
         let _ = tuer_et_attendre(&mut enfant);
@@ -864,14 +866,13 @@ fn jouer_la_commande(
             verification.env(nom, SANS_PROXY);
         }
     }
-    let mut enfant = verification
+    verification
         .env("TMPDIR", &mur.temporaire)
         .current_dir(bac)
         .stdin(Stdio::null())
         .stdout(fichier.try_clone().map_err(echec)?)
-        .stderr(fichier)
-        .spawn()
-        .map_err(echec)?;
+        .stderr(fichier);
+    let mut enfant = lancer(&mut verification).map_err(echec)?;
     let statut = match attendre(&mut enfant, echeance(delai)) {
         Err(e) => return Ok(Err(format!("vérification « {commande} » : attente impossible : {e}"))),
         Ok(statut) => statut,

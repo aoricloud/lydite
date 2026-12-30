@@ -596,7 +596,8 @@ their own Claude account, their own API key or their provider's key, as they wou
   registry tokens (`CARGO_REGISTRY_TOKEN`, say) and the three that would make every sandbox build in one folder
   (`CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR`, `CARGO_BUILD_BUILD_DIR`). Every other variable of your environment does
   reach the hands, their commands and the replayed proof (a key for another service, say): launch Lydite from an
-  environment that holds no other secret. What the `env` block of your Claude Code settings sets reaches a hand and its
+  environment that holds no other secret. A file that Lydite was started with already open (`3<file` in a shell) stays
+  with Lydite: neither a hand nor the replayed proof receives it *(in 0.5.3, they do)*. What the `env` block of your Claude Code settings sets reaches a hand and its
   commands too, and wins over what Lydite removes or sets. The `gh` configuration folder, where `gh` keeps your token,
   is closed to the agents too, even outside your home folder (`GH_CONFIG_DIR`, `XDG_CONFIG_HOME`), and so is the folder
   `CLAUDE_CONFIG_DIR` names, where Claude Code keeps your sign-in: under a required wall only, both are closed to the
