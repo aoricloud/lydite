@@ -334,8 +334,9 @@
 //!   `forge.refus` : un `forge.pr` ou un `forge.ci` déclaré ne compte pas ;
 //! - une vague en relance une autre quand son `forge.pr` nomme la branche d'assemblage, celle de son
 //!   `vague.assemblage`, d'une autre vague : le rejeu garde ce lien, et `lydite etat` montre d'abord la vague
-//!   relancée. Une relance arrêtée avant sa poussée n'a pas de `forge.pr` : sa `main.consigne` la dit `relance`, et la
-//!   `base` de son `vague.assemblage` est le `sha` du `forge.pr` de la vague qu'elle relance, la dernière avant elle ;
+//!   relancée. Une relance arrêtée avant sa poussée n'a pas de `forge.pr` : la `base` de son `vague.assemblage` est le
+//!   `sha` du `forge.pr` de la vague qu'elle relance, la dernière avant elle, et sa `main.consigne` la dit `relance`,
+//!   ou, si sa main n'est pas partie, son `forge.refus` est 8011. Tuée avant l'un et l'autre, elle n'a pas de lien ;
 //! - `forge.poussee` et `forge.rangement` disent seulement que la forge a agi : rien d'autre ne s'en rejoue.
 //!
 //! Et des notes de découpage, de relecture et de correction, chacune sur la vague qui la porte, ce qu'il dit : un fait
@@ -1820,7 +1821,7 @@ pub(crate) struct Vague {
     /// déclaré ne compte pas).
     pub(crate) forge: Option<Forge>,
     /// L'id de la vague qu'elle relance, `None` si elle n'en relance aucune : son `forge.pr` nomme la branche
-    /// d'assemblage d'une autre vague ; sans `forge.pr`, sa main est celle d'une relance, partie de la tête que la PR
+    /// d'assemblage d'une autre vague ; sans `forge.pr`, le fil la dit relance, et elle est partie de la tête que la PR
     /// d'une vague d'avant porte. Le lien se tire de tout le fil, pas d'une vague seule.
     pub(crate) relance_de: Option<String>,
     /// `vague.decoupage` : le nombre de tâches du plan que ce découpage a pris, `None` sans note.
@@ -2125,7 +2126,10 @@ pub(crate) fn etat(evenements: &[Evenement]) -> Vec<Vague> {
     let branches: Vec<(String, String)> =
         vagues.iter().filter_map(|vague| Some((vague.assemblage.as_ref()?.0.clone(), vague.id.clone()))).collect();
     // Arrêtée avant sa poussée, elle n'en a pas : elle est partie de la tête que porte la PR de cette vague, une vague
-    // d'avant. Son rôle compte aussi : un plan qu'une personne lance depuis cette même tête n'est pas une relance.
+    // d'avant. Un plan qu'une personne lance depuis cette même tête n'est pas une relance : il faut aussi le rôle de sa
+    // main, ou, si elle n'est pas partie, le refus 8011, que seule une relance porte sans PR à elle.
+    let rouge = Code::CiRouge.numero();
+    let est_8011 = |refus: &Option<Issue>| matches!(refus, Some(Issue::Refusee { code, .. }) if *code == rouge);
     let tetes: Vec<Option<(String, String)>> =
         vagues.iter().map(|vague| Some((vague.forge.as_ref()?.pr.as_ref()?.sha.clone(), vague.id.clone()))).collect();
     let bases: BTreeMap<&str, &String> = evenements
@@ -2138,7 +2142,7 @@ pub(crate) fn etat(evenements: &[Evenement]) -> Vec<Vague> {
     for (rang, vague) in vagues.iter_mut().enumerate() {
         let relancee = match vague.forge.as_ref().and_then(|forge| forge.pr.as_ref()) {
             Some(pr) => branches.iter().find(|(branche, id)| *branche == pr.branche && *id != vague.id),
-            None if vague.role == Some(Role::Relance) => {
+            None if vague.role == Some(Role::Relance) || est_8011(&vague.refus_de_forge) => {
                 let base = bases.get(vague.id.as_str()).copied();
                 tetes[..rang].iter().flatten().rfind(|(sha, _)| Some(sha) == base)
             }

@@ -556,6 +556,27 @@ fn ci(vague: &str, couleur: Couleur, foi: Foi) -> Evenement {
     Evenement::Ci { vague: vague.into(), numero: 12, sha: TETE.into(), couleur, texte, foi }
 }
 
+/// L'assemblage d'une vague partie de la tête que [`pr`] porte.
+fn depuis_la_tete(vague: &str) -> Evenement {
+    let (branche, base, preuve) = (branche_de(vague), TETE.into(), "cargo test".into());
+    Evenement::Assemblage { vague: vague.into(), branche, base, preuve }
+}
+
+/// La consigne de la main 1 d'une relance de la CI, à sa première tentative.
+fn consigne_de_relance(vague: &str) -> Evenement {
+    Evenement::Consigne {
+        vague: vague.into(),
+        main: 1,
+        tentative: 1,
+        role: fil::Role::Relance,
+        consigne: "c".repeat(64),
+        systeme: None,
+        lecons: String::new(),
+        ecartees: String::new(),
+        mesure: String::new(),
+    }
+}
+
 /// Un refus de forge de ce code, aux textes de l'essai : le fil ne tient que le numéro du code, et `lydite etat` dit
 /// la règle que porte la note.
 fn refus_de_forge(vague: &str, code: u16) -> Evenement {
@@ -693,6 +714,13 @@ fn kraken_etat_montre_la_vague_relancee_avant_sa_relance() {
     let attendu =
         format!("{texte_relancee}\n{rouge}\nrefused (8011): Une règle de l'essai.\n\n{texte_relance}\n{rouge}");
     assert_eq!(dit, attendu);
+    // La relance est assemblée, puis tuée avant toute note de forge, dans un fil d'avant `vague.fin` : la dernière CI
+    // lue est celle de la vague relancée, rouge, et le code est 1.
+    let (relancee, _) = assemblees(V1, "Deux tâches", &["a", "b"]);
+    let sans_forge = [&relance[..], &[depuis_la_tete(V2), consigne_de_relance(V2)]].concat();
+    let (dit, code) = etat_du_fil(&[relancee, ouverte.clone(), sans_forge].concat());
+    assert_eq!(dit, format!("{texte_relancee}\n{rouge}\n\n{texte_relance}"));
+    assert_eq!(code, ExitCode::FAILURE);
     // La vague relancée a une tâche dehors (b, refusée à l'assemblage) : la CI de la relance est verte, et le code
     // reste 1.
     let (mut dehors, _) = assemblees(V1, "Deux tâches", &["a", "b"]);
@@ -1944,29 +1972,12 @@ fn une_relance_de_la_ci_arretee_avant_sa_poussee_se_montre_et_se_compte_avec_la_
     let payee = vec![debut(V1, 1, 1), usage(V1, 600_000, fil::Base::Estime)];
     let ouverte = vec![poussee(V1, &v1), pr(V1, &v1, Foi::Constate), ci(V1, Couleur::Rouge, Foi::Constate)];
     // La relance part de la tête poussée (`TETE`), sa main échoue, et rien ne se pousse : aucun `forge.pr` à elle.
-    let consigne = Evenement::Consigne {
-        vague: V2.into(),
-        main: 1,
-        tentative: 1,
-        role: fil::Role::Relance,
-        consigne: "c".repeat(64),
-        systeme: None,
-        lecons: String::new(),
-        ecartees: String::new(),
-        mesure: String::new(),
-    };
-    let base = Evenement::Assemblage {
-        vague: V2.into(),
-        branche: branche_de(V2),
-        base: TETE.into(),
-        preuve: "cargo test".into(),
-    };
     let arretee = vec![
         ouverture(V2, 1, "Make the CI of PR 12 green"),
-        base,
+        depuis_la_tete(V2),
         tache(V2, 1, "ci", &[]),
         debut(V2, 1, 1),
-        consigne,
+        consigne_de_relance(V2),
         usage(V2, 240_000, fil::Base::Estime),
         verdict(V2, 1, CLASSEE),
         refus_de_forge(V2, 8011),

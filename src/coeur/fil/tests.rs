@@ -3149,6 +3149,15 @@ fn une_relance_arretee_avant_sa_poussee_tient_a_la_vague_dont_la_pr_porte_sa_bas
         assert_eq!(lien_de_r(&[a.clone(), vague("r", &s1), consigne("r", role)]), None, "{role:?}");
     }
     assert_eq!(lien_de_r(&[a.clone(), vague("r", &s1)]), None);
+    // Refusée avant le départ de sa main (le quota du jour, un bac qui ne se pose pas), la relance n'a pas de consigne,
+    // donc pas de rôle : son refus 8011 la dit, que seule une relance porte sans PR à elle.
+    let refus = |code| {
+        let (regle, preuve, correction) = ("r".into(), "p".into(), "c".into());
+        vec![Evenement::RefusForge { vague: "r".into(), code, regle, preuve, correction }]
+    };
+    assert_eq!(lien_de_r(&[a.clone(), vague("r", &s1), refus(8011)]).as_deref(), Some("a"));
+    assert_eq!(lien_de_r(&[a.clone(), vague("r", &s1), refus(8005)]), None);
+    assert_eq!(lien_de_r(&[a.clone(), vague("r", &s2), refus(8011)]), None);
     // Ni le rôle seul : la base n'est la tête d'aucune PR, ou d'une PR que le fil ne fait que déclarer.
     assert_eq!(lien_de_r(&[a.clone(), vague("r", &s2), consigne("r", relance)]), None);
     let declaree = [vague("a", "base"), pr("a", "a", &s1, Foi::Declare)].concat();

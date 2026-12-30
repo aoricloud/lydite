@@ -697,18 +697,14 @@ fn satellites_a_bout(vague: &Vague, vagues: &[Vague]) -> bool {
 
 /// Ce que le code 0 de `lydite etat` demande des vagues montrées (voir `montrees`), et rien n'étant affirmé s'il n'y en
 /// a aucune. Chacune est menée à bout, et ses liens de découpage, de relecture et de correction aussi
-/// (`satellites_a_bout`). Si la dernière a des notes de forge, de plus : aucune n'a de refus de forge, et la dernière
-/// CI lue est verte, celle de la dernière vague qui en a une. Une vague sans note de forge garde la règle d'une vague
-/// à plan.
+/// (`satellites_a_bout`). Si l'une a des notes de forge, de plus : aucune n'a de refus de forge, et la dernière CI lue
+/// est verte, celle de la dernière vague qui en a une. Sans note de forge, elles gardent la règle d'une vague à plan.
 fn toutes_menees_a_bout(montrees: &[&Vague], vagues: &[Vague]) -> bool {
     let a_bout = montrees.iter().all(|vague| menee_a_bout(vague) && satellites_a_bout(vague, vagues));
-    let Some(derniere) = montrees.last() else {
-        return true;
-    };
-    if derniere.forge.is_none() {
+    let forges: Vec<_> = montrees.iter().filter_map(|vague| vague.forge.as_ref()).collect();
+    if forges.is_empty() {
         return a_bout;
     }
-    let forges: Vec<_> = montrees.iter().filter_map(|vague| vague.forge.as_ref()).collect();
     let sans_refus = forges.iter().all(|forge| forge.refus.is_none());
     let verte = forges.iter().rev().find_map(|forge| forge.ci) == Some(fil::Couleur::Vert);
     a_bout && sans_refus && verte

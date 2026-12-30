@@ -2060,6 +2060,35 @@ fn une_relance_non_assemblee_est_8011_sous_la_relance() {
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 
+#[test]
+fn une_relance_que_le_quota_du_jour_refuse_se_montre_avec_la_vague_qu_elle_relance() {
+    let lieu = lieu("forge-relance-quota");
+    let proposition = lieu.proposition();
+    let plan = plan_de_a();
+    let menee = lieu.vague_rouge(&proposition, &plan);
+    // La vague a dépensé le quota du jour : la main de la relance ne part pas, et le fil ne dit pas son rôle.
+    fs::create_dir_all(lieu.kraken.join("profils")).unwrap();
+    fs::write(lieu.kraken.join("profils").join("quota"), "0.50\n").unwrap();
+    Fil::seance(&lieu.kraken, "humain").noter(&usage(&menee.id, 600_000, fil::Base::Estime)).unwrap();
+    let profil = Profil::faux(main_qui_echoue(&lieu.racine), PREUVE);
+    let relancer = |plan: &Plan, base: &str| -> Result<Menee, Refus> {
+        let liens = crate::conduite::lancer::Liens { relance_ci: true, ..Default::default() };
+        crate::conduite::lancer::lancer_avec(&lieu.depot, &lieu.kraken, &profil, plan, BAIL, base, liens)
+    };
+    assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &relancer, Duration::from_secs(60)), ExitCode::FAILURE);
+    let evenements = lieu.fil();
+    let vagues = etat(&evenements);
+    let [_, relance] = &vagues[..] else { panic!("{vagues:?}") };
+    assert_eq!((relance.role, relance.mains[&1].tentatives.len()), (None, 0), "la main n'est pas partie");
+    assert_eq!(relance.relance_de.as_deref(), Some(menee.id.as_str()));
+    let (dit, code) = lieu.etat();
+    assert_eq!(code, ExitCode::FAILURE, "{dit}");
+    let (premiere, seconde) = dit.split_once("\n\n").unwrap_or_else(|| panic!("{dit}"));
+    assert!(premiere.starts_with(&plan.objectif) && premiere.ends_with("CI red (observed)"), "{dit}");
+    assert!(seconde.contains("ci : refused (6030)") && seconde.contains("refused (8011)"), "{dit}");
+    let _ = fs::remove_dir_all(&lieu.racine);
+}
+
 /// Une fausse main de relance qui lit sa consigne, écrit `sortie/correction.txt` dans son bac (ce qui rougit
 /// [`PREUVE_BAVARDE`]) et finit sur `PREUVE: vert`.
 fn main_qui_ecrit_la_correction(dir: &Path) -> Vec<String> {
