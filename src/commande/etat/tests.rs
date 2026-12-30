@@ -1937,6 +1937,72 @@ fn une_relance_de_la_ci_sans_fin_est_dite_interrompue() {
 }
 
 #[test]
+fn une_relance_de_la_ci_arretee_avant_sa_poussee_se_montre_et_se_compte_avec_la_vague_qu_elle_relance() {
+    let dossier = dossier_d_attente("relance-arretee");
+    let v1 = branche_de(V1);
+    let (relancee, _) = assemblees(V1, "Deux tâches", &["a", "b"]);
+    let payee = vec![debut(V1, 1, 1), usage(V1, 600_000, fil::Base::Estime)];
+    let ouverte = vec![poussee(V1, &v1), pr(V1, &v1, Foi::Constate), ci(V1, Couleur::Rouge, Foi::Constate)];
+    // La relance part de la tête poussée (`TETE`), sa main échoue, et rien ne se pousse : aucun `forge.pr` à elle.
+    let consigne = Evenement::Consigne {
+        vague: V2.into(),
+        main: 1,
+        tentative: 1,
+        role: fil::Role::Relance,
+        consigne: "c".repeat(64),
+        systeme: None,
+        lecons: String::new(),
+        ecartees: String::new(),
+        mesure: String::new(),
+    };
+    let base = Evenement::Assemblage {
+        vague: V2.into(),
+        branche: branche_de(V2),
+        base: TETE.into(),
+        preuve: "cargo test".into(),
+    };
+    let arretee = vec![
+        ouverture(V2, 1, "Make the CI of PR 12 green"),
+        base,
+        tache(V2, 1, "ci", &[]),
+        debut(V2, 1, 1),
+        consigne,
+        usage(V2, 240_000, fil::Base::Estime),
+        verdict(V2, 1, CLASSEE),
+        refus_de_forge(V2, 8011),
+    ];
+    let mut lancement = Some(tenu_par_un_lancement(&dossier));
+    let (mut sortie, mut erreur) = (Vec::new(), Vec::new());
+    let code = attendre_sur(
+        &dossier,
+        0,
+        &mut || {
+            // Le lancement scelle la vague de son plan (V1), et note sa fin sur la dernière qu'il a ouverte (V2).
+            ecrire_au_fil(&dossier, &[&relancee[..], &payee, &ouverte].concat(), false);
+            noter_le_lancement(&dossier, V1);
+            ecrire_au_fil(&dossier, &arretee, false);
+            noter_le_lancement(&dossier, V2);
+            ecrire_au_fil(&dossier, &[], true);
+            noter_la_fin(&dossier, V2, 1);
+            lacher(lancement.take().unwrap(), &dossier);
+        },
+        &mut sortie,
+        &mut erreur,
+    );
+    let (sortie, erreur) = (String::from_utf8(sortie).unwrap(), String::from_utf8(erreur).unwrap());
+    // Le sceau de fin est sur la vague relancée : `wait` ne dit pas que le lancement est mort sans sceller.
+    assert_eq!((erreur.as_str(), code), ("", Ok(ExitCode::FAILURE)));
+    // La vague relancée d'abord, dont le reçu compte la relance ; puis la relance, qui dit pourquoi elle s'arrête.
+    let blocs: Vec<&str> = sortie.split("\n\n").collect();
+    let [premier, second] = blocs[..] else { panic!("{sortie}") };
+    assert!(premier.starts_with("Deux tâches\n") && premier.contains("CI red (observed)"), "{sortie}");
+    assert!(premier.contains("\nCost: $0.84 estimated · 2 hands, 0 retries, 1 set aside"), "{sortie}");
+    assert!(second.starts_with("Make the CI of PR 12 green\n") && second.contains("refused (8011)"), "{sortie}");
+    assert!(second.contains("\nCost: $0.24 estimated · 1 hand, 0 retries, 1 set aside"), "{sortie}");
+    let _ = fs::remove_dir_all(&dossier);
+}
+
+#[test]
 fn une_vague_d_avant_interrompue_suivie_d_une_vague_finie_sans_lancement_n_est_pas_interrompue() {
     let dossier = dossier_d_attente("avant-puis-fini");
     // V1 est morte sans sa fin ; V2, écrite par un Lydite d'avant, n'a ni `vague.lancement` ni `vague.fin`.

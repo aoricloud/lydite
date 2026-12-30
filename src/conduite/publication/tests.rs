@@ -2023,7 +2023,12 @@ fn une_relance_non_assemblee_est_8011_sous_la_relance() {
     let plan = plan_de_a();
     let menee = lieu.vague_rouge(&proposition, &plan);
     let (tete, branche) = (menee.tete.clone().unwrap(), format!("lydite/vague-{}", menee.id));
-    let echoue = lieu.relance(main_qui_echoue(&lieu.racine), 9, Vec::new());
+    // La relance part comme `mener_sur` la lance, sous son drapeau : le fil dit son rôle.
+    let profil = Profil::faux(main_qui_echoue(&lieu.racine), PREUVE);
+    let echoue = |plan: &Plan, base: &str| -> Result<Menee, Refus> {
+        let liens = crate::conduite::lancer::Liens { relance_ci: true, ..Default::default() };
+        crate::conduite::lancer::lancer_avec(&lieu.depot, &lieu.kraken, &profil, plan, BAIL, base, liens)
+    };
     assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &echoue, Duration::from_secs(60)), ExitCode::FAILURE);
     // La relance s'ouvre mais sa tâche est classée : le refus 8011 se note sous elle, rien ne se pousse.
     let vagues = lieu.vagues();
@@ -2040,10 +2045,16 @@ fn une_relance_non_assemblee_est_8011_sous_la_relance() {
     assert!(matches!(&notes[1], Evenement::Rangement { retires: vus, .. } if *vus == retires), "{notes:?}");
     assert!(bacs.join(format!("main-{relance}-1")).is_dir() && !bacs.join(format!("vague-{relance}")).exists());
     assert_eq!(git(&lieu.depot, &["branch", "--list", &format!("lydite/vague-{relance}")]), "");
-    // `lydite etat` montre la relance, qui n'a pas de PR à elle : son objectif, sa tâche classée, puis le refus.
+    // `lydite etat` montre la vague relancée, puis la relance, qui n'a pas de PR à elle : son objectif, sa tâche
+    // classée, puis le refus. Le reçu de la première compte les mains des deux.
     let (dit, code) = lieu.etat();
     assert_eq!(code, ExitCode::FAILURE, "{dit}");
-    assert!(dit.starts_with("Make the CI of PR 12 green\n"), "{dit}");
+    let (premiere, seconde) = dit.split_once("\n\n").unwrap_or_else(|| panic!("{dit}"));
+    assert!(premiere.starts_with(&plan.objectif) && premiere.ends_with("CI red (observed)"), "{dit}");
+    assert!(seconde.starts_with("Make the CI of PR 12 green\n"), "{dit}");
+    let evenements = lieu.fil();
+    let mains = recu_de(&etat(&evenements), &notes_de(&evenements), &menee.id).mains_de_pr();
+    assert_eq!(mains, "3 hands, 1 retry, 1 set aside");
     assert!(dit.contains(&format!("main-{relance}-1 ci : set aside")), "{dit}");
     assert!(dit.ends_with(&format!("\nrefused (8011): {}", Code::CiRouge.regle())), "{dit}");
     let _ = fs::remove_dir_all(&lieu.racine);
