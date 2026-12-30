@@ -279,8 +279,9 @@
 //! - `vague.sceau {vague, octets, empreinte}` : le sceau du fil. `octets` est la longueur du fil au moment du sceau,
 //!   un entier positif sans la borne de 10 000, comme le `numero` d'une PR ; `empreinte` est le SHA-256 de ses `octets`
 //!   premiers octets, en 64 hexadécimaux minuscules. Une note de Kraken, sans `foi`, type neuf qui ne change pas `v`.
-//!   Une vague le note juste avant de construire le corps de sa PR, puis à sa fin, sur chacune de ses sorties, qu'elle
-//!   publie ou non ; le reçu de la PR reprend le premier. Plusieurs séances écrivent le même fil : le sceau couvre ce
+//!   Une vague le note juste avant de construire le corps de sa PR, de nouveau avant de le refaire quand la relance
+//!   d'une CI rouge a changé sa tête, puis à sa fin, sur chacune de ses sorties, qu'elle publie ou non ; le reçu de la
+//!   PR reprend celui noté juste avant son corps. Plusieurs séances écrivent le même fil : le sceau couvre ce
 //!   qui précède ses `octets`, même si d'autres lignes se glissent avant la sienne. `lydite etat` relit chaque sceau
 //!   et recalcule l'empreinte ; le premier qui ne correspond plus est nommé sur stderr (sa vague, ses octets), et la
 //!   sortie est 2. Un sceau dont les `octets` dépassent le début de sa propre ligne ne correspond pas.
@@ -433,7 +434,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::coeur::constats;
-use crate::coeur::empreinte::{hex, sha256};
+use crate::coeur::empreinte::{Passe, hex, sha256};
 use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::json::{self, Valeur};
 use crate::coeur::plan::{DECLARE, Rouge};
@@ -712,11 +713,11 @@ impl SceauVague {
         ]
     }
 
-    /// Le sceau tient-il encore sur `fil`, dont sa ligne commence à l'octet `debut` ? Ses `octets` ne dépassent pas
-    /// le début de sa ligne, et l'empreinte de ces octets est la sienne.
-    fn tient(&self, debut: usize, fil: &[u8]) -> bool {
+    /// Le sceau tient-il encore sur le fil de cette `passe`, où sa ligne commence à l'octet `debut` ? Ses `octets` ne
+    /// dépassent pas le début de sa ligne, et l'empreinte de ces octets est la sienne.
+    fn tient(&self, debut: usize, passe: &mut Passe<'_>) -> bool {
         let Ok(octets) = usize::try_from(self.octets) else { return false };
-        octets <= debut && fil.get(..octets).is_some_and(|avant| hex(&sha256(avant)) == self.empreinte)
+        octets <= debut && passe.jusque(octets).is_some_and(|empreinte| hex(&empreinte) == self.empreinte)
     }
 }
 
@@ -838,9 +839,15 @@ pub(crate) struct SceauLu {
 }
 
 /// Le premier des `sceaux` lus dans `fil` qui ne tient plus : ses octets dépassent le début de sa ligne, ou leur
-/// empreinte a changé. Un octet changé après le dernier sceau, ou une ligne ajoutée après lui, ne se voit pas.
+/// empreinte a changé. Un octet changé après le dernier sceau, ou une ligne ajoutée après lui, ne se voit pas. Le fil
+/// ne se hache qu'une fois : les sceaux se vérifient du plus court au plus long, et le premier rompu est celui de
+/// l'ordre de `sceaux`, qui peut être un autre, car des séances écrivent ensemble.
 pub(crate) fn premier_sceau_rompu<'a>(fil: &[u8], sceaux: &'a [SceauLu]) -> Option<&'a SceauVague> {
-    sceaux.iter().find(|lu| !lu.sceau.tient(lu.debut, fil)).map(|lu| &lu.sceau)
+    let mut par_longueur: Vec<(usize, &SceauLu)> = sceaux.iter().enumerate().collect();
+    par_longueur.sort_by_key(|(_, lu)| lu.sceau.octets);
+    let mut passe = Passe::sur(fil);
+    let rompus = par_longueur.into_iter().filter(|(_, lu)| !lu.sceau.tient(lu.debut, &mut passe));
+    rompus.min_by_key(|&(rang, _)| rang).map(|(_, lu)| &lu.sceau)
 }
 
 /// Ce qu'une ligne d'un type connu donne : une note d'[`Evenement`], l'issue d'une vague, son sceau, le lancement qui

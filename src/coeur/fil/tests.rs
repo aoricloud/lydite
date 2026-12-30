@@ -8,6 +8,7 @@ use std::thread;
 
 mod fiche;
 mod preuve;
+mod sceaux;
 
 /// Pose ces lignes, chacune finie par `\n`, en fil du dossier.
 fn poser(dir: &Path, lignes: &[&str]) {
