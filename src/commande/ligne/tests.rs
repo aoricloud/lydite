@@ -1343,3 +1343,20 @@ fn n_va_de_1_a_la_borne_du_lecteur() {
     assert_eq!(rendu(&etat(&evenements), MAINTENANT).lines().count(), 4 + BORNE);
     let _ = fs::remove_dir_all(&dossier);
 }
+
+#[test]
+fn live_se_lit_seul_apres_status_et_nulle_part_ailleurs() {
+    for mot in ["status", "etat"] {
+        assert_eq!(options(&args(&[mot, "--live"])), Ok(Commande::Direct));
+    }
+    for (mots, attendu) in [
+        (&["status", "--live", "--json"][..], "`status` takes only `--json` or `--live`, not both, and « --json »"),
+        (&["status", "--json", "--live"], "`status` takes only `--json` or `--live`, not both, and « --live »"),
+        (&["status", "--lives"], "`status` takes only `--json` or `--live`, not both, and « --lives »"),
+        (&["wait", "--live"], "`wait` takes no argument but `--json`, and « --live »"),
+        (&["wait", "--live", "x"], "`wait` takes no argument but `--json`, and « --live »"),
+    ] {
+        let refus = options(&args(mots)).unwrap_err();
+        assert_eq!((refus.code, refus.preuve), (Code::CommandeMalFormee, format!("{attendu} follows it")), "{mots:?}");
+    }
+}

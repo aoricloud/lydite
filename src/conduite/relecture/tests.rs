@@ -1,5 +1,6 @@
 use super::*;
 use crate::branchements::bac::bac;
+use crate::branchements::direct;
 use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, empreinte_gardee};
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::fil::{Couleur, Lecture, Verdict, etat};
@@ -1071,6 +1072,15 @@ fn des_remarques_bloquantes_valent_une_correction_poussee_de_t2() {
     let [v, r, c, s] = &ouvertes[..] else {
         panic!("la vague, le relecteur, la correction, le second relecteur : {ouvertes:?}")
     };
+    // Le direct a dit chaque étape : la vague de deux tâches, sa relecture, sa correction, puis la publication.
+    let vague = "plan base_proof, plan hands, plan merge, plan hands, plan merge, plan hands, preparing, ";
+    let relecture = "review preparing, review hands, preparing, ";
+    let correction = "correction base_proof, correction hands, correction merge, correction hands, preparing, ";
+    let attendues = format!("preparing, {vague}{relecture}{correction}{relecture}publishing, ci, publishing");
+    assert_eq!(direct::etapes(&essai.kraken).join(", "), attendues);
+    // Et le fichier le dit pendant que la CI se lit : le faux `gh` l'a lu à chaque liste de runs.
+    let lus = fs::read_to_string(essai.racine.join("gh").join("direct-ci.txt")).unwrap();
+    assert!(!lus.is_empty() && lus.lines().all(|lu| lu.contains(r#""step":"ci""#)), "{lus}");
     // La relecture a rendu deux remarques, dont une bloquante, et la correction est liée à la vague relue, avant
     // tout départ de sa tâche.
     assert!(fil.iter().any(

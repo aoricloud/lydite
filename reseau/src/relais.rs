@@ -2,17 +2,24 @@
 //!
 //! La cible est épinglée avant la commande : le dossier du socket s'ouvre une fois, et chaque connexion passe par ce
 //! descripteur, jamais par le chemin d'origine. Ce que la commande ferait de ce chemin ne change donc rien.
+//!
+//! Au-delà de `connexions::MAX` connexions à la fois, celle de trop est fermée, et le relais l'écrit sur son erreur
+//! standard, donc dans la sortie de la preuve : la première fois, puis, à la fin de la commande, leur nombre. De cette
+//! sortie, Lydite ne garde que la fin. Le journal du filtre ne les voit pas : elles n'y arrivent jamais.
 
-use std::io;
-use std::net::{TcpListener, TcpStream};
+use std::io::{self, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use crate::connexions::{self, Plafond};
+use crate::connexions::{self, Garde, Plafond};
 
 #[cfg(unix)]
 use crate::flux::tunnel;
+use crate::flux::{BORNES, Bornes};
 
 #[cfg(unix)]
 use std::ffi::OsString;
@@ -20,6 +27,11 @@ use std::ffi::OsString;
 use std::fs::File;
 #[cfg(unix)]
 use std::path::PathBuf;
+
+/// Les bornes du tunnel du relais : une minute de plus que le filtre pour l'inactivité. Le filtre, de l'autre côté du
+/// socket, coupe donc toujours le premier, et l'écrit à son journal.
+pub const BORNES_DU_RELAIS: Bornes =
+    Bornes { ecriture: BORNES.ecriture, inactivite: BORNES.inactivite.saturating_add(Duration::from_secs(60)) };
 
 /// La cible du relais, fixée au départ. Sous Unix : le dossier du socket, ouvert pour toute la vie du relais, et le
 /// nom du socket dedans.
@@ -91,18 +103,19 @@ impl Cible {
     }
 }
 
-/// Ouvre l'écoute TCP, puis lance la commande. Rend le code de sortie de la commande. La cible `vers` est épinglée
-/// d'abord : si elle ne convient pas, rien ne s'ouvre et la commande ne part pas.
+/// Ouvre l'écoute TCP, puis lance la commande. Rend le code de sortie de la commande. `ecoute` est une adresse de la
+/// boucle locale et un port : elle se juge avant tout, donc aucune écoute ne s'ouvre jamais ailleurs. La cible `vers`
+/// est épinglée ensuite : si elle ne convient pas, rien ne s'ouvre et la commande ne part pas.
 pub fn relais<F>(ecoute: &str, vers: &Path, lancer: F) -> io::Result<i32>
 where
     F: FnOnce() -> io::Result<i32>,
 {
-    let cible = epingler(vers)?;
-    let listener = TcpListener::bind(ecoute)?;
-    if !listener.local_addr()?.ip().is_loopback() {
+    let locale = ecoute.parse::<SocketAddr>().ok().filter(|adresse| adresse.ip().is_loopback());
+    let Some(adresse) = locale else {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "relay listen address must be loopback"));
-    }
-    relais_epingle(listener, cible, lancer)
+    };
+    let cible = epingler(vers)?;
+    relais_epingle(TcpListener::bind(adresse)?, cible, lancer)
 }
 
 /// Même chose avec une écoute déjà ouverte : la cible s'épingle ici, après l'écoute, puis tout passe à
@@ -118,7 +131,9 @@ fn relais_epingle<F>(listener: TcpListener, cible: Cible, lancer: F) -> io::Resu
 where
     F: FnOnce() -> io::Result<i32>,
 {
-    let cible = std::sync::Arc::new(cible);
+    let cible = Arc::new(cible);
+    let refusees = Arc::new(AtomicUsize::new(0));
+    let compte = Arc::clone(&refusees);
     let _ecoute = thread::spawn(move || {
         let plafond = Plafond::nouveau(connexions::MAX);
         for client in listener.incoming() {
@@ -138,23 +153,47 @@ where
                     continue;
                 }
             };
-            let Some(garde) = plafond.prendre() else {
+            let Some(garde) = prendre_ou_dire(&plafond, &compte, &mut io::stderr()) else {
                 continue;
             };
-            let cible = std::sync::Arc::clone(&cible);
+            let cible = Arc::clone(&cible);
             let _ = thread::Builder::new().spawn(move || {
                 let _garde = garde;
                 let _ = relayer(client, &cible);
             });
         }
     });
-    lancer()
+    let code = lancer();
+    dire_le_compte(&refusees, connexions::MAX, &mut io::stderr());
+    code
+}
+
+/// Une place de `plafond`, ou `None` pour la connexion de trop, que `refusees` compte. La première s'écrit sur `sortie`
+/// ; les suivantes se taisent, pour que la sortie d'une preuve garde sa propre erreur.
+pub fn prendre_ou_dire(plafond: &Plafond, refusees: &AtomicUsize, sortie: &mut impl Write) -> Option<Garde> {
+    let place = plafond.prendre();
+    if place.is_none() && refusees.fetch_add(1, Ordering::SeqCst) == 0 {
+        let _ = writeln!(
+            sortie,
+            "lydite-reseau: a network connection was closed: {} are already open, the most this wall allows at once",
+            plafond.max()
+        );
+    }
+    place
+}
+
+/// Le nombre de connexions de trop, écrit sur `sortie` quand la commande a fini ; rien s'il n'y en a pas eu.
+pub fn dire_le_compte(refusees: &AtomicUsize, max: usize, sortie: &mut impl Write) {
+    let nombre = refusees.load(Ordering::SeqCst);
+    if nombre > 0 {
+        let _ = writeln!(sortie, "lydite-reseau: network connections closed because {max} were already open: {nombre}");
+    }
 }
 
 #[cfg(unix)]
 fn relayer(client: TcpStream, cible: &Cible) -> io::Result<()> {
     let amont = std::os::unix::net::UnixStream::connect(cible.chemin())?;
-    tunnel(client, amont)
+    tunnel(client, amont, BORNES_DU_RELAIS)
 }
 
 #[cfg(not(unix))]

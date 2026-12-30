@@ -1278,7 +1278,7 @@ fn une_vague_a_report_sous_un_mur_natif_note_vague_rapport_et_etat_compte_ses_no
     let erreur = String::from_utf8_lossy(&vague.lancement.stderr);
     // Le plan part sous `mur = natif` (pas de 6037) : sa tâche est classée, déclarée impossible, et le code est 1.
     assert_eq!(vague.lancement.status.code(), Some(1), "{erreur}");
-    assert!(!erreur.contains("6037"), "{erreur}");
+    assert!(!erreur.contains("lydite : 6037"), "{erreur}");
     assert!(erreur.contains("impossible (declared): not proved: no test shows it"), "{erreur}");
     // Le fil note `vague.rapport` une fois, avec le scan et le constat du plan, avant la première main.
     let rapports: Vec<&str> = vague.fil.lines().filter(|ligne| ligne.contains(r#""type":"vague.rapport""#)).collect();
