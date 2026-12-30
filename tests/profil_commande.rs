@@ -1,7 +1,8 @@
 //! Le profil d'une main qui n'est pas Claude Code (`sorte = commande`), lu par le binaire : `lydite accept`, `lydite
 //! profile` et `lydite launch` disent chaque faute avec sa ligne et sa règle, et un profil juste se relit sans qu'aucun
 //! défaut de Claude Code n'y revienne. Les mêmes lignes sous `sorte = claude` gardent leur réponse d'avant. Rien de ce
-//! que ces profils nomment n'est ouvert ni lancé : le départ d'une main se juge dans `tests/porte.rs`.
+//! que ces profils nomment n'est lancé, et seul le conducteur se lit, pour l'accord qui le couvre : le départ d'une
+//! main se juge dans `tests/porte.rs`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -13,7 +14,7 @@ const MODELE: &str = "Vendeur/Grand_Modele-1.5:libre";
 /// Les huit clés qu'un profil de cette sorte donne toujours, dans l'ordre de [`juste`].
 const OBLIGATOIRES: [&str; 8] = ["programme", "conducteur", "api", "cle", "modele", "prix", "plafond", "mur"];
 
-/// Un chemin absolu pour le système qui joue l'essai : il n'est jamais lu.
+/// Un chemin absolu pour le système qui joue l'essai, où il n'y a rien.
 fn absolu(nom: &str) -> String {
     if cfg!(windows) { format!(r"C:\outils\{nom}") } else { format!("/outils/{nom}") }
 }
@@ -374,4 +375,171 @@ fn sous_sorte_claude_les_memes_lignes_gardent_leur_reponse() {
         assert!(rangees.iter().any(|vue| vue == rangee), "{rangee} : {rangees:?}");
     }
     assert!(!rangees.iter().any(|vue| vue.starts_with("kind: ")), "{rangees:?}");
+}
+
+/// Un profil `hermes` dont le conducteur est ce chemin.
+fn hermes(essai: &Essai, conducteur: &std::path::Path) -> String {
+    let texte = avec("conducteur", &format!("conducteur = {}", conducteur.display())).0;
+    fs::write(essai.fichier("hermes"), &texte).unwrap();
+    texte
+}
+
+#[test]
+fn l_accord_couvre_le_contenu_du_conducteur() {
+    let essai = Essai::neuf("conducteur");
+    let conducteur = essai.racine.join("conducteur.py");
+    let texte = hermes(&essai, &conducteur);
+    let accord = essai.fichier("hermes").with_extension("conducteur.empreinte");
+    // Le texte du profil et son empreinte, comme pour tout profil, puis une ligne sur le conducteur, qu'il rend.
+    let accepter = || {
+        let sortie = essai.lydite(&["accept", "hermes"]);
+        assert_eq!(sortie.status.code(), Some(0), "{}", dit(&sortie));
+        let empreinte = fs::read_to_string(essai.fichier("hermes").with_extension("empreinte")).unwrap();
+        let sortie = String::from_utf8(sortie.stdout).unwrap();
+        let du_conducteur = sortie.strip_prefix(&format!("{texte}fingerprint: {empreinte}\n"));
+        let du_conducteur = du_conducteur.and_then(|reste| reste.strip_suffix('\n'));
+        du_conducteur.unwrap_or_else(|| panic!("{sortie}")).to_string()
+    };
+    // Un refus du conducteur le nomme, donne la commande, et dit qu'elle ne suffirait pas à lancer une main.
+    let lancer = |code: &str| {
+        let sortie = essai.lydite(&["launch", "hermes", "objectif"]);
+        let erreur = String::from_utf8_lossy(&sortie.stderr).into_owned();
+        assert!(
+            sortie.status.code() == Some(2) && erreur.starts_with(&format!("lydite : {code} ")),
+            "{code} : {erreur}"
+        );
+        let nomme = erreur.contains(&format!("the conductor {}", conducteur.display()));
+        let corrige = erreur.contains("lydite accept hermes") && erreur.contains("(6042)");
+        assert!(code == "6028" || nomme && corrige, "{erreur}");
+        erreur
+    };
+    // Absent, il s'accepte, car une épreuve s'en passe, mais l'accord dit que rien ne se lancera, et rien ne se lance.
+    let vu = accepter();
+    assert!(vu.contains("cannot be read") && vu.contains("before you launch"), "{vu}");
+    assert!(!accord.exists());
+    assert!(lancer("6011").contains("has no accepted fingerprint"));
+    // Le profil accepté, mais pas son conducteur, comme avant qu'un accord le couvre : à accepter de nouveau.
+    fs::write(&conducteur, "x").unwrap();
+    lancer("6011");
+    // Le SHA-256 de `x`, écrit et montré. Le lancement passe alors à ce qui suit : le mur, qui n'est pas là.
+    let empreinte = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
+    assert_eq!(accepter(), format!("conductor fingerprint: {empreinte}"));
+    assert_eq!(fs::read_to_string(&accord).unwrap(), empreinte);
+    lancer("6028");
+    // Changé d'un octet : les deux empreintes sont dites, chacune à sa place.
+    fs::write(&conducteur, "y").unwrap();
+    let autre = "a1fce4363854ff888cff4b8e7875d600c2682390412a8cf79b37d0b11148b0fa";
+    let vues = format!("has changed: accepted fingerprint {empreinte}, fingerprint read {autre}");
+    assert!(lancer("6012").contains(&vues));
+    // Accepté de nouveau, il passe. Tous ses octets comptent, au-delà des 4 Mio où Lydite coupe d'autres lectures, et
+    // hors de l'UTF-8.
+    let mut long = [&b"\xEF\xBB\xBF"[..], &vec![b'x'; 5 << 20], b"\xFF\r\n"].concat();
+    fs::write(&conducteur, &long).unwrap();
+    lancer("6012");
+    let empreinte = "bad3b4ba7b32854c56208af7c95a227b4155937e1597db70ecd4d433aa367391";
+    assert_eq!(accepter(), format!("conductor fingerprint: {empreinte}"));
+    lancer("6028");
+    long.pop();
+    fs::write(&conducteur, &long).unwrap();
+    lancer("6012");
+    // Un accord vide n'en est pas un.
+    fs::write(&accord, "").unwrap();
+    lancer("6012");
+    // Accepté, puis disparu un moment : le remettre suffit, et le refus le dit avant de parler d'un nouvel accord.
+    fs::write(&conducteur, "x").unwrap();
+    accepter();
+    fs::remove_file(&conducteur).unwrap();
+    let erreur = lancer("6012");
+    assert!(erreur.contains("cannot be read") && erreur.contains("what you accepted still holds"), "{erreur}");
+    fs::write(&conducteur, "x").unwrap();
+    lancer("6028");
+    // Un dossier à sa place n'est pas un script. Accepté ainsi, l'accord d'avant ne reste pas, et la ligne le dit.
+    fs::remove_file(&conducteur).unwrap();
+    fs::create_dir(&conducteur).unwrap();
+    assert!(lancer("6012").contains("it is not a file"));
+    let vu = accepter();
+    assert!(vu.contains("it is not a file") && vu.contains("no earlier acceptance of it holds"), "{vu}");
+    assert!(!accord.exists());
+    // Un lien se suit : c'est le script au bout qui compte. Un fichier spécial n'en est pas un, et pourrait ne jamais
+    // finir.
+    #[cfg(unix)]
+    {
+        let lien = essai.racine.join("lien.py");
+        fs::write(essai.racine.join("bout.py"), "x").unwrap();
+        std::os::unix::fs::symlink("bout.py", &lien).unwrap();
+        hermes(&essai, &lien);
+        let sortie = essai.lydite(&["accept", "hermes"]);
+        assert!(
+            String::from_utf8_lossy(&sortie.stdout).contains("conductor fingerprint: 2d711642"),
+            "{}",
+            dit(&sortie)
+        );
+        hermes(&essai, std::path::Path::new("/dev/null"));
+        let sortie = essai.lydite(&["accept", "hermes"]);
+        assert!(String::from_utf8_lossy(&sortie.stdout).contains("/dev/null cannot be read (it is not a file)"));
+    }
+}
+
+#[test]
+fn un_accord_du_conducteur_qui_ne_s_ecrit_pas_n_accepte_rien() {
+    let essai = Essai::neuf("accord-rate");
+    let conducteur = essai.racine.join("conducteur.py");
+    hermes(&essai, &conducteur);
+    let accord = essai.fichier("hermes").with_extension("conducteur.empreinte");
+    fs::create_dir(&accord).unwrap();
+    // Le conducteur absent, l'accord est à effacer ; présent, il est à écrire. Un dossier tient sa place.
+    for geste in ["erasing", "writing"] {
+        let sortie = essai.lydite(&["accept", "hermes"]);
+        let erreur = String::from_utf8_lossy(&sortie.stderr);
+        assert!(sortie.status.code() == Some(2) && sortie.stdout.is_empty(), "{}", dit(&sortie));
+        assert!(erreur.starts_with("lydite : 6006 "), "{erreur}");
+        assert!(erreur.contains(&format!("{geste} the fingerprint {}", accord.display())), "{erreur}");
+        assert!(!essai.fichier("hermes").with_extension("empreinte").exists(), "le profil n'est pas accepté non plus");
+        fs::write(&conducteur, "x").unwrap();
+    }
+}
+
+#[test]
+fn un_conducteur_range_a_cote_du_profil_n_est_pas_ecrase() {
+    let essai = Essai::neuf("a-cote");
+    let conducteur = essai.fichier("hermes").with_extension("conducteur");
+    hermes(&essai, &conducteur);
+    fs::write(&conducteur, "x").unwrap();
+    let sortie = essai.lydite(&["accept", "hermes"]);
+    assert_eq!(sortie.status.code(), Some(0), "{}", dit(&sortie));
+    assert_eq!(fs::read_to_string(&conducteur).unwrap(), "x");
+}
+
+#[test]
+fn un_accord_d_avant_reste_valable_pour_claude_code() {
+    let essai = Essai::neuf("accord-d-avant");
+    let identite = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
+    let mut commit = Command::new("git");
+    commit.args(identite).args(["commit", "-q", "--allow-empty", "-m", "c"]).current_dir(essai.racine.join("depot"));
+    assert!(commit.status().unwrap().success());
+    let texte = "sorte = claude\nmur = demande\n";
+    // Son SHA-256, que `lydite accept` écrivait déjà avant que l'accord couvre un conducteur : une ligne, sans fin de
+    // ligne.
+    let empreinte = "afb51f6f274a84329cbabd630b37600cd0a73b2f742776f1f33ade82a926ef07";
+    fs::write(essai.fichier("veille"), texte).unwrap();
+    fs::write(essai.fichier("veille").with_extension("empreinte"), empreinte).unwrap();
+    let profils = || {
+        let entrees = fs::read_dir(essai.racine.join("lydite").join("profils")).unwrap();
+        let mut noms: Vec<_> = entrees.map(|entree| entree.unwrap().file_name().into_string().unwrap()).collect();
+        noms.sort();
+        noms
+    };
+    // La main part : son programme n'existe pas, et c'est tout ce qui l'arrête.
+    let lancer = || {
+        let sortie = essai.lydite(&["launch", "veille", "objectif"]);
+        assert_eq!(sortie.status.code(), Some(1), "{}", dit(&sortie));
+        assert!(String::from_utf8_lossy(&sortie.stderr).contains("cannot start claude-absent"), "{}", dit(&sortie));
+    };
+    lancer();
+    // Accepté de nouveau, il donne la même sortie et le même fichier, et aucun autre.
+    let sortie = essai.lydite(&["accept", "veille"]);
+    assert_eq!(String::from_utf8_lossy(&sortie.stdout), format!("{texte}fingerprint: {empreinte}\n"));
+    assert_eq!(fs::read_to_string(essai.fichier("veille").with_extension("empreinte")).unwrap(), empreinte);
+    assert_eq!(profils(), ["veille.empreinte", "veille.profil"]);
+    lancer();
 }
