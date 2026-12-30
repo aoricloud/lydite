@@ -219,7 +219,7 @@ the key `ceiling`.
 
 If `unknown_attempts` is not 0, the two sums are partial. They can be short by a little even when it is 0: a killed hand
 of Claude Code that is priced with `prix` is counted only for what it had said it used. A hand of the kind `commande`
-without a count is priced at its whole `plafond`, or more.
+that started and gave no count, or one that contradicts itself, is priced at its whole `plafond`, or more.
 
 ### A refusal
 

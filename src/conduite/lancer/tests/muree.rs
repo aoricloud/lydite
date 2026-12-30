@@ -353,13 +353,24 @@ fn le_mur_de_la_main_est_celui_de_sa_preuve_plus_l_hote_de_son_modele() {
         let de_la_main = murs.iter().position(|(mur, _)| mur.last().unwrap().contains(".conducteur")).unwrap();
         let [(main, ses_variables), (preuve, les_siennes)] = &murs[de_la_main..de_la_main + 2] else { panic!() };
         let forme = |mur: &[String]| mur[..mur.len() - 1].iter().map(sans_lot).collect::<Vec<_>>();
-        // La copie de son conducteur, en lecture seule à son propre chemin, sous le dossier de Lydite, et rien de plus.
+        // La copie de son conducteur, en lecture seule à son propre chemin, sous le dossier de Lydite.
         let mut main_seule = forme(main);
         let rang = main_seule.iter().position(|argument| argument.ends_with(".conducteur")).unwrap();
         let copie = main_seule.drain(rang - 1..=rang + 1).collect::<Vec<_>>();
         assert!(copie[0].ends_with("--ro-bind") && copie[1] == copie[2], "{copie:?}");
         let verif = format!("{}/verif-", banc.kraken.display());
         assert!(copie[1].starts_with(&verif) && copie[1].ends_with("-1-1.conducteur"), "{copie:?}");
+        // Et les dossiers qui y mènent, chacun un montage, sans la racine ni son entrée, que le mur ferme déjà ; avec
+        // eux, les dossiers fermés que le premier recouvre.
+        let menent: Vec<&Path> = banc.kraken.ancestors().collect();
+        let menent = &menent[..menent.len() - 2];
+        let fermes = (0..preuve.len()).filter(|&i| preuve[i] == "--tmpfs").map(|i| Path::new(&preuve[i + 1]));
+        let recouverts = fermes.filter(|ferme| ferme.starts_with(menent.last().unwrap()));
+        let tenus: std::collections::BTreeSet<&Path> = menent.iter().copied().chain(recouverts).collect();
+        let tenus = tenus.iter().flat_map(|dossier| ["--tmpfs".to_string(), dossier.display().to_string()]);
+        let tenus: Vec<String> = tenus.map(|argument| sans_lot(&argument)).collect();
+        let rang = main_seule.windows(tenus.len()).position(|vus| vus == tenus).unwrap();
+        main_seule.drain(rang..rang + tenus.len());
         assert_eq!(main_seule, forme(preuve));
         assert!(!preuve.iter().any(|argument| argument.contains("conducteur")), "{preuve:?}");
         assert_eq!(ses_variables, les_siennes);
@@ -483,8 +494,8 @@ fn ce_que_dit_son_resultat_decide_comme_pour_claude_code() {
 #[test]
 fn une_sortie_sans_fin_ne_remplit_pas_la_memoire_et_le_resultat_se_lit_encore() {
     dans_son_environnement(|banc| {
-        // 64 Mo sur une seule ligne, puis des lignes que Lydite ignore, puis le résultat.
-        let suite = "travailler()\nfor _ in range(64):\n    sys.stdout.write('x' * (1 << 20))\n\
+        // 128 Mo sur une seule ligne, puis des lignes que Lydite ignore, puis le résultat.
+        let suite = "travailler()\nfor _ in range(128):\n    sys.stdout.write('x' * (1 << 20))\n\
                      print()\nprint('[1, 2]')\nprint(json.dumps({'type': 'assistant'}))\nrendre()";
         assemblee("a", &banc.vague(&banc.profil(suite, "")).0);
         // Le plus haut de la mémoire de ce processus, en kilo-octets : bien moins que ce qu'une main écrit.
@@ -500,14 +511,18 @@ fn une_sortie_sans_fin_ne_remplit_pas_la_memoire_et_le_resultat_se_lit_encore() 
             "sys.stderr.write(('x' * 127 + '\\n') * (1 << 13))",
             "sys.stdout.write(('x' * 127 + '\\n') * (1 << 13))",
         ] {
-            let suite = format!("for _ in range(64):\n    {suite}\nprint('la fin', file=sys.stderr)");
+            let suite = format!("for _ in range(128):\n    {suite}\nprint('la fin', file=sys.stderr)");
             let (_, notes) = banc.vague(&banc.profil(&suite, ""));
             assert!(fins(&notes).last().unwrap().trim_end().ends_with("la fin"));
         }
-        // Et des résultats redits : seul le premier compte.
-        let _ = banc.vague(&banc.profil("for _ in range(64):\n    rendre(result='x' * (1 << 20))", ""));
+        // Et des résultats redits, dont Lydite ne garde que le premier : la main est prise sur lui.
+        let suite = "travailler()\nfor n in range(128):\n    \
+                     rendre(result='x' * (1 << 20), usage={'input_tokens': 1000 + n, 'output_tokens': 1000})";
+        let (issue, notes) = banc.vague(&banc.profil(suite, ""));
+        assemblee("a", &issue);
+        assert_eq!(usages(&notes).last(), Some(&(1000, 1500)));
         let pic = pic();
-        assert!(pic < 60_000, "un pic de {pic} ko");
+        assert!(pic < 100_000, "un pic de {pic} ko");
     });
 }
 
@@ -553,6 +568,23 @@ fn une_main_dont_le_conducteur_ne_se_copie_pas_n_est_jamais_partie() {
         assert!(constat.unwrap().jamais_partie);
         assert!(verdict.is_err_and(|echec| echec.texte().contains("is not copied to")));
         assert_eq!((banc.murs().len(), banc.lire("recu.txt")), (0, String::new()));
+    });
+}
+
+#[test]
+fn un_mur_refuse_avant_de_se_former_ne_laisse_pas_son_temporaire() {
+    dans_son_environnement(|banc| {
+        // Un lien qui mène à lui-même, que le disque ne sait pas suivre : le mur s'arrête, son temporaire déjà créé.
+        let boucle = banc.racine.join("agent/boucle");
+        std::os::unix::fs::symlink("boucle", &boucle).unwrap();
+        let profil = banc.profil("rendre()", &format!("lecture = {}\n", boucle.display()));
+        let bac = banc.racine.join("bac-au-mur-refuse");
+        fs::create_dir(&bac).unwrap();
+        let journal = banc.kraken.join("verif-v-1-1.tmp");
+        let (constat, _, verdict, _) =
+            tenter(&profil, &bac, "Faire", None, None, &journal, None, None, None, None, &|| {});
+        assert!(constat.unwrap().jamais_partie && verdict.is_err());
+        assert_eq!((banc.murs().len(), temporaire_de(&bac).unwrap().exists()), (0, false));
     });
 }
 
@@ -632,8 +664,8 @@ fn un_bac_dont_la_tete_a_bouge_n_est_pas_pris() {
 
 /// M10 de la grille, le seul essai d'ici sous le vrai mur : un script d'essai tient la place de la main, sans modèle,
 /// une fausse clé en main. Pendant qu'il tourne, l'essai remplace le fichier d'origine, dans un dossier que
-/// `lecture` ouvre. Le script se relance par son chemin : il y retrouve ce qui a été accepté, et ne peut ni l'écrire ni
-/// l'ôter.
+/// `lecture` ouvre. Le script se relance par son chemin : il y retrouve ce qui a été accepté, ne peut ni l'écrire ni
+/// l'ôter, ni renommer un dossier qui y mène.
 #[test]
 #[ignore = "demande bwrap et LYDITE_RESEAU : LYDITE_GRILLE=natif cargo test muree::natif_ -- --ignored"]
 fn natif_m10_le_script_accepte_tourne_meme_change_et_ne_s_ecrit_pas() {
@@ -645,14 +677,15 @@ fn natif_m10_le_script_accepte_tourne_meme_change_et_ne_s_ecrit_pas() {
         const AUTRE: &str = "raise SystemExit(9)\n";
         // Tout ce qu'il a à dire, il l'écrit dans le bac : le mur lui ferme le reste.
         let script = r#"
-import errno, os, sys, time, json
+import errno, hashlib, os, sys, time, json
+relu = lambda: hashlib.sha256(open(__file__, "rb").read()).hexdigest()
 if len(sys.argv) == 1:
     ligne = sys.stdin.readline()
     open("parti", "w").close()
     fin = time.monotonic() + 20
     while not os.path.exists("change") and time.monotonic() < fin:
         time.sleep(0.05)
-    os.execv(sys.executable, [sys.executable, "-I", os.path.abspath(__file__), "encore"])
+    os.execv(sys.executable, [sys.executable, "-I", os.path.abspath(__file__), relu()])
 def essayer(geste):
     try:
         geste()
@@ -661,6 +694,11 @@ def essayer(geste):
         return errno.errorcode[erreur.errno]
 dits = ["neuf", "change vu : " + str(os.path.exists("change")),
         "ecrire : " + essayer(lambda: open(__file__, "a").close()), "oter : " + essayer(lambda: os.remove(__file__))]
+dossier = os.path.dirname(__file__)
+while dossier != "/":
+    dits.append("renommer : " + essayer(lambda: os.rename(dossier, dossier + "-autre")))
+    dossier = os.path.dirname(dossier)
+dits.append("relu : " + str(relu() == sys.argv[1]))
 os.remove("parti")
 os.remove("change")
 open("a.txt", "w").write("\n".join(dits) + "\n")
@@ -687,8 +725,14 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "re
         });
         assert!(issue.is_ok(), "{issue:?} : {:?}", fins(&notes));
         let rendu = git(&banc.depot, &["show", &format!("{}:a.txt", sha_de_la_main(&notes))]);
-        let refus = ["ecrire : EROFS", "oter : EBUSY"];
-        assert_eq!(rendu.lines().collect::<Vec<_>>(), [&["neuf", "change vu : True"][..], &refus].concat());
+        let rendu: Vec<&str> = rendu.lines().collect();
+        assert_eq!(rendu[..4], ["neuf", "change vu : True", "ecrire : EROFS", "oter : EBUSY"]);
+        // Chaque dossier qui mène à sa copie est un montage, et le dernier, une entrée de la racine, en lecture seule.
+        // Puis son chemin montre toujours ce qui a été accepté.
+        let (relu, renommes) = rendu[4..].split_last().unwrap();
+        assert_eq!((*relu, renommes.len()), ("relu : True", banc.kraken.ancestors().count() - 1), "{rendu:?}");
+        let (entree, montages) = renommes.split_last().unwrap();
+        assert!(*entree == "renommer : EROFS" && montages.iter().all(|dit| *dit == "renommer : EBUSY"), "{rendu:?}");
         // L'original n'a que le changement de l'essai, et la copie s'est effacée.
         assert_eq!(banc.lire("agent/conducteur.py"), AUTRE);
         assert!(trouves(&banc.kraken, &|nom| nom.ends_with(".conducteur")).is_empty());

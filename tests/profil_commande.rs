@@ -417,10 +417,12 @@ fn l_accord_couvre_le_contenu_du_conducteur() {
     let vu = accepter();
     assert!(vu.contains("cannot be read") && vu.contains("before you launch"), "{vu}");
     assert!(!accord.exists());
-    assert!(lancer("6011").contains("has no accepted fingerprint, and cannot be read: "));
+    let erreur = lancer("6011");
+    assert!(erreur.contains("has no accepted fingerprint, and cannot be read: ") && erreur.contains("Put in place"));
     // Le profil accepté, mais pas son conducteur, comme avant qu'un accord le couvre : à accepter de nouveau.
     fs::write(&conducteur, "x").unwrap();
-    assert!(!lancer("6011").contains("cannot be read"));
+    let erreur = lancer("6011");
+    assert!(!erreur.contains("cannot be read") && erreur.contains("fix: Read "), "{erreur}");
     // Le SHA-256 de `x`, écrit et montré. Le lancement passe alors à ce qui suit : le mur, qui n'est pas là.
     let empreinte = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
     assert_eq!(accepter(), format!("conductor fingerprint: {empreinte}"));
@@ -430,7 +432,8 @@ fn l_accord_couvre_le_contenu_du_conducteur() {
     fs::write(&conducteur, "y").unwrap();
     let autre = "a1fce4363854ff888cff4b8e7875d600c2682390412a8cf79b37d0b11148b0fa";
     let vues = format!("has changed: accepted fingerprint {empreinte}, fingerprint read {autre}");
-    assert!(lancer("6012").contains(&vues));
+    let erreur = lancer("6012");
+    assert!(erreur.contains(&vues) && erreur.contains("fix: Read "), "{erreur}");
     // Accepté de nouveau, il passe. Tous ses octets comptent, au-delà des 4 Mio où Lydite coupe d'autres lectures, et
     // hors de l'UTF-8.
     let mut long = [&b"\xEF\xBB\xBF"[..], &vec![b'x'; 5 << 20], b"\xFF\r\n"].concat();

@@ -1,5 +1,6 @@
 //! La main murée : une main qui n'est pas Claude Code (`sorte = commande`), que Lydite lance tout entière dans son mur
-//! natif ([`crate::branchements::natif`]), le même que celui de sa preuve, plus l'hôte de son modèle.
+//! natif ([`crate::branchements::natif`]), le même que celui de sa preuve, plus l'hôte de son modèle et la copie de son
+//! conducteur, par un chemin que rien n'y change.
 //!
 //! Lydite n'y lance qu'un script, le conducteur du profil, par `<programme> -I <conducteur>`, d'une copie des
 //! octets que l'humain a acceptés ([`conducteur_accepte`]) : `-I` garde Python de charger un fichier du bac. Il lui
@@ -34,6 +35,16 @@ fn utile(ligne: &[u8]) -> bool {
     ligne == PARTIE.as_bytes() || matches!(protocole::lire_ligne(ligne), Ok(Ligne::Resultat(_)))
 }
 
+/// La place de la copie du conducteur : rien ne s'y écrit sans elle, et la copie s'efface quand elle tombe, une panique
+/// comprise.
+struct Copie(PathBuf);
+
+impl Drop for Copie {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 /// Joue la main de `profil` dans `bac`, sous son mur, jusqu'à son `delai_main` : `consigne`, sous le modèle `modele`,
 /// avec `kraken` si elle juge (l'exécutable de Lydite est alors en tête de son `PATH`). `reseau` est le journal de son
 /// filtre réseau, à elle seule, et la copie de son conducteur se pose à côté, le temps qu'elle tourne. Rend son
@@ -48,9 +59,7 @@ pub(crate) fn jouer(
     reseau: PathBuf,
 ) -> (Constat, Result<String, ErreurMain>) {
     let mut constat = Constat { jamais_partie: true, ..Constat::default() };
-    let copie = reseau.with_extension("conducteur");
     let jeu = mener(profil, bac, consigne, modele, kraken, reseau, &mut constat);
-    let _ = fs::remove_file(copie);
     (constat, sans_ses_restes(bac, jeu))
 }
 
@@ -68,7 +77,8 @@ fn mener(
         return Err(format!("hand: no key, or no price for the model {modele}: it does not start").into());
     };
     let path = if kraken { Some(path_de_lydite()?) } else { None };
-    let (ligne, conducteur) = conducteur_accepte(profil, &journal.with_extension("conducteur"))?;
+    let copie = Copie(journal.with_extension("conducteur"));
+    let (ligne, conducteur) = conducteur_accepte(profil, &copie)?;
     let (mur, mut commande) =
         murer(profil, &ligne, bac, DeLaMain { journal, conducteur }).map_err(|e| format!("hand: {e}"))?;
     if let Some(path) = path {
@@ -118,7 +128,7 @@ fn finir(jeu: Result<String, ErreurMain>, mur: MurDeLaMain) -> Result<String, Er
 /// qui vont dans `copie`, sous le dossier de Lydite, et elle seule qui tourne, à son propre chemin : le fichier du
 /// profil peut changer pendant que la main tourne, et un conducteur peut se relancer par son chemin. Monter la copie à
 /// la place du fichier ne suffirait pas : le noyau défait un montage dont la machine remplace le point.
-fn conducteur_accepte(profil: &Profil, copie: &Path) -> Result<(String, PathBuf), String> {
+fn conducteur_accepte(profil: &Profil, Copie(copie): &Copie) -> Result<(String, PathBuf), String> {
     let Some((programme, conducteur, Some(accepte))) = profil.conducteur() else {
         return Err("hand: this profile has no accepted conductor".into());
     };
@@ -172,5 +182,23 @@ impl Partie {
                 Err(Echue) => return Err(self.temps_depasse()),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    #[test]
+    fn la_copie_s_efface_meme_d_une_main_qui_panique() {
+        let chemin = std::env::temp_dir().join(format!("lydite-copie-{}.conducteur", std::process::id()));
+        let main = || {
+            let _copie = Copie(chemin.clone());
+            fs::write(&chemin, "x").unwrap();
+            panic!("boum");
+        };
+        assert!(catch_unwind(AssertUnwindSafe(main)).is_err());
+        assert!(!chemin.exists());
     }
 }

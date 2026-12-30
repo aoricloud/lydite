@@ -260,8 +260,8 @@ does Lydite 0.5.3 or earlier.
 | `reserve` | integer, 1 or more, below `plafond` | the part of it that only a review may use, in millionths of a dollar |
 
 What the launch has counted is not in the thread: do not work it out from the `main.usage` lines, because a hand without a
-full account of its spend counts there for nothing, or for a part (a hand of the kind `commande`: for its whole
-`plafond` or more, which `compte` says), and against the ceiling for its whole `plafond` or
+full account of its spend counts there for nothing, or for a part (a hand of the kind `commande`
+that started: for its whole `plafond` or more, which `compte` says), and against the ceiling for its whole `plafond` or
 more. A task that had
 no room has a `vague.refus` 7027.
 
@@ -437,7 +437,7 @@ What the plan and the profile declare for this attempt. A bare hand, which decla
 | `modele` | word | the model of this attempt |
 | `effort` | `low`, `medium`, `high`, `xhigh` or `max` | the declared effort; **the key is absent** when none is declared |
 | `mur` | `exige`, `demande` or `natif` | what the profile asks of the wall: required (the proof is replayed by srt), only requested, or required with the proof replayed in Lydite's native wall |
-| `reglages` | text | the exact JSON passed to the hand as `--settings`. For the kind `commande`, a JSON that Lydite writes for this line: its script (`conductor`: `file` and `sha256`), and the rules of its wall that come from the profile, named as srt names them (`filesystem`, `network`); the wall also closes every top-level folder that is neither the system's nor named in `lecture`, and the hand can write its temporary folder too |
+| `reglages` | text | the exact JSON passed to the hand as `--settings`. For the kind `commande`, a JSON that Lydite writes for this line: its script (`conductor`: `file`, the path in the profile, and `sha256`; what runs is a copy of these bytes, in the state folder), and the rules of its wall that come from the profile, named as srt names them (`filesystem`, `network`). They leave out what the wall adds: it closes every top-level folder that is neither the system's nor named in `lecture`, refuses to write a few names that tools run or obey (`.vscode`, `.mcp.json`, `.gitmodules`…), if they are already in the sandbox, opens to read the copy of the script and what holds the wall itself (`bwrap`, `lydite-reseau` and the folder of its socket), and to write the temporary folder of the hand |
 | `reglages_depot` | list | the settings files of the repository found in the sandbox at the start, `<path> <hash>` each |
 | `foi` | `declare` | always declared: what the plan and the profile say, not what the hand does |
 
@@ -500,11 +500,12 @@ What an attempt used, one line per model. An attempt with no usage has none.
 | `reflexion` | integer | thinking tokens, already counted in the output |
 | `micro_dollars` | integer | the spend, in millionths of a dollar: an estimate, never an invoice |
 | `base` | `forfait`, `estime` or `inconnu` | where the spend comes from: the equivalent that Claude Code announces when it names no API key (a subscription, but also a bearer token or a cloud provider); an estimate, at the profile's `prix` or, on an Anthropic API key, at the list price that Claude Code announces; or unknown (the spend is then 0). The day's quota counts `estime` alone |
-| `compte` | `plafond` | the count of a hand of the kind `commande` is missing: `micro_dollars` is what Lydite puts in its place, the whole `plafond` of the profile, or the price of the tokens already read if that is more; **the key is absent** when the hand gave its count, and always for Claude Code |
+| `compte` | `plafond` | a hand of the kind `commande` started, and its count is missing or contradicts itself (its detail does not add up to its total, it announces more dollars than its tokens are worth, or its ceiling reached when they are worth less): `micro_dollars` is what Lydite puts in its place, the whole `plafond` of the profile, or the price of the tokens already read if that is more; **the key is absent** when its count holds, and always for Claude Code |
 | `foi` | `declare` | always declared: what the hand counted, or what Lydite puts in its place (`compte`) |
 
 A counter that Claude Code did not give is 0. When a hand ended without a result, or its result came without its counts, the
-counters are what it had said until then, and `reflexion` is always 0.
+counters are what it had said until then, and `reflexion` is always 0; a hand of the kind `commande` says nothing before
+its result, so without one they are all 0.
 
 ### `main.duree`
 

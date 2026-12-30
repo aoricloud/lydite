@@ -103,16 +103,16 @@ fn detail(nom: &str, [entree, sortie, cache_lu]: [u64; 3]) -> String {
 
 /// Ce que coûte une main partie, d'après ce constat, une ligne du fil à la fois : le modèle, les jetons d'entrée, de
 /// sortie et de cache lu, la dépense et la base.
-fn lignes(profil: &Profil, modele: &str, constat: &Constat) -> Vec<(String, [u64; 3], u64, Base)> {
+fn lignes(profil: &Profil, modele_demande: &str, constat: &Constat) -> Vec<(String, [u64; 3], u64, Base)> {
     let mots = |ligne: Evenement| match ligne {
         Evenement::Usage { modele, entree, sortie, cache_lu, micro_dollars, base, au_plafond, .. } => {
             // Un compte à moitié lu manque aussi.
-            assert_eq!(au_plafond, profil.commande().is_some() && !constat.compte);
+            assert_eq!(au_plafond, compte_perdu(modele_demande, profil, constat));
             (modele, [entree, sortie, cache_lu], micro_dollars, base)
         }
         autre => panic!("une ligne d'usage : {autre:?}"),
     };
-    usages_de("v", 1, 1, modele, profil, constat).into_iter().map(mots).collect()
+    usages_de("v", 1, 1, modele_demande, profil, constat).into_iter().map(mots).collect()
 }
 
 /// Les résultats qui ne disent aucun compte : aucun nombre, ou des nombres que Lydite ne lit pas.
@@ -186,6 +186,63 @@ fn un_compte_lisible_se_paie_au_prix_du_profil_et_a_zero_il_ne_coute_rien() {
         let zero = lignes(&profil, MODELE, &constat(Some(&resultat(&format!("{}{detail}", total([0, 0, 0]))))));
         assert!(zero.iter().all(|(_, jetons, depense, _)| *jetons == [0, 0, 0] && *depense == 0), "{zero:?}");
     }
+}
+
+#[test]
+fn un_resultat_qui_se_contredit_n_a_pas_de_compte() {
+    let profil = lu(&commande("0.50"));
+    let jetons = [3000, 1500, 100_000];
+    let dit = |jetons, dollars: &str, sorte: &str| {
+        let ligne =
+            resultat(&total(jetons)).replace(r#""total_cost_usd":0"#, &format!(r#""total_cost_usd":{dollars}"#));
+        constat(Some(&ligne.replace(r#""subtype":"success""#, &format!(r#""subtype":"{sorte}""#))))
+    };
+    // (les jetons, les dollars annoncés, la fin, la dépense au fil, au plafond). Les jetons valent 3 300 micro-dollars.
+    for (jetons, dollars, sorte, depense, perdu) in [
+        // Le compte se tient : les dollars que valent ses jetons, moins, ou aucun.
+        (jetons, "0.0033", "success", 3_300, false),
+        (jetons, "0.001", "success", 3_300, false),
+        ([0, 0, 0], "0", "success", 0, false),
+        // Plus de dollars que n'en valent les jetons, au micro-dollar près, et des dollars sans un jeton.
+        (jetons, "0.003301", "success", 500_000, true),
+        ([0, 0, 0], "0.02", "success", 500_000, true),
+        (jetons, "0.9", "success", 500_000, true),
+        // Son plafond atteint, alors que ses jetons valent moins ; puis un vrai compte, au plafond.
+        (jetons, "0.0033", "error_max_budget_usd", 500_000, true),
+        ([0, 0, 0], "0", "error_max_budget_usd", 500_000, true),
+        ([0, 500_000, 0], "0.6", "error_max_budget_usd", 600_000, false),
+        ([0, 500_000, 0], "0", "error_max_budget_usd", 600_000, false),
+    ] {
+        let constat = dit(jetons, dollars, sorte);
+        let vu = lignes(&profil, MODELE, &constat).iter().map(|(_, _, depense, _)| *depense).sum::<u64>();
+        assert_eq!((vu, compte_perdu(MODELE, &profil, &constat)), (depense, perdu), "{jetons:?} {dollars} {sorte}");
+        // Le plafond du lancement compte autant, ou les dollars annoncés s'il y en a plus.
+        let annonces = if perdu { constat.usage.micro_dollars } else { 0 };
+        let vu = cout_de(MODELE, &profil, Some(&constat));
+        assert_eq!(vu, depense.max(annonces), "{jetons:?} {dollars} {sorte}");
+        // Une main Claude Code n'a pas cette règle.
+        assert!(!compte_perdu("flash", &lu(CLAUDE_AILLEURS), &constat));
+    }
+    // Juste au plafond, le compte se tient encore.
+    let au_plafond = dit([0, 500_000, 0], "0.6", "error_max_budget_usd");
+    assert!(!compte_perdu(MODELE, &lu(&commande("0.60")), &au_plafond));
+    // Les jetons se paient au prix du modèle de la tentative, celui de la relance compris.
+    assert!(!compte_perdu("autre", &profil, &dit([3000, 1500, 0], "0.006", "success")));
+    // Des dollars que seul le détail annonce.
+    let du_detail =
+        format!("{}{}", total(jetons), detail(MODELE, jetons)).replace(r#""costUSD":0"#, r#""costUSD":0.02"#);
+    let du_detail = constat(Some(&resultat(&du_detail.replace("0.02", "0.9"))));
+    assert!(compte_perdu(MODELE, &profil, &du_detail));
+    assert_eq!(cout_de(MODELE, &profil, Some(&du_detail)), 900_000);
+    // Deux lignes d'un micro-dollar et demi, arrondies à deux chacune : trois en tout, ce que valent leurs jetons.
+    let deux = |dollars: &str| {
+        let ligne = |nom| format!(r#""{nom}":{{"inputTokens":5,"outputTokens":0,"costUSD":{dollars}}}"#);
+        let detail = format!(r#","modelUsage":{{{},{}}}"#, ligne("a"), ligne("b"));
+        constat(Some(&resultat(&format!("{}{detail}", total([10, 0, 0])))))
+    };
+    assert!(!compte_perdu(MODELE, &profil, &deux("0.0000015")));
+    // Et deux lignes qui ne dépassent qu'ensemble.
+    assert!(compte_perdu(MODELE, &profil, &deux("0.000003")));
 }
 
 #[test]

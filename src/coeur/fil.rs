@@ -116,22 +116,21 @@
 //!   base, foi}` : l'usage d'un modèle de la tentative, un entier par compteur de jetons. Kraken écrit une ligne par
 //!   modèle du détail de l'usage de la main ou, sans détail, une seule ligne du total sous le modèle de la tentative ;
 //!   une tentative à l'usage vide n'en écrit aucune, sauf celle d'une main de la sorte `commande` qui est partie et n'a
-//!   pas rendu de compte lisible : une ligne `estime`, au plafond entier du profil au moins (`lancer::usages_de`).
-//!   `modele` est un jeton (de l'ASCII sans blanc, non vide). `base`
-//!   dit d'où vient `micro_dollars`, une dépense en micro-dollars : `forfait`, sous l'abonnement (`apiKeySource`
+//!   pas rendu de compte lisible, ou en a rendu un qui se contredit (`lancer::compte_perdu`) : une ligne `estime`, au
+//!   plafond entier du profil au moins (`lancer::usages_de`). `modele` est un jeton (de l'ASCII sans blanc, non vide).
+//!   `base` dit d'où vient `micro_dollars`, une dépense en micro-dollars : `forfait`, sous l'abonnement (`apiKeySource`
 //!   `none` et `costBasis` `list`), l'équivalent estimé que Claude Code annonce ; `estime`, sous une clé d'Anthropic
 //!   (une autre `apiKeySource`, et `costBasis` `list`), le coût que Claude Code annonce, ou sous un profil à `api` qui
 //!   a un `prix` pour ce modèle, ou à défaut pour le modèle de la tentative (entrée, sortie, cache lu et cache écrit,
-//!   chacun à son prix, la réflexion étant déjà dans la sortie ; arrondi au micro-dollar supérieur) ; `inconnu`
-//!   sinon, `micro_dollars` à 0 : jamais le coût de Claude Code quand sa base n'est pas `list`.
-//!   Seules les lignes `estime` comptent pour le quota du jour (`quota`, voir `lancer.rs`). `foi` vaut toujours
-//!   `declare` : c'est ce que la main a compté, au prix du profil ou à celui que Claude Code annonce ; ou, au
-//!   plafond, ce que Lydite pose faute de compte. Elle porte
-//!   l'origine de la séance.
+//!   chacun à son prix, la réflexion étant déjà dans la sortie ; arrondi au micro-dollar supérieur) ; `inconnu` sinon,
+//!   `micro_dollars` à 0 : jamais le coût de Claude Code quand sa base n'est pas `list`. Seules les lignes `estime`
+//!   comptent pour le quota du jour (`quota`, voir `lancer.rs`). `foi` vaut toujours `declare` : c'est ce que la main a
+//!   compté, au prix du profil ou à celui que Claude Code annonce ; ou, au plafond, ce que Lydite pose faute de compte.
+//!   Elle porte l'origine de la séance.
 //! - `main.usage {vague, main, tentative, modele, entree, sortie, cache_ecrit, cache_lu, reflexion, micro_dollars,
-//!   base, compte, foi}` : la même ligne quand le compte d'une main de la sorte `commande` manque. `compte` vaut
-//!   `plafond` : `micro_dollars` n'est pas ce que la main a compté, mais ce que Lydite pose à sa place. La clé manque
-//!   pour un vrai compte, et toujours pour Claude Code : la ligne est alors celle d'avant ce champ.
+//!   base, compte, foi}` : la même ligne quand le compte d'une main de la sorte `commande` manque ou se contredit.
+//!   `compte` vaut `plafond` : `micro_dollars` n'est pas ce que la main a compté, mais ce que Lydite pose à sa place.
+//!   La clé manque pour un vrai compte, et toujours pour Claude Code : la ligne est alors celle d'avant ce champ.
 //! - `main.duree {vague, main, tentative, duree_ms, tours, foi}` : ce que Claude Code annonce de la tentative dans son
 //!   résultat : le temps qu'il dit avoir pris, en millisecondes (`duration_ms`), et ses tours (`num_turns`), des
 //!   entiers sans la borne de 10 000, chacun `null` quand il ne le dit pas. Aucune ligne quand il ne dit ni l'un ni
@@ -652,8 +651,8 @@ pub(crate) enum Evenement {
     },
     /// `main.usage` : l'usage d'un modèle de la tentative, en jetons, et sa dépense en micro-dollars (0 si la `base`
     /// est `Inconnu`). Toujours déclaré : la ligne porte `foi: declare`, qui n'est pas un champ. `au_plafond` : le
-    /// compte d'une main de la sorte `commande` manque, et Lydite pose la dépense à sa place ; la ligne porte alors
-    /// `compte: plafond`, et cette clé manque sinon.
+    /// compte d'une main de la sorte `commande` manque ou se contredit, et Lydite pose la dépense à sa place ; la ligne
+    /// porte alors `compte: plafond`, et cette clé manque sinon.
     Usage {
         vague: String,
         main: usize,

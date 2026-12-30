@@ -12,6 +12,7 @@
 //! --cap-drop ALL
 //! --ro-bind / /
 //! <--tmpfs <dossier fermé>>…
+//! <--tmpfs <dossier du chemin tenu, ou dossier fermé qu'il recouvre>>… ([`Regles::tenu`])
 //! <--ro-bind <chemin lu> <chemin lu>>…
 //! <--symlink <chemin réel> <lien nommé>>… ([`Regles::liens`])
 //! <--bind <chemin écrit> <chemin écrit>>…
@@ -110,6 +111,10 @@ pub(crate) struct Regles<'a> {
     /// Recréer dans le mur un lien que [`Regles::lus`] nomme sous un dossier fermé, où il n'est plus : seul son chemin
     /// réel y est monté.
     pub(crate) liens: bool,
+    /// Un chemin de [`Regles::lus`] que rien, dans le mur, ne doit mener ailleurs : chaque dossier qui y mène sous
+    /// un dossier fermé est un montage à lui, qui ne se renomme ni ne s'ôte. Sans cela, il ne serait qu'un dossier que
+    /// `bwrap` crée en mémoire, et qui se renomme.
+    pub(crate) tenu: Option<&'a Path>,
     /// Les noms, relatifs au bac, toujours refusés en écriture s'ils existent : [`TOUJOURS_REFUSES`].
     pub(crate) toujours: &'a [&'a str],
 }
@@ -222,6 +227,26 @@ pub(crate) fn arguments(regles: &Regles, disque: impl Fn(&Path) -> Disque) -> Re
     args.extend(fixes.map(OsString::from));
     for ferme in fermes.iter().filter(|ferme| ferme.dossier) {
         args.extend(["--tmpfs".into(), ferme.reel.clone().into_os_string()]);
+    }
+    if let Some(Disque::Fichier(tenu) | Disque::Dossier(tenu)) = regles.tenu.map(&disque) {
+        let mut menent: Vec<&Path> = tenu.ancestors().skip(1).filter(|dossier| cache(dossier)).collect();
+        menent.reverse();
+        // Un dossier fermé est déjà un montage, sauf si un autre, fermé après lui, le recouvre.
+        let monte = |dossier: &&&Path| {
+            let dernier = fermes.iter().rfind(|ferme| ferme.dossier && dossier.starts_with(&ferme.reel));
+            dernier.is_some_and(|ferme| ferme.reel == **dossier)
+        };
+        if let Some(premier) = menent.iter().find(|dossier| !monte(dossier)).copied() {
+            // Il recouvre tout ce qui est dessous : les dossiers fermés qui y vivent se posent de nouveau avec les
+            // siens, chacun après celui qui le contient. Un chemin ouvert se monte ensuite.
+            let fermes = fermes.iter().filter(|ferme| ferme.dossier).map(|ferme| ferme.reel.as_path());
+            let mut poses: Vec<&Path> = menent.into_iter().chain(fermes).filter(|d| d.starts_with(premier)).collect();
+            poses.sort();
+            poses.dedup();
+            for dossier in poses {
+                args.extend(["--tmpfs".into(), dossier.as_os_str().to_owned()]);
+            }
+        }
     }
     for lu in &lus {
         monter(&mut args, "--ro-bind", &lu.reel, &lu.reel);
