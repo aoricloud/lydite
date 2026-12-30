@@ -63,8 +63,8 @@ pub(crate) fn fixer(dossier: &Path, profil: &Profil, nom: &str, seuil: Seuil, de
         );
         let correction = format!(
             "The reserve pays one review, and the rest at least {qui}: write `--review-reserve {}` or more, and with \
-             it `--ceiling {}` or more. For a smaller ceiling, launch under a profile with a lower `plafond`, which you \
-             accept yourself (lydite accept <profile>).",
+             it `--ceiling {}` or more. For a smaller ceiling, launch under a profile with a lower `plafond`, which \
+             you accept yourself (lydite accept <profile>).",
             montant(reserve.max(part)),
             montant(reserve.max(part).saturating_add(hors_reserve))
         );
