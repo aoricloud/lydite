@@ -83,7 +83,8 @@ pub(crate) struct Lieu<'a> {
 ///    à la racine de ce qu'elle nomme : `dossier::fichier_de_cles`) est de même le refus 6009
 ///    (`Profil::sans_fichier_de_cles`), pour un lancement comme pour une épreuve ;
 /// 8. si le profil nomme un fournisseur, la variable d'environnement que `cle` nomme est posée et non vide (6027) : sa
-///    valeur est la clé de ses mains, et n'est lue qu'ici ;
+///    valeur est la clé de ses mains, et n'est lue qu'ici ; puis, sous la sorte `commande`, le conducteur, qui la
+///    recevra, est celui que l'humain a accepté (6011, 6012 : `Profil::garder_le_conducteur`) ;
 /// 9. sous un mur exigé, avant toute main et avant l'épreuve de la base (6028, voir `srt::eprouver_le_mur`) :
 ///    srt (`LYDITE_SRT` s'il est posé, lu ici) joue `true` sous des réglages de rejeu ;
 /// 10. un profil de la sorte `commande` (`Profil::commande`) est le refus 6042, en tout dernier : tout ce qui garde un
@@ -101,7 +102,8 @@ pub(crate) fn preparer(profil: &str, depot: Option<&Path>) -> Result<(Profil, Pa
 }
 
 /// [`preparer`] pour l'épreuve d'un plan, qui ne lance aucune main : les étapes 8 et 10 en moins, la clé du
-/// fournisseur ne se lit pas, son absence n'est pas un refus, et un profil de la sorte `commande` reste ouvert.
+/// fournisseur ne se lit pas, son absence n'est pas un refus, le conducteur ne se regarde pas, et un profil de la sorte
+/// `commande` reste ouvert.
 pub(crate) fn preparer_sans_main(profil: &str, depot: Option<&Path>) -> Result<(Profil, PathBuf, PathBuf), Refus> {
     preparer_pour(false, profil, depot)
 }
@@ -125,6 +127,7 @@ fn preparer_pour(mains: bool, profil: &str, depot: Option<&Path>) -> Result<(Pro
     profil.sans_fichier_de_cles(personnel.as_deref(), dossier::fichier_de_cles)?;
     if mains {
         profil.fournir(|variable| env::var_os(variable))?;
+        profil.garder_le_conducteur(dossier::lire_empreinte, dossier::empreinte_du_fichier)?;
     }
     if let Some(srt) = env::var_os("LYDITE_SRT") {
         profil.avec_srt(srt);

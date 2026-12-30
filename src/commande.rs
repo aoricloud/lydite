@@ -218,9 +218,9 @@ fn mode_du_plan(profil: &crate::coeur::profil::Profil) -> plan::Mode<'static> {
     if profil.commande().is_some() { plan::Mode::Commande } else { plan::Mode::Main }
 }
 
-/// `lydite rehearse` : les refus de `launch --plan`, sauf celui de la clé du fournisseur et celui de la sorte
-/// `commande` (6042), qu'aucune main ne demande ; puis l'épreuve, dite sur stdout. Le code est 0 si chaque tâche
-/// passe et que la branche finit sur la référence, 1 sinon.
+/// `lydite rehearse` : les refus de `launch --plan`, sauf celui de la clé du fournisseur, ceux du conducteur (6011,
+/// 6012) et celui de la sorte `commande` (6042), qu'aucune main ne demande ; puis l'épreuve, dite sur stdout. Le code
+/// est 0 si chaque tâche passe et que la branche finit sur la référence, 1 sinon.
 fn epreuve_cmd(nom: &str, fichier: &Path, depot: Option<&Path>, reference: &str) -> Result<ExitCode, Refus> {
     let (profil, depot, dossier) = preparer_sans_main(nom, depot)?;
     let (plan, _, empreinte, poses) = lire_plan(fichier, mode_du_plan(&profil))?;
@@ -598,10 +598,14 @@ fn skill_cmd() -> Result<ExitCode, Refus> {
 }
 
 /// `lydite accepter <nom>` : lit et valide le profil du dossier de Kraken, écrit l'empreinte qu'il accepte, puis dit à
-/// l'humain ce qu'il vient d'accepter : le texte du profil et son empreinte.
+/// l'humain ce qu'il vient d'accepter : le texte du profil et son empreinte, puis celle de son conducteur s'il en a un,
+/// ou qu'il ne se lit pas. L'accord du conducteur s'écrit d'abord : s'il rate, celui du profil ne change
+/// pas ; si c'est celui du profil qui rate, celui du conducteur est déjà pris.
 fn accepter_cmd(nom: &str) -> Result<ExitCode, Refus> {
-    let (texte, empreinte) = dossier::accepter(nom, &dossier::dossier()?)?;
-    ecrire(&format!("{}\nfingerprint: {empreinte}\n", texte.trim_end()))
+    let dossier = dossier::dossier()?;
+    let du_conducteur = dossier::accepter_le_conducteur(nom, &dossier)?.map_or_else(String::new, |ligne| ligne + "\n");
+    let (texte, empreinte) = dossier::accepter(nom, &dossier)?;
+    ecrire(&format!("{}\nfingerprint: {empreinte}\n{du_conducteur}", texte.trim_end()))
 }
 
 /// `lydite profil <nom>` : charge le profil comme `lancer` (le fichier ou l'intégré, puis l'empreinte acceptée) et

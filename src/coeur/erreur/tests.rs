@@ -188,6 +188,11 @@ fn les_regles_disent_ce_que_la_sorte_commande_change() {
     let sorte = Code::SorteRefusee.regle();
     assert!(sorte.contains("a plan is rehearsed under it unless it was written from a report"), "{sorte}");
     assert!(!sorte.contains("shown and rehearsed"), "{sorte}");
+    // L'accord couvre aussi le conducteur.
+    let sans_accord = Code::ProfilNonAccepte.regle();
+    assert!(sans_accord.contains("under the kind `commande`, the fingerprint of its conductor too"), "{sans_accord}");
+    let change = Code::ProfilChange.regle();
+    assert!(change.contains("and so has its conductor under the kind `commande`"), "{change}");
     // Aucun effort sous elle, et un prix pour chaque modèle nommé.
     let effort = Code::EffortNonPermis.regle();
     assert!(effort.contains("A profile of the kind `commande` allows none"), "{effort}");

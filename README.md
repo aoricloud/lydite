@@ -770,7 +770,7 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 | `lydite remarks <file>` | reads a reviewer's remarks file | 0 |
 | `lydite lessons <folder>` | reads a repository's lessons; a subfolder with no `.agents/skills` of its own stands for the repository | 0 |
 | `lydite findings <report> [--plan <id> --verify "<proof>"]` | reads a hermes-security findings export, and prints the list of the findings it keeps and the ones it sets aside, or, with `--plan` and `--verify`, the plan of one kept finding; it runs nothing | 0 |
-| `lydite accept <profile>` | accepts a profile's fingerprint at once, then prints the profile and the fingerprint | 0 |
+| `lydite accept <profile>` | accepts a profile's fingerprint at once, then prints the profile and the fingerprint; under `sorte = commande` (a hand that is not Claude Code), also accepts the fingerprint of its `conducteur`, the script that is to run the hand, and prints that fingerprint, not the script: read it before; or says that it cannot be read *(not in 0.5.3)* | 0 |
 | `lydite profile <profile>` | shows the main settings of an accepted profile | 0 |
 | `lydite skill` | prints the skill an agent follows to drive Lydite | 0 |
 | `lydite --help` (or `-h`) | says in one sentence what each command does *(not in 0.5.3, which prints the usage, one form per line)* | 0 |
