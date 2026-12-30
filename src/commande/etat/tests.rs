@@ -1964,9 +1964,9 @@ fn une_relance_de_la_ci_sans_fin_est_dite_interrompue() {
     let _ = fs::remove_dir_all(&dossier);
 }
 
-#[test]
-fn une_relance_de_la_ci_arretee_avant_sa_poussee_se_montre_et_se_compte_avec_la_vague_qu_elle_relance() {
-    let dossier = dossier_d_attente("relance-arretee");
+/// Un lancement entier au fil de `dossier` : la vague V1, sa PR à la CI rouge, puis V2, sa relance, arrêtée avant sa
+/// poussée. Il scelle la vague de son plan (V1), et note sa fin sur la dernière qu'il a ouverte (V2).
+fn noter_une_relance_arretee(dossier: &Path) {
     let v1 = branche_de(V1);
     let (relancee, _) = assemblees(V1, "Deux tâches", &["a", "b"]);
     let payee = vec![debut(V1, 1, 1), usage(V1, 600_000, fil::Base::Estime)];
@@ -1982,19 +1982,24 @@ fn une_relance_de_la_ci_arretee_avant_sa_poussee_se_montre_et_se_compte_avec_la_
         verdict(V2, 1, CLASSEE),
         refus_de_forge(V2, 8011),
     ];
+    ecrire_au_fil(dossier, &[&relancee[..], &payee, &ouverte].concat(), false);
+    noter_le_lancement(dossier, V1);
+    ecrire_au_fil(dossier, &arretee, false);
+    noter_le_lancement(dossier, V2);
+    ecrire_au_fil(dossier, &[], true);
+    noter_la_fin(dossier, V2, 1);
+}
+
+#[test]
+fn une_relance_de_la_ci_arretee_avant_sa_poussee_se_montre_et_se_compte_avec_la_vague_qu_elle_relance() {
+    let dossier = dossier_d_attente("relance-arretee");
     let mut lancement = Some(tenu_par_un_lancement(&dossier));
     let (mut sortie, mut erreur) = (Vec::new(), Vec::new());
     let code = attendre_sur(
         &dossier,
         0,
         &mut || {
-            // Le lancement scelle la vague de son plan (V1), et note sa fin sur la dernière qu'il a ouverte (V2).
-            ecrire_au_fil(&dossier, &[&relancee[..], &payee, &ouverte].concat(), false);
-            noter_le_lancement(&dossier, V1);
-            ecrire_au_fil(&dossier, &arretee, false);
-            noter_le_lancement(&dossier, V2);
-            ecrire_au_fil(&dossier, &[], true);
-            noter_la_fin(&dossier, V2, 1);
+            noter_une_relance_arretee(&dossier);
             lacher(lancement.take().unwrap(), &dossier);
         },
         &mut sortie,
@@ -2008,8 +2013,23 @@ fn une_relance_de_la_ci_arretee_avant_sa_poussee_se_montre_et_se_compte_avec_la_
     let [premier, second] = blocs[..] else { panic!("{sortie}") };
     assert!(premier.starts_with("Deux tâches\n") && premier.contains("CI red (observed)"), "{sortie}");
     assert!(premier.contains("\nCost: $0.84 estimated · 2 hands, 0 retries, 1 set aside"), "{sortie}");
+    assert!(premier.contains("\nTokens: `sonnet`: 2 input, 2 output, "), "{sortie}");
     assert!(second.starts_with("Make the CI of PR 12 green\n") && second.contains("refused (8011)"), "{sortie}");
     assert!(second.contains("\nCost: $0.24 estimated · 1 hand, 0 retries, 1 set aside"), "{sortie}");
+    let _ = fs::remove_dir_all(&dossier);
+}
+
+#[test]
+fn un_lancement_refuse_avant_sa_vague_apres_une_relance_arretee_n_a_rien_a_dire() {
+    let dossier = dossier_d_attente("refuse-apres-relance");
+    noter_une_relance_arretee(&dossier);
+    // Un second lancement prend le dossier, puis sort sans rien noter. Le premier a scellé la vague relancée : il n'a
+    // pas été tué, et `wait` ne redit pas sa vague.
+    let mut lancement = Some(tenu_par_un_lancement(&dossier));
+    let mut erreur = Vec::new();
+    let code = attendre_ecrivant(&dossier, 0, &mut || lacher(lancement.take().unwrap(), &dossier), &mut erreur);
+    assert_eq!(code, Ok(ExitCode::from(2)));
+    assert_eq!(String::from_utf8(erreur).unwrap().trim_end(), SANS_VAGUE);
     let _ = fs::remove_dir_all(&dossier);
 }
 

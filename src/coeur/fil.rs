@@ -2128,7 +2128,7 @@ pub(crate) fn etat(evenements: &[Evenement]) -> Vec<Vague> {
         vagues.iter().filter_map(|vague| Some((vague.assemblage.as_ref()?.0.clone(), vague.id.clone()))).collect();
     // Arrêtée avant sa poussée, elle n'en a pas : elle est partie de la tête que porte la PR de cette vague, une vague
     // d'avant. Un plan qu'une personne lance depuis cette même tête n'est pas une relance : il faut aussi le rôle de sa
-    // main, ou, si elle n'est pas partie, le refus 8011, que seule une relance porte sans PR à elle.
+    // main, ou le refus 8011, que seule une relance porte sans PR à elle.
     let rouge = Code::CiRouge.numero();
     let est_8011 = |refus: &Option<Issue>| matches!(refus, Some(Issue::Refusee { code, .. }) if *code == rouge);
     let tetes: Vec<Option<(String, String)>> =
