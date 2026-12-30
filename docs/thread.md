@@ -105,7 +105,10 @@ If `v` changes, a reader made for 2 stops at the first line of the new version, 
 One launch can open several waves: the splitter's, the one that plays the plan, one or two reviewers', the correction's, a
 CI retry. `vague.joue`, `vague.relecteur`, `vague.relecture` and `vague.correction` name the other wave. A CI retry that
 pushes writes a `forge.pr` with the branch of the wave it retries; one that stops before has none, and its
-`vague.assemblage.base` is the `sha` of the `forge.pr` it retried. The launch itself has no id in the thread.
+`vague.assemblage.base` is the `sha` of the `forge.pr` it retried: if several earlier waves have that `sha` in their
+`forge.pr` (the one with `foi` `constate`), the last of them. The base alone does not make a retry, since a plan can be
+launched from that commit: the `role` of its `main.consigne` is `relance`, or its first `forge.refus` is 8011. The launch
+itself has no id in the thread.
 
 ## Three states that no line says
 

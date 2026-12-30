@@ -3103,6 +3103,75 @@ fn au_rejeu_la_forge_ne_garde_que_le_constate() {
 }
 
 #[test]
+fn une_relance_arretee_avant_sa_poussee_tient_a_la_vague_dont_la_pr_porte_sa_base() {
+    let (s1, s2) = ("1".repeat(40), "2".repeat(40));
+    let vague = |id: &str, base: &str| {
+        let ouverte = Evenement::Vague {
+            vague: id.into(),
+            n: 1,
+            depot: "/srv/depot".into(),
+            verifier: None,
+            objectif: "o".into(),
+        };
+        let (branche, preuve) = (format!("lydite/vague-{id}"), "cargo test".into());
+        vec![ouverte, Evenement::Assemblage { vague: id.into(), branche, base: base.into(), preuve }]
+    };
+    let pr = |id: &str, branche_de: &str, sha: &str, foi| {
+        let (branche, url) = (format!("lydite/vague-{branche_de}"), "https://github.com/exemple/depot/pull/12".into());
+        let (base, sha) = ("main".into(), sha.into());
+        vec![Evenement::Pr { vague: id.into(), branche, base, sha, numero: 12, url, foi }]
+    };
+    let consigne = |id: &str, role| {
+        vec![Evenement::Consigne {
+            vague: id.into(),
+            main: 1,
+            tentative: 1,
+            role,
+            consigne: "c".into(),
+            systeme: None,
+            lecons: String::new(),
+            ecartees: String::new(),
+            mesure: String::new(),
+        }]
+    };
+    let lien_de_r = |notes: &[Vec<Evenement>]| {
+        let vagues = etat(&notes.concat());
+        assert!(vagues.iter().all(|vague| vague.id == "r" || vague.relance_de.is_none()), "{vagues:?}");
+        vagues.into_iter().find(|vague| vague.id == "r").unwrap().relance_de
+    };
+    let (constate, relance) = (Foi::Constate, Role::Relance);
+    let a = [vague("a", "base"), pr("a", "a", &s1, constate)].concat();
+    let r = [vague("r", &s1), consigne("r", relance)].concat();
+    // La relance est partie de la tête que la PR de `a` porte, et n'a pas de `forge.pr` à elle.
+    assert_eq!(lien_de_r(&[a.clone(), r.clone()]).as_deref(), Some("a"));
+    // La même base ne suffit pas : un plan qu'une personne lance depuis la tête de cette PR ne relance rien, ni une
+    // vague dont le fil ne dit pas le rôle, ni une correction.
+    for role in [Role::Main, Role::Correction] {
+        assert_eq!(lien_de_r(&[a.clone(), vague("r", &s1), consigne("r", role)]), None, "{role:?}");
+    }
+    assert_eq!(lien_de_r(&[a.clone(), vague("r", &s1)]), None);
+    // Refusée avant le départ de sa main (le quota du jour, un bac qui ne se pose pas), la relance n'a pas de consigne,
+    // donc pas de rôle : son refus 8011 la dit, que seule une relance porte sans PR à elle.
+    let refus = |code| {
+        let (regle, preuve, correction) = ("r".into(), "p".into(), "c".into());
+        vec![Evenement::RefusForge { vague: "r".into(), code, regle, preuve, correction }]
+    };
+    assert_eq!(lien_de_r(&[a.clone(), vague("r", &s1), refus(8011)]).as_deref(), Some("a"));
+    assert_eq!(lien_de_r(&[a.clone(), vague("r", &s1), refus(8005)]), None);
+    assert_eq!(lien_de_r(&[a.clone(), vague("r", &s2), refus(8011)]), None);
+    // Ni le rôle seul : la base n'est la tête d'aucune PR, ou d'une PR que le fil ne fait que déclarer.
+    assert_eq!(lien_de_r(&[a.clone(), vague("r", &s2), consigne("r", relance)]), None);
+    let declaree = [vague("a", "base"), pr("a", "a", &s1, Foi::Declare)].concat();
+    assert_eq!(lien_de_r(&[declaree, r.clone()]), None);
+    // Deux PR à la même tête : la vague relancée est la dernière avant la relance, jamais une vague d'après.
+    let [b, c] = ["b", "c"].map(|id| [vague(id, "base"), pr(id, id, &s1, constate)].concat());
+    assert_eq!(lien_de_r(&[a.clone(), b.clone(), r.clone(), c.clone()]).as_deref(), Some("b"));
+    assert_eq!(lien_de_r(&[r.clone(), c]), None);
+    // Poussée, elle a son `forge.pr`, et la branche qu'il nomme dit seule le lien.
+    assert_eq!(lien_de_r(&[a, b, r, pr("r", "a", &s2, constate)]).as_deref(), Some("a"));
+}
+
+#[test]
 fn un_type_de_m5_aux_champs_faux_est_mal_forme() {
     const DECOUPAGE: &str = concat!(
         r#""type":"vague.decoupage","vague":"d","taches":2,"empreinte":"e3b0c44298fc1c149af"#,

@@ -733,8 +733,9 @@ and its wave wrote its `vague.fin` and is not interrupted. When the `vague.fin` 
 another code than 0, neither `status` nor `wait` exits 0; if the wave reads green and no launch holds the folder, a line
 on stderr gives that code. If the folder was held and then freed with no new note (a
 launch refused before it opened its wave), it says so on stderr and exits 2; but it says the last wave of the thread
-instead, and exits 3, if the launch of that wave was interrupted, or 1, if that wave carries no seal and is not a split
-whose plan was taken (such as an earlier launch killed before its first seal, in a thread without `vague.lancement`).
+instead, and exits 3, if the launch of that wave was interrupted, or 1, if neither that wave nor the wave it retried (for
+the retry of a red CI) carries a seal and it is not a split whose plan was taken (such as an earlier launch killed before
+its first seal, in a thread without `vague.lancement`).
 Run just before the launch takes the folder, it waits at most
 60 seconds for a note; with no new note and no held folder it says so and exits 2, even if the last wave of the thread
 is interrupted: `lydite status` is the command that says so at any time.
