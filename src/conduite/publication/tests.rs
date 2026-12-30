@@ -461,6 +461,48 @@ fn le_cout_du_corps_de_la_pr_se_dit_en_anglais() {
 }
 
 #[test]
+fn le_cout_du_recu_dit_sa_part_inconnue_des_qu_une_tentative_n_a_aucun_usage() {
+    let (v, corrige) = ("1761901500000_11_0", "1761901600000_11_1");
+    let debut = |vague: &str, main, tentative| Evenement::Debut { vague: vague.into(), main, tentative };
+    let usage = |vague: &str, main, tentative, micro_dollars, base| Evenement::Usage {
+        vague: vague.into(),
+        main,
+        tentative,
+        modele: "m".into(),
+        entree: 1,
+        sortie: 1,
+        cache_ecrit: 0,
+        cache_lu: 0,
+        reflexion: 0,
+        micro_dollars,
+        base,
+    };
+    let cout = |evenements: &[Evenement]| recu_de(&etat(evenements), &notes_de(evenements), v).cout_de_pr();
+    // Chaque tentative a son prix : la somme est entière.
+    let connue = [debut(v, 1, 1), usage(v, 1, 1, 250_000, fil::Base::Forfait)];
+    assert_eq!(cout(&connue), "subscription, ≈ $0.25");
+    let deux = [&connue[..], &[debut(v, 2, 1), usage(v, 2, 1, 590_000, fil::Base::Estime)]].concat();
+    assert_eq!(cout(&deux), "$0.84 estimated");
+    // Une autre main sans aucun usage au fil, puis la relance de la même main : la somme est partielle, et le dit.
+    assert_eq!(cout(&[&connue[..], &[debut(v, 2, 1)]].concat()), "subscription, ≈ $0.25 + unknown");
+    assert_eq!(cout(&[&deux[..], &[debut(v, 1, 2)]].concat()), "$0.84 estimated + unknown");
+    // De même un usage noté sans prix, quand chaque tentative en a un.
+    let sans_prix = [debut(v, 2, 1), usage(v, 2, 1, 0, fil::Base::Inconnu)];
+    assert_eq!(cout(&[&connue[..], &sans_prix].concat()), "subscription, ≈ $0.25 + unknown");
+    // Une relance au prix connu n'efface pas la première tentative, qui n'en a pas.
+    let relance = [debut(v, 1, 1), debut(v, 1, 2), usage(v, 1, 2, 250_000, fil::Base::Forfait)];
+    assert_eq!(cout(&relance), "subscription, ≈ $0.25 + unknown");
+    // De même la main d'une vague liée, ici une correction, dans un sens comme dans l'autre.
+    let lien = Evenement::Correction { vague: corrige.into(), corrige: v.into() };
+    let correction = [lien, debut(corrige, 1, 1)];
+    assert_eq!(cout(&[&connue[..], &correction].concat()), "subscription, ≈ $0.25 + unknown");
+    let payee = [&correction[..], &[usage(corrige, 1, 1, 250_000, fil::Base::Forfait)]].concat();
+    assert_eq!(cout(&[&connue[..1], &payee].concat()), "subscription, ≈ $0.25 + unknown");
+    // Aucun prix connu : inconnu, sans rien de plus.
+    assert_eq!(cout(&[debut(v, 1, 1)]), "unknown");
+}
+
+#[test]
 fn le_recu_dit_les_jetons_de_chaque_modele_cache_compris_et_ce_qu_il_ne_sait_pas() {
     let v = "1761901500000_11_0";
     let debut = |main| Evenement::Debut { vague: v.into(), main, tentative: 1 };
@@ -1622,6 +1664,11 @@ fn une_ci_rouge_vaut_une_relance_qui_avance_la_branche_de_la_pr() {
     let runs = vec![run("test (windows)", "completed", "success")];
     let verte = lieu.relance_et_sa_pr(main_de_vague(&lieu.racine), 9, runs, Some((12, &ouverte)));
     assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &verte, Duration::from_secs(60)), ExitCode::SUCCESS);
+    // Le direct a dit chaque étape, la relance comprise (l'aide la lance sans son drapeau : son genre est `plan`).
+    let etapes = direct::etapes(&lieu.kraken).join(", ");
+    let relance = "plan base_proof, plan hands, plan merge, plan hands, preparing";
+    let attendu = format!(", preparing, publishing, ci, publishing, {relance}, publishing, ci, publishing");
+    assert!(etapes.ends_with(&attendu), "{etapes}");
     // Une seule relance : une vague neuve, partie de la tête poussée, d'une tâche ci dont l'objectif porte le
     // contexte, le check en échec puis la fin du journal, et non le check qui passe.
     let vagues = lieu.vagues();

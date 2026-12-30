@@ -240,6 +240,12 @@ fn un_objectif_decoupe_se_construit_et_s_assemble() {
     // Le bac du découpeur s'est retiré, son plan étant au fil ; le dépôt visé n'a rien vu.
     decoupeur_retire(&essai, d);
     rien_derriere(&essai);
+    // Le direct a dit le découpage, puis la vague, sans les ids de tâche que le découpeur, une main, a écrits.
+    let etapes = direct::etapes(&essai.kraken);
+    let attendues = ["preparing", "split base_proof", "split preparing", "split hands", "preparing", "plan base_proof"];
+    assert_eq!(etapes[..6], attendues, "{etapes:?}");
+    let mains: Vec<_> = direct::ecrits(&essai.kraken).into_iter().flat_map(|direct| direct.mains).collect();
+    assert!(mains.iter().any(|main| main.nom.contains(v.as_str())) && mains.iter().all(|main| main.id.is_none()));
     // La consigne du découpeur : l'objectif, l'en-tête à écrire tel quel, la preuve.
     let consigne = essai.garde("consigne-1.txt");
     let attendus =
@@ -264,6 +270,24 @@ fn un_objectif_decoupe_se_construit_et_s_assemble() {
     let tete = format!("Split: 2 tasks · main-{d}-1 · taken (observed)\n{OBJECTIF}\n");
     assert!(dit.starts_with(&tete), "{dit}");
     assert_eq!(etat_dans(&essai.kraken), Ok(ExitCode::SUCCESS));
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn la_preuve_de_la_base_d_un_decoupage_lit_au_direct_qu_elle_se_joue() {
+    let essai = Essai::nouveau("decoupe-direct");
+    // Son bac est à `<dossier>/bacs/<nom>`.
+    let preuve = if cfg!(windows) {
+        r"type ..\..\direct.json >> ..\..\vus.txt"
+    } else {
+        "cat ../../direct.json >> ../../vus.txt"
+    };
+    essai.poser(1, &plan_juste().replace(&format!("preuve : {VERIFIER}"), &format!("preuve : {preuve}")));
+    // `--observer` : la vague du plan ne part pas, et la preuve ne joue que sur la base du découpage.
+    assert_eq!(essai.lancer(preuve, true, None), Ok(ExitCode::SUCCESS));
+    let vus = fs::read_to_string(essai.kraken.join("vus.txt")).unwrap();
+    assert_eq!(vus.lines().count(), 1, "{vus}");
+    assert!(vus.contains(r#""step":"base_proof""#) && vus.contains(r#""kind":"split""#), "{vus}");
     let _ = fs::remove_dir_all(&essai.racine);
 }
 
