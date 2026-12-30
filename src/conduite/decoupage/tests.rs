@@ -106,6 +106,7 @@ impl Essai {
             observer,
             pr: gh.map(|_| "main".into()),
             issue: None,
+            seuil: None,
         };
         decouper_cmd(&lieu, &o)
     }
@@ -310,6 +311,33 @@ fn un_arret_demande_pendant_le_decoupage_n_ouvre_pas_la_vague_du_plan() {
     assert_eq!(histoire(&evenements, d).0, ["fin 1 Vert Constate", "verdict Prise Constate"], "le découpeur a fini");
     assert!(decoupage(&evenements).is_some(), "son plan est au fil");
     assert_eq!(fs::read_to_string(essai.kraken.join("jouees.txt")).unwrap().lines().count(), 1);
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn le_plafond_du_lancement_suit_le_decoupeur_jusqu_a_la_vague_de_son_plan() {
+    let essai = Essai::nouveau("decoupe-seuil");
+    essai.poser(1, &plan_juste());
+    // Une main nue ne rend pas de compte : elle vaut sa part, 20 $. Il y a 40 $ pour le découpeur et les tâches : lui,
+    // puis a ; b attend a, et n'a plus de place.
+    let seuil = crate::conduite::seuil::Seuil { plafond: 60_000_000, reserve: 20_000_000 };
+    crate::conduite::seuil::fixer(&essai.kraken, &essai.profil, "faux", seuil).unwrap();
+    assert_eq!(essai.lancer(VERIFIER, false, None), Ok(ExitCode::FAILURE));
+    let evenements = essai.fil();
+    let ouvertes = ouvertes(&evenements);
+    let [(d, ..), (v, ..)] = &ouvertes[..] else { panic!("{ouvertes:?}") };
+    let refus = |evenement: &Evenement| match evenement {
+        Evenement::Refus { vague, main, code, .. } => Some((vague.clone(), *main, *code)),
+        _ => None,
+    };
+    assert_eq!(evenements.iter().filter_map(refus).collect::<Vec<_>>(), [(v.clone(), 2, 7027)]);
+    assert_eq!(fichiers(&essai.depot, &format!("lydite/vague-{v}")), [format!("sortie/main-{v}-1.txt")]);
+    // Le plafond se note une fois, sur la première vague du lancement : celle du découpeur.
+    let fil = fs::read_to_string(essai.kraken.join("fil.jsonl")).unwrap();
+    let notes: Vec<&str> = fil.lines().filter(|ligne| ligne.contains(r#""type":"vague.seuil""#)).collect();
+    let [note] = &notes[..] else { panic!("{notes:?}") };
+    let attendu = format!(r#""vague":"{d}","plafond":60000000,"reserve":20000000}}"#);
+    assert!(note.ends_with(&attendu), "{note}");
     let _ = fs::remove_dir_all(&essai.racine);
 }
 

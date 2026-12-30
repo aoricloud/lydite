@@ -4127,6 +4127,16 @@ fn un_lancement_ou_une_fin_aux_champs_faux_est_mal_forme() {
 }
 
 #[test]
+fn le_plafond_d_un_lancement_se_relit_a_part_et_ne_change_pas_v() {
+    let ligne = ligne_s(1, r#""type":"vague.seuil","vague":"v","plafond":60000000,"reserve":20000000"#);
+    let (lu, lignes) = lire_octets_avec_lignes(Path::new("fil.jsonl"), format!("{ligne}\n").as_bytes()).unwrap();
+    // Un type que ce Lydite connaît, sans `foi`, qui n'est ni une note, ni un écart.
+    assert_eq!(lu, (Lecture::default(), Vec::new(), Vec::new()));
+    let genres: Vec<_> = lignes.iter().map(|ligne| (ligne.genre.as_str(), ligne.foi)).collect();
+    assert_eq!(genres, [("vague.seuil", None)]);
+}
+
+#[test]
 fn un_fil_d_avant_sans_lancement_ni_fin_se_lit_comme_avant() {
     let exemples: String = include_str!("exemples.jsonl")
         .lines()

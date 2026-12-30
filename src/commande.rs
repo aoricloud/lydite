@@ -108,7 +108,7 @@ fn executer() -> Result<ExitCode, Refus> {
             let plan = Plan::copies(&o.objectif, o.verifier.as_deref(), o.n);
             (profil, depot, dossier, plan, None, o.decouper.then_some(o), None, Vec::new())
         }
-        Commande::Plan { profil: nom, plan, depot, pr } => {
+        Commande::Plan { profil: nom, plan, depot, pr, seuil: _ } => {
             let (profil, depot, dossier) = preparer(&nom, depot.as_deref())?;
             let (plan, _, empreinte, posees) = lire_plan(&plan, mode_du_plan(&profil))?;
             // Comme `--issue` (6029) : avant tout bac et tout fil, un plan de rapport veut le mur exigé.

@@ -2151,6 +2151,29 @@ fn une_relance_que_le_quota_du_jour_refuse_se_montre_avec_la_vague_qu_elle_relan
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 
+#[test]
+fn une_relance_de_ci_que_le_plafond_du_lancement_refuse_est_8011_qui_le_dit() {
+    let lieu = lieu("forge-relance-seuil");
+    let proposition = lieu.proposition();
+    let plan = plan_de_a();
+    // La tâche a pris sa part, 20 $, tout ce que la réserve laisse : une relance qui compterait de zéro partirait.
+    let profil = Profil::faux(main_qui_echoue(&lieu.racine), PREUVE);
+    let seuil = crate::conduite::seuil::Seuil { plafond: 40_000_000, reserve: 20_000_000 };
+    crate::conduite::seuil::fixer(&lieu.kraken, &profil, "faux", seuil).unwrap();
+    let menee = lieu.vague_rouge(&proposition, &plan);
+    let relancer = |plan: &Plan, base: &str| -> Result<Menee, Refus> {
+        let liens = crate::conduite::lancer::Liens { relance_ci: true, ..Default::default() };
+        crate::conduite::lancer::lancer_avec(&lieu.depot, &lieu.kraken, &profil, plan, BAIL, base, liens)
+    };
+    assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &relancer, Duration::from_secs(60)), ExitCode::FAILURE);
+    let notes = lieu.forge_du_fil(&lieu.vagues()[1]);
+    let Some(Evenement::RefusForge { code: 8011, preuve, .. }) = notes.first() else { panic!("{notes:?}") };
+    assert!(preuve.contains("did not assemble its task ci: refused (7027): "), "{preuve}");
+    let partie = lieu.fil().iter().any(|e| matches!(e, Evenement::Debut { vague, .. } if *vague == lieu.vagues()[1]));
+    assert!(!partie, "la main de la relance n'est pas partie");
+    let _ = fs::remove_dir_all(&lieu.racine);
+}
+
 /// Une fausse main de relance qui lit sa consigne, écrit `sortie/correction.txt` dans son bac (ce qui rougit
 /// [`PREUVE_BAVARDE`]) et finit sur `PREUVE: vert`.
 fn main_qui_ecrit_la_correction(dir: &Path) -> Vec<String> {

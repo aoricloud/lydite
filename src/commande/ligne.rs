@@ -10,6 +10,7 @@ use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::fil::NOMBRE_MAX;
 use crate::coeur::texte::a_ecrire;
 use crate::conduite::mener::Options;
+use crate::conduite::seuil::Seuil;
 
 mod aide;
 
@@ -100,8 +101,8 @@ pub(crate) enum Commande {
     /// `launch` : la vague d'un objectif, ou de ses copies.
     Lancer(Options),
     /// La vague d'un plan. Les deux chemins gardent leur `OsString` ; `pr` est la branche du distant que `--pr` nomme,
-    /// base de la PR de la vague.
-    Plan { profil: String, plan: PathBuf, depot: Option<PathBuf>, pr: Option<String> },
+    /// base de la PR de la vague ; `seuil`, le plafond du lancement.
+    Plan { profil: String, plan: PathBuf, depot: Option<PathBuf>, pr: Option<String>, seuil: Option<Seuil> },
     /// `rehearse` : l'épreuve d'un plan, sans main. `reference` nomme le commit qui tient lieu du travail des mains.
     Epreuve { profil: String, plan: PathBuf, depot: Option<PathBuf>, reference: String },
     /// Le nom du profil dont le fichier s'accepte.
@@ -425,7 +426,7 @@ fn options_plan(args: &[OsString]) -> Result<Commande, Refus> {
     let Some(plan) = plan else {
         return Err(mal_formee("`launch --plan`: `--plan <file>` is missing".into()));
     };
-    Ok(Commande::Plan { profil, plan, depot, pr })
+    Ok(Commande::Plan { profil, plan, depot, pr, seuil: None })
 }
 
 /// Lit ce qui suit `rehearse` : le profil, premier mot et pas un drapeau, puis `--plan <fichier>`,
@@ -606,6 +607,7 @@ fn options_lancer(args: &[OsString]) -> Result<Commande, Refus> {
         observer: false,
         pr: None,
         issue: None,
+        seuil: None,
     };
     // Les drapeaux vus : le mot anglais, et le mot que l'humain a écrit.
     let mut vus: Vec<(&str, &str)> = Vec::new();
