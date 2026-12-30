@@ -104,7 +104,7 @@
 //!   `api`, `cle`, `modele`, `prix`, `plafond` et `mur = natif`, sinon c'est le refus 6010, qui les dit tous d'un
 //!   coup. `relance` et `relecteur` valent `modele` quand ils se taisent, et le découpeur aussi. Un modèle s'y écrit
 //!   en `[A-Za-z0-9._:/-]`, comme son fournisseur le donne, et chacun de ceux que le profil nomme a son `prix`, qui
-//!   n'est jamais nul à la fois à l'entrée et à la sortie : le plafond et le quota n'y compteraient rien. Les
+//!   n'est jamais nul à la fois à l'entrée et à la sortie : le plafond et le quota n'y compteraient presque rien. Les
 //!   clés de Claude Code (`outils`, `mcp`, `api_relecteur`, `decoupeur`, les efforts) y sont refusées. L'hôte de `api`
 //!   est un nom, ni une adresse IP ni la machine elle-même, et `reseau` ne nomme ni adresse IP ni cet hôte : la
 //!   preuve, qui rejoue ce que la main a écrit, joindrait le fournisseur. Ni l'environnement d'une main ni sa ligne de
@@ -594,10 +594,10 @@ impl Profil {
         }
     }
 
-    /// Ce que compte au moins une main de ce profil qui est partie, en micro-dollars : son plafond entier tant que son
-    /// compte n'est pas lu (`Constat::compte`), car rien ne dit ce qui manque ; zéro une fois lu.
-    pub(crate) fn plancher(&self, compte_lu: bool) -> u64 {
-        if compte_lu { 0 } else { self.plafond.saturating_mul(10_000) }
+    /// Ce que compte une main de ce profil qui est partie sans rendre de compte lisible, en micro-dollars : son plafond
+    /// entier, car rien ne dit ce qui manque.
+    pub(crate) fn plancher(&self) -> u64 {
+        self.plafond.saturating_mul(10_000)
     }
 
     /// Ce que `lydite profil` dit de ce profil, une rangée par ligne, dans l'ordre : le nom et sa source, l'empreinte,
@@ -855,12 +855,6 @@ impl Profil {
     /// main brute comprise, et pour le relecteur sous `api_relecteur`.
     pub(crate) fn parle_a_un_fournisseur(&self) -> bool {
         matches!(&self.sorte, Sorte::Claude(claude) if claude.fournisseur.is_some())
-    }
-
-    /// L'hôte du fournisseur que le profil nomme (`api`), port compris ; `None` s'il n'en nomme aucun.
-    pub(crate) fn hote_du_fournisseur(&self) -> Option<&str> {
-        let Sorte::Claude(claude) = &self.sorte else { return None };
-        claude.fournisseur.as_ref().map(|fournisseur| fournisseur.hote.as_str())
     }
 
     /// Le nom de la variable d'environnement qui tient la clé du fournisseur, `None` si le profil n'en nomme aucun : la
@@ -1760,8 +1754,8 @@ pub(crate) fn lire(
                     }
                     if commande && (un_prix.entree, un_prix.sortie) == (0, 0) {
                         return refus(
-                            "under `sorte = commande`, a model is not free: with 0 for both its input and its output, \
-                             neither `plafond` nor the day's quota would count anything",
+                            "under `sorte = commande`, a model has a price: with 0 for both its input and its output, \
+                             `plafond` and the day's quota would count next to nothing",
                         );
                     }
                     prix.push((nom_prix.into(), un_prix));

@@ -389,17 +389,21 @@ pub(crate) fn plafond_atteint(ligne: &Json) -> bool {
     texte_de(ligne, "subtype") == Some("error_max_budget_usd")
 }
 
-/// Une ligne `result` dit le compte de la main : ses jetons d'entrée et de sortie y sont des nombres, zéro compris, au
-/// total (`usage`) et pour chaque modèle du détail (`modelUsage`), s'il est là. [`usage_du_resultat`] rend zéro d'un
-/// compte à zéro comme d'un compte perdu, et [`Usage::est_vide`] ne regarde que ces zéros : ceci les sépare. Un cache
-/// sans nombre n'est pas un compte perdu : il ne dit que l'absence de cache.
+/// Une ligne `result` dit le compte de la main : au total (`usage`), ses jetons d'entrée et de sortie sont des nombres,
+/// zéro compris, ceux de cache aussi s'ils sont écrits, et le détail (`modelUsage`), s'il y en a un, ne le contredit
+/// pas. [`usage_du_resultat`] rend zéro d'un compte à zéro comme d'un compte perdu, et [`Usage::est_vide`] ne regarde
+/// que ces zéros : ceci les sépare.
 pub(crate) fn compte_lisible(ligne: &Json) -> bool {
-    let nombres = |json: &Json, chemins: [&str; 2]| chemins.iter().all(|chemin| flottant(json, chemin).is_some());
-    let detail = match champ(ligne, "modelUsage") {
-        Some(Json::Objet(modeles)) => modeles.values().all(|modele| nombres(modele, ["inputTokens", "outputTokens"])),
-        autre => autre.is_none(),
-    };
-    detail && nombres(ligne, ["usage.input_tokens", "usage.output_tokens"])
+    let lu = |chemin: &&str| flottant(ligne, chemin).is_some();
+    let tu = |chemin: &&str| matches!(champ(ligne, chemin), None | Some(Json::Nul));
+    let Usage { jetons: mut total, modeles, .. } = usage_du_resultat(ligne);
+    let mut detail = Jetons::default();
+    modeles.iter().for_each(|modele| ajouter(&mut detail, &modele.jetons));
+    // La réflexion est déjà dans la sortie, et le détail peut la taire.
+    (total.reflexion, detail.reflexion) = (0, 0);
+    ["usage.input_tokens", "usage.output_tokens"].iter().all(lu)
+        && ["usage.cache_read_input_tokens", "usage.cache_creation_input_tokens"].iter().all(|c| tu(c) || lu(c))
+        && (modeles.is_empty() || detail == total)
 }
 
 /// `apiKeySource` de l'ouverture : une clé (`ANTHROPIC_API_KEY`, `apiKeyHelper`, `/login managed key`), ou `none` quand

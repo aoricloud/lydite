@@ -9,7 +9,7 @@ use crate::coeur::plan::Rouge;
 use crate::coeur::profil::{Demande, Profil};
 use crate::coeur::protocole::{Attendu, Constat};
 use crate::conduite::heures::rejouer_a_l_heure;
-use crate::conduite::socle::{socle, socle_de_commande};
+use crate::conduite::socle::{GESTE, OUTILS, socle};
 
 const PREUVE: &str = "\n\nQuand tu as fini, joue toi-même le test qui prouve ton travail. La dernière ligne \
 de ta réponse est exactement PREUVE: vert si le test passe, sinon PREUVE: rouge.";
@@ -294,7 +294,7 @@ fn avec_precedente(objectif: &str, precedente: Option<&str>) -> String {
 /// fichier et empreinte chacune : celles de sa tâche, puis celles des autres tâches que ses `fichiers` couvrent), son
 /// `rouge` (les lignes du rouge d'abord, après les épingles ; sans `red`, la consigne ne change pas d'un octet), sa
 /// preuve, puis, avec `forme` (la commande de mise en forme du plan), la phrase qui la dit ; un juge n'en a jamais. Une
-/// main de la sorte `commande`, jugée ou non, reçoit le socle qui nomme des gestes ([`socle_de_commande`]), et sa
+/// main de la sorte `commande`, jugée ou non, reçoit le socle qui nomme des gestes ([`GESTE`]), et sa
 /// preuve se dit par [`preuve_de_commande`] ; tout le reste est le même pour les deux sortes.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn consigne_de(
@@ -311,8 +311,10 @@ pub(crate) fn consigne_de(
     forme: Option<&str>,
 ) -> String {
     let depart = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_secs();
-    let dire = if profil.commande().is_some() { socle_de_commande } else { socle };
-    let socle = dire(depart, profil.delai_main());
+    let mut socle = socle(depart, profil.delai_main());
+    if profil.commande().is_some() {
+        socle = socle.replace(OUTILS, GESTE);
+    }
     if juge {
         format!("{socle}\n\n{}", avec_precedente(objectif, precedente))
     } else {

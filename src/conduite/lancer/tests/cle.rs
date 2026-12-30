@@ -17,6 +17,9 @@ fn cle() -> String {
 /// ses quatre derniers.
 const MASQUEE: &str = "sk-or-v1...wxyz";
 
+/// Ce que dit le refus d'une clé qui est un nom de fichier.
+const NOM: &str = "the name of a file changed in its sandbox";
+
 /// Un profil de cette sorte.
 fn commande() -> String {
     let conducteur = if cfg!(windows) { r"C:\conducteur.py" } else { "/conducteur.py" };
@@ -198,17 +201,20 @@ fn la_cle_dans_un_fichier_change_ou_dans_son_nom_refuse_la_tache() {
     let (banc, cle) = (Banc::neuf("cle-fichiers"), cle());
     let profil = banc.profil(&commande(), &cle);
     let binaire = [b"\xff\xfe\0", cle.as_bytes(), b"\0\xff"].concat();
-    // Un gros fichier où la clé passe un mébioctet : un lecteur par morceaux ne la coupe pas en deux.
-    let gros = format!("{}{cle}\n", "x".repeat((1 << 20) - 10));
-    let nomme = |nom: &str| format!("the file {nom}, which it changed");
+    // Un gros fichier où la fin de la clé, celle qui se cherche, passe un mébioctet : un lecteur par morceaux ne la
+    // coupe pas en deux.
+    let gros = format!("{}{cle}\n", "x".repeat((1 << 20) + 8 - cle.len()));
+    let nomme = |nom: &str| format!("the file {nom}, changed in its sandbox");
     let cas = [
         ("neuf.txt".to_string(), format!("K = \"{cle}\"\n").into_bytes(), nomme("neuf.txt")),
         ("suivi.txt".into(), format!("vieux\n{cle}\n").into_bytes(), nomme("suivi.txt")),
         ("sous/binaire.bin".into(), binaire, nomme("sous/binaire.bin")),
         ("gros.txt".into(), gros.into_bytes(), nomme("gros.txt")),
         ("journal.txt".into(), format!("HTTP 401, {MASQUEE}\n").into_bytes(), nomme("journal.txt")),
-        (format!("{cle}.txt"), b"rien\n".to_vec(), "the name of a file it changed".into()),
-        (format!("{cle}/f.txt"), b"rien\n".to_vec(), "the name of a file it changed".into()),
+        (format!("{cle}.txt"), b"rien\n".to_vec(), NOM.into()),
+        (format!("{cle}/f.txt"), b"rien\n".to_vec(), NOM.into()),
+        // Ce qui est sous `.claude` ne se fige pas, mais son refus en dirait le nom.
+        (format!(".claude/{cle}.txt"), b"rien\n".to_vec(), NOM.into()),
     ];
     let laisser = |nom: &str, contenu: &[u8], verdict| {
         let chemin = banc.bac.join(nom);
@@ -238,7 +244,7 @@ fn la_cle_dans_la_cible_d_un_lien_refuse_la_tache_et_au_bout_du_lien_non() {
         fs::remove_file(banc.bac.join("lien")).unwrap();
         vu
     };
-    refusee_pour_sa_cle(&lie_a(&cle), "the file lien, which it changed", &cle);
+    refusee_pour_sa_cle(&lie_a(&cle), "the file lien, changed in its sandbox", &cle);
     assert_eq!(lie_a("intact.txt").issue.map(|pris| pris.sortie), Ok("fait".to_string()));
 }
 
@@ -263,7 +269,7 @@ fn ce_qui_se_cherche_suit_la_longueur_de_la_cle_et_jamais_ses_seuls_huit_premier
     let banc = Banc::neuf("cle-formes");
     let longue = cle();
     // La valeur de la variable ; ce qui refuse ; ce qui passe.
-    let cas: [(&str, &[&str], &[&str]); 4] = [
+    let cas: [(&str, &[&str], &[&str]); 5] = [
         // Elle commence comme toutes celles de son fournisseur. Les blancs de ses bords n'en sont pas.
         (&format!(" {longue}\r\n"), &[&longue, MASQUEE], &["sk-or-v1", PREFIXE, "sk-or-v1...", "...wxyz"]),
         // Elle ne commence comme aucune autre : ses huit premiers signes seuls passent de même.
@@ -272,6 +278,8 @@ fn ce_qui_se_cherche_suit_la_longueur_de_la_cle_et_jamais_ses_seuls_huit_premier
         // qu'entière.
         ("leurre-courte", &["leurre-courte", "leurre-c...urte"], &["leurre-c"]),
         ("leurre-court", &["leurre-court"], &["leurre-c...ourt", "***"]),
+        // Plus courte, ce n'est pas une clé : un fournisseur qui n'en demande pas fait poser un mot de tous les jours.
+        ("none", &[], &["display: none", "none"]),
     ];
     for (valeur, refusent, passent) in cas {
         let profil = banc.profil(&commande(), valeur);
@@ -283,6 +291,33 @@ fn ce_qui_se_cherche_suit_la_longueur_de_la_cle_et_jamais_ses_seuls_huit_premier
             assert!(issue.is_ok(), "« {texte} » passe sous « {valeur} » : {issue:?}");
         }
     }
+}
+
+#[test]
+fn une_cle_que_lydite_coupe_en_deux_se_voit_encore() {
+    // Lydite ne garde que la fin d'une sortie : la coupe tombe ici sur le premier signe de la clé.
+    let (banc, cle) = (Banc::neuf("cle-coupee"), cle());
+    let profil = banc.profil(&commande(), &cle);
+    let sortie = crate::coeur::erreur::queue(&format!("{cle}{}", "x".repeat(4000 + 1 - cle.len())));
+    assert!(!sortie.contains(&cle) && sortie.contains(&cle[1..]), "{sortie}");
+    refusee_pour_sa_cle(
+        &banc.recevoir(&profil, (None, Some(sortie), prise("fait"), None, Vec::new())),
+        "the output of its proof",
+        &cle[1..],
+    );
+}
+
+/// Git dit ce nom avec pertes, et rien ne s'ouvre à ce nom-là ; le gel, lui, prendrait le fichier.
+#[cfg(target_os = "linux")]
+#[test]
+fn un_fichier_au_nom_hors_de_l_utf8_ne_passe_pas_pour_efface() {
+    use std::os::unix::ffi::OsStrExt;
+    let (banc, cle) = (Banc::neuf("cle-nom-brut"), cle());
+    fs::write(banc.bac.join(std::ffi::OsStr::from_bytes(b"r\xffs.txt")), &cle).unwrap();
+    let vu = banc.recevoir_de(2, &banc.profil(&commande(), &cle), (None, None, prise("fait"), None, Vec::new()));
+    let erreur = vu.issue.unwrap_err();
+    assert!(erreur.contains("which the hand changed, cannot be read") && !erreur.contains(&cle), "{erreur}");
+    assert_eq!(vu.histoire, ["fin 2 Rouge Constate", "verdict Classee Constate"]);
 }
 
 #[test]
@@ -343,4 +378,197 @@ fn une_vague_lancee_refuse_cette_tache_des_sa_premiere_tentative_et_mene_les_aut
     let evenements = fil(&banc.kraken);
     assert_eq!(histoire_de(&evenements, 1), ["bail 1", "début 1", "fin 1 Rouge Constate", "refus 7023"]);
     assert_eq!(histoire_de(&evenements, 2).last().map(String::as_str), Some("verdict Classee Constate"));
+}
+
+/// Une clé plus longue que 64 octets, comme en donnent plusieurs fournisseurs.
+fn longue() -> String {
+    format!("{PREFIXE}{}-wxyz", "leurre".repeat(20))
+}
+
+#[test]
+fn une_cle_qui_n_est_pas_de_l_ascii_se_cherche_entiere_et_masquee() {
+    let banc = Banc::neuf("cle-signes");
+    let cle = "abcdefgé-leurre-à-€-fin";
+    let profil = banc.profil(&commande(), cle);
+    for texte in [cle, "abcdefgé...-fin"] {
+        refusee(texte, &banc.repondre(&profil, &format!("<{texte}>")).issue, 7023);
+    }
+}
+
+#[test]
+fn chaque_trace_se_voit_a_chaque_place_autour_du_bord_d_un_morceau() {
+    // Chacune seule : une plus longue que les autres a besoin d'un recouvrement à sa taille.
+    for trace in traces_de(&longue()) {
+        for avant in [0, 1, trace.len() / 2, trace.len() - 1, trace.len()] {
+            let texte = [vec![b'x'; (1 << 20) - avant], trace.clone(), vec![b'y'; 3]].concat();
+            let vue = flux_porte_une_trace(&texte[..], &traces_de(&longue())).unwrap();
+            assert!(vue, "{avant} octets de {trace:?} avant le bord");
+        }
+    }
+}
+
+#[test]
+fn la_cle_au_bout_d_un_fichier_plus_lourd_que_la_borne_des_epingles_se_voit() {
+    use std::io::{Seek, SeekFrom};
+    let (banc, cle) = (Banc::neuf("cle-lourd"), cle());
+    let mut lourd = fs::File::create(banc.bac.join("lourd.bin")).unwrap();
+    lourd.seek(SeekFrom::Start(BORNE_EMPREINTE + 1)).unwrap();
+    lourd.write_all(cle.as_bytes()).unwrap();
+    drop(lourd);
+    let vu = banc.repondre(&banc.profil(&commande(), &cle), "fait");
+    refusee_pour_sa_cle(&vu, "the file lourd.bin, changed in its sandbox", &cle);
+}
+
+#[test]
+fn chaque_fichier_change_se_cherche_et_chaque_nom_dans_ses_deux_formes() {
+    let (banc, cle) = (Banc::neuf("cle-plusieurs"), cle());
+    let profil = banc.profil(&commande(), &cle);
+    ecrire(&banc.bac, "a.txt", "propre\n");
+    ecrire(&banc.bac, "b.txt", &cle);
+    refusee_pour_sa_cle(&banc.repondre(&profil, "fait"), "the file b.txt, changed in its sandbox", &cle);
+    fs::remove_file(banc.bac.join("b.txt")).unwrap();
+    ecrire(&banc.bac, &format!("dump_{MASQUEE}.json"), "propre\n");
+    refusee_pour_sa_cle(&banc.repondre(&profil, "fait"), NOM, &cle);
+}
+
+/// Un fichier du bac que Lydite n'ouvre pas, tant que ce qui est rendu vit.
+#[cfg(windows)]
+fn illisible(chemin: &Path) -> fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    fs::write(chemin, "x\n").unwrap();
+    fs::OpenOptions::new().read(true).share_mode(0).open(chemin).unwrap()
+}
+
+#[cfg(unix)]
+fn illisible(chemin: &Path) -> &Path {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(chemin, "x\n").unwrap();
+    fs::set_permissions(chemin, fs::Permissions::from_mode(0o000)).unwrap();
+    chemin
+}
+
+#[test]
+fn un_fichier_illisible_rougit_une_prise_sans_rouge_d_abord_et_laisse_un_autre_verdict() {
+    let (banc, cle) = (Banc::neuf("cle-illisible"), cle());
+    let profil = banc.profil(&commande(), &cle);
+    let tenu = banc.bac.join("tenu.txt");
+    let _illisible = illisible(&tenu);
+    let rouge = Evenement::Rouge {
+        vague: "v".into(),
+        main: 1,
+        tentative: 1,
+        base: banc.base.clone(),
+        fichiers: vec![format!("t.txt {}", "0".repeat(64))],
+        verif: "rouge".into(),
+    };
+    let vu = banc.recevoir(&profil, (None, None, prise("fait"), Some(rouge), Vec::new()));
+    assert!(vu.issue.is_err(), "{:?}", vu.issue);
+    assert_eq!(vu.histoire[0], "fin 1 Rouge Constate");
+    assert!(!banc.ecrit().contains("main.rouge"), "le rouge d'abord d'une tentative rouge ne se note pas");
+    assert!(banc.ecrit().contains("the file tenu.txt, which the hand changed, cannot be read"));
+    let au_plafond = banc.recevoir(&profil, (None, None, Err(Echec::Plafond("cher".into())), None, Vec::new()));
+    refusee(&au_plafond.main, &au_plafond.issue, 7019);
+    let impossible = banc.recevoir(&profil, (None, None, Err(Echec::Impossible("non".into())), None, Vec::new()));
+    assert_eq!(impossible.histoire, ["fin 1 Rouge Declare", "verdict Impossible Declare"]);
+}
+
+#[test]
+fn la_cle_dans_le_bac_refuse_la_tache_quel_que_soit_le_verdict() {
+    let (banc, cle) = (Banc::neuf("cle-verdicts"), cle());
+    let profil = banc.profil(&commande(), &cle);
+    ecrire(&banc.bac, "neuf.txt", &cle);
+    let dit = || "sans elle".to_string();
+    for echec in [
+        Echec::Impossible(dit()),
+        Echec::Contredite(dit()),
+        Echec::Coupure(529, dit()),
+        Echec::Tuee(dit()),
+        Echec::Plafond(dit()),
+    ] {
+        let vu = banc.recevoir(&profil, (None, None, Err(echec), None, Vec::new()));
+        refusee_pour_sa_cle(&vu, "the file neuf.txt, changed in its sandbox", &cle);
+    }
+}
+
+#[test]
+fn la_main_d_un_juge_est_cherchee_comme_une_autre() {
+    let (banc, cle) = (Banc::neuf("cle-juge"), cle());
+    let (profil, plan) = (banc.profil(&commande(), &cle), Plan::copies("relire", None, 1));
+    let id = lot();
+    let mut vague = vague_d_une_copie(&id, &banc.depot, &banc.kraken, &profil, &plan, &banc.base);
+    let juge = |_: &Path| Ok(());
+    vague.juge = Some(&juge);
+    let main = vague.main(1);
+    // Le diff que Lydite lui a posé la porte aussi : ce n'est pas lui que le refus nomme.
+    ecrire(&banc.bac, DIFF, &format!("-K = {cle}\n"));
+    ecrire(&banc.bac, "REMARQUES.lydite", &format!("remarques 2\n\nremarque 1\n    {cle}\n"));
+    vague.baux.ouvrir(1, Instant::now(), BAIL).unwrap();
+    let (bac, depart, echeance) = (banc.bac.clone(), banc.base.clone(), instant(maintenant()));
+    vague.taches[0] = Etat::Partie { bac, depart, echeance };
+    let (envoi, _recu) = mpsc::channel();
+    let rendu = (None, None, prise("PREUVE: vert"), None, Vec::new());
+    thread::scope(|s| vague.recevoir(s, &envoi, Message { main: 1, tentative: 1, rendu }));
+    let Etat::Finie(issue) = &vague.taches[0] else { panic!("une tâche finie") };
+    assert!(refusee(&main, issue, 7023).contains("the file REMARQUES.lydite"), "{issue:?}");
+}
+
+/// Lydite pose au relecteur le diff de la vague, où une clé qu'on ôte du dépôt se lit encore.
+#[test]
+fn le_diff_que_lydite_pose_au_relecteur_ne_l_accuse_pas() {
+    let (banc, cle) = (Banc::neuf("cle-diff"), cle());
+    let traces = traces_de(&cle);
+    ecrire(&banc.bac, DIFF, &format!("-K = {cle}\n"));
+    ecrire(&banc.bac, FICHIER_PREUVE, &cle);
+    let cherche = |poses: &[&str]| trace_dans_le_bac(&banc.bac, &banc.base, &[], poses, &traces).unwrap();
+    assert_eq!(cherche(&[DIFF, FICHIER_PREUVE]), None);
+    // Une main qui n'est pas un juge n'a rien reçu de tel : ce qui porte ce nom est à elle.
+    assert_eq!(cherche(&[]), Some("the file DIFF.lydite, changed in its sandbox".to_string()));
+}
+
+#[test]
+fn la_cle_trouvee_le_compte_lu_et_les_heures_restent_et_le_refus_dit_que_le_bac_peut_la_garder() {
+    use crate::coeur::protocole::{Jetons, Usage};
+    let (banc, cle) = (Banc::neuf("cle-nombres"), cle());
+    let jetons = Jetons { entree: 3_000, sortie: 1_500, ..Jetons::default() };
+    let constat = Constat { usage: Usage { jetons, ..Usage::default() }, compte: true, ..Constat::default() };
+    let heures = Heures { debut: instant(0), fin: instant(1) };
+    let preuves = vec![(Jouee::Tache { main: 1, tentative: 1 }, heures)];
+    let vu = banc.recevoir(&banc.profil(&commande(), &cle), (Some(constat), None, prise(&cle), None, preuves));
+    let texte = refusee(&vu.main, &vu.issue, 7023);
+    assert!(texte.contains("Its sandbox stays on this machine and may hold the key"), "{texte}");
+    let comptees: Vec<_> = fil(&banc.kraken)
+        .into_iter()
+        .filter_map(|e| match e {
+            Evenement::Usage { entree, sortie, micro_dollars, .. } => Some((entree, sortie, micro_dollars)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(comptees, [(3_000, 1_500, 6_000)]);
+    assert!(banc.ecrit().contains("vague.preuve"), "les heures de la preuve se notent");
+}
+#[test]
+fn la_cle_se_voit_en_utf_16_que_git_garderait_en_clair() {
+    // Le fichier n'est que la clé, et elle a seize signes : aucun octet voisin ne fait passer une forme pour l'autre.
+    let (banc, cle) = (Banc::neuf("cle-seize"), "leurre-de-seize!");
+    let profil = banc.profil(&commande(), cle);
+    let boutistes: [fn(u16) -> [u8; 2]; 2] = [u16::to_le_bytes, u16::to_be_bytes];
+    for octets in boutistes {
+        fs::write(banc.bac.join("neuf.strings"), cle.encode_utf16().flat_map(octets).collect::<Vec<u8>>()).unwrap();
+        refusee_pour_sa_cle(&banc.repondre(&profil, "fait"), "the file neuf.strings, changed in its sandbox", cle);
+    }
+}
+
+#[test]
+fn oter_la_cle_du_depot_est_un_travail_honnete() {
+    // La base porte ici la clé dans un fichier et dans un nom de fichier.
+    let (mut banc, cle) = (Banc::neuf("cle-otee"), cle());
+    let profil = banc.profil(&commande(), &cle);
+    let nomme = format!("{cle}.txt");
+    ecrire(&banc.bac, &nomme, "rien\n");
+    git(&banc.bac, &["add", "-A"]);
+    git(&banc.bac, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "avec"]);
+    banc.base = faire(geste(&banc.bac, &["rev-parse", "HEAD"])).unwrap().trim().into();
+    fs::remove_file(banc.bac.join(&nomme)).unwrap();
+    ecrire(&banc.bac, "intact.txt", "ôtée\n");
+    assert_eq!(banc.repondre(&profil, "fait").issue.map(|pris| pris.sortie), Ok("fait".to_string()));
 }

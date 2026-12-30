@@ -155,3 +155,12 @@ fn une_main_jugee_de_commande_lit_le_meme_socle_et_son_seul_objectif() {
         assert_eq!(jugee(profil), format!("{SOCLE_DE_COMMANDE}{SUITE_JUGEE}"));
     }
 }
+
+#[test]
+fn sans_a1_retire_ses_deux_phrases_a_cette_sorte_aussi() {
+    let (commande, _) = profils();
+    let commande = commande.avec_mesure(crate::coeur::profil::Mesure { sans_a1: true, sans_lecture: false });
+    let attendue =
+        format!("{SOCLE_DE_COMMANDE}\n\nÉcrire a\n\nYour files: src/a.rs{SUITE}{}", paragraphes("cargo test").0);
+    assert_eq!(tache(&commande, Some("cargo test"), None, None), attendue);
+}

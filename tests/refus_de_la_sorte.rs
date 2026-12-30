@@ -226,3 +226,14 @@ fn une_lecture_sans_fichier_de_cles_a_sa_racine_passe() {
     let ligne = lecture(&[&chemins[0], &chemins[1], &chemins[2], &exemple]);
     passe(&essai.eprouver("commande", &ligne, &plan("", "")));
 }
+
+/// Le refus vient avant que rien ne se joue, et une tâche qui ne nomme que sa relance est jugée.
+#[test]
+fn le_modele_sans_prix_est_refuse_avant_que_rien_ne_se_joue() {
+    let essai = Essai::neuf("prix-avant");
+    for tache in ["modele : cher\n", "relance : cher\n"] {
+        let sortie = essai.eprouver("commande", "", &plan("", tache));
+        refuse(&sortie, 6010);
+        assert!(!dit(&sortie).contains("rehearsal-"), "rien ne se joue avant : {}", dit(&sortie));
+    }
+}

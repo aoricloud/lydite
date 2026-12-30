@@ -1,7 +1,7 @@
 //! Ce que Lydite compte d'une main de la sorte `commande`, et les modèles qu'un plan lui demande sous elle. La porte de
 //! `preparer` cache tout cela au programme, sauf l'épreuve d'un plan (`tests/refus_de_la_sorte.rs`). Un conducteur rend
-//! la ligne `result` que Lydite lit déjà de Claude Code : une fausse main la dit ici, et Lydite la lit par son vrai
-//! chemin.
+//! la ligne `result` que Lydite lit déjà de Claude Code : une fausse main la dit ici, après l'ouverture de Claude Code,
+//! et Lydite la lit par `claude::jouer`. Le lancement de cette sorte, qui n'existe pas encore, reste à essayer.
 
 use super::*;
 use crate::branchements::claude::jouer;
@@ -69,7 +69,7 @@ fn constat(resultat: Option<&str>) -> Constat {
     };
     let attendu = Attendu { reglages: "{}", modele: "m", effort: None, mcp: None };
     let (constat, issue) = jouer(&argv, &bac, "consigne", DELAI, Some(&attendu), false, None);
-    assert_eq!(issue.is_ok(), resultat.is_some(), "{issue:?}");
+    assert!(resultat.is_some() || issue.is_err(), "{issue:?}");
     let _ = fs::remove_dir_all(&dir);
     constat.expect("une main partie a un constat")
 }
@@ -114,7 +114,7 @@ fn lignes(profil: &Profil, modele: &str, constat: &Constat) -> Vec<(String, [u64
 }
 
 /// Les résultats qui ne disent aucun compte : aucun nombre, ou des nombres que Lydite ne lit pas.
-fn sans_compte() -> [String; 8] {
+fn sans_compte() -> [String; 12] {
     let jetons = [3000, 1500, 0];
     [
         String::new(),
@@ -122,10 +122,16 @@ fn sans_compte() -> [String; 8] {
         r#","usage":{},"modelUsage":{}"#.into(),
         r#","usage":{"input_tokens":"3000","output_tokens":"1500"}"#.into(),
         r#","usage":{"input_tokens":-1,"output_tokens":1500}"#.into(),
+        r#","usage":{"input_tokens":3000}"#.into(),
         // La moitié du total manque ; puis le total manque, et seul le détail se lit, à zéro.
         format!(r#","usage":{{"input_tokens":3000}}{}"#, detail("m", jetons)),
         detail("m", [0, 0, 0]),
-        // Le total se lit, mais pas le détail, que Lydite préfère : ses jetons y portent un autre nom.
+        // Le cache est écrit, et ne se lit pas.
+        r#","usage":{"input_tokens":3000,"output_tokens":1500,"cache_read_input_tokens":"100000"}"#.into(),
+        // Le total et le détail se contredisent, dans un sens et dans l'autre ; ou le détail nomme autrement ses
+        // jetons, que Lydite ne lit donc pas.
+        format!("{}{}", total(jetons), detail("m", [0, 0, 0])),
+        format!("{}{}", total([0, 0, 0]), detail("m", jetons)),
         format!(r#"{},"modelUsage":{{"m":{{"input_tokens":3000,"output_tokens":1500}}}}"#, total(jetons)),
     ]
     .map(|compte| resultat(&compte))
@@ -136,9 +142,16 @@ fn une_main_partie_sans_compte_lisible_vaut_son_plafond_entier() {
     let demi = lu(&commande("0.50"));
     let au_plafond = |micro_dollars| [(MODELE.to_string(), [0, 0, 0], micro_dollars, Base::Estime)];
     for ligne in sans_compte() {
-        assert_eq!(lignes(&demi, MODELE, &constat(Some(&ligne))), au_plafond(500_000), "{ligne}");
+        // Les jetons qui se lisent restent dits, et ne changent pas la dépense.
+        let vues = lignes(&demi, MODELE, &constat(Some(&ligne)));
+        let [(modele, _, 500_000, Base::Estime)] = &vues[..] else { panic!("{ligne} : {vues:?}") };
+        assert_eq!(modele, MODELE, "{ligne}");
     }
-    // Une main muette, tuée ou sortie sans résultat, de même ; et c'est le plafond du profil, au centime.
+    // Des jetons lus qui coûtent déjà plus que le plafond comptent pour ce qu'ils coûtent.
+    let jetons = crate::coeur::protocole::Jetons { sortie: 3_000_000, ..Default::default() };
+    let chere = Constat { usage: Usage { jetons, ..Usage::default() }, ..Constat::default() };
+    assert_eq!(lignes(&demi, MODELE, &chere), [(MODELE.to_string(), [0, 3_000_000, 0], 3_600_000, Base::Estime)]);
+    // Une main sortie sans résultat, de même ; et c'est le plafond du profil, au centime.
     let muette = constat(None);
     assert_eq!(lignes(&demi, MODELE, &muette), au_plafond(500_000));
     assert_eq!(lignes(&lu(&commande("7.25")), MODELE, &muette), au_plafond(7_250_000));
@@ -164,11 +177,8 @@ fn un_compte_lisible_se_paie_au_prix_du_profil_et_a_zero_il_ne_coute_rien() {
     let attendue = [(MODELE.to_string(), jetons, 3_300, Base::Estime)];
     assert_eq!(lignes(&profil, MODELE, &avec(String::new())), attendue);
     assert_eq!(lignes(&profil, MODELE, &avec(detail(MODELE, jetons))), attendue);
-    // La main écrit elle-même les noms du détail : un nom que le profil ne connaît pas n'entre pas au fil, et se paie
-    // comme le modèle demandé ; un autre modèle du profil garde son nom et son prix.
+    // La main écrit elle-même les noms du détail : aucun n'entre au fil, et tout se paie comme le modèle demandé.
     assert_eq!(lignes(&profil, MODELE, &avec(detail("un-mot-de-la-main", jetons))), attendue);
-    let autre = [("autre".to_string(), jetons, 106_000, Base::Estime)];
-    assert_eq!(lignes(&profil, MODELE, &avec(detail("autre", jetons))), autre);
     // Une main qui n'a rien appelé le dit, avec son détail ou sans : elle ne coûte rien, et n'est pas au plafond.
     for detail in [detail(MODELE, [0, 0, 0]), String::new()] {
         let zero = lignes(&profil, MODELE, &constat(Some(&resultat(&format!("{}{detail}", total([0, 0, 0]))))));
@@ -184,7 +194,7 @@ fn une_main_partie_se_compte_dans_sa_vague_sous_le_modele_de_sa_tentative() {
     let mut vague = vague_d_une_copie("v", &depot, &kraken, &profil, &plan, &base);
     for (precedente, modele) in [(None, MODELE), (Some("rouge"), "autre")] {
         vague.precedentes = vec![precedente.map(String::from)];
-        let usages = vague.usages(1, 1, &depot, &constat(None));
+        let usages = vague.usages(1, 1, &constat(None));
         assert_eq!(histoire(&usages), [format!("usage 1 {modele} Estime")]);
     }
     let _ = fs::remove_dir_all(&racine);
@@ -287,19 +297,78 @@ fn sous_claude_code_ailleurs_un_modele_sans_prix_n_est_retenu_que_sous_un_quota_
 }
 
 #[test]
-fn sous_un_quota_un_modele_sans_prix_est_retenu_a_son_depart_meme() {
-    // `lancer` juge le plan avant la vague : ici, la vague fait partir la main sans lui. Cette sorte ne déclare rien,
-    // et le contrôle du quota ne se tait pas pour autant, à la première tentative comme à la relance.
-    let (racine, depot, kraken, profil) = banc(&commande("0.50"), Some("100\n"));
-    let (base, cher) = (base_du_depot(&depot).unwrap(), Some("Vendeur/Cher"));
-    for (precedente, plan) in [(None, copie(cher, Some(MODELE))), (Some("rouge"), copie(Some(MODELE), cher))] {
-        let id = lot();
-        let mut vague = vague_d_une_copie(&id, &depot, &kraken, &profil, &plan, &base);
-        let (envoi, _recu) = mpsc::channel();
-        thread::scope(|s| vague.depart(s, &envoi, 1, precedente.map(String::from), false));
-        let Etat::Finie(issue) = &vague.taches[0] else { panic!("la main est partie : {precedente:?}") };
-        let vu = "the profile names the provider api.exemple.test, with no `prix` for the hand's model Vendeur/Cher";
-        assert!(refusee(&id, issue, 6030).contains(vu), "{issue:?}");
+fn chaque_tentative_sans_compte_vaut_un_plafond_entier() {
+    let profil = lu(&commande("0.50"));
+    for tentative in [1, 2, 3] {
+        let notes = usages_de("v", 1, tentative, MODELE, &profil, &Constat::default());
+        let [Evenement::Usage { tentative: vue, micro_dollars: 500_000, .. }] = &notes[..] else { panic!("{notes:?}") };
+        assert_eq!(*vue, tentative);
     }
+}
+
+#[test]
+fn une_main_finie_en_erreur_se_paie_sur_son_compte() {
+    let ligne = resultat(&total([3000, 1500, 0]))
+        .replace("\"success\"", "\"error_during_execution\"")
+        .replace("\"is_error\":false", "\"is_error\":true");
+    let vues = lignes(&lu(&commande("0.50")), MODELE, &constat(Some(&ligne)));
+    assert_eq!(vues, [(MODELE.to_string(), [3000, 1500, 0], 2_700, Base::Estime)]);
+}
+
+#[test]
+fn l_absence_de_cache_ou_de_detail_n_est_pas_une_perte() {
+    let profil = lu(&commande("0.50"));
+    let j = [3000, 1500, 0];
+    let paye = [(MODELE.to_string(), j, 2_700, Base::Estime)];
+    for lisible in [
+        r#","usage":{"input_tokens":3000,"output_tokens":1500}"#.to_string(),
+        format!(r#"{},"modelUsage":{{}}"#, total(j)),
+        format!(r#"{},"modelUsage":null"#, total(j)),
+    ] {
+        assert_eq!(lignes(&profil, MODELE, &constat(Some(&resultat(&lisible)))), paye, "{lisible}");
+    }
+}
+
+#[test]
+fn la_duree_d_une_main_de_cette_sorte_se_note() {
+    let (racine, depot, kraken, profil) = banc(&commande("0.50"), None);
+    let (base, plan) = (base_du_depot(&depot).unwrap(), copie(None, None));
+    let vague = vague_d_une_copie("v", &depot, &kraken, &profil, &plan, &base);
+    let notes = vague.usages(1, 1, &constat(Some(&resultat(""))));
+    assert!(matches!(&notes[..], [Evenement::Usage { .. }, Evenement::Duree { duree_ms: Some(900), .. }]), "{notes:?}");
     let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn le_plus_grand_plafond_qui_se_lit_ne_deborde_pas() {
+    let profil = lu(&commande("184467440737095516.15"));
+    assert_eq!(profil.plancher(), u64::MAX);
+}
+
+#[test]
+fn une_tache_qui_ne_nomme_que_sa_relance_est_jugee_aussi() {
+    let (issue, _) = lancer_une_copie(&commande("0.50"), &copie(None, Some("Vendeur/Cher")), None);
+    assert_eq!(issue.expect_err("un modèle sans prix ne part pas").code.numero(), 6010);
+}
+
+#[test]
+fn un_modele_sans_prix_est_refuse_avant_l_epreuve_de_la_base_et_ne_laisse_rien() {
+    let (racine, depot, kraken, profil) = banc(&commande("0.50"), None);
+    let mut plan =
+        Plan::lire(b"plan 1\nobjectif : o\npreuve : exit 0\n\ntache a\nfichiers : a.txt\n    Change a.\n").unwrap();
+    plan.taches[0].modele = Some("Vendeur/Cher".into());
+    let refus = lancer(&depot, &kraken, &profil, &plan, BAIL).map(|_| ()).expect_err("un modèle sans prix ne part pas");
+    assert_eq!(refus.code.numero(), 6010, "{refus}");
+    let branches = faire(geste(&depot, &["branch", "--list", "lydite/*"])).unwrap();
+    assert!(branches.is_empty() && !kraken.join("bacs").exists(), "{branches}");
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn a_la_relance_un_nom_etranger_prend_le_nom_et_le_prix_du_modele_de_la_tentative() {
+    // `autre` : 1 $ l'entrée, 2 $ la sortie.
+    let profil = lu(&commande("0.50"));
+    let constat =
+        constat(Some(&resultat(&format!("{}{}", total([3000, 1500, 0]), detail("inconnu", [3000, 1500, 0])))));
+    assert_eq!(lignes(&profil, "autre", &constat), [("autre".to_string(), [3000, 1500, 0], 6_000, Base::Estime)]);
 }
