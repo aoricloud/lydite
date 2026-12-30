@@ -16,7 +16,7 @@ to the repository, its humans and its own merge rules.
 
 A real one: [lydite#169](https://github.com/aoricloud/lydite/pull/169), "Prepare v0.5.0", on Lydite's own
 repository. A wave of Lydite opened it, launched from a shell, not from a Hermes chat; the receipt is the same through
-the plugin, which only starts `lydite lancer`, and Lydite writes the receipt. It says three hands, no retry, nothing
+the plugin, which asks Lydite for the profile's kind and then starts `lydite lancer`, and Lydite writes the receipt. It says three hands, no retry, nothing
 set aside, the proof replayed green, the review (3 remarks, none blocking) and the commit that was reviewed and
 replayed, 2d5b52f, the head of the first wave: the branch then received a fix pull request, and the merged head is
 another commit. Its owner, a human, merged it: 14 commits into `main`.
@@ -83,10 +83,13 @@ instead). The plugin starts only `lydite`, Lydite starts the workers, and none o
 `lydite_lancer` refuses to launch a profile that does not run Claude Code (`sorte = commande`, a hand that runs another
 agent) *(not in 0.5.3)*, and gives the command `lydite launch ...` for you to type in your own terminal, with the
 profile's key set there. It refuses the launch only: `lydite_etat` reads a wave started that way like any other, for the
-command names the Lydite folder that Hermes uses, if `LYDITE_DOSSIER` sets one. In this version, Lydite itself starts no hand of that kind (6042).
+command names the Lydite folder that Hermes uses, if `LYDITE_DOSSIER` sets one. In this version, Lydite itself starts no
+hand of that kind (6042). The plugin goes by the kind that the profile states and that you accepted: a profile of the
+kind `claude` starts as Claude Code even if its `programme` line, or the `LYDITE_CLAUDE` variable that the plugin passes
+on, names another program.
 The plugin never reads the profile file. It asks Lydite (`lydite profile <name>`), and launches only if the answer
-shows Claude Code: a profile that Lydite refuses, or an answer that the plugin does not know, is refused too, with what
-Lydite said and the command.
+shows Claude Code: a profile that Lydite refuses, or an answer that the plugin does not know, is refused too, with
+Lydite's exit code, what it wrote on its error output, and the command.
 
 ### With hermes-security
 
@@ -258,7 +261,7 @@ hermes config set tools.tool_search.enabled off
   the binary, `GH_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, ...), not the rest of Hermes' environment. Started from Hermes,
   the native wall takes `bwrap` from `LYDITE_BWRAP` or the `PATH`, and `lydite-reseau` from `LYDITE_RESEAU` or next
   to the `lydite` binary; the plugin passes these two variables, as it passes `LYDITE_SRT`.
-- **Approvals.** A `pre_tool_call` hook sends every `lydite_lancer` call to Hermes' human approval: at most ten rows,
+- **Approvals.** A `pre_tool_call` hook sends every launch that it does not refuse to Hermes' human approval: at most ten rows,
   the plugin's message holding in nine, with the repository, work, proof, profile and target branch (`plan only`
   instead of the branch with `observe`); a long value is cut with a `…`, the repository at its start, but never the
   proof: one that is too long is refused. A plan is

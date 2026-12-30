@@ -160,8 +160,9 @@ NOTE_DU_JOURNAL = (
 RANGEE_D_UNE_SORTE = "kind: "
 RANGEE_DE_CLAUDE_CODE = "allowed efforts: "
 
-# Combien de secondes `lydite profil` a pour répondre. Hermes coupe un crochet à 30 s, répond à sa place, puis refuse
-# un temps tous ses autres outils (mesuré avec son répartiteur) : le refus doit partir bien avant.
+# Combien de secondes `lydite profil` a pour répondre. Hermes coupe un crochet à 30 s par défaut
+# (`plugins.hook_callback_timeout`), répond à sa place, puis refuse tous ses autres outils pendant 60 s
+# (`hermes_cli/plugins_dispatch.py`, 0.23.0) : le refus doit partir bien avant.
 DELAI_DE_LA_SORTE = 10
 
 # Ce que veut dire le code de sortie de `lydite lancer` (voir le README de Lydite).
@@ -593,8 +594,8 @@ class Outils:
 
     def _commande_a_taper(self, demande: dict, sans_decoupage: bool) -> str:
         """La demande en une commande de terminal, chaque valeur entre guillemets s'il le faut. `sans_decoupage` : une
-        issue ou un objectif y devient un plan à écrire. Le dossier de Lydite que Hermes a s'y nomme : le profil accepté
-        y est, et `lydite_etat` y lira la vague."""
+        issue ou un objectif y devient un plan à écrire. Si Hermes a un `LYDITE_DOSSIER`, la commande le nomme : le
+        profil accepté y est, et `lydite_etat` y lira la vague."""
         if demande["plan"] or sans_decoupage:
             quoi = ["--plan", demande["plan"] or "<plan file>"]
         else:

@@ -63,7 +63,8 @@ SCHEMA_LANCER = {
                 "description": (
                     "Lydite profile to use (accepted beforehand by a human). Default: the plugin setting. A profile "
                     "that does not run Claude Code is refused before the approval, with the command for the user to "
-                    "type in their own terminal: give it to them, never run it."
+                    "type in their own terminal, if their version of Lydite starts such hands: give it to them, never "
+                    "run it."
                 ),
             },
             "pr": {

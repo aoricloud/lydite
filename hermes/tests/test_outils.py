@@ -2403,7 +2403,8 @@ class Sorte(AvecOutils):
         self.assertNotIn("shell", appel.kwargs)
         self.assertEqual(appel.kwargs["stdin"], sous_module("outils").subprocess.DEVNULL)
         # Hermes coupe un crochet à 30 s, répond à sa place, puis bloque ses outils un temps.
-        self.assertLess(appel.kwargs["timeout"], 30)
+        self.assertEqual(appel.kwargs["timeout"], sous_module("outils").DELAI_DE_LA_SORTE)
+        self.assertLess(sous_module("outils").DELAI_DE_LA_SORTE, 30)
         for nom in ("CLE_DEEPSEEK", "OPENAI_API_KEY", "HERMES_YOLO_MODE"):
             self.assertNotIn(nom, appel.kwargs["env"])
         # Celui du lancement, la clé en moins : la question et la vague lisent le même dossier de Lydite.
@@ -2425,9 +2426,18 @@ class Sorte(AvecOutils):
     def test_un_path_a_entree_relative_interroge_le_programme_qui_partira(self):
         courir = self.lydite_dit_du_profil()
         self.reglages.pop("binaire")
-        with mock.patch.object(sous_module("outils").shutil, "which", return_value=os.path.join("bin", "lydite")):
-            self.outils().verrou(tool_name=sous_module("nom").LANCER, args=self.demande())
-        self.assertEqual(courir.call_args.args[0][0], os.path.join(os.getcwd(), "bin", "lydite"))
+        attendu = os.path.join(os.getcwd(), "bin", "lydite")
+        outils = self.outils()
+        with (
+            mock.patch.object(sous_module("outils").shutil, "which", return_value=os.path.join("bin", "lydite")),
+            mock.patch.object(outils, "disponible", return_value=True),
+            mock.patch.object(outils, "_demarrer", return_value={}) as demarrer,
+        ):
+            outils.verrou(tool_name=sous_module("nom").LANCER, args=self.demande())
+            self.assertEqual(json.loads(outils.lancer(self.demande())), {})
+        # Interrogé avant l'approbation et au lancement, puis lancé : le même programme, nommé en entier.
+        self.assertEqual([appel.args[0][0] for appel in courir.call_args_list], [attendu] * 2)
+        self.assertEqual(demarrer.call_args.args[1], attendu)
 
     def test_le_fichier_du_profil_ne_s_ouvre_pas_c_est_lydite_qui_dit_la_sorte(self):
         profils = Path(self.environ["LYDITE_DOSSIER"]) / "profils"
