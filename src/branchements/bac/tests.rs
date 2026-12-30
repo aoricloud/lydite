@@ -10,6 +10,8 @@ use std::process::{Child, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod accents;
+
 #[test]
 fn le_bac_est_hors_du_depot() {
     let depot = depot("hors");
