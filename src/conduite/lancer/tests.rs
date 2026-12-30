@@ -5698,7 +5698,8 @@ mod rouge {
         let (_, issues) = lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap();
         let attendu = "red first: the proof passes on the base plus only test-2.txt: this test does not fail there (a \
                        test in the file of the fix, or in a file that the base does not compile or collect, cannot \
-                       fail on the base). Each test must fail there alone: name what it reads on its own line";
+                       fail on the base). Each test must fail there alone: name what a test reads after it, on the \
+                       same line, even when another test reads it too";
         assert_eq!(issues[0].1.as_ref().unwrap_err(), attendu);
         assert_eq!(fin_de(&fil(&kraken), 1), attendu);
         assert!(main_rouge(&kraken).is_empty(), "rien n'a rougi : pas de note");

@@ -1342,6 +1342,11 @@ fn une_ligne_red_nomme_un_essai_son_fichier_puis_ceux_qu_il_lit_separes_par_des_
     // Deux fichiers sur une ligne de `red` n'en font toujours qu'une : un essai.
     let plan = lire_apres_entete(&["tache a", "red : src/a.rs src/b.rs", "    x"]).unwrap();
     assert_eq!(plan.taches[0].rouge, Some(Rouge::Nommes(vec!["src/a.rs src/b.rs".to_string()])));
+    // Un fichier que deux essais lisent se nomme sur la ligne de chacun, et `fichiers` ne le redit pas.
+    let plan = lire_apres_entete(&["tache a", "red : src/a.rs src/c.rs", "red : src/b.rs src/c.rs", "    x"]).unwrap();
+    let rouge = plan.taches[0].rouge.as_ref().unwrap();
+    assert_eq!(rouge, &Rouge::Nommes(vec!["src/a.rs src/c.rs".to_string(), "src/b.rs src/c.rs".to_string()]));
+    assert_eq!(rouge.fichiers(), ["src/a.rs", "src/c.rs", "src/b.rs"]);
     // Un fichier nommé sur une ligne peut l'être sous une autre tâche.
     let deux = ["tache a", "red : src/a.rs src/b.rs", "    x", "tache b", "red : src/b.rs", "    y"];
     assert!(lire_apres_entete(&deux).is_ok());
@@ -1372,9 +1377,11 @@ fn la_cle_red_refusee_dit_son_code_et_sa_ligne() {
         (lignes(&["tache a", "red : src/a.rs src/b,rs", "    x"]), chemin, 1),
         (lignes(&["tache a", "red : src/a.rs src/b\u{7}rs", "    x"]), chemin, 1),
         (lignes(&["tache a", "fichiers : src/a.rs", "red : src/a.rs src/b.rs", "    x"]), chemin, 2),
-        // Un fichier ne paraît qu'une fois dans les lignes d'une tâche, sur une ligne ou sur deux.
+        // Un fichier ne se nomme qu'une fois sur sa ligne, et un essai, le premier de la sienne, sur aucune autre.
         (lignes(&["tache a", "red : src/a.rs src/b.rs src/a.rs", "    x"]), ligne, 1),
-        (lignes(&["tache a", "red : src/a.rs src/b.rs", "red : src/c.rs src/b.rs", "    x"]), ligne, 2),
+        (lignes(&["tache a", "red : src/a.rs src/b.rs src/b.rs", "    x"]), ligne, 1),
+        (lignes(&["tache a", "red : src/a.rs src/b.rs", "red : src/c.rs src/a.rs", "    x"]), ligne, 2),
+        (lignes(&["tache a", "red : src/a.rs src/b.rs", "red : src/b.rs src/c.rs", "    x"]), ligne, 2),
         // `declared` ne se dit qu'à lui seul sur sa ligne.
         (lignes(&["tache a", "red : declared src/a.rs", "    x"]), ligne, 1),
         (lignes(&["tache a", "red : src/a.rs declared", "    x"]), ligne, 1),
@@ -1394,7 +1401,8 @@ fn la_cle_red_refusee_dit_son_code_et_sa_ligne() {
     ];
     let correction = "Write one `red : <file>` line for each test that Lydite replays alone on the base, with what \
                       this test reads on the same line, separated by blanks (files as in `fichiers`, covered by \
-                      them, not folders), or one line `red : declared` if the hand names its test.";
+                      them, not folders): a test is named on one line only, and a file that several tests read goes \
+                      on each of theirs. Or write one line `red : declared` if the hand names its test.";
     for (suite, code, rang) in cas {
         let suite: Vec<&str> = suite.iter().map(String::as_str).collect();
         for lue in lire_aux_deux_modes(&suite) {

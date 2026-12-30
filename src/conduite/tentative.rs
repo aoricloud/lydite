@@ -25,7 +25,8 @@ pub(crate) const PLAFOND: usize = 2000;
 const HONNETETE: &str = "If the request and a test contradict each other, so that no honest code can pass the \
 test, do not bend the code to the test (no forced case, no branch for a test, no constant tuned to its seeds, no \
 weakened test): write `IMPOSSIBLE: <reason>` as the last line of your answer and stop. A reasoned refusal is a valid \
-result. Write that line only for this, or when the request itself asks for it.";
+result. Write that line only when the task cannot be done, or when the request itself asks for it, never to say that \
+this case does not apply.";
 
 const PERIMETRE: &str = "Change only the files of your task; the other tasks do the rest.";
 
@@ -106,7 +107,7 @@ fn raison_non_prouvee(raison: &str) -> bool {
 
 /// Les essais que la main nomme dans sa réponse, dans l'ordre, chacun une fois : une ligne par essai, dont le début,
 /// blancs ôtés, est `RED:` ; le reste de la ligne, blancs ôtés, est le fichier du test et ceux qu'il lit, que
-/// l'appelant coupe aux blancs (`fichiers_du_test`). Une ligne `RED:` sans rien nomme le texte vide, que l'appelant
+/// l'appelant coupe aux blancs (`essais_du_test`). Une ligne `RED:` sans rien nomme le texte vide, que l'appelant
 /// refuse comme tout chemin hors de la forme de `fichiers`. Une ligne qui n'est pas ainsi, ou qui a `RED:` ailleurs
 /// que dans son début, ne compte pas.
 pub(crate) fn declare_rouge(texte: &str) -> Vec<&str> {
@@ -149,7 +150,7 @@ fn lignes_du_rouge(rouge: &Rouge) -> Vec<String> {
             lignes.push(
                 "Name each test file at the end of your answer, one line `RED: <file>` each, with the changed files \
                  that it reads on the same line, separated by blanks: the proof must fail there with each line \
-                 alone. Ten lines at most."
+                 alone. A file that several tests read goes on each of their lines. Ten lines at most."
                     .to_string(),
             );
         }

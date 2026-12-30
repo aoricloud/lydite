@@ -812,9 +812,10 @@ const ESSAIS_MAX: usize = 10;
 /// ou ceux que la main nomme dans sa `reponse` (une ligne `RED:` par essai, voir [`declare_rouge`]). Une ligne `RED:`
 /// se lit comme une ligne `red` : ses fichiers se coupent aux blancs, sauf si elle est, entière, un fichier que la
 /// main a changé. Sans aucune ligne `RED:`, ou à plus de [`ESSAIS_MAX`], la tentative rougit ; un fichier déclaré qui
-/// n'a pas la forme d'un chemin de `fichiers` ([`hors_forme`]), que les `fichiers` de la tâche ne couvrent pas, que la
-/// main n'a pas changé depuis le départ ([`assemblage::chemins_changes`]), ou qu'elle nomme deux fois, la rougit, en
-/// le nommant.
+/// n'a pas la forme d'un chemin de `fichiers` ([`hors_forme`]), que les `fichiers` de la tâche ne couvrent pas, ou que
+/// la main n'a pas changé depuis le départ ([`assemblage::chemins_changes`]), la rougit, en le nommant. De même un
+/// essai, le premier fichier de sa ligne, nommé deux fois, ou un fichier deux fois sur sa ligne ; un fichier que
+/// plusieurs essais lisent se nomme sur la ligne de chacun, comme au plan.
 fn essais_du_test(jeu: &Constatation<'_>, rouge: &Rouge, reponse: &str) -> Result<Vec<Vec<String>>, String> {
     let declares = match rouge {
         Rouge::Nommes(essais) => {
@@ -861,8 +862,13 @@ fn essais_du_test(jeu: &Constatation<'_>, rouge: &Rouge, reponse: &str) -> Resul
                     "the test file {nom} that the hand names (`RED: <file>`) is not a file that the hand changed"
                 ));
             }
-            if essais.iter().flatten().chain(&essai).any(|vu| vu == fichier) {
-                return Err(format!("the test file {nom} that the hand names (`RED: <file>`) is named twice"));
+            let essai_d_avant =
+                |vu: &Vec<String>| vu[0] == fichier || (essai.is_empty() && vu.iter().any(|v| v == fichier));
+            if essai.iter().any(|vu| vu == fichier) || essais.iter().any(essai_d_avant) {
+                return Err(format!(
+                    "the test file {nom} that the hand names (`RED: <file>`) is named twice: name a test on one line \
+                     only, and a file that several tests read once on each of their lines"
+                ));
             }
             essai.push(fichier.to_string());
         }
@@ -887,15 +893,18 @@ enum Vu {
 
 /// Lit la fin d'un rejeu du rouge fait sur la base plus ces seuls fichiers (`noms`, déjà en clair) : rouge ou verte, ou
 /// une erreur, dite en anglais, que la relance reçoit : un rejeu qui n'a pas fini rouge de lui-même (délai, preuve
-/// tuée, rejeu impossible), ou que la coquille n'a pas pu lancer (code 126 ou 127), n'est pas le rouge d'un test.
-fn lire_le_rejeu(noms: &str, (verif, rejeu, fin): RejeuDuRouge) -> Result<Vu, String> {
+/// tuée, rejeu impossible), ou que la coquille n'a pas pu lancer (code 126 ou 127), n'est pas le rouge d'un test. Avec
+/// `seule`, le rejeu est celui d'une ligne parmi plusieurs : le programme absent peut être l'essai d'une autre, qu'une
+/// preuve comme `sh a.sh && sh b.sh` lance aussi.
+fn lire_le_rejeu(noms: &str, seule: bool, (verif, rejeu, fin): RejeuDuRouge) -> Result<Vu, String> {
     match fin {
         FinDuRejeu::Rouge => Ok(Vu::Rouge(verif.unwrap_or_default())),
         FinDuRejeu::Verte => Ok(Vu::Verte),
         FinDuRejeu::Introuvable(code) => Err(format!(
             "red first: the proof replayed on the base plus only {noms} ended with code {code}, which a shell gives \
              when it cannot run a program (it is missing, or not executable), and that is not the red of a test. If \
-             this program is what the task adds, make the test itself fail, with `|| exit 1` for example: {}",
+             this program is what the task adds, make the test itself fail, with `|| exit 1` for example{}: {}",
+            if seule { "; if it is the test of another line, name both tests on one line" } else { "" },
             rejeu.err().unwrap_or_default()
         )),
         FinDuRejeu::Delai | FinDuRejeu::Tuee(_) | FinDuRejeu::Autre => Err(format!(
@@ -927,6 +936,9 @@ const NE_ROUGIT_PAS: &str = "this test does not fail there (a test in the file o
 /// étant toutes nommées, ou un rejeu qui n'a pas fini rouge de lui-même (délai, preuve tuée, rejeu impossible, code 126
 /// ou 127), qui n'est pas le rouge d'un test. `heures` reçoit celles de chaque rejeu, dans l'ordre, quelle que soit
 /// l'issue ; il reste tel quel si rien ne s'est rejoué.
+// raccourci : un essai qui rougit seul parce qu'un fichier que sa ligne tait lui manque compte comme un rouge, et un
+// fichier nommé sur plusieurs lignes qui fait rougir la preuve à lui seul fait rougir chacune, quoi que montre son
+// essai ; monter (comparer la sortie rouge à celle du rejeu avec tous les fichiers) si un tel rouge se voit
 fn constater_le_rouge(
     jeu: &Constatation<'_>,
     rouge: &Rouge,
@@ -934,9 +946,15 @@ fn constater_le_rouge(
     heures: &mut Vec<Heures>,
 ) -> Result<(Vec<String>, String), String> {
     let essais = essais_du_test(jeu, rouge, reponse)?;
-    let fichiers: Vec<&String> = essais.iter().flatten().collect();
+    // Chaque fichier une fois : plusieurs essais peuvent lire le même.
+    let mut tous: Vec<String> = Vec::new();
+    for fichier in essais.iter().flatten() {
+        if !tous.contains(fichier) {
+            tous.push(fichier.clone());
+        }
+    }
     let mut entrees: Vec<Entree> = Vec::new();
-    for fichier in fichiers {
+    for fichier in &tous {
         let nom = en_ligne(fichier);
         assemblage::ajouter_a_l_index(jeu.bac, fichier)
             .map_err(|vu| format!("red first: the test file {nom} is not added by git: {}", en_ligne(&vu)))?;
@@ -971,9 +989,8 @@ fn constater_le_rouge(
         fichiers.iter().filter_map(|fichier| entrees.iter().find(|(vu, ..)| vu == fichier)).collect()
     };
     let nommes = |fichiers: &[String]| fichiers.iter().map(|fichier| en_ligne(fichier)).collect::<Vec<_>>().join(", ");
-    let tous: Vec<String> = essais.iter().flatten().cloned().collect();
     let premier = rejouer_le_rouge(jeu, &format!("{}-rouge-{}", jeu.main, jeu.tentative), &de(&tous), heures)?;
-    let Vu::Rouge(verif) = lire_le_rejeu(&nommes(&tous), premier)? else {
+    let Vu::Rouge(verif) = lire_le_rejeu(&nommes(&tous), false, premier)? else {
         return Err(format!("red first: the proof passes on the base plus only {}: {NE_ROUGIT_PAS}", nommes(&tous)));
     };
     let mut dites = String::new();
@@ -983,14 +1000,14 @@ fn constater_le_rouge(
         for (rang, essai) in essais.iter().enumerate() {
             let bac = format!("{}-rouge-{}-{}", jeu.main, jeu.tentative, rang + 1);
             let seul = rejouer_le_rouge(jeu, &bac, &de(essai), heures)?;
-            if let Vu::Verte = lire_le_rejeu(&nommes(essai), seul)? {
+            if let Vu::Verte = lire_le_rejeu(&nommes(essai), true, seul)? {
                 passent.push(format!("only {}", nommes(essai)));
             }
         }
         if !passent.is_empty() {
             return Err(format!(
                 "red first: the proof passes on the base plus {}: {NE_ROUGIT_PAS}. Each test must fail there alone: \
-                 name what it reads on its own line",
+                 name what a test reads after it, on the same line, even when another test reads it too",
                 passent.join(", or ")
             ));
         }

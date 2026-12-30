@@ -229,10 +229,13 @@ impl<'a> Epreuve<'a> {
         main_qui_change(bac, jeu.depart, proteges)?;
         if let Some(rouge @ Rouge::Nommes(essais)) = &tache.rouge {
             let (_, verif) = constater_le_rouge(jeu, rouge, "", &mut Vec::new())?;
-            let noms: Vec<&str> = essais.iter().flat_map(|essai| essai.split(' ')).collect();
             // À plusieurs lignes, la fin de la sortie suit la ligne de Lydite qui nomme chaque essai seul.
             let alone = if essais.len() > 1 { ", then with each `red` line alone" } else { "" };
-            dire(&format!("{id}: red first, with only {}{alone}:\n{}", noms.join(", "), fin_montree(&verif)));
+            dire(&format!(
+                "{id}: red first, with only {}{alone}:\n{}",
+                rouge.fichiers().join(", "),
+                fin_montree(&verif)
+            ));
         }
         let (fichiers, debut) = (tache.fichiers.as_deref(), Instant::now());
         let propres = self.plan.propres(&[tache]);
