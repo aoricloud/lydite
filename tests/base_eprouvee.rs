@@ -176,7 +176,10 @@ fn une_base_rouge_dit_ou_la_preuve_se_joue_sauf_sous_un_plafond_refuse_avant_ell
     for forme in &formes[2..] {
         let sortie = essai.lydite(&[&forme[..], &quarante].concat());
         let erreur = String::from_utf8_lossy(&sortie.stderr);
-        assert!(erreur.contains("lydite : 6044 ") && erreur.contains("`--ceiling 60.00`"), "{forme:?} : {erreur}");
+        assert!(
+            erreur.contains("lydite : 6044 ") && erreur.contains("`--ceiling 60.00 --review-reserve 20.00`"),
+            "{forme:?} : {erreur}"
+        );
     }
     essai.refuse(&essai.lydite(&[&formes[2][..], &["--dry-run"], &quarante].concat()));
     // Un plafond qui suffit laisse le lancement aller jusqu'à la preuve.

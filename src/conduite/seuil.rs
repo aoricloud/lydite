@@ -50,7 +50,7 @@ fn sur<R>(dossier: &Path, geste: impl FnOnce(&mut Compte) -> R) -> Option<R> {
 pub(crate) fn fixer(dossier: &Path, profil: &Profil, nom: &str, seuil: Seuil, decoupe: bool) -> Result<(), Refus> {
     let (part, Seuil { plafond, reserve }) = (profil.plancher(), seuil);
     let (hors_reserve, qui) = if decoupe {
-        (part.saturating_mul(2), "two other hands, the one that splits the work and the one of a task")
+        (part.saturating_mul(2), "the hand that splits the work and the one of a task")
     } else {
         (part, "one other hand")
     };
@@ -62,11 +62,13 @@ pub(crate) fn fixer(dossier: &Path, profil: &Profil, nom: &str, seuil: Seuil, de
             dollars(part)
         );
         let correction = format!(
-            "The reserve pays one review, and the rest at least {qui}: write `--review-reserve {}` or more, and with \
-             it `--ceiling {}` or more. For a smaller ceiling, launch under a profile with a lower `plafond`, which \
-             you accept yourself (lydite accept <profile>).",
-            montant(reserve.max(part)),
-            montant(reserve.max(part).saturating_add(hors_reserve))
+            "The reserve holds one attempt of a review: at least {}. The ceiling holds the reserve and {qui}: at \
+             least {} more than the reserve. The least is `--ceiling {} --review-reserve {}`. For less, launch \
+             under a profile with a lower `plafond`, which you accept yourself (lydite accept <profile>).",
+            montant(part),
+            montant(hors_reserve),
+            montant(part.saturating_add(hors_reserve)),
+            montant(part)
         );
         return Err(Refus::new(Code::PlafondTropBas, preuve, correction));
     }

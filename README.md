@@ -490,15 +490,15 @@ launch exits 1. The tasks merged by then go on as in any launch: the critical on
 branch is published unless the review stops it.
 
 - **The profile's `plafond` decides how low you can go.** The reserve holds at least one, and the ceiling one more: at
-  20 dollars, the default, a ceiling under 40 is refused before anything runs (6044). At 40, one hand starts, and a
-  second one only reviews, unless the first cost nothing. With `--split` or `--issue`, the hand that splits the work
-  counts too: 60 at least, unless you add `--dry-run`. For a smaller ceiling, or more hands under the same one, write a
-  lower `plafond` in a profile, and accept it yourself.
+  20 dollars, the default, a ceiling under 40 is refused before any proof and any hand (6044). At 40, one hand starts,
+  and a second one only reviews, unless the first cost nothing. With `--split` or `--issue`, the hand that splits the
+  work counts too: 60 at least, unless you add `--dry-run`. For a smaller ceiling, or more hands under the same one,
+  write a lower `plafond` in a profile, and accept it yourself.
 - **What counts.** What Claude Code says that a hand spent, sub-agents included, or, with another provider, the estimate
   at the profile's `prix`. A subscription counts too, by the equivalent that Claude Code announces, which is not a bill.
-  A hand that ends without a full account of its spend, or with a part of it that Lydite cannot price (a provider's
-  model without a `prix`, for example), counts for its whole `plafond`, or for what it said if that is more. A hand
-  whose program could not start costs nothing.
+  A hand that ends without a full account of its spend, or with a part of it that Lydite cannot price (with another
+  provider, when neither the model it names nor the model of the hand has a `prix`), counts for its whole `plafond`, or
+  for what it said if that is more. A hand whose program could not start costs nothing.
 - **A reserve of one `plafond` pays for one attempt of a review, not for its retry**, and is left unused when nothing is
   reviewed. If a first review fails and its retry has no room, nothing is pushed (7016); twice the `plafond` in reserve
   leaves room for both. A correction does not use the reserve: without room, it does not start, no pull request opens
@@ -507,8 +507,9 @@ branch is published unless the review stops it.
   stays open and red (8011).
 - **It is not an exact limit.** Claude Code holds each hand to its `plafond` on its own estimate, and we have not
   measured how far a hand can go past it; with another provider, its real prices can take it further. What a hand spends
-  beyond its `plafond` counts too, and can use up the reserve: the review then does not start, and nothing is pushed
-  (7016). What Claude Code spends after it has given its result is not counted. The ceiling never stops a hand at work.
+  beyond its `plafond` counts too, and can use up the reserve: the first review then does not start, and nothing is
+  pushed (7016). What Claude Code spends after it has given its result is not counted. The ceiling never stops a hand at
+  work.
 - The count starts from zero at each launch, and the quota per day still holds.
 
 **The French words you meet first in a profile or a plan** (the full lists are `CLES` in `src/coeur/profil.rs`, and
@@ -1010,7 +1011,7 @@ reviewer get the list of all lessons, one line each, the same way.
 - **A launch and its end**. When a launch opens a wave, it writes a `vague.lancement` line: the wave, the version of
   Lydite, and the SHA-256 of the plan file (null for a wave with no plan file). When it exits, it writes a `vague.fin`
   line on the last wave it opened: the exit code of the launch. Under `--ceiling`, its first wave has a `vague.seuil`
-  line too, with the two amounts. A wave with a `vague.lancement` and no `vague.fin`, once
+  line too, with the two amounts *(not in 0.5.3)*. A wave with a `vague.lancement` and no `vague.fin`, once
   no launch holds the folder, is an interrupted launch (see [Waiting for a wave](#waiting-for-a-wave)).
 - **A killed proof is replayed once**. A proof killed from outside (signal 9 or 15, or exit code 137 or 143; never
   on Windows) is not a red proof: Lydite replays it once, and the thread says so in the first line of its `verif`,

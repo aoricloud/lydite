@@ -203,11 +203,11 @@ plan's formatting command and, in the attempt that follows an `outage`, the minu
 | `micro_dollars` | integer | what the hands of the launch may spend together, the reserve included |
 | `review_reserve_micro_dollars` | integer | the part of it that only a review may use |
 
-The object does not say how much of it the launch has used, and its `cost` does not either: a hand that ended without a
-full account of its spend counts against the ceiling for its whole `plafond`, the most that the profile lets one hand
-spend, or for more if it said more, and each hand at work counts for its `plafond`. A task that had no room is `refused`, with the code 7027; while a retry waits for room, its task
-still reads `running`. The `status --json` of 0.5.3 does not
-have the key `ceiling`.
+The object does not say how much of it the launch has used, and its `cost` does not either: against the ceiling, a hand at
+work counts for the `plafond` of its profile, and so does a hand that ended without a full account of its spend, or for
+more if it said more; a hand whose program could not start counts for nothing. A task that had no room is `refused`, with
+the code 7027; while a retry waits for room, its task still reads `running`. The `status --json` of 0.5.3 does not have
+the key `ceiling`.
 
 ### A cost
 

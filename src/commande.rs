@@ -181,8 +181,8 @@ fn executer() -> Result<ExitCode, Refus> {
     mener_sur(&lieu, &plan, &proposition.base, liens, Some(&proposition), Origine::Plan)
 }
 
-/// Fixe le plafond du lancement, s'il en a un, avant toute preuve et tout bac : le refus 6044 sinon ([`seuil::fixer`]).
-/// `decoupe` : une main découpe d'abord le travail, puis un plan se joue.
+/// Fixe le plafond du lancement, s'il en a un, avant toute preuve et toute main : le refus 6044 sinon
+/// ([`seuil::fixer`]). `decoupe` : une main découpe d'abord le travail, puis un plan se joue.
 fn plafonner(dossier: &Path, profil: &Profil, nom: &str, seuil: Option<Seuil>, decoupe: bool) -> Result<(), Refus> {
     seuil.map_or(Ok(()), |seuil| seuil::fixer(dossier, profil, nom, seuil, decoupe))
 }

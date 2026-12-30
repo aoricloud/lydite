@@ -93,9 +93,10 @@ fn pris() -> Result<Pris, Echec> {
     Ok(Pris { sortie: "PREUVE: vert".into(), prouve: false })
 }
 
-/// Le constat d'une main au compte lisible, sous l'abonnement, qui annonce cette dépense.
+/// Le constat d'une main au compte lisible, sous l'abonnement, qui annonce cette dépense ; aucun jeton à zéro dollar.
 fn dite(micro_dollars: u64) -> Constat {
-    let jetons = Jetons { entree: 1, sortie: 1, ..Jetons::default() };
+    let n = u64::from(micro_dollars > 0);
+    let jetons = Jetons { entree: n, sortie: n, ..Jetons::default() };
     let modele = UsageModele { modele: "sonnet".into(), jetons, micro_dollars, base: Some("list".into()) };
     Constat {
         source_cle: Some("none".into()),
@@ -338,11 +339,17 @@ fn seule_une_relecture_prend_la_reserve() {
         let (issues, _) = banc.mener(1, role, &mut |_, _, _| Some((Some(Constat::default()), pris())));
         assert_eq!(issues[0].is_ok(), part, "{role:?} : {issues:?}");
         assert!(part || au_plafond(&issues[0]).contains("whose last $4.00 are kept for a review"), "{issues:?}");
+        // Le conseil suit le rôle : un travail pas relu, à corriger ou à CI rouge n'est pas à prendre.
+        let conseil =
+            |refus: &str| (refus.contains("bring them into your base"), refus.contains("do not take that work"));
+        let a_prendre = matches!(role, Role::Main | Role::Decoupeur);
+        assert!(part || conseil(au_plafond(&issues[0])) == (a_prendre, !a_prendre), "{role:?} : {issues:?}");
         // La réserve prise, un relecteur n'a plus rien non plus : c'est le plafond qui le borne.
         if part {
             let (issues, _) = banc.mener(1, role, &mut |_, _, _| Some((Some(Constat::default()), pris())));
             let refus = au_plafond(&issues[0]);
             assert!(refus.contains("counted $12.00") && !refus.contains("kept for a review"), "{refus}");
+            assert_eq!(conseil(refus), (false, true), "{refus}");
         }
     }
 }
@@ -350,11 +357,12 @@ fn seule_une_relecture_prend_la_reserve() {
 #[test]
 fn une_main_qui_depasse_sa_part_prend_sur_la_reserve_et_la_relecture_n_a_plus_sa_place() {
     let banc = Banc::neuf("seuil-depassement", Some((2 * PART, PART)));
-    let (issues, _) = banc.mener(1, Role::Main, &mut |_, _, _| Some((Some(dite(PART + D)), pris())));
+    let (issues, _) = banc.mener(1, Role::Main, &mut |_, _, _| Some((Some(dite(PART + D + 1)), pris())));
     assert!(issues[0].is_ok(), "{issues:?}");
     let (issues, _) = banc.mener(1, Role::Relecteur, &mut |_, _, _| Some((Some(dite(D)), pris())));
-    assert!(au_plafond(&issues[0]).contains("counted $5.00"), "{issues:?}");
-    assert_eq!(compte(&banc.kraken), (PART + D, 0), "le relecteur n'est pas parti");
+    // Dit au centime supérieur : une dépense ne se dit pas plus basse qu'elle ne l'est.
+    assert!(au_plafond(&issues[0]).contains("counted $5.01"), "{issues:?}");
+    assert_eq!(compte(&banc.kraken), (PART + D + 1, 0), "le relecteur n'est pas parti");
 }
 
 #[test]
@@ -376,6 +384,10 @@ fn le_cout_d_une_main_vient_de_sa_vraie_ligne_result_a_la_bonne_base() {
     let sans_detail = abonnement.replace(r#""costUSD":0.00240322,"#, "");
     assert_ne!(sans_detail, abonnement);
     assert_eq!(cout_de("haiku", &chez_anthropic, Some(&constat(&sans_detail))), 2_403);
+    // Des jetons et aucun dollar qui se lise, un champ renommé par exemple : le compte manque, et la main vaut sa part.
+    // Chez un fournisseur, ce montant ne sert pas.
+    let sans_dollar = sans_detail.replace("total_cost_usd", "total_cost");
+    assert_eq!(cout_de("haiku", &chez_anthropic, Some(&constat(&sans_dollar))), PART);
     // Les sous-agents sont au détail, et non au total : la main compte ce qu'il dit, et non sa part entière.
     let sous_agent = concat!(
         r#""modelUsage":{"claude-sonnet-5-5":{"inputTokens":900,"outputTokens":800,"cacheReadInputTokens":0,"#,
@@ -388,11 +400,71 @@ fn le_cout_d_une_main_vient_de_sa_vraie_ligne_result_a_la_bonne_base() {
     let api = "sorte = claude\nplafond = 4\napi = https://api.exemple.test/anthropic\ncle = CLE_ESSAI\n";
     let prix = lu(&format!("{api}prix = deepseek-flash 1 2\n"));
     assert_eq!(cout_de("deepseek-flash", &prix, Some(&constat(deepseek))), 11_238);
+    let sans_total = deepseek.replace("total_cost_usd", "total_cost");
+    assert_eq!(cout_de("deepseek-flash", &prix, Some(&constat(&sans_total))), 11_238);
     assert_eq!(cout_de("deepseek-flash", &lu(api), Some(&constat(deepseek))), PART);
     // Une main de la sorte `commande` se paie de même au prix du profil, et non au total qu'elle annonce.
     let commande = lu(&comptes::commande("4"));
-    let de_commande = Constat { compte: true, ..constat(deepseek) };
+    let de_commande = Constat { compte: true, depense_dite: false, ..constat(deepseek) };
     assert_eq!(cout_de(comptes::MODELE, &commande, Some(&de_commande)), 3_373);
+}
+
+#[test]
+fn le_cout_d_une_tentative_est_au_prix_du_modele_de_sa_tache_puis_de_sa_relance() {
+    // Un modèle que Claude Code appelle de lui-même, sans prix au profil, se paie comme celui de la tentative.
+    let banc = Banc::neuf("seuil-modele", None);
+    let texte = "sorte = claude\nplafond = 4\napi = https://api.exemple.test/anthropic\ncle = CLE_ESSAI\n\
+                 modele = m\nrelance = m\nprix = m 1 1, tache 10 10, reprise 100 100\n";
+    let profil = crate::coeur::profil::lire("essai", texte, None, None).unwrap();
+    let (base, mut plan) = (base_du_depot(&banc.depot).unwrap(), Plan::copies("objectif", None, 1));
+    (plan.taches[0].modele, plan.taches[0].relance) = (Some("tache".into()), Some("reprise".into()));
+    let mut vague = vague_d_une_copie("v", &banc.depot, &banc.kraken, &profil, &plan, &base);
+    let mut constat = dite(D);
+    constat.usage.modeles[0].modele = "un-autre".into();
+    let rendu: Rendu = (Some(constat), None, pris(), None, Vec::new());
+    for (precedente, cout) in [(None, 20), (Some("rouge".to_string()), 200)] {
+        vague.precedentes = vec![precedente];
+        assert_eq!(vague.cout(1, &rendu), cout);
+    }
+}
+
+#[test]
+fn la_garde_du_claude_se_rejoue_avant_le_depart_d_une_relance_qui_a_attendu() {
+    // L'essai pose lui-même un fichier sous le `.claude/` du bac de la 1 pendant qu'elle attend sa place.
+    for echec in [(|| Echec::Erreur("rouge".into())) as fn() -> Echec, || Echec::Coupure(529, "surcharge".into())] {
+        let banc = Banc::neuf("seuil-garde", Some((12 * D, PART)));
+        let mut poser = || {
+            let bacs = banc.kraken.join("bacs");
+            let bac = noms(&bacs).into_iter().find(|nom| nom.ends_with("-1")).unwrap();
+            ecrire(&bacs.join(bac), ".claude/settings.json", "{}");
+        };
+        let ((issues, _), vue) = une_relance_sans_place(&banc, echec, 0, &mut poser);
+        assert_eq!(vue, None, "elle ne repart pas");
+        let refus = issues[0].as_ref().unwrap_err();
+        assert!(refus.starts_with("refused (7006): ") && refus.contains(".claude/settings.json"), "{refus}");
+        assert_eq!(histoire_de(&fil(&banc.kraken), 1).last().unwrap(), "refus 7006", "ni bail, ni début");
+        assert!(issues[1].is_ok() && issues[2].is_ok(), "les autres vont au bout : {issues:?}");
+    }
+}
+
+#[test]
+fn un_arret_vu_juste_avant_le_bail_d_une_reprise_dit_qu_elle_ne_repart_pas() {
+    let banc = Banc::neuf("seuil-arret-reprise", None);
+    let (base, plan) = (base_du_depot(&banc.depot).unwrap(), Plan::copies("objectif", None, 1));
+    let mut vague = vague_d_une_copie(&lot(), &banc.depot, &banc.kraken, &banc.profil, &plan, &base);
+    let (envoi, reception) = mpsc::channel();
+    thread::scope(|s| {
+        vague.depart(s, &envoi, 1, None, false);
+        let message = reception.recv().unwrap();
+        // Son bail se conclut, comme à la réception d'une coupure ; l'ordre arrive ensuite.
+        vague.en_vol.clear();
+        vague.baux.conclure(1, message.tentative).unwrap();
+        demander_l_arret(&banc.kraken).unwrap();
+        vague.depart(s, &envoi, 1, None, true);
+    });
+    let Etat::Finie(issue) = &vague.taches[0] else { panic!("la tâche a une issue") };
+    let refus = retenue(issue);
+    assert!(refus.contains("is not retried: ") && refus.contains("its last attempt: API outage"), "{refus}");
 }
 
 #[test]
@@ -428,18 +500,19 @@ fn un_plafond_qui_ne_peut_pas_marcher_est_refuse_en_6044_et_dit_les_plus_petits(
     let fixer = |plafond, reserve| fixer(&banc.kraken, &banc.profil, "essai", Seuil { plafond, reserve }, false);
     // Une part pour la relecture, et une au moins pour le reste.
     let cent = 10_000;
-    for (plafond, reserve, petits) in [
-        (2 * PART - cent, PART, ["`--review-reserve 4.00`", "`--ceiling 8.00`"]),
-        (100 * D, PART - cent, ["`--review-reserve 4.00`", "`--ceiling 8.00`"]),
-        (9 * D, 6 * D, ["`--review-reserve 6.00`", "`--ceiling 10.00`"]),
+    for (plafond, reserve) in [
+        (2 * PART - cent, PART),
+        (100 * D, PART - cent),
+        (9 * D, 6 * D),
         // Une réserve au-delà du plafond.
-        (PART, 2 * PART, ["`--review-reserve 8.00`", "`--ceiling 12.00`"]),
-        (u64::MAX - cent, u64::MAX - cent, ["`--review-reserve ", "`--ceiling "]),
+        (PART, 2 * PART),
+        (u64::MAX - cent, u64::MAX - cent),
     ] {
         let refus = fixer(plafond, reserve).unwrap_err();
         assert_eq!((refus.code.numero(), refus.code.nom()), (6044, "lancer.plafond_trop_bas"), "{refus}");
-        for petit in petits {
-            assert!(refus.correction.contains(petit), "« {petit} » : {refus}");
+        // Les deux conditions, puis la plus petite paire, qui passe, comme l'essai le montre plus bas.
+        for dit in ["at least 4.00. ", "at least 4.00 more than", "`--ceiling 8.00 --review-reserve 4.00`"] {
+            assert!(refus.correction.contains(dit), "« {dit} » : {refus}");
         }
         assert!(refus.correction.contains("one other hand:") && refus.correction.contains("lydite accept"), "{refus}");
         // Des montants à recopier : une coquille prendrait `$40` pour une variable.
@@ -450,7 +523,9 @@ fn un_plafond_qui_ne_peut_pas_marcher_est_refuse_en_6044_et_dit_les_plus_petits(
         |plafond| super::seuil::fixer(&banc.kraken, &banc.profil, "essai", Seuil { plafond, reserve: PART }, true);
     let refus = decouper(3 * PART - cent).unwrap_err();
     assert_eq!(refus.code.numero(), 6044, "{refus}");
-    assert!(refus.correction.contains("two other hands") && refus.correction.contains("`--ceiling 12.00`"), "{refus}");
+    let dit = "the hand that splits the work and the one of a task: at least 8.00 more than";
+    assert!(refus.correction.contains(dit), "{refus}");
+    assert!(refus.correction.contains("`--ceiling 12.00 --review-reserve 4.00`"), "{refus}");
     assert_eq!(decouper(3 * PART), Ok(()));
     for (plafond, reserve) in [(2 * PART, PART), (10 * D, 6 * D), (u64::MAX, PART)] {
         assert_eq!(fixer(plafond, reserve), Ok(()), "{plafond} {reserve}");
@@ -493,11 +568,27 @@ fn sans_plafond_le_fil_est_celui_d_avant_et_avec_lui_il_n_a_qu_une_ligne_de_plus
         formes
     };
     let sans = jouer(None);
-    let genres: Vec<&str> = sans.iter().map(|forme| forme.split(' ').next().unwrap()).collect();
-    let ouverture = ["vague.ouverte", "vague.assemblage", "vague.tache", "vague.fiche", "vague.preuve"];
-    let depart = ["vague.lancement", "main.bail", "main.debut", "main.consigne", "main.fin", "vague.preuve"];
-    let suite = ["main.verdict", "main.gel", "vague.fusion", "vague.preuve"];
-    assert_eq!(genres, [&ouverture[..], &depart, &suite].concat());
+    // Relevé sur `main` avant ce plafond : chaque ligne, et ses champs après ceux de l'enveloppe et la vague.
+    let preuve = ("vague.preuve", "sorte main tentative debut fin");
+    let d_avant = [
+        ("vague.ouverte", "n depot verifier objectif"),
+        ("vague.assemblage", "branche base preuve"),
+        ("vague.tache", "main id depend preuve objectif"),
+        ("vague.fiche", "main modele relance effort effort_relance fichiers critique rouge empreintes proteges foi"),
+        preuve,
+        ("vague.lancement", "version plan"),
+        ("main.bail", "main tentative echeance"),
+        ("main.debut", "main tentative"),
+        ("main.consigne", "main tentative role consigne systeme lecons ecartees mesure"),
+        ("main.fin", "main tentative couleur foi texte verif"),
+        preuve,
+        ("main.verdict", "main verdict foi"),
+        ("main.gel", "main sha"),
+        ("vague.fusion", "main sha verif foi"),
+        preuve,
+    ];
+    let enveloppe = "v seance seq instant origine origine_foi type vague";
+    assert_eq!(sans, d_avant.map(|(genre, champs)| format!("{genre} {enveloppe} {champs}")));
     // Une ligne de plus, à l'ouverture, avant la preuve de la base ; aucune autre ne change.
     let mut avec = jouer(Some(Seuil { plafond: 100 * D, reserve: 20 * D }));
     assert_eq!(avec.len(), sans.len() + 1, "{avec:?}");

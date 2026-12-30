@@ -198,6 +198,12 @@ const AU_PLAFOND: &str = "A new launch counts from zero. If tasks were merged, b
                           launch what is left, with a ceiling that suits it. Under a subscription, these amounts are \
                           an equivalent, not a bill.";
 
+/// La même, pour une main qui devait relire ou corriger un travail déjà fait : il n'est pas bon à prendre tel quel.
+const AU_PLAFOND_APRES_COUP: &str = "This hand was to review or correct work that is already done: do not take \
+                                     that work as it is, look at it yourself first. A new launch counts from \
+                                     zero: give it a ceiling, or a reserve, with room for this hand. Under a \
+                                     subscription, these amounts are an equivalent, not a bill.";
+
 /// La durée du bail de chaque main de la vague : le délai de la main, quatre délais de preuve (la preuve et le rouge,
 /// chacun rejoué une fois s'il est tué), et une minute de marge. Une tentative conclut donc avant son échéance, qui ne
 /// tombe que sur une main qui n'a rien rendu. Une tâche à plusieurs lignes `red` y ajoute ses rejeux seuls
@@ -1257,7 +1263,11 @@ impl<'a> Vague<'a> {
                 None => format!("{qui} does not start: {manque}"),
                 Some(erreur) => format!("{qui} is not retried: {manque}; its last attempt: {erreur}"),
             };
-            self.refuser(k, Refus::new(Code::PlafondDuLancement, preuve, AU_PLAFOND), None);
+            let correction = match self.role {
+                Role::Relecteur | Role::Correction | Role::Relance => AU_PLAFOND_APRES_COUP,
+                Role::Main | Role::Decoupeur => AU_PLAFOND,
+            };
+            self.refuser(k, Refus::new(Code::PlafondDuLancement, preuve, correction), None);
         } else if let Etat::Partie { bac, depart, .. } = &self.taches[k - 1] {
             let (bac, depart) = (bac.clone(), depart.clone());
             self.taches[k - 1] = Etat::Suspendue { bac, depart, precedente, repartie };
@@ -1305,7 +1315,17 @@ impl<'a> Vague<'a> {
         let plan = self.plan;
         let tache = &plan.taches[k - 1];
         let (bac, depart) = match &self.taches[k - 1] {
-            Etat::Partie { bac, depart, .. } | Etat::Suspendue { bac, depart, .. } => (bac.clone(), depart.clone()),
+            Etat::Partie { bac, depart, .. } => (bac.clone(), depart.clone()),
+            // D'autres mains ont couru depuis la garde de son `.claude/` ([`Vague::relancer`], [`Vague::repartir`]) :
+            // elle se rejoue.
+            Etat::Suspendue { bac, depart, .. } => {
+                let (bac, depart) = (bac.clone(), depart.clone());
+                if let Err(refus) = sans_claude(&bac, &depart) {
+                    self.refuser(k, refus, None);
+                    return;
+                }
+                (bac, depart)
+            }
             Etat::Attente | Etat::Finie(_) => {
                 let depart = match &self.assemblage {
                     Some(assemblage) if !tache.depend.is_empty() => assemblage.tete().to_string(),
@@ -1357,7 +1377,7 @@ impl<'a> Vague<'a> {
         }
         // Un second regard, juste avant le bail : l'arrêt a pu être demandé pendant que la main se préparait.
         if self.retenue() {
-            self.retenir(k, precedente.as_deref());
+            self.retenir(k, derniere_erreur(precedente.as_deref(), repartie));
             return;
         }
         let (depuis, ms) = (Instant::now(), maintenant());
@@ -2123,8 +2143,9 @@ impl<'a> Vague<'a> {
 /// Une main de la sorte `commande` n'a qu'une ligne, son total sous `modele` : son conducteur n'appelle que lui, et les
 /// noms qu'elle écrit n'entrent pas au fil. Si elle a un constat, elle est tenue pour partie : sans compte lisible,
 /// elle vaut au moins son plafond entier ([`Profil::plancher`]), quels que soient les jetons déjà lus. Un compte
-/// lisible à zéro ne coûte rien. La fonction qui lancera cette sorte rendra donc un constat dès que la main est partie,
-/// et `None` sinon, là où `claude::jouer` rend un constat vide.
+/// lisible à zéro ne coûte rien. La fonction qui lancera cette sorte rendra donc un constat dès que la main est partie.
+/// Jamais partie, elle ne doit rien coûter ni ici ni au plafond du lancement ([`cout_de`]), qui compte une part entière
+/// sans constat : il faudra alors un constat `jamais_partie`, et n'en noter aucun usage.
 fn usages_de(
     vague: &str,
     main: usize,
@@ -2182,8 +2203,10 @@ fn usages_de(
 /// `main.usage` le disent ([`usages_de`]), l'équivalent d'un abonnement compris. Si son compte manque
 /// ([`Constat::depense_dite`], ou [`Constat::compte`] sous la sorte `commande`), si une de ses lignes n'a pas de base
 /// connue, ou si elle n'a pas de constat (son fil d'exécution a paniqué), rien ne borne ce qui manque : elle vaut sa
-/// part entière ([`Profil::plancher`]), ou ce qu'elle a dit si c'est plus. Une main dont le programme n'est jamais
-/// parti ne coûte rien. Rien d'ici n'entre au fil.
+/// part entière ([`Profil::plancher`]), ou ce que son constat garde de ce qu'elle a dit, si c'est plus. De même hors
+/// d'un fournisseur si Claude Code annonce des jetons et aucun dollar : un montant qui ne se lit pas vaut zéro
+/// ([`usage_du_resultat`](crate::coeur::protocole::usage_du_resultat)). Une main dont le programme n'est jamais parti
+/// ne coûte rien. Rien d'ici n'entre au fil.
 fn cout_de(modele: &str, profil: &Profil, constat: Option<&Constat>) -> u64 {
     let part = profil.plancher();
     let Some(constat) = constat else { return part };
@@ -2201,8 +2224,9 @@ fn cout_de(modele: &str, profil: &Profil, constat: Option<&Constat>) -> u64 {
         }
     }
     // Le total annoncé est aux prix de Claude Code : il ne vaut pas chez un fournisseur, sauf si le compte manque.
-    let total = constat.usage.micro_dollars;
-    match (entier, profil.parle_a_un_fournisseur()) {
+    let (total, ailleurs) = (constat.usage.micro_dollars, profil.parle_a_un_fournisseur());
+    entier &= ailleurs || total > 0 || constat.usage.est_a_zero();
+    match (entier, ailleurs) {
         (true, true) => dit,
         (true, false) => dit.max(total),
         (false, _) => part.max(dit).max(total),
