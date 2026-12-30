@@ -177,7 +177,7 @@ fn sans_claude_voit_suivi_non_suivi_ignore_commite_efface_et_autre_casse() {
     assert!(absent.preuve.starts_with("cannot start git diff --name-only "), "{absent}");
     let inconnu = sans_claude(&bac, &"0".repeat(40)).unwrap_err();
     assert_eq!(inconnu.code, Code::GitImpossible);
-    assert!(inconnu.preuve.starts_with("git diff --name-only 0000"), "{inconnu}");
+    assert!(inconnu.preuve.starts_with("git diff --name-only -z 0000"), "{inconnu}");
     assert!(inconnu.preuve.contains(&bac.display().to_string()), "le dossier du geste : {inconnu}");
     assert!(!inconnu.correction.trim().is_empty());
     let _ = fs::remove_dir_all(&depot);
