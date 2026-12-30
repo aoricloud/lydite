@@ -163,7 +163,7 @@ pub(crate) struct Constat {
     /// La ligne `result` dit que la main a atteint son plafond de dépense ([`plafond_atteint`]).
     pub(crate) plafond: bool,
     /// La ligne `result` dit le compte de la main ([`compte_lisible`]) ; faux sans cette ligne. Au fil, seule la sorte
-    /// `commande` s'y fie : sans compte, sa main vaut son plafond entier (`Profil::plancher`).
+    /// `commande` s'y fie (`lancer::compte_perdu`) : sans compte, sa main vaut son plafond entier (`Profil::plancher`).
     pub(crate) compte: bool,
     /// Le même jugement pour une main Claude Code, dont le détail compte aussi les sous-agents ([`depense_dite`]) : le
     /// plafond d'un lancement s'y fie (`lancer::cout_de`).

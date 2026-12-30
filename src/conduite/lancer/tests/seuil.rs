@@ -403,9 +403,14 @@ fn le_cout_d_une_main_vient_de_sa_vraie_ligne_result_a_la_bonne_base() {
     let sans_total = deepseek.replace("total_cost_usd", "total_cost");
     assert_eq!(cout_de("deepseek-flash", &prix, Some(&constat(&sans_total))), 11_238);
     assert_eq!(cout_de("deepseek-flash", &lu(api), Some(&constat(deepseek))), PART);
-    // Une main de la sorte `commande` se paie de même au prix du profil, et non au total qu'elle annonce.
+    // Une main de la sorte `commande` se paie de même au prix du profil, et non au total qu'elle annonce ; s'il dit
+    // plus que n'en valent ses jetons, son compte se contredit, et elle vaut sa part.
     let commande = lu(&comptes::commande("4"));
-    let de_commande = Constat { compte: true, depense_dite: false, ..constat(deepseek) };
+    let mut de_commande = Constat { compte: true, depense_dite: false, ..constat(deepseek) };
+    assert!(de_commande.usage.micro_dollars > 3_373);
+    assert_eq!(cout_de(comptes::MODELE, &commande, Some(&de_commande)), PART);
+    de_commande.usage.micro_dollars = 3_372;
+    de_commande.usage.modeles.clear();
     assert_eq!(cout_de(comptes::MODELE, &commande, Some(&de_commande)), 3_373);
 }
 
