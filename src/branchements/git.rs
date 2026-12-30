@@ -4,9 +4,10 @@
 //! refuse.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -48,7 +49,9 @@ pub(crate) fn lieux() -> MutexGuard<'static, Vec<(PathBuf, PathBuf, PathBuf)>> {
 ///   `git add` de tout fichier en LF (« LF would be replaced by CRLF »), et les copies sont en LF ([`FINS_DE_LIGNE`]).
 ///   Le prix, pour toute personne à `core.safecrlf=true` : git convertit sans le dire un fichier qu'il refusait, aux
 ///   fins de ligne mêlées par exemple.
-const REGLAGES: [&str; 14] = [
+/// - `core.ignoreStat=false` : sous le `core.ignoreStat=true` d'une personne, git marquerait `assume-unchanged` chaque
+///   fichier d'un bac à sa pose, et tairait ensuite ce qui y change ([`changes_caches`]).
+const REGLAGES: [&str; 16] = [
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
@@ -63,6 +66,8 @@ const REGLAGES: [&str; 14] = [
     "maintenance.auto=false",
     "-c",
     "core.safecrlf=false",
+    "-c",
+    "core.ignoreStat=false",
 ];
 
 /// Les fins de ligne du commit, que [`geste`] pose juste après les `REGLAGES` aux seuls gestes qui écrivent des
@@ -148,10 +153,13 @@ pub(crate) fn geste(dir: &Path, args: &[&str]) -> Command {
     if ecrit_des_fichiers(args) {
         git.args(FINS_DE_LIGNE);
     }
-    if let Some((_, git_dir, work_tree)) = lieux().iter().find(|(chemin, ..)| chemin == dir) {
-        git.arg("--git-dir").arg(git_dir).arg("--work-tree").arg(work_tree);
+    if matches!(args, ["worktree", "add", ..]) {
+        git.args(ENTIER);
     }
-    git.args(args).envs(IDENTITE);
+    if let Some((_, git_dir, work_tree)) = lieux().iter().find(|(chemin, ..)| chemin == dir) {
+        git.args(ENTIER).arg("--git-dir").arg(git_dir).arg("--work-tree").arg(work_tree);
+    }
+    git.args(args).envs(IDENTITE).envs(SANS_QUESTION);
     for nom in VARIABLES_DE_DEPOT {
         git.env_remove(nom);
     }
@@ -161,6 +169,18 @@ pub(crate) fn geste(dir: &Path, args: &[&str]) -> Command {
     git
 }
 
+/// Une copie de Lydite a tous les fichiers du commit, même si le dépôt visé est en `sparse-checkout` : la preuve lit ce
+/// que la branche portera, et git n'y marque aucun fichier de lui-même. Aux seuls gestes dans une copie posée, et à sa
+/// pose : le dépôt de la personne garde ce qu'il extrait, et sa configuration. Le git d'une main la lit encore : s'il
+/// remet la zone dans son bac, ce qui part porte la marque, et se refuse ([`changes_caches`]).
+// raccourci : dans un très gros dépôt, chaque copie coûte le disque et le temps d'une extraction entière ; monter (n'y
+// extraire que ce que la preuve lit) si ce prix empêche une vague
+const ENTIER: [&str; 2] = ["-c", "core.sparseCheckout=false"];
+
+/// Aucun geste ne pose de question au terminal : dans un clone partiel, tout geste qui lit un fichier absent va le
+/// chercher, et attendrait un mot de passe.
+const SANS_QUESTION: [(&str, &str); 2] = [("GIT_TERMINAL_PROMPT", "0"), ("GCM_INTERACTIVE", "never")];
+
 /// Joue un geste : la sortie standard de git s'il réussit ; sinon ce qui a été vu, qui commence par la commande et son
 /// dossier (la sortie de git peut être vide), puis ce que git a dit, ou pourquoi il n'a pas pu partir.
 pub(crate) fn faire(mut geste: Command) -> Result<String, String> {
@@ -169,6 +189,21 @@ pub(crate) fn faire(mut geste: Command) -> Result<String, String> {
         return Err(echec(&geste, &sortie));
     }
     Ok(String::from_utf8_lossy(&sortie.stdout).into_owned())
+}
+
+/// Joue un geste en octets, car un chemin n'est pas toujours de l'UTF-8 : `entree` sur son entrée standard, que git lit
+/// avant d'écrire, et sa sortie telle quelle. Les mêmes erreurs que [`faire`].
+fn faire_en_octets(mut geste: Command, entree: &[u8]) -> Result<Vec<u8>, String> {
+    let tuyaux = geste.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut enfant = tuyaux.spawn().map_err(|e| format!("cannot start {}: {e}", decrire(&geste)))?;
+    // Un git qui s'arrête avant d'avoir tout lu ferme le tuyau : son statut, lu ensuite, dit pourquoi.
+    let ecrit = enfant.stdin.take().map_or(Ok(()), |mut tuyau| tuyau.write_all(entree));
+    let sortie = enfant.wait_with_output().map_err(|e| format!("cannot read {}: {e}", decrire(&geste)))?;
+    if !sortie.status.success() {
+        return Err(echec(&geste, &sortie));
+    }
+    ecrit.map_err(|e| format!("cannot write to {}: {e}", decrire(&geste)))?;
+    Ok(sortie.stdout)
 }
 
 /// Joue un geste dont la sortie standard peut être immense : en garde `garde` octets et compte le reste sans le garder.
@@ -216,6 +251,9 @@ pub(crate) fn decrire(geste: &Command) -> String {
     let mut args: Vec<_> = geste.get_args().skip(REGLAGES.len()).map(OsStr::to_string_lossy).collect();
     if args.starts_with(&FINS_DE_LIGNE.map(Cow::Borrowed)) {
         args.drain(..FINS_DE_LIGNE.len());
+    }
+    if args.starts_with(&ENTIER.map(Cow::Borrowed)) {
+        args.drain(..ENTIER.len());
     }
     if args.first().is_some_and(|arg| arg == "--git-dir") {
         args.drain(..4);
@@ -435,6 +473,101 @@ pub(crate) fn entree_de_l_index(bac: &Path, chemin: &str) -> Result<Option<(Stri
         return Err(format!("the index of {} has more than one entry for {chemin:?}", bac.display()));
     }
     Ok(premiere)
+}
+
+/// Les fichiers d'un worktree que l'index marque, chacun avec sa marque, telle que `git ls-files -v` la dit : une
+/// minuscule pour `assume-unchanged`, `S` pour `skip-worktree`, `s` pour les deux.
+fn marques(worktree: &Path) -> Result<Vec<(u8, Vec<u8>)>, String> {
+    let sortie = faire_en_octets(geste(worktree, &["ls-files", "-v", "-z"]), &[])?;
+    let entrees = sortie.split(|octet| *octet == 0).filter_map(|entree| Some((*entree.first()?, entree.get(2..)?)));
+    let marquees = entrees.filter(|(marque, _)| marque.is_ascii_lowercase() || *marque == b'S');
+    Ok(marquees.map(|(marque, chemin)| (marque, chemin.to_vec())).collect())
+}
+
+fn suppose(marque: u8) -> bool {
+    marque.is_ascii_lowercase()
+}
+
+fn saute(marque: u8) -> bool {
+    marque.eq_ignore_ascii_case(&b'S')
+}
+
+/// Ôte une marque de l'index d'un worktree, ou de la copie `index`, par cette `option` d'`update-index`. Tous d'un
+/// coup, par l'entrée standard : chaque `update-index` récrit l'index entier.
+fn oter(worktree: &Path, option: &str, chemins: &[Vec<u8>], index: Option<&Path>) -> Result<(), String> {
+    if chemins.is_empty() {
+        return Ok(());
+    }
+    let mut commande = geste(worktree, &["update-index", option, "-z", "--stdin"]);
+    commande.envs(index.map(|index| ("GIT_INDEX_FILE", index)));
+    faire_en_octets(commande, &chemins.join(&0)).map(drop)
+}
+
+/// Les chemins, sous `pathspecs`, dont une marque de l'index d'un worktree (`assume-unchanged`, `skip-worktree`) cache
+/// à git un changement ou un effacement, triés. Sous elles, `status` et `diff` le taisent, et `add -A` l'oublie en
+/// rendant 0, quand la preuve lit le worktree. Aucun contenu n'est rendu, et ces marques ne s'ôtent que d'une copie de
+/// l'index, celles qui ne cachent rien comprises : une main peut en poser une sur un fichier que seule la preuve
+/// remplira, d'un mot de passe local par exemple, et le gel prendrait ce fichier si sa marque avait été ôtée.
+///
+/// Git n'en pose aucune dans une copie de Lydite ([`ENTIER`]), sauf sous le `core.ignoreStat=true` d'une personne, où
+/// le git d'une main marque `assume-unchanged` chaque fichier qu'il met à jour (`add`, `checkout`) : rien ne la
+/// distingue de celle qu'une preuve pose sur un secret, elle suit la même règle, et la relance l'ôte.
+pub(crate) fn changes_caches(worktree: &Path, pathspecs: &[&str]) -> Result<Vec<String>, String> {
+    let caches = caches(worktree, pathspecs)?;
+    let mut caches: Vec<String> = caches.iter().map(|chemin| String::from_utf8_lossy(chemin).into_owned()).collect();
+    caches.sort();
+    Ok(caches)
+}
+
+/// Les fichiers marqués que `marque` choisit.
+fn choisis(marques: &[(u8, Vec<u8>)], marque: impl Fn(u8) -> bool) -> Vec<Vec<u8>> {
+    marques.iter().filter(|(lue, _)| marque(*lue)).map(|(_, chemin)| chemin.clone()).collect()
+}
+
+/// Ôte les deux marques de tout fichier d'un worktree que `reset --hard` va remettre : sous `skip-worktree`, il
+/// laisserait ce qui est au disque ; sous `assume-unchanged`, il refuserait un fichier changé que le commit visé a
+/// autrement que l'index.
+pub(crate) fn tout_montrer(worktree: &Path) -> Result<(), String> {
+    let marques = marques(worktree)?;
+    let (supposes, sautes) = (choisis(&marques, suppose), choisis(&marques, saute));
+    oter(worktree, "--no-assume-unchanged", &supposes, None)?;
+    oter(worktree, "--no-skip-worktree", &sautes, None)
+}
+
+/// Les chemins de [`changes_caches`], en octets.
+fn caches(worktree: &Path, pathspecs: &[&str]) -> Result<Vec<Vec<u8>>, String> {
+    let marques = marques(worktree)?;
+    let (supposes, sautes) = (choisis(&marques, suppose), choisis(&marques, saute));
+    let marques: HashSet<&Vec<u8>> = supposes.iter().chain(&sautes).collect();
+    if marques.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Ce que git dit de ces fichiers sans leur marque, ôtée d'une copie de l'index : celui du worktree n'est pas écrit,
+    // et rien n'est à remettre.
+    let index = faire(geste(worktree, &["rev-parse", "--path-format=absolute", "--git-path", "index"]))?;
+    let index = Path::new(index.trim_end_matches(['\r', '\n']));
+    let copie = index.with_extension("lydite");
+    copier_l_index(index, &copie).map_err(|e| format!("cannot copy the index {}: {e}", index.display()))?;
+    let mut statut = geste(worktree, &["status", "--porcelain=v1", "-z", "--untracked-files=no", "--no-renames", "--"]);
+    statut.args(pathspecs).env("GIT_INDEX_FILE", &copie);
+    let vu = oter(worktree, "--no-assume-unchanged", &supposes, Some(&copie))
+        .and_then(|()| oter(worktree, "--no-skip-worktree", &sautes, Some(&copie)))
+        .and_then(|()| faire_en_octets(statut, &[]));
+    let _ = fs::remove_file(&copie);
+    // Chaque entrée est `<index><worktree> <chemin>` : le second signe dit ce que le worktree a de plus que l'index.
+    let vu = vu?;
+    let changes = vu.split(|octet| *octet == 0).filter(|entree| entree.get(1).is_some_and(|etat| *etat != b' '));
+    Ok(changes.filter_map(|entree| Some(entree.get(3..)?.to_vec())).filter(|chemin| marques.contains(chemin)).collect())
+}
+
+/// Copie l'index d'un worktree, sa date comprise : git relit un fichier écrit dans la même seconde que l'index, et une
+/// copie plus jeune lui ferait croire propre un fichier changé à la même taille. La copie est neuve, jamais écrite à
+/// travers un lien posé là d'avance.
+fn copier_l_index(index: &Path, copie: &Path) -> io::Result<()> {
+    let _ = fs::remove_file(copie);
+    let (mut lu, mut pose) = (fs::File::open(index)?, fs::File::create_new(copie)?);
+    io::copy(&mut lu, &mut pose)?;
+    pose.set_modified(lu.metadata()?.modified()?)
 }
 
 /// Le chemin canonique d'un chemin qui n'existe peut-être pas : son plus proche ancêtre qui existe, canonisé, puis le

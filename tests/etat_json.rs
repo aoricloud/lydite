@@ -400,8 +400,8 @@ fn lancement_fini(nom: &str) -> Fil {
     let fiche = format!(
         concat!(
             r#""main":1,"modele":"haiku","relance":"sonnet","effort":"low","effort_relance":null,"#,
-            // Deux lignes `red`, la première à deux fichiers : `red_files` les liste tous, dans l'ordre.
-            r#""fichiers":"src/a.rs\ntests/","critique":true,"rouge":"tests/a.rs src/a.rs\ntests/b.rs","#,
+            // Deux lignes `red` à deux fichiers, dont un commun : `red_files` les liste tous, dans l'ordre, une fois.
+            r#""fichiers":"src/a.rs\ntests/","critique":true,"rouge":"tests/a.rs src/a.rs\ntests/b.rs src/a.rs","#,
             r#""empreintes":"un nom.md {}","proteges":".agents/skills/","foi":"declare""#
         ),
         HACHE

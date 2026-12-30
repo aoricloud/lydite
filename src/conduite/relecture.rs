@@ -3,7 +3,8 @@
 //! correction. `lydite remarques <fichier>` lit un fichier de remarques comme Kraken le lira. Dans l'ordre, une fois la
 //! vague finie, avant la forge ([`relire`]) :
 //!
-//! 1. sans tâche critique assemblée, il n'y a pas de relecture ;
+//! 1. sans tâche critique assemblée, il n'y a pas de relecture ; après une clé que l'API a refusée à une main de la
+//!    vague (7025), et qui est aussi celle du relecteur, il ne part pas : c'est le refus 7016 ;
 //! 2. sinon le relecteur part : une vague de copies d'une main, dans un bac posé sur `t`, la tête de l'assemblage.
 //!    Son modèle est la clé `relecteur` du profil, pour ses deux tentatives. Avant qu'il parte, Kraken écrit dans son
 //!    bac [`DIFF`], le diff de la base à `t` limité aux `fichiers` des tâches critiques assemblées, 1 Mo au plus :
@@ -692,6 +693,15 @@ impl Relecture<'_> {
     /// 7017, le 7020 (une remarque bloquante vise un fichier que la correction ne peut pas toucher : aucune correction
     /// ne part) ou le 7012.
     fn mener(&self) -> Result<Prise, Refus> {
+        // La clé que l'API a refusée à une main de la vague est aussi celle du relecteur, sauf sous `api_relecteur` :
+        // il ne part pas.
+        let ailleurs =
+            self.profil.parle_a_un_fournisseur() && !self.profil.pour_le_relecteur().parle_a_un_fournisseur();
+        if let Some(refus) = self.menee.cle_refusee.as_ref().filter(|_| !ailleurs) {
+            // Sans sa correction : elle ne refait que les tâches à refaire, et ici rien ne se pousse.
+            let pourquoi = format!("the reviewer does not start, {}: {}", refus.code, refus.preuve);
+            return Err(self.classee(PREMIERE, pourquoi));
+        }
         // Les rouges tenus à la tête relue se lisent une fois : le relecteur les sait, puis le tri des remarques et la
         // correction les portent, et le second relecteur les sait aussi.
         let rouges = self.rouges_tenus()?;
@@ -734,8 +744,8 @@ impl Relecture<'_> {
     /// sait les mêmes `rouges`. Prise, elle se note ([`Relecture::noter_la_relecture`]) ; sans bloquante, elle est
     /// rendue ; avec, c'est le refus 7017, et aucune seconde correction ne part. Un second relecteur laissé de côté
     /// ([`Rendue::Classee`]) n'est pas un refus : rien ne se note, stderr le dit, et `None` laisse `t2` partir sans
-    /// seconde relecture ; un relecteur que le plafond du lancement (7027) ou le quota (6030) retient en est un. Une
-    /// vague qui ne s'ouvre pas, ou une note ratée, reste le refus.
+    /// seconde relecture ; un relecteur dont la clé est refusée (7025), ou que le plafond du lancement (7027) ou le
+    /// quota (6030) retient, en est un. Une vague qui ne s'ouvre pas, ou une note ratée, reste le refus.
     fn relire_la_correction(&self, rouges: &RougesTenus, corrigee: &Menee, t2: &str) -> Result<Option<Seconde>, Refus> {
         let id = &self.menee.id;
         let relue = TeteRelue { sha: t2, rejouee_par: &corrigee.id };

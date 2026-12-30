@@ -115,6 +115,22 @@ fn un_bac_ne_joue_aucun_crochet_du_depot() {
     let _ = fs::remove_file(&temoin);
 }
 
+#[test]
+fn un_bac_se_pose_avec_les_objets_que_le_depot_remplace() {
+    // Comme tout geste de Kraken l'y lira ensuite : sinon la copie naîtrait changée, et la base serait refusée (6022).
+    let (depot, kraken) = (depot("remplace"), neuf("remplace-lydite"));
+    let base = git(&depot, &["rev-parse", "HEAD"]);
+    ecrire(&depot, "neuf.txt", "neuf\n");
+    git(&depot, &["add", "-A"]);
+    git(&depot, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "autre"]);
+    git(&depot, &["replace", &base, "HEAD"]);
+    let bac = bac(&depot, &kraken, "main-1", &base).unwrap();
+    assert!(bac.join("neuf.txt").is_file());
+    assert_eq!(git(&bac, &["status", "--porcelain"]), "");
+    let _ = fs::remove_dir_all(&depot);
+    let _ = fs::remove_dir_all(&kraken);
+}
+
 /// Un bac neuf du dépôt sous `kraken`, posé sur le HEAD du dépôt : son chemin, et son départ en sha.
 fn pose(depot: &Path, kraken: &Path) -> (PathBuf, String) {
     let depart = git(depot, &["rev-parse", "HEAD"]);
@@ -163,6 +179,11 @@ fn sans_claude_voit_suivi_non_suivi_ignore_commite_efface_et_autre_casse() {
         |bac| fs::remove_file(bac.join(".claude/settings.json")).unwrap(),
         &[".claude/settings.json"],
     );
+    let marque = |bac: &Path| {
+        git(bac, &["update-index", "--assume-unchanged", ".claude/settings.json"]);
+        ecrire(bac, ".claude/settings.json", "{\"cache\":1}");
+    };
+    touche(&depot, &kraken, marque, &[".claude/settings.json"]);
     let commite = |bac: &Path| {
         ecrire(bac, ".claude/commands/c.md", "commande");
         commit(bac);
@@ -174,7 +195,7 @@ fn sans_claude_voit_suivi_non_suivi_ignore_commite_efface_et_autre_casse() {
     // Git qui ne part pas (un bac absent) ou qui refuse (un départ inconnu) : le refus 7009, jamais un bac propre.
     let absent = sans_claude(&neuf("claude-absent"), &depart).unwrap_err();
     assert_eq!(absent.code, Code::GitImpossible);
-    assert!(absent.preuve.starts_with("cannot start git diff --name-only "), "{absent}");
+    assert!(absent.preuve.starts_with("cannot start git ls-files -v "), "{absent}");
     let inconnu = sans_claude(&bac, &"0".repeat(40)).unwrap_err();
     assert_eq!(inconnu.code, Code::GitImpossible);
     assert!(inconnu.preuve.starts_with("git diff --name-only -z 0000"), "{inconnu}");

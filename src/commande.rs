@@ -620,8 +620,10 @@ fn etat_cmd(forme: etat::Forme) -> Result<ExitCode, Refus> {
 const ARRET_DEMANDE: &str = "\
 Stop asked. No new task starts, and no failed one is retried.
 Nothing is killed: the hands at work finish. The merged tasks that the plan marks
-critical are then reviewed and corrected. If you gave --pr, what is merged is
-published, unless the review stops it. The launch can take hours to end:
+critical are then reviewed and corrected, unless the API refused the key that the
+reviewer would use, or the launch has no room left under its ceiling. If you gave
+--pr, what is merged is published, unless the review stops it. The launch can take
+hours to end:
 `lydite status --live` says where it stands.
 ";
 

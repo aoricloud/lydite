@@ -839,7 +839,8 @@ impl Proposition<'_> {
         let (Some(branche), Some(tete)) = (&menee.branche, &menee.tete) else {
             return Err(Arret::Net("the wave has no assembly, and nothing is pushed".into()));
         };
-        a_pousser(&self.base, tete).map_err(Arret::Refus)?;
+        // Rien d'assemblé après une clé refusée : c'est elle que la forge dit, non une vague à refaire telle quelle.
+        a_pousser(&self.base, tete).map_err(|rien| Arret::Refus(menee.cle_refusee.clone().unwrap_or(rien)))?;
         let mut caracteres = plan.objectif.char_indices();
         let titre = match (caracteres.nth(255), caracteres.next()) {
             (Some((coupe, _)), Some(_)) => format!("{}…", &plan.objectif[..coupe]),

@@ -23,6 +23,11 @@
 //! noterait ou figerait d'elle, avant de le faire ([`Vague::sans_la_cle`]). Trouvée, la tâche est refusée sans relance
 //! (7023), et de ce que cette tentative a écrit, seul le nom du fichier en cause entre au fil, et rien dans un commit.
 //!
+//! Une clé ou une connexion que l'API refuse (`Echec::CleRefusee`, HTTP 401) est la même pour toutes les mains : la
+//! tâche est refusée sans relance (7025), et plus aucune main de la vague ne part, relance comprise. Les mains parties
+//! finissent, leur travail vert s'assemble, et chaque tâche qui allait partir est refusée de même, avec sa cause, même
+//! si un arrêt est aussi demandé.
+//!
 //! Au plus [`MAINS_A_LA_FOIS`] mains tournent ensemble, copies de `--n` comprises : les tâches prêtes qui restent
 //! attendent qu'une main finisse, et partent dans l'ordre du plan. Chaque tâche a son profil, celui de la vague aux
 //! modèles de la tâche (`modele` et `relance` du plan, à défaut ceux du profil) et à son effort (`effort` du plan, à
@@ -35,7 +40,8 @@
 //!
 //! Un arrêt en douceur (`lydite stop`, l'ordre `profils/arret`) se lit à l'ouverture d'une vague, avant chaque départ
 //! et avant chaque relance : plus rien ne part (6043, 7024), rien n'est tué, et ce qui est pris s'assemble. La
-//! relecture et la correction d'un travail déjà fait partent encore.
+//! relecture et la correction d'un travail déjà fait partent encore. Une clé refusée se dit avant lui
+//! (`Vague::retenir`).
 //!
 //! Sous un plafond de lancement (`--ceiling`, `seuil.rs`), chaque départ, relance comprise, demande sa place en tête de
 //! [`Vague::depart`], la seule porte des mains. Sans place, la tentative attend qu'une autre main de la vague finisse
@@ -55,6 +61,7 @@ use std::mem;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, OnceLock};
 use std::thread::{self, Scope};
 use std::time::{Duration, Instant};
 
@@ -150,6 +157,8 @@ pub(crate) struct Menee {
     pub(crate) tete: Option<String>,
     /// La vague s'est arrêtée sur le refus 7012.
     pub(crate) arretee: bool,
+    /// Le refus 7025 de la première main dont l'API a refusé la clé ou la connexion.
+    pub(crate) cle_refusee: Option<Refus>,
     pub(crate) issues: Issues,
     /// Les leçons lues une seule fois, au commit de base de la vague ; ses suites les reçoivent par [`Liens::lecons`].
     pub(crate) lecons: Vec<Lecon>,
@@ -192,17 +201,6 @@ const CLE_A_REVOQUER: &str = "Revoke this key at your provider, set a new one in
 /// La correction d'un arrêt demandé, pour une tâche (7024) comme pour une vague (6043).
 const APRES_L_ARRET: &str = "The next launch forgets this stop. If tasks were merged, bring them into your base first, \
                              then launch what is left.";
-
-/// La correction d'une tâche que le plafond du lancement ne laisse pas partir (7027).
-const AU_PLAFOND: &str = "A new launch counts from zero. If tasks were merged, bring them into your base first, then \
-                          launch what is left, with a ceiling that suits it. Under a subscription, these amounts are \
-                          an equivalent, not a bill.";
-
-/// La même, pour une main qui devait relire ou corriger un travail déjà fait : il n'est pas bon à prendre tel quel.
-const AU_PLAFOND_APRES_COUP: &str = "This hand was to review or correct work that is already done: do not take \
-                                     that work as it is, look at it yourself first. A new launch counts from \
-                                     zero: give it a ceiling, or a reserve, with room for this hand. Under a \
-                                     subscription, these amounts are an equivalent, not a bill.";
 
 /// La durée du bail de chaque main de la vague : le délai de la main, quatre délais de preuve (la preuve et le rouge,
 /// chacun rejoué une fois s'il est tué), et une minute de marge. Une tentative conclut donc avant son échéance, qui ne
@@ -464,12 +462,14 @@ pub(crate) fn lancer_avec(
         precedentes: plan.taches.iter().map(|_| None).collect(),
         en_vol: Vec::new(),
         arret: None,
+        cle_refusee: Arc::default(),
     };
     direct::changer(dossier, |direct| direct.ouvrir(&vague.id));
     let issues = thread::scope(|s| vague.mener(s));
     direct::changer(dossier, |direct| direct.hors_vague(direct::PREPARE));
     let tete = vague.assemblage.as_ref().map(|assemblage| assemblage.tete().to_string());
-    Ok(Menee { id: vague.id, branche, tete, arretee: vague.arret.is_some(), issues, lecons: vague.lecons })
+    let (arretee, cle_refusee) = (vague.arret.is_some(), vague.cle_refusee.get().cloned());
+    Ok(Menee { id: vague.id, branche, tete, arretee, cle_refusee, issues, lecons: vague.lecons })
 }
 
 /// Chaque `effort` de tâche du plan est un effort que le profil permet (`efforts_permis`) ; sinon le refus 6033, qui
@@ -656,7 +656,8 @@ fn dans_ses_fichiers(bac: &Path, depart: &str, tache: &Tache, proteges: &[String
 const RIEN_VU_PAR_GIT: &str = "the hand changed nothing that git sees (a file that git ignores does not count)";
 
 /// Une main de tâche (de plan, ou de copie sous une preuve) qui n'a changé aucun chemin que git voie depuis `depart`
-/// n'a rien fait : sa tentative est rouge, et son erreur le dit, que la relance reçoit. Un git qui ne dit pas ce
+/// n'a rien fait : sa tentative est rouge, et son erreur le dit, que la relance reçoit. De même un changement qu'une
+/// marque de l'index cache à git (7026), qu'elle ait ou non changé autre chose. Un git qui ne dit pas ce
 /// qu'elle a changé ne la rougit pas ici : son refus 7009 reste celui d'aujourd'hui. Une copie sans preuve n'est pas
 /// jugée ainsi : la main seule a parlé, et sa prise est dite déclarée.
 ///
@@ -670,15 +671,28 @@ fn main_qui_change(bac: &Path, depart: &str, proteges: &[String]) -> Result<(), 
     match assemblage::chemins_changes(bac, depart, proteges) {
         Ok(chemins) if chemins.is_empty() => Err(RIEN_VU_PAR_GIT.to_string()),
         Ok(_) => Ok(()),
+        Err(refus) if refus.code == Code::ChangementCache => Err(en_erreur(&refus)),
         // Le refus 7009 vient plus loin, à l'assemblage : ici, la main n'est pas jugée sur ce que git ne dit pas.
         Err(_) => Ok(()),
     }
 }
 
+/// Cette `erreur` d'une tentative, suivie du refus de ce qu'une marque de l'index cache à git dans son bac
+/// (`rien_de_cache`), s'il y en a un et si elle ne le dit pas déjà. `juge` : la main est le découpeur ou le relecteur.
+fn avec_ce_qui_est_cache(bac: &Path, juge: bool, erreur: String) -> String {
+    let correction = if juge { assemblage::CACHE_JUGE } else { assemblage::CACHE };
+    match assemblage::rien_de_cache(bac, correction) {
+        Err(refus) if refus.code == Code::ChangementCache && !erreur.contains(&refus.preuve) => {
+            format!("{erreur}\n\n{}", en_erreur(&refus))
+        }
+        _ => erreur,
+    }
+}
+
 /// [`main_qui_change`] au premier de ses deux moments, avant la mise en forme et la preuve. D'un bac où git ne voit
-/// rien, l'erreur d'une épingle (`epingles_tenues`) passe d'abord, s'il y en a une : elle en dit la cause, et la
-/// tentative rougit de la même erreur qu'après la preuve. Le même ordre que le jugement d'après : l'épingle, puis le
-/// changement.
+/// rien, et dont rien ne lui est caché, l'erreur d'une épingle (`epingles_tenues`) passe d'abord, s'il y en a une :
+/// elle en dit la cause, et la tentative rougit de la même erreur qu'après la preuve. Le même ordre que le jugement
+/// d'après : l'épingle, puis le changement.
 fn main_qui_change_avant_la_preuve(
     bac: &Path,
     depart: &str,
@@ -686,8 +700,10 @@ fn main_qui_change_avant_la_preuve(
     epingles: &[assemblage::Epingle<'_>],
     proteges: &[String],
 ) -> Result<(), String> {
-    main_qui_change(bac, depart, proteges)
-        .map_err(|rien| assemblage::epingles_tenues(bac, depart, id, epingles, proteges).err().unwrap_or(rien))
+    main_qui_change(bac, depart, proteges).map_err(|vu| match vu.as_str() {
+        RIEN_VU_PAR_GIT => assemblage::epingles_tenues(bac, depart, id, epingles, proteges).err().unwrap_or(vu),
+        _ => vu,
+    })
 }
 
 /// Chaque texte que le plan exige (`exact`) paraît, octet pour octet, dans son fichier tel que git le garde : le
@@ -750,13 +766,14 @@ fn flux_porte_une_trace(mut flux: impl Read, traces: &[Vec<u8>]) -> io::Result<b
     Ok(false)
 }
 
-/// Où une de ces `traces` paraît dans ce qui a changé dans le bac, parti de `depart`, et que le gel prendrait
-/// ([`assemblage::chemins_changes`]) ou dont un refus dirait le nom ([`chemins_sous_claude`]) : le nom d'un fichier,
-/// que le lieu ne redit pas, puis ce que porte un fichier que le gel prendrait, que le lieu nomme. `None` si nulle
-/// part. De ce que le gel prendrait, ni ce qui n'est plus là, ni les fichiers que Lydite a posés lui-même (`poses`), ne
-/// se cherchent : ôter la clé d'un dépôt est un travail honnête. L'histoire des commits de la main n'est pas lue, et la
-/// fusion la prend : le mur de cette sorte devra fermer le git commun en écriture. Un git qui ne dit pas ce qui a
-/// changé, ou un fichier qui ne se lit pas, est une erreur : rien ne montre alors que la clé n'y est pas.
+/// Où une de ces `traces` paraît dans ce qui a changé dans le bac, parti de `depart`, et que le gel prendrait ou qu'une
+/// marque de l'index lui cache ([`assemblage::chemins_lus`]), ou dont un refus dirait le nom
+/// ([`chemins_sous_claude`]) : le nom d'un fichier, que le lieu ne redit pas, puis ce que porte un de ces premiers
+/// fichiers, que le lieu nomme. `None` si nulle part. De ces premiers, ni ce qui n'est plus là, ni les fichiers que
+/// Lydite a posés lui-même (`poses`), ne se cherchent : ôter la clé d'un dépôt est un travail honnête. L'histoire des
+/// commits de la main n'est pas lue, et la fusion la prend : le mur de cette sorte devra fermer le git commun en
+/// écriture. Un git qui ne dit pas ce qui a changé, ou un fichier qui ne se lit pas, est une erreur : rien ne montre
+/// alors que la clé n'y est pas.
 fn trace_dans_le_bac(
     bac: &Path,
     depart: &str,
@@ -764,7 +781,7 @@ fn trace_dans_le_bac(
     poses: &[&str],
     traces: &[Vec<u8>],
 ) -> Result<Option<String>, String> {
-    let mut changes = assemblage::chemins_changes(bac, depart, proteges).map_err(|refus| en_erreur(&refus))?;
+    let mut changes = assemblage::chemins_lus(bac, depart, proteges).map_err(|refus| en_erreur(&refus))?;
     // Un refus 7006 dirait tous ces noms, même effacés du disque : ils se cherchent avant le tri qui suit.
     let sous_claude = chemins_sous_claude(bac, depart).map_err(|refus| en_erreur(&refus))?;
     changes.retain(|chemin| {
@@ -824,9 +841,10 @@ const ESSAIS_MAX: usize = 10;
 /// ou ceux que la main nomme dans sa `reponse` (une ligne `RED:` par essai, voir [`declare_rouge`]). Une ligne `RED:`
 /// se lit comme une ligne `red` : ses fichiers se coupent aux blancs, sauf si elle est, entière, un fichier que la
 /// main a changé. Sans aucune ligne `RED:`, ou à plus de [`ESSAIS_MAX`], la tentative rougit ; un fichier déclaré qui
-/// n'a pas la forme d'un chemin de `fichiers` ([`hors_forme`]), que les `fichiers` de la tâche ne couvrent pas, que la
-/// main n'a pas changé depuis le départ ([`assemblage::chemins_changes`]), ou qu'elle nomme deux fois, la rougit, en
-/// le nommant.
+/// n'a pas la forme d'un chemin de `fichiers` ([`hors_forme`]), que les `fichiers` de la tâche ne couvrent pas, ou que
+/// la main n'a pas changé depuis le départ ([`assemblage::chemins_changes`]), la rougit, en le nommant. De même un
+/// essai, le premier fichier de sa ligne, nommé deux fois, ou un fichier deux fois sur sa ligne ; un fichier que
+/// plusieurs essais lisent se nomme sur la ligne de chacun, comme au plan.
 fn essais_du_test(jeu: &Constatation<'_>, rouge: &Rouge, reponse: &str) -> Result<Vec<Vec<String>>, String> {
     let declares = match rouge {
         Rouge::Nommes(essais) => {
@@ -873,8 +891,13 @@ fn essais_du_test(jeu: &Constatation<'_>, rouge: &Rouge, reponse: &str) -> Resul
                     "the test file {nom} that the hand names (`RED: <file>`) is not a file that the hand changed"
                 ));
             }
-            if essais.iter().flatten().chain(&essai).any(|vu| vu == fichier) {
-                return Err(format!("the test file {nom} that the hand names (`RED: <file>`) is named twice"));
+            let essai_d_avant =
+                |vu: &Vec<String>| vu[0] == fichier || (essai.is_empty() && vu.iter().any(|v| v == fichier));
+            if essai.iter().any(|vu| vu == fichier) || essais.iter().any(essai_d_avant) {
+                return Err(format!(
+                    "the test file {nom} that the hand names (`RED: <file>`) is named twice: name a test on one line \
+                     only, and a file that several tests read once on each of their lines"
+                ));
             }
             essai.push(fichier.to_string());
         }
@@ -899,15 +922,18 @@ enum Vu {
 
 /// Lit la fin d'un rejeu du rouge fait sur la base plus ces seuls fichiers (`noms`, déjà en clair) : rouge ou verte, ou
 /// une erreur, dite en anglais, que la relance reçoit : un rejeu qui n'a pas fini rouge de lui-même (délai, preuve
-/// tuée, rejeu impossible), ou que la coquille n'a pas pu lancer (code 126 ou 127), n'est pas le rouge d'un test.
-fn lire_le_rejeu(noms: &str, (verif, rejeu, fin): RejeuDuRouge) -> Result<Vu, String> {
+/// tuée, rejeu impossible), ou que la coquille n'a pas pu lancer (code 126 ou 127), n'est pas le rouge d'un test. Avec
+/// `seule`, le rejeu est celui d'une ligne parmi plusieurs : le programme absent peut être l'essai d'une autre, qu'une
+/// preuve comme `sh a.sh && sh b.sh` lance aussi.
+fn lire_le_rejeu(noms: &str, seule: bool, (verif, rejeu, fin): RejeuDuRouge) -> Result<Vu, String> {
     match fin {
         FinDuRejeu::Rouge => Ok(Vu::Rouge(verif.unwrap_or_default())),
         FinDuRejeu::Verte => Ok(Vu::Verte),
         FinDuRejeu::Introuvable(code) => Err(format!(
             "red first: the proof replayed on the base plus only {noms} ended with code {code}, which a shell gives \
              when it cannot run a program (it is missing, or not executable), and that is not the red of a test. If \
-             this program is what the task adds, make the test itself fail, with `|| exit 1` for example: {}",
+             this program is what the task adds, make the test itself fail, with `|| exit 1` for example{}: {}",
+            if seule { "; if it is the test of another line, name both tests on one line" } else { "" },
             rejeu.err().unwrap_or_default()
         )),
         FinDuRejeu::Delai | FinDuRejeu::Tuee(_) | FinDuRejeu::Autre => Err(format!(
@@ -939,6 +965,9 @@ const NE_ROUGIT_PAS: &str = "this test does not fail there (a test in the file o
 /// étant toutes nommées, ou un rejeu qui n'a pas fini rouge de lui-même (délai, preuve tuée, rejeu impossible, code 126
 /// ou 127), qui n'est pas le rouge d'un test. `heures` reçoit celles de chaque rejeu, dans l'ordre, quelle que soit
 /// l'issue ; il reste tel quel si rien ne s'est rejoué.
+// raccourci : un essai qui rougit seul parce qu'un fichier que sa ligne tait lui manque compte comme un rouge, et un
+// fichier nommé sur plusieurs lignes qui fait rougir la preuve à lui seul fait rougir chacune, quoi que montre son
+// essai ; monter (comparer la sortie rouge à celle du rejeu avec tous les fichiers) si un tel rouge se voit
 fn constater_le_rouge(
     jeu: &Constatation<'_>,
     rouge: &Rouge,
@@ -946,9 +975,15 @@ fn constater_le_rouge(
     heures: &mut Vec<Heures>,
 ) -> Result<(Vec<String>, String), String> {
     let essais = essais_du_test(jeu, rouge, reponse)?;
-    let fichiers: Vec<&String> = essais.iter().flatten().collect();
+    // Chaque fichier une fois : plusieurs essais peuvent lire le même.
+    let mut tous: Vec<String> = Vec::new();
+    for fichier in essais.iter().flatten() {
+        if !tous.contains(fichier) {
+            tous.push(fichier.clone());
+        }
+    }
     let mut entrees: Vec<Entree> = Vec::new();
-    for fichier in fichiers {
+    for fichier in &tous {
         let nom = en_ligne(fichier);
         assemblage::ajouter_a_l_index(jeu.bac, fichier)
             .map_err(|vu| format!("red first: the test file {nom} is not added by git: {}", en_ligne(&vu)))?;
@@ -983,9 +1018,8 @@ fn constater_le_rouge(
         fichiers.iter().filter_map(|fichier| entrees.iter().find(|(vu, ..)| vu == fichier)).collect()
     };
     let nommes = |fichiers: &[String]| fichiers.iter().map(|fichier| en_ligne(fichier)).collect::<Vec<_>>().join(", ");
-    let tous: Vec<String> = essais.iter().flatten().cloned().collect();
     let premier = rejouer_le_rouge(jeu, &format!("{}-rouge-{}", jeu.main, jeu.tentative), &de(&tous), heures)?;
-    let Vu::Rouge(verif) = lire_le_rejeu(&nommes(&tous), premier)? else {
+    let Vu::Rouge(verif) = lire_le_rejeu(&nommes(&tous), false, premier)? else {
         return Err(format!("red first: the proof passes on the base plus only {}: {NE_ROUGIT_PAS}", nommes(&tous)));
     };
     let mut dites = String::new();
@@ -995,14 +1029,14 @@ fn constater_le_rouge(
         for (rang, essai) in essais.iter().enumerate() {
             let bac = format!("{}-rouge-{}-{}", jeu.main, jeu.tentative, rang + 1);
             let seul = rejouer_le_rouge(jeu, &bac, &de(essai), heures)?;
-            if let Vu::Verte = lire_le_rejeu(&nommes(essai), seul)? {
+            if let Vu::Verte = lire_le_rejeu(&nommes(essai), true, seul)? {
                 passent.push(format!("only {}", nommes(essai)));
             }
         }
         if !passent.is_empty() {
             return Err(format!(
                 "red first: the proof passes on the base plus {}: {NE_ROUGIT_PAS}. Each test must fail there alone: \
-                 name what it reads on its own line",
+                 name what a test reads after it, on the same line, even when another test reads it too",
                 passent.join(", or ")
             ));
         }
@@ -1129,6 +1163,9 @@ struct Vague<'a> {
     en_vol: Vec<(usize, usize)>,
     /// Le refus 7012 qui a arrêté la vague : plus aucune note, ni départ, ni fusion.
     arret: Option<Refus>,
+    /// Le refus 7025 de la première main dont l'API a refusé la clé ou la connexion : plus aucun départ. Partagé : une
+    /// main en pause le relit avant de jouer.
+    cle_refusee: Arc<OnceLock<Refus>>,
 }
 
 impl<'a> Vague<'a> {
@@ -1194,9 +1231,10 @@ impl<'a> Vague<'a> {
 
     /// Fait partir, dans l'ordre du plan, chaque tâche en attente dont toutes les dépendances sont assemblées, tant que
     /// moins de [`MAINS_A_LA_FOIS`] mains sont en vol ; saute sans bac, de proche en proche, celles dont une dépendance
-    /// ne sera jamais assemblée. Une vague arrêtée ne fait plus rien partir. Après un arrêt demandé, chaque tâche en
-    /// attente est refusée (7024), qu'elle ait été prête ou non : les mains en vol finissent, et rien ne les suit. Une
-    /// tentative que le plafond du lancement a fait attendre passe avant toute tâche qui n'a rien commencé.
+    /// ne sera jamais assemblée. Une vague arrêtée ne fait plus rien partir. Après une clé refusée (7025) ou un arrêt
+    /// demandé (7024), chaque tâche en attente est refusée, qu'elle ait été prête ou non : les mains en vol finissent,
+    /// et rien ne les suit. Une tentative que le plafond du lancement a fait attendre l'est de même, et passe avant
+    /// toute tâche qui n'a rien commencé.
     fn partir<'s>(&mut self, s: &'s Scope<'s, '_>, envoi: &Sender<Message>)
     where
         'a: 's,
@@ -1237,20 +1275,26 @@ impl<'a> Vague<'a> {
         }
     }
 
-    /// Un arrêt est demandé, et il retient les mains de cette vague.
+    /// Plus aucune main de cette vague ne part : l'API a refusé la clé ou la connexion de l'une, qui est celle de
+    /// toutes, ou un arrêt est demandé, et il les retient.
     fn retenue(&self) -> bool {
-        self.arretable && arret_demande(self.fil.dossier())
+        self.cle_refusee.get().is_some() || (self.arretable && arret_demande(self.fil.dossier()))
     }
 
-    /// Refuse la tâche `k` que retient un arrêt demandé (7024) : elle ne part pas, ou, avec `precedente`, l'erreur de
-    /// sa dernière tentative, ne repart pas.
+    /// Refuse la tâche `k` que [`Vague::retenue`] retient : elle ne part pas, ou, avec `precedente`, l'erreur de sa
+    /// dernière tentative, ne repart pas. La clé refusée (7025) se dit avant l'arrêt demandé (7024), quel que soit le
+    /// premier venu : la personne sait qu'elle a demandé l'arrêt, et c'est la clé qu'elle doit changer.
     fn retenir(&mut self, k: usize, precedente: Option<&str>) {
         let qui = format!("{} ({})", self.main(k), self.plan.taches[k - 1].id);
-        let preuve = match precedente {
-            None => format!("{qui} does not start: a stop was asked (lydite stop)"),
-            Some(erreur) => format!("{qui} is not retried: a stop was asked (lydite stop); its last attempt: {erreur}"),
+        let (code, cause, correction) = match self.cle_refusee.get() {
+            Some(refus) => (refus.code, refus.preuve.as_str(), refus.correction.as_str()),
+            None => (Code::ArretDemande, "a stop was asked (lydite stop)", APRES_L_ARRET),
         };
-        self.refuser(k, Refus::new(Code::ArretDemande, preuve, APRES_L_ARRET), None);
+        let preuve = match precedente {
+            None => format!("{qui} does not start: {cause}"),
+            Some(erreur) => format!("{qui} is not retried: {cause}; its last attempt: {erreur}"),
+        };
+        self.refuser(k, Refus::new(code, preuve, correction), None);
     }
 
     /// La tentative de la tâche `k` n'a pas de place sous le plafond du lancement, `manque` dit pourquoi. Tant qu'une
@@ -1263,10 +1307,14 @@ impl<'a> Vague<'a> {
                 None => format!("{qui} does not start: {manque}"),
                 Some(erreur) => format!("{qui} is not retried: {manque}; its last attempt: {erreur}"),
             };
-            let correction = match self.role {
-                Role::Relecteur | Role::Correction | Role::Relance => AU_PLAFOND_APRES_COUP,
-                Role::Main | Role::Decoupeur => AU_PLAFOND,
+            let suite = match self.apres_coup() {
+                true => "A new launch counts from zero: give it a ceiling, or a reserve, with room for this hand.",
+                false => "Then launch what is left, with a ceiling that suits it: a new launch counts from zero.",
             };
+            let correction = format!(
+                "{} {suite} Under a subscription, these amounts are an equivalent, not a bill.",
+                self.du_travail_fait()
+            );
             self.refuser(k, Refus::new(Code::PlafondDuLancement, preuve, correction), None);
         } else if let Etat::Partie { bac, depart, .. } = &self.taches[k - 1] {
             let (bac, depart) = (bac.clone(), depart.clone());
@@ -1441,7 +1489,7 @@ impl<'a> Vague<'a> {
         // La mise en forme du plan, que `tenter` joue avant la preuve d'une main de tâche ; jamais pour un juge. Ce
         // qu'elle change se juge ensuite comme le travail de la main (`dans_ses_fichiers`, `textes_exacts`).
         let forme = if juge.is_none() { plan.forme.as_deref() } else { None };
-        let arretable = self.arretable;
+        let (arretable, cle_refusee) = (self.arretable, Arc::clone(&self.cle_refusee));
         let (depot, dossier, main_id, vague) =
             (self.depot, self.fil.dossier().to_path_buf(), self.main(k), self.id.clone());
         let journal_du_rouge = self.fil.dossier().join(format!("verif-{}-{k}-{tentative}-rouge.tmp", self.id));
@@ -1450,10 +1498,11 @@ impl<'a> Vague<'a> {
             let avancer = |etape: &str| direct::changer(&dossier, |direct| direct.avancer(&main_id, etape));
             if !pause.is_zero() {
                 thread::sleep(pause);
-                // Demandé pendant la pause, l'arrêt retient encore cette main, qui n'a rien commencé.
+                // Demandé pendant la pause, l'arrêt retient encore cette main, qui n'a rien commencé ; de même la clé
+                // refusée à une autre.
                 // raccourci : son début est déjà au fil, et le reçu la compte parmi les mains, au coût inconnu ; monter
                 // vers un début noté après la pause si ce compte gêne
-                if arretable && arret_demande(&dossier) {
+                if cle_refusee.get().is_some() || (arretable && arret_demande(&dossier)) {
                     let retenue = "an API outage cut the one before, and this one had not started yet";
                     let rendu = (None, None, Err(Echec::Retenue(retenue.into())), None, Vec::new());
                     let _ = envoi.send(Message { main: k, tentative, rendu });
@@ -1479,6 +1528,12 @@ impl<'a> Vague<'a> {
                     &|| avancer(direct::PREUVE),
                 );
                 let mut preuves = Vec::from_iter(heures.map(|heures| (Jouee::Tache { main: k, tentative }, heures)));
+                // Une erreur d'une autre cause dit aussi ce que ce bac cache à git, qu'une preuve arrêtée au milieu y
+                // laisse par exemple : la relance en part, et y rougirait sans l'avoir su.
+                let verdict = verdict.map_err(|echec| match echec {
+                    Echec::Erreur(erreur) => Echec::Erreur(avec_ce_qui_est_cache(&bac, juge.is_some(), erreur)),
+                    echec => echec,
+                });
                 let verdict = verdict.and_then(|pris| {
                     dans_ses_fichiers(&bac, &depart, tache, profil.proteges(), pris).map_err(Echec::Erreur)
                 });
@@ -1639,6 +1694,7 @@ impl<'a> Vague<'a> {
         // Son constat, quand Kraken a lu quelque chose d'elle, puis son usage, une ligne par modèle, puis sa fin : le
         // constat précède l'usage, et l'usage la fin, au fil.
         let usages = constat.as_ref().map(|constat| self.usages(k, tentative, constat)).unwrap_or_default();
+        let cle_refusee = constat.as_ref().is_some_and(|constat| constat.cle_refusee);
         let constat = constat.map(|Constat { version, mur_actif, .. }| Evenement::Constat {
             vague: vague.clone(),
             main: k,
@@ -1690,10 +1746,21 @@ impl<'a> Vague<'a> {
                 self.refuser(k, Refus::new(Code::PlafondAtteint, preuve, correction), None);
             }
             // La clé du fournisseur dans ce que la main a laissé, à toute tentative : refusée sans relance (7023), la
-            // vague continue pour ses autres tâches.
+            // vague continue pour ses autres tâches, sauf si l'API a aussi refusé cette clé, que son erreur redit.
             Err(Echec::Cle(trouvee)) => {
+                if cle_refusee {
+                    let refus = self.refus_de_la_cle(k);
+                    self.cle_refusee.get_or_init(|| refus);
+                }
                 let preuve = format!("{} ({}) : {trouvee}", self.main(k), self.plan.taches[k - 1].id);
                 self.refuser(k, Refus::new(Code::CleTrouvee, preuve, CLE_A_REVOQUER), None);
+            }
+            // La clé ou la connexion refusée par l'API, à toute tentative : refusée sans relance (7025), et plus aucune
+            // main ne part. Le texte de l'erreur reste à sa fin : un fournisseur y redit une part de la clé.
+            Err(Echec::CleRefusee(_)) => {
+                let refus = self.refus_de_la_cle(k);
+                self.cle_refusee.get_or_init(|| refus.clone());
+                self.refuser(k, refus, None);
             }
             // La première coupure de la tâche repart, après une pause, sans compter comme une relance, avec l'erreur
             // que portait la tentative coupée ; la seconde la classe, la cause dite.
@@ -1746,6 +1813,51 @@ impl<'a> Vague<'a> {
                 }
             }
         }
+    }
+
+    /// Les mains de cette vague relisent ou corrigent un travail déjà fait.
+    fn apres_coup(&self) -> bool {
+        matches!(self.role, Role::Relecteur | Role::Correction | Role::Relance)
+    }
+
+    /// Ce que le refus d'une main qui ne part pas (7025, 7027) dit du travail déjà fait : bon à prendre, sauf une tâche
+    /// critique que personne n'a relue, ou un travail que cette main devait relire ou corriger.
+    fn du_travail_fait(&self) -> &'static str {
+        if self.apres_coup() {
+            "This hand was to review or correct work that is already done: do not take that work as it is, look at it \
+             yourself first."
+        } else if self.plan.taches.iter().any(|tache| tache.critique) {
+            "If tasks were merged, bring them into your base first, but look yourself at each critical one that was \
+             not reviewed."
+        } else {
+            "If tasks were merged, bring them into your base first."
+        }
+    }
+
+    /// Le refus 7025 de la tâche `k`, dont l'API a refusé la clé ou la connexion : il nomme la variable du profil
+    /// (`cle`), jamais sa valeur, si sa main parle au fournisseur, et la connexion de Claude Code sinon.
+    fn refus_de_la_cle(&self, k: usize) -> Refus {
+        let variable = self.profil.variable_de_la_cle().filter(|_| self.profil.parle_a_un_fournisseur());
+        let (quoi, geste) = match variable {
+            Some(variable) => (
+                format!("the provider refuses the key that the environment variable {variable} holds"),
+                format!("put a key that the provider accepts in {variable} (a key can expire or be revoked)"),
+            ),
+            None => (
+                "the API refuses the login or the key that Claude Code uses".to_string(),
+                "sign Claude Code in again (`claude auth login`), or replace the key it uses".to_string(),
+            ),
+        };
+        let preuve = format!("{} ({}): {quoi} (HTTP 401)", self.main(k), self.plan.taches[k - 1].id);
+        let fait = self.du_travail_fait();
+        let correction = match self.apres_coup() {
+            true => format!("{fait} To launch again, {geste}."),
+            false => format!(
+                "No other hand of the wave starts: {geste}. {fait} Then run again in a fresh wave the tasks that are \
+                 not assembled."
+            ),
+        };
+        Refus::new(Code::CleRefusee, preuve, correction)
     }
 
     /// Après une première coupure de l'API : la garde du `.claude/` du bac (7006, ou 7009 si git rate), comme avant une

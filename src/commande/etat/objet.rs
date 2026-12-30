@@ -316,16 +316,7 @@ fn fiche(evenement: &Evenement) -> String {
         ("effort", ou_texte(effort)),
         ("retry_effort", ou_texte(effort_relance)),
         ("red_first", rouge.is_some().to_string()),
-        ("red_files", {
-            // Une chaîne par essai, ses fichiers séparés par une espace : la liste est celle des fichiers.
-            let nommes: Vec<String> = match rouge {
-                Some(Rouge::Nommes(essais)) => {
-                    essais.iter().flat_map(|essai| essai.split(' ')).map(str::to_string).collect()
-                }
-                _ => Vec::new(),
-            };
-            chemins(&nommes)
-        }),
+        ("red_files", liste(rouge.iter().flat_map(Rouge::fichiers).map(texte))),
         ("pins", liste(epingles)),
     ])
 }

@@ -490,6 +490,12 @@ fn une_coupure_de_l_api_se_reconnait_a_son_statut() {
     assert_eq!(coupure(&ligne_json(SANS_MUR)), None, "sans statut");
     // Sans `is_error`, un statut ne fait pas une coupure.
     assert_eq!(coupure(&avec("false", "529")), None);
+    // Le seul 401 d'un résultat en erreur est une clé refusée.
+    let refusee = |is_error, statut| cle_refusee(&avec(is_error, statut));
+    assert!(refusee("true", "401") && !refusee("false", "401"));
+    for statut in ["400", "402", "403", "404", "407", "429", "null", "\"401\""] {
+        assert!(!refusee("true", statut), "{statut}");
+    }
     assert_eq!(coupure(&ligne_json(RESULT_ABONNEMENT)), None, "la ligne réelle d'une main qui réussit");
 }
 

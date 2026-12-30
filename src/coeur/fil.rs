@@ -200,11 +200,11 @@
 //!   la base, avant le correctif. `base` est le commit de la base (40 hexadécimaux minuscules, comme le `sha` de
 //!   `main.gel`). `fichiers` est une liste en chaîne, un élément `<fichier> <empreinte>` par ligne : l'empreinte est un
 //!   SHA-256 en 64 hexadécimaux minuscules, que le fichier, qui peut porter des blancs, précède ; l'élément se coupe à
-//!   son dernier blanc : les fichiers de tous les essais, dans l'ordre des lignes `red`. `verif` est un texte, la fin
-//!   de la sortie de la preuve rejouée avec tous ces fichiers (le premier rejeu), coupée comme les autres `verif` ;
-//!   quand la tâche a plusieurs lignes `red`, une ligne de Lydite la précède : `each test fails alone too: a; b, c`
-//!   (« ; » entre les lignes, « , » entre les fichiers d'une ligne), car chaque ligne a aussi rougi seule. Une
-//!   note de Kraken, sans `foi`. Type neuf, il ne change pas `v`. Le rejeu n'en retient rien.
+//!   son dernier blanc : les fichiers de tous les essais, chacun une fois, dans l'ordre des lignes `red`. `verif` est
+//!   un texte, la fin de la sortie de la preuve rejouée avec tous ces fichiers (le premier rejeu), coupée comme les
+//!   autres `verif` ; quand la tâche a plusieurs lignes `red`, une ligne de Lydite la précède : `each test fails alone
+//!   too: a; b, c` (« ; » entre les lignes, « , » entre les fichiers d'une ligne), car chaque ligne a aussi rougi
+//!   seule. Une note de Kraken, sans `foi`. Type neuf, il ne change pas `v`. Le rejeu n'en retient rien.
 //! - `vague.refus {vague, main, code, regle, preuve, correction, verif}` : Kraken a refusé la tâche. Une décision de
 //!   Kraken, sans `foi`. `code` est le numéro d'un code, un entier de 1000 à 9999 ; `regle`, `preuve` et `correction`
 //!   sont les trois textes de son refus (`erreur.rs`). `verif` est la fin de la sortie de la dernière preuve que Kraken

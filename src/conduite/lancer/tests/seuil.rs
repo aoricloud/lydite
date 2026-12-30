@@ -595,3 +595,36 @@ fn sans_plafond_le_fil_est_celui_d_avant_et_avec_lui_il_n_a_qu_une_ligne_de_plus
     assert_eq!(avec.remove(4), "vague.seuil v seance seq instant origine origine_foi type vague plafond reserve");
     assert_eq!(avec, sans);
 }
+
+#[test]
+fn une_cle_refusee_passe_avant_le_plafond_pour_une_tentative_qui_attend_sa_place() {
+    // Deux mains partent, sous 8 $. La première rougit : sa relance attend une place, que la seconde tient. La seconde
+    // finit sur une clé refusée : que sa place revienne ou qu'elle l'ait dépensée, rien ne repart, et c'est la clé que
+    // chacune dit, non le plafond.
+    for coute in [0, PART] {
+        let banc = Banc::neuf("seuil-cle", Some((12 * D, PART)));
+        let mut suspendue = false;
+        let (issues, en_route) = banc.mener(3, Role::Main, &mut |vague, main, _| {
+            suspendue |= matches!(vague.taches[0], Etat::Suspendue { .. });
+            match main {
+                1 => Some((Some(dite(PART)), Err(Echec::Erreur("rouge".into())))),
+                _ => Some((
+                    Some(Constat { cle_refusee: true, ..dite(coute) }),
+                    Err(Echec::CleRefusee("API Error: 401".into())),
+                )),
+            }
+        });
+        assert!(suspendue, "la relance attendait");
+        assert_eq!(en_route, [vec![(1, 1), (2, 1)], vec![(2, 1)]], "aucune main de plus, à {coute}");
+        for (issue, dit) in issues.iter().zip(["(1) is not retried: ", "(2): ", "(3) does not start: "]) {
+            let refus = issue.as_ref().map(|_| ()).unwrap_err();
+            assert!(refus.starts_with("refused (7025): ") && refus.contains(dit), "{coute}, {dit} : {refus}");
+            // Les ids des mains, que ce refus porte, sont des chiffres : le plafond se cherche par son mot.
+            assert!(refus.contains("HTTP 401") && !refus.contains("ceiling"), "{refus}");
+        }
+        assert!(issues[0].as_ref().map(|_| ()).unwrap_err().contains("its last attempt: rouge"), "{issues:?}");
+        assert_eq!(compte(&banc.kraken), (PART + coute, 0), "rien ne court plus");
+        let refus_au_fil = |k: usize| histoire_de(&fil(&banc.kraken), k).last().cloned();
+        assert_eq!([1, 2, 3].map(refus_au_fil), [(); 3].map(|()| Some("refus 7025".to_string())));
+    }
+}

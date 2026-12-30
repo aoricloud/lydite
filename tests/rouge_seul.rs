@@ -116,7 +116,9 @@ fn un_essai_qui_ne_rougit_pas_seul_est_nomme_et_la_tentative_est_rouge() {
     let dite =
         "\na: red: red first: the proof passes on the base plus only essai-2.txt: this test does not fail there ";
     assert!(lignes.contains(dite), "{lignes}");
-    assert!(lignes.contains(". Each test must fail there alone: name what it reads on its own line\n"), "{lignes}");
+    let remede = ". Each test must fail there alone: name what a test reads after it, on the same line, even when \
+                  another test reads it too\n";
+    assert!(lignes.contains(remede), "{lignes}");
     essai.nettoyer();
     // Seul nommé, le premier suffit : un seul essai se rejoue une fois, comme avant.
     let essai = Essai::neuf("le-premier");

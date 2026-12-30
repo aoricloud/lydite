@@ -169,6 +169,8 @@ pub(crate) struct Constat {
     pub(crate) depense_dite: bool,
     /// Son programme n'a pas pu partir : elle n'a rien dépensé. Faux dans tout autre cas, celui d'un doute compris.
     pub(crate) jamais_partie: bool,
+    /// La ligne `result` dit que l'API a refusé la clé ou la connexion de la main ([`cle_refusee`]).
+    pub(crate) cle_refusee: bool,
 }
 
 /// Les jetons d'une main, ou d'un de ses modèles.
@@ -377,7 +379,7 @@ pub(crate) fn resultat(ligne: &Json) -> Result<String, String> {
     Err(format!("hand: result in error ({subtype}){texte}"))
 }
 
-/// Un statut HTTP d'API qui est une coupure : 408, 429, ou 500 et plus. Un autre statut (400, 401…) est une erreur.
+/// Un statut HTTP d'API qui est une coupure : 408, 429, ou 500 et plus. Un autre statut (400, 404…) est une erreur.
 pub(crate) fn statut_de_coupure(statut: u64) -> bool {
     matches!(statut, 408 | 429) || statut >= 500
 }
@@ -387,11 +389,26 @@ pub(crate) fn statut_de_coupure(statut: u64) -> bool {
 /// [`statut_de_coupure`] : le fournisseur surchargé, une limite de débit, une erreur 5xx. Un autre statut, `null` ou
 /// absent reste une erreur, que [`resultat`] rend de même dans les deux cas.
 pub(crate) fn coupure(ligne: &Json) -> Option<u16> {
+    statut_en_erreur(ligne).filter(|statut| statut_de_coupure(u64::from(*statut)))
+}
+
+/// Une ligne `result` dit que l'API a refusé la clé ou la connexion de la main : un résultat en erreur dont
+/// `api_error_status` est 401 (vu avec Claude Code 2.1.332, « Invalid API key · Fix external API key »). Un 403 n'en
+/// est pas un : un relais, une région ou un droit qui manque le rendent aussi, et une autre clé n'y change pas toujours
+/// quelque chose. Le texte ne décide pas.
+// raccourci : une main sans aucune connexion (« Not logged in ») n'appelle pas l'API et ne porte pas de statut : elle
+// reste une erreur ordinaire, relancée une fois ; monter vers un champ qui le dise si une vague y perd du temps
+pub(crate) fn cle_refusee(ligne: &Json) -> bool {
+    statut_en_erreur(ligne) == Some(401)
+}
+
+/// `api_error_status` d'un résultat en erreur (`is_error` vrai), `None` s'il manque ou n'est pas un statut.
+fn statut_en_erreur(ligne: &Json) -> Option<u16> {
     if champ(ligne, "is_error") != Some(&Json::Booleen(true)) {
         return None;
     }
     let Some(Json::Nombre(nombre)) = champ(ligne, "api_error_status") else { return None };
-    nombre.parse::<u16>().ok().filter(|statut| statut_de_coupure(u64::from(*statut)))
+    nombre.parse().ok()
 }
 
 /// Une ligne `result` dit que la main a atteint son plafond de dépense (`--max-budget-usd`) : son `subtype` est

@@ -68,13 +68,14 @@
 //!   dit que le plan ne le connaît pas, et que la main le nommera elle-même à la fin de sa réponse (une tâche suivante
 //!   le vérifie). La lecture ne calcule rien et n'ouvre aucun fichier. `red` se répète, une ligne par essai : chaque
 //!   fichier est un chemin de fichier comme dans `fichiers` (sans virgule, sans caractère de contrôle, sans `/`
-//!   final : un dossier ne se nomme pas), que les `fichiers` de la tâche couvrent quand elle en a, et un fichier ne
-//!   paraît qu'une fois dans les lignes d'une tâche. `red : declared` est seule dans sa tâche, et seule sur sa
-//!   ligne. Refusés : en 6024, un chemin hors de la forme, avec une virgule ou un caractère de contrôle, ou fini par
-//!   `/`, et un fichier que les `fichiers` ne couvrent pas (refus à la fin de la lecture, sur la ligne du fichier) ;
-//!   en 6018, un fichier nommé deux fois dans la tâche, `declared` avec une autre ligne `red` (sur la seconde
-//!   ligne) ou avec un fichier sur sa ligne ; en 6021, une valeur blanche. Un fichier nommé `declared` ne se nomme
-//!   donc pas ;
+//!   final : un dossier ne se nomme pas), que les `fichiers` de la tâche couvrent quand elle en a. Un essai, le premier
+//!   fichier de sa ligne, ne se nomme qu'une fois dans les lignes d'une tâche ; un fichier que plusieurs essais lisent
+//!   se nomme sur la ligne de chacun. `red : declared` est seule dans sa tâche, et seule sur sa ligne. Refusés : en
+//!   6024, un chemin hors de la forme, avec une virgule ou un caractère de contrôle, ou fini par `/`, et un fichier que
+//!   les `fichiers` ne couvrent pas (refus à la fin de la lecture, sur la ligne du fichier) ; en 6018, un essai nommé
+//!   deux fois dans la tâche, un fichier nommé deux fois sur sa ligne, `declared` avec une autre ligne `red` (sur la
+//!   seconde ligne) ou avec un fichier sur sa ligne ; en 6021, une valeur blanche. Un fichier nommé `declared` ne se
+//!   nomme donc pas ;
 //! - `place : <fichier> : <empreinte>` dit un fichier que Lydite pose lui-même, sans main, dans le bac de la
 //!   tâche, avant chaque tentative et avant le bail (`Vague::poser_les_fichiers`, src/conduite/lancer.rs) : le plan le
 //!   fournit à l'octet, et la clé en garde l'empreinte. Le fichier est un chemin de fichier
@@ -231,8 +232,9 @@ const SHA256: &str = concat!(
 /// La correction d'une ligne `red` hors de sa forme.
 const ROUGE: &str = concat!(
     "Write one `red : <file>` line for each test that Lydite replays alone on the base, with what this test reads on ",
-    "the same line, separated by blanks (files as in `fichiers`, covered by them, not folders), or one line ",
-    "`red : declared` if the hand names its test."
+    "the same line, separated by blanks (files as in `fichiers`, covered by them, not folders): a test is named on ",
+    "one line only, and a file that several tests read goes on each of theirs. Or write one line `red : declared` if ",
+    "the hand names its test."
 );
 
 /// La correction d'une ligne `place` refusée.
@@ -358,6 +360,21 @@ pub(crate) enum Rouge {
     Nommes(Vec<String>),
     /// Le plan ne connaît pas le fichier : la main le nommera elle-même à la fin de sa réponse.
     Declare,
+}
+
+impl Rouge {
+    /// Les fichiers des essais nommés, dans l'ordre de leurs lignes, chacun une fois : plusieurs essais peuvent lire le
+    /// même. Aucun sous `declared`.
+    pub(crate) fn fichiers(&self) -> Vec<&str> {
+        let Rouge::Nommes(essais) = self else { return Vec::new() };
+        let mut fichiers: Vec<&str> = Vec::new();
+        for fichier in essais.iter().flat_map(|essai| essai.split(' ')) {
+            if !fichiers.contains(&fichier) {
+                fichiers.push(fichier);
+            }
+        }
+        fichiers
+    }
 }
 
 /// Le mode d'une lecture : qui a écrit le plan, et ce que Kraken sait de ce qu'il devait être.
@@ -939,11 +956,14 @@ impl<'a, 'd> Lecteur<'a, 'd> {
                     }
                 }
                 for (rang, fichier) in fichiers.iter().enumerate() {
-                    // Soit `declared` est déjà là (seule dans sa tâche), soit ce fichier l'est, sur une ligne d'avant.
-                    let vue = tache
-                        .rouges
-                        .iter()
-                        .find(|&&(_, vu)| vu == DECLARE || vu.split_whitespace().any(|autre| autre == *fichier));
+                    // Soit `declared` est déjà là (seule dans sa tâche), soit une ligne d'avant nomme ce fichier alors
+                    // qu'il est un essai, sur elle ou sur celle-ci : seul un fichier lu se nomme sur plusieurs lignes.
+                    let vue = tache.rouges.iter().find(|&&(_, vu)| {
+                        let mut avant = vu.split_whitespace();
+                        vu == DECLARE
+                            || avant.next() == Some(*fichier)
+                            || (rang == 0 && avant.any(|autre| autre == *fichier))
+                    });
                     if let Some(&(avant, vu)) = vue {
                         let quoi = if vu == DECLARE {
                             format!(

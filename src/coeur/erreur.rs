@@ -22,8 +22,7 @@
 //! donc pas.
 //!
 //! L'énumération ne tient que les codes que le programme construit : 1001, 1002, 1005, 1006, 1009 et 1010 du bloc
-//! 1000, 6001 à 6044 du bloc 6000, 7001 à 7024 et 7027 du bloc 7000, 8001 à 8013 du bloc 8000. 7025 et 7026 sont
-//! promis à une autre pièce : tant qu'elle n'est pas entrée, la table a ce trou.
+//! 1000, 6001 à 6044 du bloc 6000, 7001 à 7027 du bloc 7000, 8001 à 8013 du bloc 8000.
 //! Les autres lignes du bloc 1000 de passerelle (1003, 1004, 1007, 1008 et 1011) n'y sont pas ;
 //! `tests::copie_du_bloc_1000` en garde la copie entière, sous `#[cfg(test)]` comme `Code::TOUS` : chaque code de 1000
 //! à 5999 et de 9000 à 9999 en est une ligne, et ceux de ce dépôt vivent dans 6000 à 8999.
@@ -174,7 +173,8 @@ codes! {
     BaseRouge = 6022, "lancer.base_rouge",
         "With a plan, written or split, the wave's proof passes on the base before any hand, so that a green \
          assembly is owed only to the tasks, and, except for the correction of a review or the retry of a red CI, \
-         leaves there no change that git sees, nor any in a `.claude/` folder.";
+         leaves there no change that git sees or that `assume-unchanged` or `skip-worktree` hides from it, nor any in \
+         a `.claude/` folder.";
     DossierCheminRefuse = 6023, "lancer.dossier_chemin_refuse",
         "A path that Lydite writes into a permission rule, its folder or a Claude connection folder, is \
          absolute and is written as is: on Windows it starts with a drive letter, and its names carry no \
@@ -331,6 +331,13 @@ codes! {
     ArretDemande = 7024, "vague.arret_demande",
         "Once `lydite stop` has asked a launch to stop, no new task starts and no failed one is retried, except those \
          of a review or a correction; the hands at work finish.";
+    CleRefusee = 7025, "vague.cle_refusee",
+        "When the API refuses the key or the login of a hand (HTTP 401), its task is refused without a retry and no \
+         other hand of the wave starts, because they all use the same one; the running hands finish.";
+    ChangementCache = 7026, "vague.changement_cache",
+        "A file that git tracks, changed or deleted in a hand's worktree, is not hidden from git by the mark \
+         `assume-unchanged` or `skip-worktree`; hidden, it turns the attempt red, and Lydite does not commit it \
+         while the mark hides it.";
     PlafondDuLancement = 7027, "vague.plafond_du_lancement",
         "Under `--ceiling`, a hand starts only if what the launch has counted, plus the profile's `plafond` for each \
          hand at work and for this one, stays within the ceiling, less the review reserve unless it is a reviewer. \
