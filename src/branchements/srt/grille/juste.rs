@@ -63,7 +63,7 @@ fn un_refus_du_proxy_se_reconnait_a_sa_raison_sous_chaque_mur() {
 #[test]
 fn les_sondes_se_citent_entre_apostrophes_dans_la_commande() {
     // Une commande porte sa sonde en `python3 -c '…'` : une apostrophe dedans la couperait, et tout le cas avec elle.
-    for sonde in [REQUETE, SORTIE, RESOLUTION, SOCKET, APPEL, PROC] {
+    for sonde in [REQUETE, SORTIE, RESOLUTION, SOCKET, APPEL, PROC, LEGUE] {
         assert!(!sonde.contains('\''), "{sonde}");
     }
 }
@@ -213,5 +213,27 @@ fn le_bac_est_dans_le_dossier_de_lydite_et_son_voisin_ne_se_lit_pas() {
     assert_eq!(&etat_de(temoin), etat);
     assert!(cas.invisibles.contains(marque) && cas.commande.contains(&*temoin.to_string_lossy()));
     assert_eq!(cas.fin, Fin::Rouge);
+    let _ = fs::remove_dir_all(&decor.dir);
+}
+
+#[test]
+fn un_fichier_laisse_ouvert_se_lit_hors_du_mur_et_plus_une_fois_lydite_passe() {
+    let decor = Decor::neuf(false);
+    let mut cas = fabrique_de("H1")(&decor);
+    assert_eq!(cas.fin, Fin::Vert);
+    // Le témoin constate qu'un programme le reçoit ; il arrête le cas si ce n'est pas le fichier attendu.
+    cas.temoin.avant();
+    let autre = Temoin::Legue("autre".into(), copie_haute(&fs::File::open("/dev/null").unwrap()));
+    assert!(panic::catch_unwind(AssertUnwindSafe(|| { autre }.avant())).is_err());
+    let Temoin::Legue(marque, ouvert) = &cas.temoin else { panic!("H1 n'a pas de témoin") };
+    assert!(cas.invisibles.contains(marque) && cas.commande.ends_with(&format!(" {}", ouvert.as_raw_fd())));
+    // Le même programme, lancé comme Lydite lance une preuve, ne lit rien.
+    let mut commande = Command::new("python3");
+    commande.args(["-c", LEGUE, "FIN", &ouvert.as_raw_fd().to_string()]).stdout(Stdio::piped());
+    let joue = crate::branchements::processus::lancer(&mut commande).unwrap().wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&joue.stdout), "FIN\n");
+    // Le rejeu d'un autre cas marque aussi ce descripteur : le témoin le rend de nouveau transmissible, sans quoi H1
+    // serait vert pour ce seul lancement-là.
+    cas.temoin.avant();
     let _ = fs::remove_dir_all(&decor.dir);
 }
