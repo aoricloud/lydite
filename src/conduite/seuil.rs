@@ -8,9 +8,9 @@
 //! dépassement reste possible : une main peut passer son propre `plafond`, que Claude Code tient sur son estimation.
 //!
 //! Le compte vit dans le processus, par dossier d'état, comme le dossier tenu (`dossier::tenir`) : un lancement ouvre
-//! plusieurs vagues (découpage, plan, relecture, correction, relance de la CI), et chacune trouve le même sans qu'on le
-//! lui passe. Il part de zéro à chaque lancement, et ne se relit ni du fil ni du direct. Sans plafond fixé, il n'y a pas
-//! de compte, et rien ici ne retient une main.
+//! plusieurs vagues (découpage, plan, relecture, correction, relance de la CI), et chacune trouve le même sans qu'on
+//! le lui passe. Il part de zéro à chaque lancement, et ne se relit ni du fil ni du direct. Sans plafond fixé, il n'y a
+//! pas de compte, et rien ici ne retient une main.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -43,12 +43,18 @@ fn sur<R>(dossier: &Path, geste: impl FnOnce(&mut Compte) -> R) -> Option<R> {
     comptes.iter_mut().find(|(tenu, _)| tenu == dossier).map(|(_, compte)| geste(compte))
 }
 
-/// Fixe le plafond du lancement de `dossier`, sous le profil `profil` de nom `nom`, et met son compte à zéro. Un plafond
-/// qui ne peut pas marcher est le refus 6044 : la réserve tient une relecture, donc une part, et le reste tient au moins
-/// une autre main.
-pub(crate) fn fixer(dossier: &Path, profil: &Profil, nom: &str, seuil: Seuil) -> Result<(), Refus> {
+/// Fixe le plafond du lancement de `dossier`, sous le profil `profil` de nom `nom`, et met son compte à zéro. Un
+/// plafond qui ne peut pas marcher est le refus 6044 : la réserve tient une relecture, donc une part, et le reste tient
+/// au moins une autre main, deux si le lancement `decoupe` puis joue un plan : un découpeur qui ne laisserait rien à
+/// une tâche serait payé pour rien.
+pub(crate) fn fixer(dossier: &Path, profil: &Profil, nom: &str, seuil: Seuil, decoupe: bool) -> Result<(), Refus> {
     let (part, Seuil { plafond, reserve }) = (profil.plancher(), seuil);
-    if reserve < part || plafond.saturating_sub(reserve) < part {
+    let (hors_reserve, qui) = if decoupe {
+        (part.saturating_mul(2), "two other hands, the one that splits the work and the one of a task")
+    } else {
+        (part, "one other hand")
+    };
+    if reserve < part || plafond.saturating_sub(reserve) < hors_reserve {
         let preuve = format!(
             "--ceiling is {} and --review-reserve {}, and a hand of the profile {nom} may spend {}, its `plafond`",
             dollars(plafond),
@@ -56,11 +62,11 @@ pub(crate) fn fixer(dossier: &Path, profil: &Profil, nom: &str, seuil: Seuil) ->
             dollars(part)
         );
         let correction = format!(
-            "The reserve pays one review, and the rest at least one other hand: give --review-reserve {} or more, and \
-             --ceiling {} or more. For a smaller ceiling, set a lower `plafond` in the file of the profile {nom}, then \
-             accept it yourself: lydite accept {nom}.",
-            dollars(part),
-            dollars(reserve.max(part).saturating_add(part))
+            "The reserve pays one review, and the rest at least {qui}: write `--review-reserve {}` or more, and with \
+             it `--ceiling {}` or more. For a smaller ceiling, launch under a profile with a lower `plafond`, which you \
+             accept yourself (lydite accept <profile>).",
+            montant(reserve.max(part)),
+            montant(reserve.max(part).saturating_add(hors_reserve))
         );
         return Err(Refus::new(Code::PlafondTropBas, preuve, correction));
     }
@@ -108,10 +114,16 @@ pub(crate) fn rendre(dossier: &Path, part: u64, cout: u64) {
     });
 }
 
-/// Un montant en dollars et centimes, arrondi au centime supérieur : une dépense ne se dit pas plus basse qu'elle n'est.
+/// Un montant en dollars et centimes, arrondi au centime supérieur : une dépense ne se dit pas plus basse qu'elle ne
+/// l'est.
 fn dollars(micro_dollars: u64) -> String {
+    format!("${}", montant(micro_dollars))
+}
+
+/// Le même montant sans son signe, tel que `--ceiling` le lit : une coquille prendrait `$40` pour une variable.
+fn montant(micro_dollars: u64) -> String {
     let centimes = micro_dollars.div_ceil(10_000);
-    format!("${}.{:02}", centimes / 100, centimes % 100)
+    format!("{}.{:02}", centimes / 100, centimes % 100)
 }
 
 /// Le compte du lancement de `dossier` : ce qui est dépensé, puis les parts des mains en route.

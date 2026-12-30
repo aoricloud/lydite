@@ -141,9 +141,10 @@ merges the pull request. Without --pr, the branch stays local.
 review may use the part of it that --review-reserve keeps. A hand starts only if
 its whole `plafond` fits. With $20, the least is a ceiling of 40 and a reserve
 of 20: one hand starts, and a second one only reviews, unless the first cost
-nothing. For less, write a lower `plafond` in a profile of yours. A task that
-never has room is refused (7027), and the exit code is 1. This is not an exact
-limit: a hand can go past its `plafond`. A subscription counts too, by the
+nothing. In forms 3 and 4 without --dry-run, the hand that splits counts too:
+the least is 60. For less, write a lower `plafond` in a profile of yours. A task
+that never has room is refused (7027), and the exit code is 1. This is not an
+exact limit: a hand can go past its `plafond`. A subscription counts too, by the
 equivalent that Claude Code announces.",
         exige: "\
 - a profile accepted with `lydite accept`, and a git repository with a commit;

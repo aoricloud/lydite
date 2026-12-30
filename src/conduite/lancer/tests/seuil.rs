@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::branchements::dossier::demander_l_arret;
+use crate::coeur::protocole::{depense_dite, usage_du_resultat};
 use crate::conduite::seuil::{Seuil, compte, fixer};
 
 /// Un dollar, en micro-dollars.
@@ -36,7 +37,7 @@ impl Banc {
         let texte = "sorte = claude\nprogramme = lydite-claude-introuvable\nplafond = 4\n";
         let profil = profil_declare(texte, &kraken, &depot);
         if let Some((plafond, reserve)) = seuil {
-            fixer(&kraken, &profil, "essai", Seuil { plafond, reserve }).unwrap();
+            fixer(&kraken, &profil, "essai", Seuil { plafond, reserve }, false).unwrap();
         }
         Banc { racine, depot, kraken, profil }
     }
@@ -98,7 +99,7 @@ fn dite(micro_dollars: u64) -> Constat {
     let modele = UsageModele { modele: "sonnet".into(), jetons, micro_dollars, base: Some("list".into()) };
     Constat {
         source_cle: Some("none".into()),
-        compte: true,
+        depense_dite: true,
         usage: Usage { jetons, micro_dollars, modeles: vec![modele], ..Usage::default() },
         ..Constat::default()
     }
@@ -155,13 +156,13 @@ fn chaque_main_compte_ce_qu_elle_a_dit_et_sa_part_entiere_si_son_compte_manque()
         constat.usage.modeles[0].base = base.map(String::from);
         constat
     };
-    let sans_compte = |micro_dollars| Constat { compte: false, ..dite(micro_dollars) };
+    let sans_compte = |micro_dollars| Constat { depense_dite: false, ..dite(micro_dollars) };
     let sous_une_cle = Constat { source_cle: Some("ANTHROPIC_API_KEY".into()), ..dite(3 * D / 2) };
     let erreur = || Err(Echec::Erreur("the hand panicked: x".into()));
     let cas: [(&str, Rendue, u64); 13] = [
         ("son compte, sous l'abonnement", Some((Some(dite(3 * D / 2)), pris())), 3 * D / 2),
         ("son compte, sous une clé", Some((Some(sous_une_cle), pris())), 3 * D / 2),
-        ("un compte à zéro", Some((Some(Constat { compte: true, ..Constat::default() }), pris())), 0),
+        ("un compte à zéro", Some((Some(Constat { depense_dite: true, ..Constat::default() }), pris())), 0),
         ("un compte au-delà de sa part", Some((Some(dite(PART + D)), pris())), PART + D),
         ("morte sans un mot", Some((Some(Constat::default()), pris())), PART),
         ("morte en route, une partie dite", Some((Some(sans_compte(D)), pris())), PART),
@@ -180,14 +181,17 @@ fn chaque_main_compte_ce_qu_elle_a_dit_et_sa_part_entiere_si_son_compte_manque()
             assert_eq!(compte(vague.fil.dossier()).1, PART, "{nom} : sa part est retenue tant qu'elle court");
             assert_eq!((k, tentative == 1), (1, rendue.is_some()), "{nom}");
             // Une main rouge repart : sa seconde tentative ne coûte rien.
-            rendue.take().unwrap_or((!jamais).then(|| (Some(Constat { compte: true, ..Constat::default() }), pris())))
+            rendue
+                .take()
+                .unwrap_or((!jamais).then(|| (Some(Constat { depense_dite: true, ..Constat::default() }), pris())))
         });
         assert_eq!(compte(&banc.kraken), (attendu, 0), "{nom}");
     }
 }
 
 /// Deux copies parties, une troisième en attente : la 1 rend `echec` après avoir compté sa part, et la 2 finit après
-/// elle en ayant dépensé `seconde`. Rend les issues, les mains en route, et ce que portait la seconde tentative de la 1.
+/// elle en ayant dépensé `seconde`. Rend les issues, les mains en route, et ce que portait la seconde tentative de la
+/// 1.
 fn une_relance_sans_place(
     banc: &Banc,
     echec: fn() -> Echec,
@@ -271,7 +275,7 @@ fn une_relance_en_attente_garde_son_erreur_quand_le_fil_arrete_la_vague() {
     };
     fs::write(script, format!("{echouer}{}", fs::read_to_string(script).unwrap())).unwrap();
     let (profil, plan) = (Profil::faux(main, DELAI), Plan::copies("objectif", None, 2));
-    fixer(&kraken, &profil, "essai", Seuil { plafond: 60 * D, reserve: 20 * D }).unwrap();
+    fixer(&kraken, &profil, "essai", Seuil { plafond: 60 * D, reserve: 20 * D }, false).unwrap();
     let (chemin, cote) = (kraken.join("fil.jsonl"), racine.join("cote"));
     let issues = thread::scope(|s| {
         let vague = s.spawn(|| lancer(&depot, &kraken, &profil, &plan, BAIL));
@@ -323,13 +327,58 @@ fn seule_une_relecture_prend_la_reserve() {
         assert_eq!(compte(&banc.kraken), (2 * PART, 0));
         let (issues, _) = banc.mener(1, role, &mut |_, _, _| Some((Some(Constat::default()), pris())));
         assert_eq!(issues[0].is_ok(), part, "{role:?} : {issues:?}");
+        assert!(part || au_plafond(&issues[0]).contains("whose last $4.00 are kept for a review"), "{issues:?}");
         // La réserve prise, un relecteur n'a plus rien non plus : c'est le plafond qui le borne.
         if part {
             let (issues, _) = banc.mener(1, role, &mut |_, _, _| Some((Some(Constat::default()), pris())));
             let refus = au_plafond(&issues[0]);
-            assert!(refus.contains("counted $12.00") && !refus.contains("only a review"), "{refus}");
+            assert!(refus.contains("counted $12.00") && !refus.contains("kept for a review"), "{refus}");
         }
     }
+}
+
+#[test]
+fn une_main_qui_depasse_sa_part_prend_sur_la_reserve_et_la_relecture_n_a_plus_sa_place() {
+    let banc = Banc::neuf("seuil-depassement", Some((2 * PART, PART)));
+    let (issues, _) = banc.mener(1, Role::Main, &mut |_, _, _| Some((Some(dite(PART + D)), pris())));
+    assert!(issues[0].is_ok(), "{issues:?}");
+    let (issues, _) = banc.mener(1, Role::Relecteur, &mut |_, _, _| Some((Some(dite(D)), pris())));
+    assert!(au_plafond(&issues[0]).contains("counted $5.00"), "{issues:?}");
+    assert_eq!(compte(&banc.kraken), (PART + D, 0), "le relecteur n'est pas parti");
+}
+
+#[test]
+fn le_cout_d_une_main_vient_de_sa_vraie_ligne_result_a_la_bonne_base() {
+    let constat = |ligne: &str| {
+        let ligne = crate::coeur::json::document(ligne.trim_end()).unwrap();
+        Constat {
+            usage: usage_du_resultat(&ligne),
+            source_cle: Some("none".into()),
+            depense_dite: depense_dite(&ligne),
+            ..Constat::default()
+        }
+    };
+    let lu = |texte: &str| crate::coeur::profil::lire("essai", texte, None, None).unwrap();
+    let chez_anthropic = lu("sorte = claude\nplafond = 4\n");
+    // Sous l'abonnement, l'équivalent que Claude Code annonce ; son total, s'il en dit plus que le détail.
+    let abonnement = include_str!("../../../coeur/protocole/exemples/result-abonnement.json");
+    assert_eq!(cout_de("haiku", &chez_anthropic, Some(&constat(abonnement))), 2_403);
+    let sans_detail = abonnement.replace(r#""costUSD":0.00240322,"#, "");
+    assert_ne!(sans_detail, abonnement);
+    assert_eq!(cout_de("haiku", &chez_anthropic, Some(&constat(&sans_detail))), 2_403);
+    // Les sous-agents sont au détail, et non au total : la main compte ce qu'il dit, et non sa part entière.
+    let sous_agent = concat!(
+        r#""modelUsage":{"claude-sonnet-5-5":{"inputTokens":900,"outputTokens":800,"cacheReadInputTokens":0,"#,
+        r#""cacheCreationInputTokens":0,"costUSD":0.5,"costBasis":"list"},"#
+    );
+    let avec = abonnement.replace(r#""modelUsage":{"#, sous_agent);
+    assert_eq!(cout_de("haiku", &chez_anthropic, Some(&constat(&avec))), 502_403);
+    // Chez un fournisseur, le prix du profil, et non le coût que Claude Code annonce ; sans prix, la part.
+    let deepseek = include_str!("../../../coeur/protocole/exemples/result-deepseek.json");
+    let api = "sorte = claude\nplafond = 4\napi = https://api.exemple.test/anthropic\ncle = CLE_ESSAI\n";
+    let prix = lu(&format!("{api}prix = deepseek-flash 1 2\n"));
+    assert_eq!(cout_de("deepseek-flash", &prix, Some(&constat(deepseek))), 11_238);
+    assert_eq!(cout_de("deepseek-flash", &lu(api), Some(&constat(deepseek))), PART);
 }
 
 #[test]
@@ -338,7 +387,7 @@ fn une_tache_au_plafond_fait_sauter_ses_dependantes_et_la_vague_garde_ce_qui_est
     let (depot, kraken) = (depot(&racine), racine.join("lydite"));
     // Une main nue ne rend pas de compte : elle vaut sa part, 20 $. d attend c, et la précède dans le plan.
     let profil = Profil::faux(main_de_vague(&racine), DELAI);
-    fixer(&kraken, &profil, "essai", Seuil { plafond: 40 * D, reserve: 20 * D }).unwrap();
+    fixer(&kraken, &profil, "essai", Seuil { plafond: 40 * D, reserve: 20 * D }, false).unwrap();
     let plan = plan(&[
         "plan 1",
         "objectif : o",
@@ -362,24 +411,33 @@ fn une_tache_au_plafond_fait_sauter_ses_dependantes_et_la_vague_garde_ce_qui_est
 #[test]
 fn un_plafond_qui_ne_peut_pas_marcher_est_refuse_en_6044_et_dit_les_plus_petits() {
     let banc = Banc::neuf("seuil-6044", None);
-    let fixer = |plafond, reserve| fixer(&banc.kraken, &banc.profil, "essai", Seuil { plafond, reserve });
+    let fixer = |plafond, reserve| fixer(&banc.kraken, &banc.profil, "essai", Seuil { plafond, reserve }, false);
     // Une part pour la relecture, et une au moins pour le reste.
     let cent = 10_000;
     for (plafond, reserve, petits) in [
-        (2 * PART - cent, PART, ["$4.00", "$8.00"]),
-        (100 * D, PART - cent, ["$4.00", "$8.00"]),
-        (9 * D, 6 * D, ["$4.00", "$10.00"]),
+        (2 * PART - cent, PART, ["`--review-reserve 4.00`", "`--ceiling 8.00`"]),
+        (100 * D, PART - cent, ["`--review-reserve 4.00`", "`--ceiling 8.00`"]),
+        (9 * D, 6 * D, ["`--review-reserve 6.00`", "`--ceiling 10.00`"]),
         // Une réserve au-delà du plafond.
-        (PART, 2 * PART, ["$4.00", "$12.00"]),
-        (u64::MAX - cent, u64::MAX - cent, ["$4.00", "$"]),
+        (PART, 2 * PART, ["`--review-reserve 8.00`", "`--ceiling 12.00`"]),
+        (u64::MAX - cent, u64::MAX - cent, ["`--review-reserve ", "`--ceiling "]),
     ] {
         let refus = fixer(plafond, reserve).unwrap_err();
         assert_eq!((refus.code.numero(), refus.code.nom()), (6044, "lancer.plafond_trop_bas"), "{refus}");
         for petit in petits {
             assert!(refus.correction.contains(petit), "« {petit} » : {refus}");
         }
-        assert!(refus.correction.contains("lydite accept essai"), "{refus}");
+        assert!(refus.correction.contains("one other hand:") && refus.correction.contains("lydite accept"), "{refus}");
+        // Des montants à recopier : une coquille prendrait `$40` pour une variable.
+        assert!(!refus.correction.contains('$'), "{refus}");
     }
+    // Un travail à découper compte une main de plus : sans elle, le découpeur serait payé pour rien.
+    let decouper =
+        |plafond| super::seuil::fixer(&banc.kraken, &banc.profil, "essai", Seuil { plafond, reserve: PART }, true);
+    let refus = decouper(3 * PART - cent).unwrap_err();
+    assert_eq!(refus.code.numero(), 6044, "{refus}");
+    assert!(refus.correction.contains("two other hands") && refus.correction.contains("`--ceiling 12.00`"), "{refus}");
+    assert_eq!(decouper(3 * PART), Ok(()));
     for (plafond, reserve) in [(2 * PART, PART), (10 * D, 6 * D), (u64::MAX, PART)] {
         assert_eq!(fixer(plafond, reserve), Ok(()), "{plafond} {reserve}");
     }
@@ -412,7 +470,7 @@ fn sans_plafond_le_fil_est_celui_d_avant_et_avec_lui_il_n_a_qu_une_ligne_de_plus
         let (depot, kraken) = (depot(&racine), racine.join("lydite"));
         let profil = Profil::faux(main_de_vague(&racine), DELAI);
         if let Some(seuil) = seuil {
-            fixer(&kraken, &profil, "essai", seuil).unwrap();
+            fixer(&kraken, &profil, "essai", seuil, false).unwrap();
         }
         let plan = plan(&["plan 1", "objectif : o", "preuve : exit 0", "tache a", "    a"]);
         assert!(lancer(&depot, &kraken, &profil, &plan, BAIL).unwrap().1[0].1.is_ok());

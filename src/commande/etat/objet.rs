@@ -17,9 +17,9 @@ use crate::coeur::protocole::Jetons;
 /// neuf ne la change pas.
 const SCHEMA: u64 = 1;
 
-/// L'objet entier. `lancements` sont les `vague.lancement`, `vague.fin`, `vague.preuve` et `vague.seuil` du fil ; `court` dit si le
-/// dernier lancement, qui n'a pas écrit sa fin, tient encore le dossier ; `tenu` dit si un lancement tient le dossier
-/// (la clé `running`, que `wait` dit fausse), ouvert ou non.
+/// L'objet entier. `lancements` sont les `vague.lancement`, `vague.fin`, `vague.preuve` et `vague.seuil` du fil ;
+/// `court` dit si le dernier lancement, qui n'a pas écrit sa fin, tient encore le dossier ; `tenu` dit si un lancement
+/// tient le dossier (la clé `running`, que `wait` dit fausse), ouvert ou non.
 pub(super) fn dire(
     vagues: &[Vague],
     lancements: &[LancementLu],

@@ -2159,7 +2159,7 @@ fn une_relance_de_ci_que_le_plafond_du_lancement_refuse_est_8011_qui_le_dit() {
     // La tâche a pris sa part, 20 $, tout ce que la réserve laisse : une relance qui compterait de zéro partirait.
     let profil = Profil::faux(main_qui_echoue(&lieu.racine), PREUVE);
     let seuil = crate::conduite::seuil::Seuil { plafond: 40_000_000, reserve: 20_000_000 };
-    crate::conduite::seuil::fixer(&lieu.kraken, &profil, "faux", seuil).unwrap();
+    crate::conduite::seuil::fixer(&lieu.kraken, &profil, "faux", seuil, false).unwrap();
     let menee = lieu.vague_rouge(&proposition, &plan);
     let relancer = |plan: &Plan, base: &str| -> Result<Menee, Refus> {
         let liens = crate::conduite::lancer::Liens { relance_ci: true, ..Default::default() };

@@ -307,6 +307,7 @@ fn une_main_claude_remplit_son_usage_avec_assistant_puis_result() {
         UsageModele { modele: "claude-haiku-5-5".into(), jetons, micro_dollars: 2500, base: Some("list".into()) };
     let attendu = Usage { jetons, micro_dollars: 2500, duree_ms: Some(900), tours: Some(2), modeles: vec![haiku] };
     assert_eq!(constat.usage, attendu, "le résultat remplace le cumul");
+    assert!(constat.depense_dite);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -325,6 +326,17 @@ fn un_result_sans_usage_garde_le_cumul_des_lignes_assistant() {
     let Some(constat) = constat else { panic!("un constat") };
     let attendu = Usage { duree_ms: Some(700), tours: Some(3), ..cumul_de_deux() };
     assert_eq!(constat.usage, attendu, "un result sans usage garde le cumul, et prend sa durée et ses tours");
+    let _ = fs::remove_dir_all(&dir);
+    // À zéro, il garde le cumul de même, qui ne dit pas la dépense : ses jetons de sortie sont provisoires.
+    let (dir, bac) = bac_jetable("usage-zero");
+    let zero = r#""num_turns":3,"usage":{"input_tokens":0,"output_tokens":0},"modelUsage":{},"#;
+    let resultat = RESULTAT.replace(r#""num_turns":1,"#, zero);
+    gestes.pop();
+    gestes.push(Geste::Dire(&resultat));
+    let (constat, _) =
+        jouer(&fausse_claude(&dir, &gestes), &bac, "consigne", DELAI, Some(&self::attendu()), false, None);
+    let constat = constat.unwrap();
+    assert_eq!((constat.usage.jetons, constat.depense_dite), (cumul_de_deux().jetons, false));
     let _ = fs::remove_dir_all(&dir);
 }
 

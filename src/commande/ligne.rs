@@ -448,8 +448,8 @@ fn montant(nom: &str, valeur: &OsStr) -> Result<u64, Refus> {
     })
 }
 
-/// Le plafond d'un lancement : ses deux montants ensemble, ou aucun. Un plafond sans réserve pourrait finir sans de quoi
-/// relire, et une réserve sans plafond ne bornerait rien.
+/// Le plafond d'un lancement : ses deux montants ensemble, ou aucun. Un plafond sans réserve pourrait finir sans de
+/// quoi relire, et une réserve sans plafond ne bornerait rien.
 fn seuil_de(plafond: Option<u64>, reserve: Option<u64>) -> Result<Option<Seuil>, Refus> {
     match (plafond, reserve) {
         (Some(plafond), Some(reserve)) => Ok(Some(Seuil { plafond, reserve })),

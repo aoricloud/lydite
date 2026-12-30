@@ -107,13 +107,13 @@ fn executer() -> Result<ExitCode, Refus> {
     let (profil, depot, dossier, plan, pr, decoupe, empreinte, posees) = match options(&args)? {
         Commande::Lancer(o) => {
             let (profil, depot, dossier) = preparer(&o.profil, o.depot.as_deref())?;
-            plafonner(&dossier, &profil, &o.profil, o.seuil)?;
+            plafonner(&dossier, &profil, &o.profil, o.seuil, o.decouper && !o.observer)?;
             let plan = Plan::copies(&o.objectif, o.verifier.as_deref(), o.n);
             (profil, depot, dossier, plan, None, o.decouper.then_some(o), None, Vec::new())
         }
         Commande::Plan { profil: nom, plan, depot, pr, seuil } => {
             let (profil, depot, dossier) = preparer(&nom, depot.as_deref())?;
-            plafonner(&dossier, &profil, &nom, seuil)?;
+            plafonner(&dossier, &profil, &nom, seuil, false)?;
             let (plan, _, empreinte, posees) = lire_plan(&plan, mode_du_plan(&profil))?;
             // Comme `--issue` (6029) : avant tout bac et tout fil, un plan de rapport veut le mur exigé.
             exiger_le_mur_du_rapport(&plan, &profil, &nom)?;
@@ -182,8 +182,9 @@ fn executer() -> Result<ExitCode, Refus> {
 }
 
 /// Fixe le plafond du lancement, s'il en a un, avant toute preuve et tout bac : le refus 6044 sinon ([`seuil::fixer`]).
-fn plafonner(dossier: &Path, profil: &Profil, nom: &str, seuil: Option<Seuil>) -> Result<(), Refus> {
-    seuil.map_or(Ok(()), |seuil| seuil::fixer(dossier, profil, nom, seuil))
+/// `decoupe` : une main découpe d'abord le travail, puis un plan se joue.
+fn plafonner(dossier: &Path, profil: &Profil, nom: &str, seuil: Option<Seuil>, decoupe: bool) -> Result<(), Refus> {
+    seuil.map_or(Ok(()), |seuil| seuil::fixer(dossier, profil, nom, seuil, decoupe))
 }
 
 /// Ce que l'humain a changé dans le dépôt visé sans le commiter, tel que `git status` le liste, `None` s'il n'y a

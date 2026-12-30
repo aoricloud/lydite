@@ -833,7 +833,7 @@ fn sans_tache_critique_assemblee_il_n_y_a_pas_de_relecture() {
 /// les 20 $ du défaut.
 fn fixer_le_plafond(essai: &Essai, plafond: u64, reserve: u64) {
     let seuil = crate::conduite::seuil::Seuil { plafond: plafond * 1_000_000, reserve: reserve * 1_000_000 };
-    crate::conduite::seuil::fixer(&essai.kraken, &essai.profil, "faux", seuil).unwrap();
+    crate::conduite::seuil::fixer(&essai.kraken, &essai.profil, "faux", seuil, false).unwrap();
 }
 
 /// Le plan d'une seule tâche, critique.
@@ -884,6 +884,16 @@ fn la_reserve_ne_paie_pas_la_relance_du_relecteur_et_rien_n_est_pousse() {
 }
 
 #[test]
+fn deux_parts_de_reserve_paient_aussi_la_relance_du_relecteur() {
+    let essai = Essai::nouveau("relecture-seuil-deux-parts");
+    essai.remarques(2, SANS_REMARQUE);
+    fixer_le_plafond(&essai, 60, 40);
+    assert_eq!(essai.mener(&plan_d_une_critique(), None), ExitCode::SUCCESS);
+    assert!(essai.garde("relecture-2").is_some(), "le relecteur est reparti");
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
 fn une_correction_sans_place_ne_part_pas_et_le_travail_reste_sur_la_branche() {
     let essai = Essai::nouveau("relecture-seuil-correction");
     distant_nu(&essai.racine, &essai.depot);
@@ -923,7 +933,7 @@ fn la_seconde_relecture_part_sur_la_reserve_et_sa_relance_n_y_tient_pas() {
     essai.remarques(1, &remarques_justes());
     essai.secondes(2, SANS_REMARQUE);
     fixer_le_plafond(&essai, 80, 20);
-    essai.mener(&plan_d_une_critique(), None);
+    assert_eq!(essai.mener(&plan_d_une_critique(), None), ExitCode::SUCCESS, "la correction part sans elle");
     assert!(essai.garde("seconde-relecture-1").is_some() && essai.garde("seconde-relecture-2").is_none());
     assert_eq!(relectures(&essai), 1);
     let _ = fs::remove_dir_all(&essai.racine);

@@ -246,7 +246,8 @@ codes! {
          hands have already done.";
     PlafondTropBas = 6044, "lancer.plafond_trop_bas",
         "The review reserve of a launch (`--review-reserve`) holds one hand, and its ceiling (`--ceiling`) holds the \
-         reserve and one more hand, each counted at the profile's `plafond`; otherwise nothing is launched.";
+         reserve and one more hand, or two when a hand first splits the work into a plan that is then played, each \
+         counted at the profile's `plafond`; otherwise nothing is launched.";
     // --- 7000 : vague ---
     VagueBacImpossible = 7001, "vague.bac_impossible",
         "Each task has its own worktree, which git creates just before its hand; a task without a worktree is \

@@ -40,7 +40,7 @@ Without the Hermes plugin, the tools below are commands: `lydite_lancer` is `lyd
    If the user sets a limit on what this launch may spend, add both `--ceiling <dollars>` and `--review-reserve <dollars>`,
    the part of it that only a review may use. The two amounts are the user's: do not choose or raise them. If they are too
    low for the profile, the launch is refused (6044) and says the lowest ones; a task that has no room left is refused
-   (7027). A hand can go past its own limit, so do not promise that the launch stays under the ceiling. The tool
+   (7027). With `--split` or `--issue`, the hand that splits the work counts too. A hand can go past its own limit, so do not promise that the launch stays under the ceiling. The tool
    `lydite_lancer` does not have these flags, nor do version 0.5.3 and earlier.
 5. A launch stays in the foreground until the wave ends, minutes to hours, and prints its progress on stderr. Run it as
    a background command of your shell tool, so that a time limit does not cut it. Wait for that command to end and

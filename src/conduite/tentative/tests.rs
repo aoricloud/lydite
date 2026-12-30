@@ -203,7 +203,7 @@ fn tenter_ne_rend_de_constat_que_d_une_main_declaree() {
     let claude = profil_borne("sorte = claude\nprogramme = lydite-claude-introuvable\n", &dir);
     let (constat, verif, verdict, _) =
         tenter(&claude, &bac, "objectif", Some("exit 0"), Some("échec"), &journal, None, None, None);
-    assert_eq!((constat, verif), (Some(Constat::default()), None));
+    assert_eq!((constat, verif), (Some(Constat { jamais_partie: true, ..Constat::default() }), None));
     assert!(erreur(verdict).starts_with("cannot start lydite-claude-introuvable"));
     let _ = fs::remove_dir_all(&dir);
 }

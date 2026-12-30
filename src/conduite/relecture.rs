@@ -697,7 +697,8 @@ impl Relecture<'_> {
     /// sait les mêmes `rouges`. Prise, elle se note ([`Relecture::noter_la_relecture`]) ; sans bloquante, elle est
     /// rendue ; avec, c'est le refus 7017, et aucune seconde correction ne part. Un second relecteur laissé de côté
     /// ([`Rendue::Classee`]) n'est pas un refus : rien ne se note, stderr le dit, et `None` laisse `t2` partir sans
-    /// seconde relecture. Un relecteur qui ne part pas, ou une note ratée, reste le refus.
+    /// seconde relecture ; un relecteur que le plafond du lancement (7027) ou le quota (6030) retient en est un. Une
+    /// vague qui ne s'ouvre pas, ou une note ratée, reste le refus.
     fn relire_la_correction(&self, rouges: &RougesTenus, corrigee: &Menee, t2: &str) -> Result<Option<Seconde>, Refus> {
         let id = &self.menee.id;
         let relue = TeteRelue { sha: t2, rejouee_par: &corrigee.id };

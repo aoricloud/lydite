@@ -167,10 +167,18 @@ fn une_base_rouge_dit_ou_la_preuve_se_joue_sauf_sous_un_plafond_refuse_avant_ell
             let erreur = String::from_utf8_lossy(&sortie.stderr);
             assert_eq!(sortie.status.code(), Some(2), "{}", dit(&sortie));
             assert!(erreur.contains("lydite : 6044 lancer.plafond_trop_bas"), "{forme:?} : {erreur}");
-            assert!(erreur.contains("lydite accept libre"), "{erreur}");
+            assert!(erreur.contains("lydite accept <profile>"), "{erreur}");
             assert!(!essai.dir.join("lydite").join("fil.jsonl").exists() && bacs() == avant, "ni fil, ni bac");
         }
     }
+    // Un travail à découper, puis à jouer, demande une main de plus ; à découper seulement, non.
+    let quarante = ["--ceiling", "40", "--review-reserve", "20"];
+    for forme in &formes[2..] {
+        let sortie = essai.lydite(&[&forme[..], &quarante].concat());
+        let erreur = String::from_utf8_lossy(&sortie.stderr);
+        assert!(erreur.contains("lydite : 6044 ") && erreur.contains("`--ceiling 60.00`"), "{forme:?} : {erreur}");
+    }
+    essai.refuse(&essai.lydite(&[&formes[2][..], &["--dry-run"], &quarante].concat()));
     // Un plafond qui suffit laisse le lancement aller jusqu'à la preuve.
     essai.refuse(&essai.lydite(&[&formes[0][..], &["--ceiling", "40", "--review-reserve", "20"]].concat()));
     // Sur une base verte, il se note sur la vague, et `status --json` le dit. Une main qui n'a pas pu partir ne coûte

@@ -259,7 +259,8 @@ does Lydite 0.5.3 or earlier.
 | `reserve` | integer, 1 or more, below `plafond` | the part of it that only a review may use, in millionths of a dollar |
 
 What the launch has counted is not in the thread: do not work it out from the `main.usage` lines, because a hand without a
-readable account counts there for nothing, or for a part, and against the ceiling for its whole `plafond`. A task that had
+full account of its spend counts there for nothing, or for a part, and against the ceiling for its whole `plafond` or
+more. A task that had
 no room has a `vague.refus` 7027.
 
 ### `vague.lancement`

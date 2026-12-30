@@ -302,8 +302,8 @@
 //!   Règle de lecture de ces deux lignes : un seul lancement tient le dossier à la fois, donc la dernière vague du fil
 //!   est la dernière qu'a ouverte le dernier lancement ; si elle porte un `vague.lancement` et aucun `vague.fin`, ce
 //!   lancement n'est pas sorti. Un fil d'avant, sans ces lignes, se lit comme avant.
-//! - `vague.seuil {vague, plafond, reserve}` : le lancement qui ouvre la vague `vague` a un plafond (`--ceiling`) et une
-//!   réserve pour ses relectures (`--review-reserve`), deux entiers de micro-dollars, `reserve` positive et sous
+//! - `vague.seuil {vague, plafond, reserve}` : le lancement qui ouvre la vague `vague` a un plafond (`--ceiling`) et
+//!   une réserve pour ses relectures (`--review-reserve`), deux entiers de micro-dollars, `reserve` positive et sous
 //!   `plafond`. Noté une fois par lancement, sur sa première vague, à son ouverture, avant la preuve de la base et le
 //!   `vague.lancement` ; un lancement sans plafond n'en note pas. Une note de Kraken, sans `foi`. Type neuf, il ne
 //!   change pas `v`. Le rejeu n'en retient rien ; `lydite status --json` la dit.

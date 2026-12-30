@@ -195,8 +195,8 @@ const APRES_L_ARRET: &str = "The next launch forgets this stop. If tasks were me
 
 /// La correction d'une tâche que le plafond du lancement ne laisse pas partir (7027).
 const AU_PLAFOND: &str = "A new launch counts from zero. If tasks were merged, bring them into your base first, then \
-                          launch what is left, with a ceiling that suits it. Under a subscription, these amounts are an \
-                          equivalent, not a bill.";
+                          launch what is left, with a ceiling that suits it. Under a subscription, these amounts are \
+                          an equivalent, not a bill.";
 
 /// La durée du bail de chaque main de la vague : le délai de la main, quatre délais de preuve (la preuve et le rouge,
 /// chacun rejoué une fois s'il est tué), et une minute de marge. Une tentative conclut donc avant son échéance, qui ne
@@ -1285,8 +1285,8 @@ impl<'a> Vague<'a> {
     /// `fichiers` rend une tentative rouge si elle a changé un chemin hors d'eux (`dans_ses_fichiers`). Le juge de la
     /// vague, s'il y en a un, rend le verdict de la main (`tenter`).
     ///
-    /// Elle est la seule porte des mains, relances comprises : le plafond du lancement s'y regarde d'abord, avant de rien
-    /// poser, et sans place, la tentative ne part pas ([`Vague::sans_place`]).
+    /// Elle est la seule porte des mains, relances comprises : le plafond du lancement s'y regarde d'abord, avant de
+    /// rien poser, et sans place, la tentative ne part pas ([`Vague::sans_place`]).
     fn depart<'s>(
         &mut self,
         s: &'s Scope<'s, '_>,
@@ -2030,8 +2030,8 @@ impl<'a> Vague<'a> {
         notes
     }
 
-    /// Le modèle de la dernière tentative partie de la tâche `k`, sous `profil`, celui de la tâche ; `None` pour une main
-    /// brute. Une relance porte l'erreur d'avant ; une tentative qui repart sur une coupure n'en est pas une.
+    /// Le modèle de la dernière tentative partie de la tâche `k`, sous `profil`, celui de la tâche ; `None` pour une
+    /// main brute. Une relance porte l'erreur d'avant ; une tentative qui repart sur une coupure n'en est pas une.
     fn modele<'p>(&self, k: usize, profil: &'p Profil) -> Option<&'p str> {
         if self.precedentes[k - 1].is_some() { profil.relance() } else { profil.modele() }
     }
@@ -2180,23 +2180,31 @@ fn usages_de(
 
 /// Ce qu'une main partie coûte au plafond du lancement, en micro-dollars : ce qu'elle dit avoir dépensé, tel que ses
 /// `main.usage` le disent ([`usages_de`]), l'équivalent d'un abonnement compris. Si son compte manque
-/// ([`Constat::compte`]), si une de ses lignes n'a pas de base connue, ou si elle n'a pas de constat (son fil
-/// d'exécution a paniqué), rien ne borne ce qui manque : elle vaut sa part entière ([`Profil::plancher`]), ou ce qu'elle
-/// a dit si c'est plus. Une main dont le programme n'est jamais parti ne coûte rien. Rien d'ici n'entre au fil.
+/// ([`Constat::depense_dite`], ou [`Constat::compte`] sous la sorte `commande`), si une de ses lignes n'a pas de base
+/// connue, ou si elle n'a pas de constat (son fil d'exécution a paniqué), rien ne borne ce qui manque : elle vaut sa
+/// part entière ([`Profil::plancher`]), ou ce qu'elle a dit si c'est plus. Une main dont le programme n'est jamais
+/// parti ne coûte rien. Rien d'ici n'entre au fil.
 fn cout_de(modele: &str, profil: &Profil, constat: Option<&Constat>) -> u64 {
     let part = profil.plancher();
     let Some(constat) = constat else { return part };
     if constat.jamais_partie {
         return 0;
     }
-    let (mut dit, mut entier) = (0u64, constat.compte);
+    let compte = if profil.commande().is_some() { constat.compte } else { constat.depense_dite };
+    let (mut dit, mut entier) = (0u64, compte);
     for usage in usages_de("", 1, 1, modele, profil, constat) {
         if let Evenement::Usage { micro_dollars, base, .. } = usage {
             dit = dit.saturating_add(micro_dollars);
             entier &= base != Base::Inconnu;
         }
     }
-    if entier { dit } else { part.max(dit).max(constat.usage.micro_dollars) }
+    // Le total de Claude Code est à ses prix : il ne vaut pas chez un fournisseur, sauf quand rien d'autre ne se lit.
+    let total = constat.usage.micro_dollars;
+    match (entier, profil.parle_a_un_fournisseur()) {
+        (true, true) => dit,
+        (true, false) => dit.max(total),
+        (false, _) => part.max(dit).max(total),
+    }
 }
 
 /// Ce que dit de sa dernière tentative une tâche qui allait repartir : son erreur, ou la coupure de l'API ; `None` si

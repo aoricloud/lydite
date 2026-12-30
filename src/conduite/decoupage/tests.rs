@@ -321,7 +321,7 @@ fn le_plafond_du_lancement_suit_le_decoupeur_jusqu_a_la_vague_de_son_plan() {
     // Une main nue ne rend pas de compte : elle vaut sa part, 20 $. Il y a 40 $ pour le découpeur et les tâches : lui,
     // puis a ; b attend a, et n'a plus de place.
     let seuil = crate::conduite::seuil::Seuil { plafond: 60_000_000, reserve: 20_000_000 };
-    crate::conduite::seuil::fixer(&essai.kraken, &essai.profil, "faux", seuil).unwrap();
+    crate::conduite::seuil::fixer(&essai.kraken, &essai.profil, "faux", seuil, true).unwrap();
     assert_eq!(essai.lancer(VERIFIER, false, None), Ok(ExitCode::FAILURE));
     let evenements = essai.fil();
     let ouvertes = ouvertes(&evenements);
