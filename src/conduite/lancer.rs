@@ -23,6 +23,11 @@
 //! noterait ou figerait d'elle, avant de le faire ([`Vague::sans_la_cle`]). Trouvée, la tâche est refusée sans relance
 //! (7023), et de ce que cette tentative a écrit, seul le nom du fichier en cause entre au fil, et rien dans un commit.
 //!
+//! Une clé ou une connexion que l'API refuse (`Echec::CleRefusee`, HTTP 401) est la même pour toutes les mains : la
+//! tâche est refusée sans relance (7025), et plus aucune main de la vague ne part, relance comprise. Les mains parties
+//! finissent, leur travail vert s'assemble, et chaque tâche qui allait partir est refusée de même, avec sa cause, même
+//! si un arrêt est aussi demandé.
+//!
 //! Au plus [`MAINS_A_LA_FOIS`] mains tournent ensemble, copies de `--n` comprises : les tâches prêtes qui restent
 //! attendent qu'une main finisse, et partent dans l'ordre du plan. Chaque tâche a son profil, celui de la vague aux
 //! modèles de la tâche (`modele` et `relance` du plan, à défaut ceux du profil) et à son effort (`effort` du plan, à
@@ -35,7 +40,8 @@
 //!
 //! Un arrêt en douceur (`lydite stop`, l'ordre `profils/arret`) se lit à l'ouverture d'une vague, avant chaque départ
 //! et avant chaque relance : plus rien ne part (6043, 7024), rien n'est tué, et ce qui est pris s'assemble. La
-//! relecture et la correction d'un travail déjà fait partent encore.
+//! relecture et la correction d'un travail déjà fait partent encore. Une clé refusée se dit avant lui
+//! (`Vague::retenir`).
 //!
 //! Une vague de découpage, de relecture ou de correction porte de plus ses [`Liens`] : le juge de sa main, ce que
 //! Kraken pose dans le bac de sa main avant qu'elle parte (le `DIFF.lydite` du relecteur), le découpage dont elle joue
@@ -51,6 +57,7 @@ use std::mem;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, OnceLock};
 use std::thread::{self, Scope};
 use std::time::{Duration, Instant};
 
@@ -145,6 +152,8 @@ pub(crate) struct Menee {
     pub(crate) tete: Option<String>,
     /// La vague s'est arrêtée sur le refus 7012.
     pub(crate) arretee: bool,
+    /// Le refus 7025 de la première main dont l'API a refusé la clé ou la connexion.
+    pub(crate) cle_refusee: Option<Refus>,
     pub(crate) issues: Issues,
     /// Les leçons lues une seule fois, au commit de base de la vague ; ses suites les reçoivent par [`Liens::lecons`].
     pub(crate) lecons: Vec<Lecon>,
@@ -441,12 +450,14 @@ pub(crate) fn lancer_avec(
         precedentes: plan.taches.iter().map(|_| None).collect(),
         en_vol: Vec::new(),
         arret: None,
+        cle_refusee: Arc::default(),
     };
     direct::changer(dossier, |direct| direct.ouvrir(&vague.id));
     let issues = thread::scope(|s| vague.mener(s));
     direct::changer(dossier, |direct| direct.hors_vague(direct::PREPARE));
     let tete = vague.assemblage.as_ref().map(|assemblage| assemblage.tete().to_string());
-    Ok(Menee { id: vague.id, branche, tete, arretee: vague.arret.is_some(), issues, lecons: vague.lecons })
+    let (arretee, cle_refusee) = (vague.arret.is_some(), vague.cle_refusee.get().cloned());
+    Ok(Menee { id: vague.id, branche, tete, arretee, cle_refusee, issues, lecons: vague.lecons })
 }
 
 /// Chaque `effort` de tâche du plan est un effort que le profil permet (`efforts_permis`) ; sinon le refus 6033, qui
@@ -1103,6 +1114,9 @@ struct Vague<'a> {
     en_vol: Vec<(usize, usize)>,
     /// Le refus 7012 qui a arrêté la vague : plus aucune note, ni départ, ni fusion.
     arret: Option<Refus>,
+    /// Le refus 7025 de la première main dont l'API a refusé la clé ou la connexion : plus aucun départ. Partagé : une
+    /// main en pause le relit avant de jouer.
+    cle_refusee: Arc<OnceLock<Refus>>,
 }
 
 impl<'a> Vague<'a> {
@@ -1164,8 +1178,9 @@ impl<'a> Vague<'a> {
 
     /// Fait partir, dans l'ordre du plan, chaque tâche en attente dont toutes les dépendances sont assemblées, tant que
     /// moins de [`MAINS_A_LA_FOIS`] mains sont en vol ; saute sans bac, de proche en proche, celles dont une dépendance
-    /// ne sera jamais assemblée. Une vague arrêtée ne fait plus rien partir. Après un arrêt demandé, chaque tâche en
-    /// attente est refusée (7024), qu'elle ait été prête ou non : les mains en vol finissent, et rien ne les suit.
+    /// ne sera jamais assemblée. Une vague arrêtée ne fait plus rien partir. Après une clé refusée (7025) ou un arrêt
+    /// demandé (7024), chaque tâche en attente est refusée, qu'elle ait été prête ou non : les mains en vol finissent,
+    /// et rien ne les suit.
     fn partir<'s>(&mut self, s: &'s Scope<'s, '_>, envoi: &Sender<Message>)
     where
         'a: 's,
@@ -1194,20 +1209,26 @@ impl<'a> Vague<'a> {
         }
     }
 
-    /// Un arrêt est demandé, et il retient les mains de cette vague.
+    /// Plus aucune main de cette vague ne part : l'API a refusé la clé ou la connexion de l'une, qui est celle de
+    /// toutes, ou un arrêt est demandé, et il les retient.
     fn retenue(&self) -> bool {
-        self.arretable && arret_demande(self.fil.dossier())
+        self.cle_refusee.get().is_some() || (self.arretable && arret_demande(self.fil.dossier()))
     }
 
-    /// Refuse la tâche `k` que retient un arrêt demandé (7024) : elle ne part pas, ou, avec `precedente`, l'erreur de
-    /// sa dernière tentative, ne repart pas.
+    /// Refuse la tâche `k` que [`Vague::retenue`] retient : elle ne part pas, ou, avec `precedente`, l'erreur de sa
+    /// dernière tentative, ne repart pas. La clé refusée (7025) se dit avant l'arrêt demandé (7024), quel que soit le
+    /// premier venu : la personne sait qu'elle a demandé l'arrêt, et c'est la clé qu'elle doit changer.
     fn retenir(&mut self, k: usize, precedente: Option<&str>) {
         let qui = format!("{} ({})", self.main(k), self.plan.taches[k - 1].id);
-        let preuve = match precedente {
-            None => format!("{qui} does not start: a stop was asked (lydite stop)"),
-            Some(erreur) => format!("{qui} is not retried: a stop was asked (lydite stop); its last attempt: {erreur}"),
+        let (code, cause, correction) = match self.cle_refusee.get() {
+            Some(refus) => (refus.code, refus.preuve.as_str(), refus.correction.as_str()),
+            None => (Code::ArretDemande, "a stop was asked (lydite stop)", APRES_L_ARRET),
         };
-        self.refuser(k, Refus::new(Code::ArretDemande, preuve, APRES_L_ARRET), None);
+        let preuve = match precedente {
+            None => format!("{qui} does not start: {cause}"),
+            Some(erreur) => format!("{qui} is not retried: {cause}; its last attempt: {erreur}"),
+        };
+        self.refuser(k, Refus::new(code, preuve, correction), None);
     }
 
     fn assemblee(&self, id: &str) -> bool {
@@ -1357,7 +1378,7 @@ impl<'a> Vague<'a> {
         // La mise en forme du plan, que `tenter` joue avant la preuve d'une main de tâche ; jamais pour un juge. Ce
         // qu'elle change se juge ensuite comme le travail de la main (`dans_ses_fichiers`, `textes_exacts`).
         let forme = if juge.is_none() { plan.forme.as_deref() } else { None };
-        let arretable = self.arretable;
+        let (arretable, cle_refusee) = (self.arretable, Arc::clone(&self.cle_refusee));
         let (depot, dossier, main_id, vague) =
             (self.depot, self.fil.dossier().to_path_buf(), self.main(k), self.id.clone());
         let journal_du_rouge = self.fil.dossier().join(format!("verif-{}-{k}-{tentative}-rouge.tmp", self.id));
@@ -1366,10 +1387,11 @@ impl<'a> Vague<'a> {
             let avancer = |etape: &str| direct::changer(&dossier, |direct| direct.avancer(&main_id, etape));
             if !pause.is_zero() {
                 thread::sleep(pause);
-                // Demandé pendant la pause, l'arrêt retient encore cette main, qui n'a rien commencé.
+                // Demandé pendant la pause, l'arrêt retient encore cette main, qui n'a rien commencé ; de même la clé
+                // refusée à une autre.
                 // raccourci : son début est déjà au fil, et le reçu la compte parmi les mains, au coût inconnu ; monter
                 // vers un début noté après la pause si ce compte gêne
-                if arretable && arret_demande(&dossier) {
+                if cle_refusee.get().is_some() || (arretable && arret_demande(&dossier)) {
                     let retenue = "an API outage cut the one before, and this one had not started yet";
                     let rendu = (None, None, Err(Echec::Retenue(retenue.into())), None, Vec::new());
                     let _ = envoi.send(Message { main: k, tentative, rendu });
@@ -1553,6 +1575,7 @@ impl<'a> Vague<'a> {
         // Son constat, quand Kraken a lu quelque chose d'elle, puis son usage, une ligne par modèle, puis sa fin : le
         // constat précède l'usage, et l'usage la fin, au fil.
         let usages = constat.as_ref().map(|constat| self.usages(k, tentative, constat)).unwrap_or_default();
+        let cle_refusee = constat.as_ref().is_some_and(|constat| constat.cle_refusee);
         let constat = constat.map(|Constat { version, mur_actif, .. }| Evenement::Constat {
             vague: vague.clone(),
             main: k,
@@ -1604,10 +1627,21 @@ impl<'a> Vague<'a> {
                 self.refuser(k, Refus::new(Code::PlafondAtteint, preuve, correction), None);
             }
             // La clé du fournisseur dans ce que la main a laissé, à toute tentative : refusée sans relance (7023), la
-            // vague continue pour ses autres tâches.
+            // vague continue pour ses autres tâches, sauf si l'API a aussi refusé cette clé, que son erreur redit.
             Err(Echec::Cle(trouvee)) => {
+                if cle_refusee {
+                    let refus = self.refus_de_la_cle(k);
+                    self.cle_refusee.get_or_init(|| refus);
+                }
                 let preuve = format!("{} ({}) : {trouvee}", self.main(k), self.plan.taches[k - 1].id);
                 self.refuser(k, Refus::new(Code::CleTrouvee, preuve, CLE_A_REVOQUER), None);
+            }
+            // La clé ou la connexion refusée par l'API, à toute tentative : refusée sans relance (7025), et plus aucune
+            // main ne part. Le texte de l'erreur reste à sa fin : un fournisseur y redit une part de la clé.
+            Err(Echec::CleRefusee(_)) => {
+                let refus = self.refus_de_la_cle(k);
+                self.cle_refusee.get_or_init(|| refus.clone());
+                self.refuser(k, refus, None);
             }
             // La première coupure de la tâche repart, après une pause, sans compter comme une relance, avec l'erreur
             // que portait la tentative coupée ; la seconde la classe, la cause dite.
@@ -1660,6 +1694,28 @@ impl<'a> Vague<'a> {
                 }
             }
         }
+    }
+
+    /// Le refus 7025 de la tâche `k`, dont l'API a refusé la clé ou la connexion : il nomme la variable du profil
+    /// (`cle`), jamais sa valeur, si sa main parle au fournisseur, et la connexion de Claude Code sinon.
+    fn refus_de_la_cle(&self, k: usize) -> Refus {
+        let variable = self.profil.variable_de_la_cle().filter(|_| self.profil.parle_a_un_fournisseur());
+        let (quoi, geste) = match variable {
+            Some(variable) => (
+                format!("the provider refuses the key that the environment variable {variable} holds"),
+                format!("put a key that the provider accepts in {variable} (a key can expire or be revoked)"),
+            ),
+            None => (
+                "the API refuses the login or the key that Claude Code uses".to_string(),
+                "sign Claude Code in again (`claude auth login`), or replace the key it uses".to_string(),
+            ),
+        };
+        let preuve = format!("{} ({}): {quoi} (HTTP 401)", self.main(k), self.plan.taches[k - 1].id);
+        let correction = format!(
+            "No other hand of the wave starts: {geste}. If tasks were merged, bring them into your base first, then \
+             run again in a fresh wave the tasks that are not assembled."
+        );
+        Refus::new(Code::CleRefusee, preuve, correction)
     }
 
     /// Après une première coupure de l'API : la garde du `.claude/` du bac (7006, ou 7009 si git rate), comme avant une

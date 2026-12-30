@@ -58,9 +58,12 @@ pub(crate) enum Echec {
     /// La clé du fournisseur est dans ce qu'une main de la sorte `commande` a laissé (`Vague::sans_la_cle`) ; le texte
     /// dit où, sans la clé. Refusée sans relance, à toute tentative.
     Cle(String),
-    /// Un arrêt a été demandé pendant la pause d'une tentative qui repartait : sa main n'est pas partie. Le texte le
-    /// dit.
+    /// Un arrêt a été demandé, ou la clé refusée à une autre main, pendant la pause d'une tentative qui repartait : sa
+    /// main n'est pas partie. Le texte le dit.
     Retenue(String),
+    /// L'API a refusé la clé ou la connexion de la main (`protocole::cle_refusee`) ; le texte de son erreur. Refusée
+    /// sans relance, et aucune autre main de la vague ne part.
+    CleRefusee(String),
     /// Toute autre erreur, dite en texte. Suit la relance.
     Erreur(String),
 }
@@ -70,7 +73,8 @@ impl Echec {
     pub(crate) fn texte(&self) -> &str {
         match self {
             Self::Impossible(texte) | Self::Contredite(texte) | Self::Coupure(_, texte) | Self::Tuee(texte) => texte,
-            Self::Plafond(texte) | Self::Cle(texte) | Self::Retenue(texte) | Self::Erreur(texte) => texte,
+            Self::Plafond(texte) | Self::Cle(texte) | Self::CleRefusee(texte) => texte,
+            Self::Retenue(texte) | Self::Erreur(texte) => texte,
         }
     }
 }
@@ -418,7 +422,12 @@ pub(crate) fn tenter(
     };
     let coupure = constat.as_ref().and_then(|constat| constat.coupure);
     let plafond = constat.as_ref().is_some_and(|constat| constat.plafond);
-    let verdict = jeu.map_err(|erreur| echec_de(erreur, coupure, plafond)).and_then(|sortie| {
+    let cle_refusee = constat.as_ref().is_some_and(|constat| constat.cle_refusee);
+    let echec = |erreur: ErreurMain| match cle_refusee {
+        true => Echec::CleRefusee(erreur.texte()),
+        false => echec_de(erreur, coupure, plafond),
+    };
+    let verdict = jeu.map_err(echec).and_then(|sortie| {
         // Une main de tâche qui déclare l'impossible, avec sa raison (coupée par `queue`).
         let declaree = declare_impossible(&sortie).filter(|_| juge.is_none());
         let declaree = declaree.map(|raison| (raison, queue(raison)));

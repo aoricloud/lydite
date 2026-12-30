@@ -1003,7 +1003,15 @@ fn une_lecon_ecrite_par_une_main_n_atteint_ni_le_relecteur_ni_la_correction() {
     let pris = || Ok(Pris { sortie: String::new(), prouve: true });
     let id = crate::coeur::fil::lot();
     let issues = vec![(format!("main-{id}-1"), pris()), (format!("main-{id}-2"), pris())];
-    let menee = Menee { id, branche: None, tete: Some(tete.clone()), arretee: false, issues, lecons: Vec::new() };
+    let menee = Menee {
+        id,
+        branche: None,
+        tete: Some(tete.clone()),
+        arretee: false,
+        cle_refusee: None,
+        issues,
+        lecons: Vec::new(),
+    };
     let Relue::Prise(Prise { n: 2, bloquantes: 1, correction: Some(correction), .. }) =
         relire_sous(&essai, &menee, &base, Origine::Plan)
     else {
@@ -1810,7 +1818,7 @@ fn vague_qui_pese(essai: &Essai, taille: usize) -> (Menee, String) {
     let pris = || Ok(Pris { sortie: String::new(), prouve: true });
     let id = crate::coeur::fil::lot();
     let issues = vec![(format!("main-{id}-1"), pris()), (format!("main-{id}-2"), pris())];
-    (Menee { id, branche: None, tete: Some(tete), arretee: false, issues, lecons: Vec::new() }, base)
+    (Menee { id, branche: None, tete: Some(tete), arretee: false, cle_refusee: None, issues, lecons: Vec::new() }, base)
 }
 
 /// La relecture de cette vague du plan des essais, sous cette origine.

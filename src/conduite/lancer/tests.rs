@@ -1478,6 +1478,7 @@ fn vague_d_une_copie<'a>(
         precedentes: vec![None],
         en_vol: Vec::new(),
         arret: None,
+        cle_refusee: Arc::default(),
     }
 }
 
@@ -4537,6 +4538,7 @@ mod quota {
             precedentes: vec![None],
             en_vol: vec![(1, 1)],
             arret: None,
+            cle_refusee: Arc::default(),
         };
         // Le bail de la tentative 1 a expiré : sa tâche est refusée, et son résultat, qui vient, est périmé.
         vague.baux.ouvrir(1, Instant::now(), Duration::ZERO).unwrap();
@@ -5079,7 +5081,7 @@ mod coupure {
 
     /// [`jouer`] sous cette pause, `geste` se jouant une fois la première main partie (0), puis après chaque message
     /// reçu (1, 2…).
-    fn jouer_puis(nom: &str, verdicts: Vec<Option<Echec>>, pause: Duration, geste: impl Fn(&Path, usize)) -> Joue {
+    fn jouer_puis(nom: &str, verdicts: Vec<Option<Echec>>, pause: Duration, geste: impl Fn(&Vague<'_>, usize)) -> Joue {
         let racine = racine(nom);
         let (depot, kraken) = (depot(&racine), racine.join("lydite"));
         fs::create_dir_all(&kraken).unwrap();
@@ -5121,12 +5123,13 @@ mod coupure {
             precedentes: vec![None],
             en_vol: Vec::new(),
             arret: None,
+            cle_refusee: Arc::default(),
         };
         let (envoi, reception) = mpsc::channel();
         let (mut verdicts, mut recus) = (verdicts.into_iter(), 0);
         thread::scope(|s| {
             vague.depart(s, &envoi, 1, None, false);
-            geste(&kraken, 0);
+            geste(&vague, 0);
             while !vague.en_vol.is_empty() {
                 let mut message = reception.recv().unwrap();
                 if let Some(Some(echec)) = verdicts.next() {
@@ -5134,7 +5137,7 @@ mod coupure {
                 }
                 vague.recevoir(s, &envoi, message);
                 recus += 1;
-                geste(&kraken, recus);
+                geste(&vague, recus);
             }
         });
         assert!(verdicts.next().is_none(), "toutes les tentatives du test ont joué");
@@ -5175,7 +5178,7 @@ mod coupure {
 
     #[test]
     fn une_coupure_apres_un_arret_demande_ne_repart_pas() {
-        let ordre = |kraken: &Path, _| crate::branchements::dossier::demander_l_arret(kraken).unwrap();
+        let ordre = |vague: &Vague<'_>, _| crate::branchements::dossier::demander_l_arret(vague.fil.dossier()).unwrap();
         let joue = jouer_puis("coupure-arret", vec![coupee(529)], Duration::ZERO, ordre);
         let refus = retenue(&joue.issue);
         assert!(refus.contains("is not retried: a stop was asked") && refus.contains("API outage (529)"), "{refus}");
@@ -5187,9 +5190,9 @@ mod coupure {
         // L'ordre arrive une fois la tentative 2 en pause ; puis, une main rouge avant la coupure, la 3.
         for (nom, verdicts) in [("arret-pause", vec![coupee(529)]), ("arret-pause-rouge", vec![rouge(), coupee(529)])] {
             let attendus = verdicts.len();
-            let ordre = |kraken: &Path, recus| {
+            let ordre = |vague: &Vague<'_>, recus| {
                 if recus == attendus {
-                    crate::branchements::dossier::demander_l_arret(kraken).unwrap();
+                    crate::branchements::dossier::demander_l_arret(vague.fil.dossier()).unwrap();
                 }
             };
             let joue = jouer_puis(nom, verdicts, Duration::from_secs(2), ordre);
@@ -5200,6 +5203,34 @@ mod coupure {
                 [format!("bail {n}"), format!("début {n}"), format!("fin {n} Rouge Constate"), "refus 7024".into()];
             assert!(histoire(&joue.evenements).ends_with(&fin), "{:?}", histoire(&joue.evenements));
             assert_eq!(joue.etapes.last(), Some(&format!("{n} paused")), "jamais dite au travail");
+        }
+    }
+
+    #[test]
+    fn une_cle_refusee_a_une_autre_main_pendant_la_pause_ne_laisse_pas_repartir_celle_ci() {
+        // La clé seule, puis un arrêt demandé avant ou après elle : c'est toujours elle qui se dit.
+        for (nom, avant, apres) in
+            [("cle-pause", false, false), ("arret-cle-pause", true, false), ("cle-arret-pause", false, true)]
+        {
+            let refuser = |vague: &Vague<'_>, recus| {
+                let demander = || crate::branchements::dossier::demander_l_arret(vague.fil.dossier()).unwrap();
+                if recus == 1 {
+                    if avant {
+                        demander();
+                    }
+                    vague.cle_refusee.get_or_init(|| vague.refus_de_la_cle(1));
+                    if apres {
+                        demander();
+                    }
+                }
+            };
+            let joue = jouer_puis(nom, vec![coupee(529)], Duration::from_secs(2), refuser);
+            let refus = joue.issue.as_ref().unwrap_err();
+            assert!(refus.starts_with("refused (7025): ") && refus.contains("claude auth login"), "{nom} : {refus}");
+            assert!(refus.contains(" is not retried: ") && !refus.contains("lydite stop"), "{nom} : {refus}");
+            assert!(refus.contains("; its last attempt: an API outage cut the one before"), "{nom} : {refus}");
+            assert_eq!(joue.lus.lines().count(), 1, "{nom} : la main en pause n'a pas joué : {}", joue.lus);
+            assert_eq!(joue.etapes.last().unwrap(), "2 paused", "{nom} : jamais dite au travail");
         }
     }
 
@@ -5301,6 +5332,23 @@ mod coupure {
         assert!(texte.starts_with("refused (7019): "), "{texte}");
         let attendu = ["bail 1", "début 1", "fin 1 Rouge Constate", "bail 2", "début 2", "fin 2 Rouge Constate"];
         assert_eq!(histoire(&joue.evenements), [&attendu[..], &["refus 7019"]].concat());
+    }
+
+    #[test]
+    fn une_cle_refusee_est_refusee_sans_relance_a_toute_tentative() {
+        let refusee = || Some(Echec::CleRefusee("API Error: 401 ****WXYZ".into()));
+        let depart = ["bail 1", "début 1", "fin 1 Rouge Constate"];
+        let suite = ["bail 2", "début 2", "fin 2 Rouge Constate"];
+        for (nom, verdicts, avant) in [
+            ("cle-refusee", vec![refusee()], depart.to_vec()),
+            ("cle-relance", vec![rouge(), refusee()], [depart, suite].concat()),
+        ] {
+            let joue = jouer(nom, verdicts);
+            let texte = joue.issue.as_ref().err().unwrap_or_else(|| panic!("refusée : {:?}", joue.issue));
+            assert!(texte.starts_with("refused (7025): ") && texte.contains("claude auth login"), "{texte}");
+            assert!(!texte.contains("WXYZ"), "le texte du fournisseur n'entre pas dans le refus : {texte}");
+            assert_eq!(histoire(&joue.evenements), [&avant[..], &["refus 7025"]].concat());
+        }
     }
 
     #[test]

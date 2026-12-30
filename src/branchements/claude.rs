@@ -439,6 +439,7 @@ impl Partie {
                     constat.coupure = protocole::coupure(&resultat);
                     constat.plafond = protocole::plafond_atteint(&resultat);
                     constat.compte = protocole::compte_lisible(&resultat);
+                    constat.cle_refusee = protocole::cle_refusee(&resultat);
                     return self.finir(protocole::resultat(&resultat)).map_err(ErreurMain::Autre);
                 }
                 _ => {}

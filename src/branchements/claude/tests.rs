@@ -629,14 +629,15 @@ fn un_resultat_en_erreur_de_l_api_est_une_coupure_dans_le_constat() {
             .replace(r#""is_error":false"#, &format!(r#""is_error":true,"api_error_status":{statut}"#))
             .replace("fait\\nPREUVE: vert", "API Error")
     };
-    // 529 (le fournisseur surchargé) est une coupure, quel que soit le code de sortie de la main ; 401 reste une
-    // erreur.
+    // 529 (le fournisseur surchargé) est une coupure, quel que soit le code de sortie de la main ; 401 est une clé
+    // refusée.
     for (statut, code, coupure) in [("529", 0, Some(529)), ("429", 3, Some(429)), ("401", 0, None), ("null", 0, None)] {
         let gestes = [Geste::Dire(OUVERTURE), Geste::Dire(&en_erreur(statut)), Geste::Sortir(code)];
         let (constat, sortie) = jouer(&fidele(&dir, gestes), &bac, "consigne", DELAI, Some(&attendu()), false, None);
         let dit = ErreurMain::Autre("hand: result in error (success) : API Error".into());
         assert_eq!(sortie, Err(dit), "{statut} code {code}");
-        assert_eq!(constat.unwrap().coupure, coupure, "{statut} code {code}");
+        let constat = constat.unwrap();
+        assert_eq!((constat.coupure, constat.cle_refusee), (coupure, statut == "401"), "{statut} code {code}");
     }
     // Une main qui réussit n'a pas de coupure.
     let gestes = [Geste::Dire(OUVERTURE), Geste::Dire(RESULTAT)];
