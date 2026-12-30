@@ -16,6 +16,9 @@ const PART: u64 = 4 * D;
 /// Ce qu'une main rend, à la place de ce qu'elle a rendu ; `None` le garde tel quel.
 type Rendue = Option<(Option<Constat>, Result<Pris, Echec>)>;
 
+/// Ce qu'une vague menée rend : les issues, et les mains en route, avec leur tentative, avant chaque message rendu.
+type Menees = (Vec<Result<Pris, String>>, Vec<Vec<(usize, usize)>>);
+
 /// Un dossier de Lydite, un dépôt, et un profil Claude Code au `plafond` de 4 $ dont le programme n'existe pas.
 struct Banc {
     racine: PathBuf,
@@ -40,12 +43,7 @@ impl Banc {
 
     /// Mène `n` copies de ce rôle. `rendre` reçoit la vague, la main et sa tentative, et dit ce qu'elle rend. Rend les
     /// issues, et les mains en route, avec leur tentative, avant chaque message rendu.
-    fn mener(
-        &self,
-        n: usize,
-        role: Role,
-        rendre: &mut dyn FnMut(&mut Vague<'_>, usize, usize) -> Rendue,
-    ) -> (Vec<Result<Pris, String>>, Vec<Vec<(usize, usize)>>) {
+    fn mener(&self, n: usize, role: Role, rendre: &mut dyn FnMut(&mut Vague<'_>, usize, usize) -> Rendue) -> Menees {
         let (base, plan) = (base_du_depot(&self.depot).unwrap(), Plan::copies("objectif", None, n));
         let mut vague = Vague {
             role,
@@ -190,13 +188,12 @@ fn chaque_main_compte_ce_qu_elle_a_dit_et_sa_part_entiere_si_son_compte_manque()
 
 /// Deux copies parties, une troisième en attente : la 1 rend `echec` après avoir compté sa part, et la 2 finit après
 /// elle en ayant dépensé `seconde`. Rend les issues, les mains en route, et ce que portait la seconde tentative de la 1.
-#[allow(clippy::type_complexity)]
 fn une_relance_sans_place(
     banc: &Banc,
     echec: fn() -> Echec,
     seconde: u64,
     pendant: &mut dyn FnMut(),
-) -> (Vec<Result<Pris, String>>, Vec<Vec<(usize, usize)>>, Option<Option<String>>) {
+) -> (Menees, Option<Option<String>>) {
     let mut portee = None;
     let (issues, en_route) = banc.mener(3, Role::Main, &mut |vague, k, tentative| match (k, tentative) {
         (1, 1) => Some((Some(Constat::default()), Err(echec()))),
@@ -210,7 +207,7 @@ fn une_relance_sans_place(
         }
         _ => Some((Some(dite(0)), pris())),
     });
-    (issues, en_route, portee)
+    ((issues, en_route), portee)
 }
 
 #[test]
@@ -222,7 +219,7 @@ fn une_relance_sans_place_attend_puis_part_avant_les_autres_avec_l_erreur_d_avan
         (|| Echec::Coupure(529, "surcharge".into()), None),
     ] {
         let banc = Banc::neuf("seuil-relance", Some((12 * D, PART)));
-        let (issues, en_route, vue) = une_relance_sans_place(&banc, echec, 0, &mut || ());
+        let ((issues, en_route), vue) = une_relance_sans_place(&banc, echec, 0, &mut || ());
         assert_eq!(en_route, [vec![(1, 1), (2, 1)], vec![(2, 1)], vec![(1, 2)], vec![(3, 1)]]);
         assert_eq!(vue, Some(portee.map(String::from)));
         assert!(issues.iter().all(Result::is_ok), "{issues:?}");
@@ -237,7 +234,7 @@ fn une_relance_sans_place_est_refusee_quand_plus_rien_ne_court() {
         (|| Echec::Coupure(529, "surcharge".into()), "API outage"),
     ] {
         let banc = Banc::neuf("seuil-relance-refusee", Some((12 * D, PART)));
-        let (issues, en_route, vue) = une_relance_sans_place(&banc, echec, D, &mut || ());
+        let ((issues, en_route), vue) = une_relance_sans_place(&banc, echec, D, &mut || ());
         assert_eq!(en_route, [vec![(1, 1), (2, 1)], vec![(2, 1)]]);
         assert_eq!(vue, None, "elle ne repart pas");
         let refus = au_plafond(&issues[0]);
@@ -253,7 +250,7 @@ fn un_arret_demande_pendant_qu_une_relance_attend_sa_place_la_retient() {
     let banc = Banc::neuf("seuil-relance-arret", Some((12 * D, PART)));
     let echec = || Echec::Erreur("la preuve est rouge".into());
     let mut arreter = || demander_l_arret(&banc.kraken).unwrap();
-    let (issues, _, vue) = une_relance_sans_place(&banc, echec, 0, &mut arreter);
+    let ((issues, _), vue) = une_relance_sans_place(&banc, echec, 0, &mut arreter);
     assert_eq!(vue, None, "elle ne repart pas");
     let refus = retenue(&issues[0]);
     assert!(refus.contains("is not retried: a stop was asked") && refus.contains("la preuve est rouge"), "{refus}");

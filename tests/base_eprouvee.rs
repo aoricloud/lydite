@@ -159,6 +159,8 @@ fn une_base_rouge_dit_ou_la_preuve_se_joue_sauf_sous_un_plafond_refuse_avant_ell
         vec!["launch", "libre", "Change a.", "--split", "--verify", preuve],
         vec!["launch", "libre", "--issue", "7", "--split", "--verify", preuve],
     ];
+    let bacs = || fs::read_dir(essai.dir.join("lydite").join("bacs")).unwrap().count();
+    let avant = bacs();
     for forme in &formes {
         for (plafond, reserve) in [("39.99", "20"), ("100", "19.99")] {
             let sortie = essai.lydite(&[&forme[..], &["--ceiling", plafond, "--review-reserve", reserve]].concat());
@@ -166,7 +168,7 @@ fn une_base_rouge_dit_ou_la_preuve_se_joue_sauf_sous_un_plafond_refuse_avant_ell
             assert_eq!(sortie.status.code(), Some(2), "{}", dit(&sortie));
             assert!(erreur.contains("lydite : 6044 lancer.plafond_trop_bas"), "{forme:?} : {erreur}");
             assert!(erreur.contains("lydite accept libre"), "{erreur}");
-            assert!(!essai.dir.join("lydite").join("fil.jsonl").exists() && !essai.dir.join("lydite/bacs").exists());
+            assert!(!essai.dir.join("lydite").join("fil.jsonl").exists() && bacs() == avant, "ni fil, ni bac");
         }
     }
     // Un plafond qui suffit laisse le lancement aller jusqu'à la preuve.

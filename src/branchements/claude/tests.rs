@@ -188,7 +188,7 @@ fn une_main_sans_programme_est_une_erreur() {
         assert!(matches!(erreur, ErreurMain::Autre(_)), "une main qui ne part pas n'est pas tuée : {erreur:?}");
         let erreur = erreur.texte();
         assert!(erreur.starts_with("hand: no program to start"), "{erreur}");
-        assert_eq!(constat, attendu.map(|_| Constat::default()), "rien ne s'est lu");
+        assert_eq!(constat, attendu.map(|_| Constat { jamais_partie: true, ..Constat::default() }), "rien ne s'est lu");
     }
     assert!(!temporaire_de(&bac).unwrap().exists(), "rien n'est parti, rien n'est créé");
     let _ = fs::remove_dir_all(&dir);
@@ -540,7 +540,7 @@ fn un_bac_sans_nom_n_a_pas_de_dossier_temporaire() {
     for attendu in [None, Some(&demande)] {
         let (constat, sortie) = jouer(&rapide(), &racine, "consigne", DELAI, attendu, false, None);
         assert_eq!(sortie.unwrap_err().texte(), erreur);
-        assert_eq!(constat, attendu.map(|_| Constat::default()), "rien ne s'est lu");
+        assert_eq!(constat, attendu.map(|_| Constat { jamais_partie: true, ..Constat::default() }), "rien ne s'est lu");
     }
 }
 
