@@ -17,16 +17,19 @@ else 1.
 
 The key: Hermes sends it to the address of `api`, and this process keeps it in memory. The script puts it neither in a
 variable of the environment, nor in an argument, nor in a file, and takes it out of the line it writes, where the error
-of a provider can still show its last characters. The hand is not kept from it: its commands run under the same account.
-Give it a key of its own, with a limit at your provider if there is one.
+of a provider can still show its last characters. It is not masked in what Hermes prints on the error output, whose end
+Lydite can repeat when a hand fails. The hand is not kept from it: its commands run under the same account. Give it a key
+of its own, with a limit at your provider if there is one.
 
 The cap: it is a brake that the hand itself holds, not a guarantee. The script checks it before each turn, so the last
-turn can pass it, and Hermes does not count an answer cut short, broken or refused, though the provider may bill it.
+turn can pass it; Hermes does not count an answer cut short, broken or refused, though the provider may bill it; and with
+prices of zero, it never stops anything. The hand also stops after 200 turns, and when the provider answers without
+saying how many tokens it used.
 
 The files: Hermes keeps its state in a new temporary folder, which the script removes at the end; a hand that is killed
 leaves it. On an error, Hermes writes there a copy of its request, with the first eight and the last four characters of
-the key. What the hand reads goes to the provider as it is: the mask that Hermes puts on what looks like a key is off,
-so that the hand reads your files as they are.
+the key. The mask that Hermes puts on what looks like a key is off, so that the hand reads your files as they are: what it
+reads goes to the provider as it is, and the logs of Hermes, in that folder, are not masked either.
 
 The settings below are settings, not barriers: only the wall is one. Nobody is there to approve, so Hermes refuses the
 commands that it finds dangerous, and its file tools refuse to write AGENTS.md, CLAUDE.md, SOUL.md and .cursorrules.
@@ -40,6 +43,7 @@ It looks for Hermes where its installer puts it, `~/.hermes/hermes-agent`, and f
 import contextlib
 import hashlib
 import json
+import math
 import os
 import sys
 import tempfile
@@ -95,6 +99,14 @@ def reason(error):
     return f"{type(error).__name__}: {error}"
 
 
+def dollars(value):
+    """An amount that a cap can count with: neither negative, nor infinite, nor not a number."""
+    amount = float(value)
+    if not 0 <= amount < math.inf:
+        raise ValueError(f"{amount} is not an amount in dollars")
+    return amount
+
+
 class Hand:
     """One hand: what it was asked, what it spent, and the one line it writes."""
 
@@ -105,21 +117,25 @@ class Hand:
         self.model = "unknown"
         self.prices = {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0}
         self.agent = None
+        self.counted = 0, 0  # the answers and the tokens already seen
+        self.watched = False  # Hermes has called `before_turn`
         self.stop = None
 
     def read(self, line, check):
         request = json.loads(line)
         self.key = str((request.get("cle") if check else request["cle"]) or "").strip()
         self.task = request.get("consigne") if check else request["consigne"]
+        if not isinstance(request["modele"], str):
+            raise TypeError("`modele` is not a text")
         self.model, self.api = request["modele"], request["api"]
-        self.cap = float(request["plafond"])
+        self.cap = dollars(request["plafond"])
         prices = request["prix"]
-        entree = float(prices["entree"])
+        entree = dollars(prices["entree"])
         self.prices = {
             "input": entree,
-            "output": float(prices["sortie"]),
-            "cache_read": float(prices.get("cache_lu", entree)),
-            "cache_write": float(prices.get("cache_ecrit", entree)),
+            "output": dollars(prices["sortie"]),
+            "cache_read": dollars(prices.get("cache_lu", entree)),
+            "cache_write": dollars(prices.get("cache_ecrit", entree)),
         }
 
     def tokens(self):
@@ -127,8 +143,10 @@ class Hand:
         # raccourci: Hermes leaves out an answer cut short, broken or refused; count each call here once a hand is seen
         # to pass its cap that way.
         tokens = {kind: int(getattr(self.agent, f"session_{kind}_tokens")) for kind in (*self.prices, "reasoning")}
-        if self.agent.session_api_calls and not any(tokens.values()):
+        answers, total = self.agent.session_api_calls, sum(tokens.values())
+        if answers > self.counted[0] and total <= self.counted[1]:  # Hermes counts the answer, and no token
             raise ValueError("the provider answers without saying how many tokens it used")
+        self.counted = answers, total
         return tokens
 
     def spent(self):
@@ -136,8 +154,10 @@ class Hand:
         return sum(tokens[kind] * price for kind, price in self.prices.items()) / 1e6
 
     def form(self, state):
-        """Form the agent. No task is given yet: Hermes only reads the provider's list of models."""
-        for name in [name for name in os.environ if name.startswith("HERMES_")]:
+        """Form the agent. No task is given yet: Hermes may read the provider's list of models."""
+        # Those of the shell that started Lydite would win over what follows: with TERMINAL_CWD, which Hermes gives to
+        # every command it runs, the hand would work in another folder than its own.
+        for name in [name for name in os.environ if name.startswith(("HERMES_", "TERMINAL_"))]:
             del os.environ[name]
         for name, folder in (("HOME", "home"), ("INSTALL_STATE_DIR", "install"), ("GATEWAY_LOCK_DIR", "locks")):
             (state / folder).mkdir()
@@ -166,6 +186,7 @@ class Hand:
 
     def before_turn(self, turn, *_):
         """Stop the hand if it must stop. Hermes swallows what this raises, and would go on without a cap."""
+        self.watched = True
         try:
             if not self.spent() < self.cap:  # reached, or not a number
                 self.stop = "error_max_budget_usd", f"the hand stopped at its cap of ${self.cap:g}", None
@@ -181,21 +202,36 @@ class Hand:
         end = self.agent.run_conversation(user_message=self.task)
         if self.stop:
             return self.stop
-        answer, why = str(end.get("final_response") or ""), str(end.get("turn_exit_reason") or "")
+        answer, why = str(end.get("final_response") or ""), str(end.get("turn_exit_reason") or "no end reason")
         finished = end.get("completed") and not end.get("failed") and not end.get("interrupted")
         # Hermes also says `completed` of a model that answers nothing, and of an error of its own.
         if finished and why.startswith("text_response"):
-            return "success", answer, None
+            if self.watched:
+                return "success", answer, None
+            return "error_during_execution", "Hermes did not call the script before its turns: no cap was held", None
         return "error_during_execution", str(end.get("error") or f"{why} {answer}".strip()), end.get("failure_reason")
 
+    def ended(self, subtype, text):
+        line = {"type": "result", "subtype": subtype, "is_error": subtype != "success", "result": text}
+        return line | {"duration_ms": round((time.monotonic() - self.start) * 1000)}
+
     def write(self, subtype, text, failure=None, **more):
-        """Write the `result` line. Without a readable count, it has no `usage`: Lydite must not read zero."""
+        """Write the `result` line; if it cannot be formed, a short one that says so."""
+        try:
+            line = json.dumps(self.line(subtype, text, failure) | more)
+        except Exception as error:  # noqa: BLE001 (Lydite waits for a line, whatever Hermes returned)
+            subtype = "error_during_execution"
+            line = json.dumps(self.ended(subtype, f"the result cannot be formed: {type(error).__name__}"))
+        self.output.write(line + "\n")
+        self.output.flush()
+        return 0 if subtype == "success" else 1
+
+    def line(self, subtype, text, failure):
+        """The `result` line. Without a readable count, it has no `usage`: Lydite must not read zero."""
         text = text.encode(errors="replace").decode()  # Lydite cannot read a line that holds half a character
         if self.key:
             text = text.replace(self.key, "[key]")
-        line = {"type": "result", "subtype": subtype, "is_error": subtype != "success", "result": text}
-        line["api_error_status"] = OUTAGES.get(failure)
-        line["duration_ms"] = round((time.monotonic() - self.start) * 1000)
+        line = self.ended(subtype, text) | {"api_error_status": OUTAGES.get(failure)}
         try:
             tokens = self.tokens() if self.agent else dict.fromkeys((*self.prices, "reasoning"), 0)
             cost = self.spent() if self.agent else 0
@@ -221,9 +257,7 @@ class Hand:
                     "costUSD": cost,
                 }
             }
-        self.output.write(json.dumps(line | more) + "\n")
-        self.output.flush()
-        return 0 if subtype == "success" else 1
+        return line
 
 
 def version():
@@ -259,7 +293,7 @@ def drive(hand, check):
                 step = "Hermes stopped"
                 end = hand.run()
         except BaseException as error:  # noqa: BLE001 (Lydite waits for a result, whatever happened)
-            end = "error_during_execution", f"{step}: {reason(error)}", None
+            end = hand.stop or ("error_during_execution", f"{step}: {reason(error)}", None)
         try:
             return hand.write(*end, **more)
         finally:
@@ -270,6 +304,8 @@ def drive(hand, check):
 def main(arguments):
     check = "--check" in arguments
     hand = Hand(os.fdopen(os.dup(1), "w", encoding="utf-8"))
+    if unknown := set(arguments) - {"--check", "--in-hermes"}:  # a mistyped `--check` must not start a hand
+        return hand.write("error_during_execution", f"unknown argument: {' '.join(sorted(unknown))}")
     if "--in-hermes" in arguments:
         return drive(hand, check)
     # Start again with the Python of Hermes, before the input is read: the profile names a Python that lasts, when that

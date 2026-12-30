@@ -1,7 +1,8 @@
 """Une fausse bibliothèque de Hermes : elle note ce qu'elle reçoit, et joue le scénario que l'essai lui donne.
 
 Le scénario (`scenario.json`, à côté d'elle) : `tours`, une liste de jetons ajoutés tour après tour ; `fin`, ce que rend
-`run_conversation` (`null` : rien) ; et des pannes : `casse`, son nom ; `sans`, un compteur que l'agent n'a pas ;
+`run_conversation` (`null` : rien) ; et des pannes : `casse`, son nom (`rappel` : elle n'appelle plus le rappel) ;
+`sans`, un compteur que l'agent n'a pas ;
 `perdu`, un attribut qui disparaît après le premier tour. Ce qu'elle a vu va dans `vu.json`, à côté aussi.
 """
 
@@ -104,7 +105,7 @@ class AIAgent:
         os.write(1, b"bruit d'une commande\n")
         appels = 0
         for tour in scenario.get("tours", []):
-            if self.step_callback:
+            if self.step_callback and scenario.get("casse") != "rappel":
                 # Hermes avale ce que lève ce rappel : un arrêt par une exception ne l'arrêterait pas.
                 try:
                     self.step_callback(appels + 1, [])
@@ -121,6 +122,8 @@ class AIAgent:
                 delattr(self, scenario["perdu"])
         noter(appels=appels, interrompu=self.interrompu)
         casse = scenario.get("casse")
+        if casse == "arrêt" and self.interrompu:
+            raise RuntimeError("Hermes tombe en s'arrêtant")
         if casse == "en route":
             raise RuntimeError("Hermes tombe avec " + str(scenario.get("clef", "")))
         if casse == "sortie en route":
