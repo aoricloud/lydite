@@ -8,9 +8,9 @@ lydite new my-project --verify "cargo test"
 ```
 
 `--verify` gives the command that proves your project works. The files call it *the check*; Lydite's other pages call it
-*your proof*. Leave it out if the project is not code, or if the command does not exist yet: you get the first four
-files. The fifth can come later, with `lydite new . --keep --verify "<the command>"` from the project folder (add
-`--lang fr` if your files are in French).
+*your proof*. Leave it out if the project is not code, or if the command does not exist yet: you get the first five
+files (four in 0.5.3, which writes no card). The last can come later, with
+`lydite new . --keep --verify "<the command>"` from the project folder (add `--lang fr` if your files are in French).
 
 | File | What it holds |
 |---|---|
@@ -18,6 +18,7 @@ files. The fifth can come later, with `lydite new . --keep --verify "<the comman
 | `CLAUDE.md` | one line that sends to `AGENTS.md`, for an agent that looks for this name |
 | `STATE.md` | what is waiting for you, and where things stand; your agent is asked to rewrite it before it stops |
 | `DECISIONS.md` | what you decided, in your own words |
+| `lydite.project` | a card, for a program that shows this project *(not in 0.5.3)*: see [the project card](project-card.md) |
 | `.github/workflows/check.yml` | with `--verify`: GitHub runs your check on every pull request |
 
 `--lang fr` writes them in French: `ETAT.md` and `preuve.yml` then replace `STATE.md` and `check.yml`.
@@ -40,8 +41,9 @@ Lydite then writes nothing, and names the files it found (6041). `ETAT.md` count
 missing ones are written.
 
 Lydite then looks for three things in yours, and says which ones it did not find: `AGENTS.md` named in `CLAUDE.md`;
-`STATE.md` and `DECISIONS.md` named in `AGENTS.md`; your check in `AGENTS.md` and in the GitHub file. It recognizes the
-check only between backticks, alone on its line, or at the end of a line after a colon.
+`STATE.md` and `DECISIONS.md` named in `AGENTS.md`; your check in `AGENTS.md`, in the GitHub file and in the card *(not
+in 0.5.3)*. In `AGENTS.md` and in the GitHub file, it recognizes the check only between backticks, alone on its line, or
+at the end of a line after a colon; in the card, only on a `preuve =` line.
 
 Files from an older version stay as they are too, and Lydite does not say which newer parts they lack. To take only a
 part of the texts, copy it from [kit/en](../kit/en) or [kit/fr](../kit/fr). If GitHub already runs your
@@ -54,10 +56,11 @@ Lydite in git worktrees of its own: what git does not track in your folder, such
 there. So the command installs what it needs. Lydite runs it at the root of the repository, even when you launch it from
 a subfolder. Except for `lydite new` and `lydite rehearse`, what this part says about Lydite is also true of 0.5.2.
 
-Write it the same way in three places: in `AGENTS.md`, in the GitHub file, and after `--verify` when you launch Lydite
-(with `--plan`, on the `preuve :` line of the plan). `lydite new` writes it in the first two as it creates them, and
-shows it as it received it: some shells remove quotes on the way (Windows PowerShell 5.1 does). When it changes, change
-all three. The GitHub file is yours to change: Lydite publishes nothing under `.github/` (8005).
+Write it the same way in four places: in `AGENTS.md`, in the card, in the GitHub file, and after `--verify` when you
+launch Lydite (with `--plan`, on the `preuve :` line of the plan). `lydite new` writes it in the first three as it
+creates them, and shows it as it received it: some shells remove quotes on the way (Windows PowerShell 5.1 does). When
+it changes, change all four. (0.5.3 writes no card: one file and one place fewer.) The GitHub file is yours to change:
+Lydite publishes nothing under `.github/` (8005).
 
 The *wall* is the sandbox where Lydite runs your check. A *profile* is a small file of yours that says, among other
 things, what the wall lets through.

@@ -344,8 +344,9 @@ name a `gh`, `claude` or `srt` that is not on your `PATH`.
 
 **No project yet?** `lydite new my-project --verify "cargo test"` writes the first files of one, and
 replaces no file: instructions for the coding agent you work with (`AGENTS.md`, and a `CLAUDE.md` that sends to it;
-Lydite does not give them to its hands), a page for where things stand, a page for what you decided, and a GitHub check
-that runs your proof on every pull request. `--lang fr` writes them in French.
+Lydite does not give them to its hands), a page for where things stand, a page for what you decided, a
+[card](https://github.com/aoricloud/lydite/blob/main/docs/project-card.md) for a program that shows the project *(not in
+0.5.3)*, and a GitHub check that runs your proof on every pull request. `--lang fr` writes them in French.
 [docs/new-project.md](https://github.com/aoricloud/lydite/blob/main/docs/new-project.md) goes from there to the first
 wave, with a proof to start from in Rust and in Python.
 

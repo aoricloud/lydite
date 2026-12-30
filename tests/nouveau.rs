@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// Les fichiers posés avec une preuve, dans l'ordre des noms ; sans preuve, tous sauf le premier.
-const EN: [&str; 5] = [".github/workflows/check.yml", "AGENTS.md", "CLAUDE.md", "DECISIONS.md", "STATE.md"];
-const FR: [&str; 5] = [".github/workflows/preuve.yml", "AGENTS.md", "CLAUDE.md", "DECISIONS.md", "ETAT.md"];
+const EN: [&str; 6] =
+    [".github/workflows/check.yml", "AGENTS.md", "CLAUDE.md", "DECISIONS.md", "STATE.md", "lydite.project"];
+const FR: [&str; 6] =
+    [".github/workflows/preuve.yml", "AGENTS.md", "CLAUDE.md", "DECISIONS.md", "ETAT.md", "lydite.project"];
 
 const DEJA_LA: &str = "lydite : 6041 lancer.fichier_deja_la";
 
@@ -110,11 +112,11 @@ fn gestes(langue: &str) -> [&'static str; 4] {
 }
 
 #[test]
-fn un_dossier_neuf_recoit_les_quatre_fichiers_du_kit_et_rien_d_autre() {
+fn un_dossier_neuf_recoit_les_cinq_fichiers_du_kit_et_rien_d_autre() {
     let kit = Path::new(env!("CARGO_MANIFEST_DIR")).join("kit");
     let cas = [(&["herbier"][..], "en", EN), (&["herbier", "--lang", "fr"], "fr", FR)];
     for (rang, (mots, langue, attendus)) in cas.into_iter().enumerate() {
-        let ici = neuf(&format!("quatre-{rang}"));
+        let ici = neuf(&format!("cinq-{rang}"));
         let dit = pose(&poser(&ici, mots));
         // Rien hors du dossier : `herbier` est seul dans le dossier d'où la commande part.
         assert_eq!(fs::read_dir(&ici).unwrap().count(), 1, "{mots:?}");
@@ -122,7 +124,16 @@ fn un_dossier_neuf_recoit_les_quatre_fichiers_du_kit_et_rien_d_autre() {
         assert_eq!(noms(&vus), attendus[1..], "{mots:?}");
         for (nom, octets) in &vus {
             // Le texte même du kit, aux fins de ligne `\n` partout, sur une copie du dépôt faite sous Windows aussi.
-            let du_kit = if nom == "CLAUDE.md" { b"@AGENTS.md\n".to_vec() } else { lu(&kit.join(langue).join(nom)) };
+            let du_kit = match nom.as_str() {
+                "CLAUDE.md" => b"@AGENTS.md\n".to_vec(),
+                // La fiche seule change en se posant : elle porte le nom du dossier.
+                "lydite.project" => {
+                    let fiche = texte(&lu(&kit.join(langue).join(nom)));
+                    let nom = fiche.lines().find(|ligne| ligne.starts_with("# nom = ")).unwrap();
+                    fiche.replace(nom, "nom = herbier").into_bytes()
+                }
+                _ => lu(&kit.join(langue).join(nom)),
+            };
             assert_eq!(octets, &du_kit, "{langue}/{nom}");
             assert!(!octets.contains(&b'\r'), "{langue}/{nom} porte un retour chariot");
             assert!(dit.contains(nom.as_str()), "la commande nomme {nom} : {dit}");
@@ -226,6 +237,62 @@ fn les_consignes_posees_decrivent_ce_que_le_projet_demande_sans_rien_borner() {
     }
 }
 
+/// Les lignes `clé = valeur` d'une fiche bien formée, sans ses commentaires.
+fn fiche(texte: &str) -> BTreeMap<&str, &str> {
+    let lignes = texte.lines().map(str::trim).filter(|ligne| !ligne.is_empty() && !ligne.starts_with('#'));
+    lignes.map(|ligne| ligne.split_once('=').expect(ligne)).map(|(cle, valeur)| (cle.trim(), valeur.trim())).collect()
+}
+
+/// Les six clés de la fiche, dans l'ordre du kit.
+const CLES: [&str; 6] = ["nom", "depot", "etat", "preuve", "profil", "machine"];
+
+#[test]
+fn la_fiche_porte_le_nom_du_dossier_et_la_preuve_des_consignes() {
+    // Une preuve qui porte ce qu'un lecteur pourrait couper : `=`, `#`, des guillemets et des crochets.
+    let preuve = r#"[ -f a ] && A=1 test "$(printf 'a#b')" != "" # fini"#;
+    for (langue, attendus) in [("en", EN), ("fr", FR)] {
+        let ici = neuf(&format!("fiche-{langue}"));
+        pose(&poser(&ici, &["mon herbier", "--lang", langue, "--verify", preuve]));
+        let vus = arbre(&ici.join("mon herbier"));
+        let (posee, consignes) = (texte(&vus["lydite.project"]), texte(&vus["AGENTS.md"]));
+        let attendue = [("nom", "mon herbier"), ("depot", "."), ("etat", attendus[4]), ("preuve", preuve)];
+        assert_eq!(fiche(&posee), BTreeMap::from(attendue));
+        // La même preuve, à l'octet, dans les consignes.
+        assert!(consignes.contains(&format!(": `{}`\n", fiche(&posee)["preuve"])), "{consignes}");
+        // Ce que la commande ne sait pas se tait : la clé reste en commentaire, à remplir.
+        for cle in ["profil", "machine"] {
+            assert!(posee.lines().any(|ligne| ligne.starts_with(&format!("# {cle} = ["))), "{posee}");
+        }
+        // Sans preuve, elle se tait aussi ; et `.` a le nom du dossier où il mène.
+        let sans = ici.join("sans-preuve");
+        fs::create_dir(&sans).unwrap();
+        pose(&poser(&sans, &[".", "--lang", langue]));
+        let posee = texte(&arbre(&sans)["lydite.project"]);
+        assert_eq!(fiche(&posee), BTreeMap::from([("nom", "sans-preuve"), ("depot", "."), ("etat", attendus[4])]));
+        assert!(posee.lines().any(|ligne| ligne.starts_with("# preuve = [")), "{posee}");
+        let _ = fs::remove_dir_all(&ici);
+    }
+}
+
+#[test]
+fn la_page_du_contrat_dit_les_cles_de_la_fiche_et_aucune_autre() {
+    let racine = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let page = texte(&lu(&racine.join("docs/project-card.md"))).replace('\r', "");
+    let table = page.lines().filter_map(|ligne| ligne.strip_prefix("| `")?.split_once('`'));
+    assert_eq!(table.map(|(cle, _)| cle).collect::<Vec<_>>(), CLES);
+    let exemple = page.split("```").nth(1).and_then(|bloc| bloc.strip_prefix("text\n")).expect("l'exemple");
+    let cles = exemple.lines().filter_map(|ligne| ligne.split_once(" = "));
+    assert_eq!(cles.map(|(cle, _)| cle).collect::<Vec<_>>(), CLES);
+    for langue in ["en", "fr"] {
+        let kit = texte(&lu(&racine.join("kit").join(langue).join("lydite.project")));
+        // Une clé, dite ou en commentaire : un seul mot devant ` = `, ce qu'aucune phrase du kit n'a.
+        let cles = kit.lines().filter_map(|ligne| ligne.trim_start_matches("# ").split_once(" = "));
+        let cles: Vec<&str> = cles.map(|(cle, _)| cle).filter(|cle| !cle.contains(' ')).collect();
+        assert_eq!(cles, CLES, "{langue}");
+        assert!(kit.contains("https://github.com/aoricloud/lydite/blob/main/docs/project-card.md\n"), "{kit}");
+    }
+}
+
 fn lu(chemin: &Path) -> Vec<u8> {
     fs::read(chemin).unwrap_or_else(|e| panic!("{} : {e}", chemin.display()))
 }
@@ -253,7 +320,7 @@ fn une_preuve_s_ecrit_pareil_dans_les_consignes_et_dans_la_verification_de_githu
 #[test]
 fn un_seul_fichier_deja_la_arrete_tout_et_reste_intact() {
     for (langue, attendus, autre) in [("en", EN, FR), ("fr", FR, EN)] {
-        // Chacun des cinq, puis la vérification et la page d'état de l'autre langue : à côté, elles feraient doublon.
+        // Chacun des six, puis la vérification et la page d'état de l'autre langue : à côté, elles feraient doublon.
         for (rang, nom) in attendus.iter().chain([&autre[0], &autre[4]]).enumerate() {
             let ici = neuf(&format!("la-{langue}-{rang}"));
             ecrire(&ici.join("herbier"), nom, "à moi\r\n");
@@ -277,11 +344,14 @@ fn keep_laisse_ce_qui_est_la_et_ne_pose_que_ce_qui_manque() {
     let dit = pose(&poser(&ici, &[".", "--keep", "--verify", "cargo test"]));
     let vus = arbre(&ici);
     // Pas de `STATE.md` à côté d'`ETAT.md` : un projet a une page d'état.
-    assert_eq!(noms(&vus), [EN[0], "AGENTS.md", "CLAUDE.md", "DECISIONS.md", "ETAT.md", "src/main.rs"]);
+    let attendus = [EN[0], "AGENTS.md", "CLAUDE.md", "DECISIONS.md", "ETAT.md", "lydite.project", "src/main.rs"];
+    assert_eq!(noms(&vus), attendus);
+    // Un projet monté avant la fiche la reçoit ainsi, et elle nomme sa page d'état.
+    assert_eq!(fiche(&texte(&vus["lydite.project"]))["etat"], "ETAT.md");
     assert_eq!(vus["AGENTS.md"], b"Mes consignes.\r\n");
     assert_eq!(vus["ETAT.md"], "Mon état.\n".as_bytes());
-    let mots: Vec<&str> = dit.lines().take(5).filter_map(|ligne| ligne.split_whitespace().next()).collect();
-    assert_eq!(mots, ["kept", "written", "kept", "written", "written"], "{dit}");
+    let mots: Vec<&str> = dit.lines().take(6).filter_map(|ligne| ligne.split_whitespace().next()).collect();
+    assert_eq!(mots, ["kept", "written", "kept", "written", "written", "written"], "{dit}");
     // La ligne à mettre dans l'AGENTS.md gardé nomme la page d'état telle qu'elle est.
     assert!(dit.contains("read `ETAT.md` and `DECISIONS.md`") && !dit.contains("STATE.md"), "{dit}");
     let _ = fs::remove_dir_all(&ici);
@@ -296,6 +366,14 @@ fn un_agents_md_neuf_nomme_la_page_d_etat_gardee_meme_dans_l_autre_langue() {
         let consignes = texte(&arbre(&ici)["AGENTS.md"]);
         assert!(consignes.contains(&format!("`{gardee}`")) && !consignes.contains(absente), "{consignes}");
         assert!(!dit.contains(absente), "{dit}");
+        // Une preuve qui nomme l'autre page reste telle quelle : seul le texte du kit change de nom.
+        let ici_aussi = neuf(&format!("autre-preuve-{langue}"));
+        ecrire(&ici_aussi, gardee, "à moi\n");
+        let preuve = format!("git grep -q x -- {absente}");
+        pose(&poser(&ici_aussi, &[".", "--keep", "--lang", langue, "--verify", &preuve]));
+        let posee = texte(&arbre(&ici_aussi)["lydite.project"]);
+        assert_eq!((fiche(&posee)["etat"], fiche(&posee)["preuve"]), (gardee, preuve.as_str()));
+        let _ = fs::remove_dir_all(&ici_aussi);
         let _ = fs::remove_dir_all(&ici);
     }
 }
@@ -307,10 +385,20 @@ fn keep_dit_ce_qui_manque_a_chaque_fichier_garde_et_rien_de_plus() {
         "Ce qui est gardé n'a pas changé. Ajoute ceci, ou remplace l'ancienne ligne, sauf si c'est dit autrement :",
     ];
     let cas = [
-        ("en", EN, titres[0], "- in AGENTS.md, the check: ", "- in .github/workflows/check.yml, the check: "),
-        ("fr", FR, titres[1], "- dans AGENTS.md, la preuve : ", "- dans .github/workflows/preuve.yml, la preuve : "),
+        (
+            ("en", EN, titres[0]),
+            "- in AGENTS.md, the check: ",
+            "- in .github/workflows/check.yml, the check: ",
+            "- in lydite.project, this line: preuve = ",
+        ),
+        (
+            ("fr", FR, titres[1]),
+            "- dans AGENTS.md, la preuve : ",
+            "- dans .github/workflows/preuve.yml, la preuve : ",
+            "- dans lydite.project, cette ligne : preuve = ",
+        ),
     ];
-    for (langue, attendus, titre, consignes, verification) in cas {
+    for ((langue, attendus, titre), consignes, verification, inscrite) in cas {
         // Ce que la commande dit d'ajouter : les lignes entre ce titre et la suivante, vide.
         let manque = |dit: &str| -> Vec<String> {
             let apres = dit.lines().skip_while(|ligne| *ligne != titre).skip(1);
@@ -318,12 +406,27 @@ fn keep_dit_ce_qui_manque_a_chaque_fichier_garde_et_rien_de_plus() {
         };
         let ici = neuf(&format!("manque-{langue}"));
         assert!(manque(&pose(&poser(&ici, &[".", "--lang", langue]))).is_empty());
-        // Le kit d'abord, la preuve plus tard : elle seule manque à AGENTS.md, dont le crochet est resté.
+        // Le kit d'abord, la preuve plus tard : elle seule manque à AGENTS.md et à la fiche, dont le crochet est resté.
         let garder = |preuve| manque(&pose(&poser(&ici, &[".", "--lang", langue, "--keep", "--verify", preuve])));
         let (longue, courte) = ("npm ci && npm test", "npm test");
+        assert_eq!(garder(longue), [format!("{consignes}{longue}"), format!("{inscrite}{longue}")]);
+        // La ligne dite, mise dans la fiche avec d'autres blancs, y est reconnue.
+        ecrire(&ici, "lydite.project", &format!("nom = x\r\n  preuve={longue} \r\n"));
         assert_eq!(garder(longue), [format!("{consignes}{longue}")]);
-        // Tout est gardé, et c'est une autre preuve, même contenue dans la première : aucun des deux ne la porte.
-        assert_eq!(garder(courte), [format!("{consignes}{courte}"), format!("{verification}{courte}")]);
+        // Une marque d'ordre des octets en tête n'y change rien, ni une ligne sans valeur. Une ligne en commentaire ne
+        // dit pas la preuve, et deux lignes non plus : un lecteur n'en prendrait aucune.
+        for juste in [format!("\u{feff}preuve = {longue}\n"), format!("preuve =\npreuve = {longue}\n")] {
+            ecrire(&ici, "lydite.project", &juste);
+            assert_eq!(garder(longue), [format!("{consignes}{longue}")], "{juste}");
+        }
+        for fausse in [format!("# preuve = {longue}\n"), format!("preuve = {courte}\npreuve = {longue}\n")] {
+            ecrire(&ici, "lydite.project", &fausse);
+            assert_eq!(garder(longue), [format!("{consignes}{longue}"), format!("{inscrite}{longue}")], "{fausse}");
+        }
+        ecrire(&ici, "lydite.project", &format!("preuve = {longue}\n"));
+        // Tout est gardé, et c'est une autre preuve, même contenue dans la première : aucun des trois ne la porte.
+        let trois = [&consignes, &verification, &inscrite].map(|debut| format!("{debut}{courte}"));
+        assert_eq!(garder(courte), trois);
         // Des consignes de la personne, qui portent la preuve et ne mènent à rien.
         let miennes = format!("Mes consignes, puis `{longue}`.\n");
         ecrire(&ici, "AGENTS.md", &miennes);
@@ -346,7 +449,7 @@ fn keep_dit_ce_qui_manque_a_chaque_fichier_garde_et_rien_de_plus() {
             ecrire(&ici, "AGENTS.md", &format!("Lis {pages}.\r\nLa preuve : {longue}\r\n"));
             assert_eq!(garder(longue), reste, "{pages}");
             // La plus courte finit la même ligne, mais pas juste après les deux-points : c'est une autre preuve.
-            assert_eq!(garder(courte).len(), reste.len() + 2, "{pages}");
+            assert_eq!(garder(courte).len(), reste.len() + 3, "{pages}");
         }
         let _ = fs::remove_dir_all(&ici);
     }
