@@ -89,7 +89,8 @@ Have all of these. If one is missing, ask the user for it; do not invent it.
 4. **The profile** is optional: the default is the plugin's setting. Any profile, the built-in `claude` included, works
    only after a human accepted it with `lydite accept <name>` (`lydite accept claude` for the built-in one, and again
    when a new Lydite version changes it). You cannot accept one, so do not try: on a refusal 6011 or 6012, quote the
-   refusal and ask the human to run that command. Never ask for an API key in the chat.
+   refusal and ask the human to run that command. Never ask for an API key in the chat. The plugin launches
+   only a profile that runs Claude Code: see Launch.
 
 ## Write a plan
 
@@ -193,6 +194,13 @@ line and the SHA-256 of its bytes; Lydite runs those exact bytes, and the launch
 it was shown. The user reads the plan file itself before approving, and can check it with `sha256sum <file>`. Wait for
 the approval. Do not answer that prompt for them, do not change Hermes' approval settings, and do not launch the same
 job again while the first one is pending. If the approval is refused, or cannot be asked, say so and stop.
+
+`lydite_lancer` refuses, before any approval, a profile that does not run Claude Code (`sorte = commande`), and one that
+Lydite refuses or does not show to run Claude Code. Its answer says what Lydite said, and its last line is the command,
+`lydite launch <profile> ...`. That command is for the user to type in their own terminal, with the profile's key set
+there, if their version of Lydite starts such hands: give it as it is written, never run it yourself, and do not pick
+another profile unless they name one. Only the launch is refused: `lydite_etat` reads a wave they started that way like
+any other.
 
 The call waits up to 3 seconds for an immediate refusal from Lydite. If one comes, it is in the answer: give it as
 written and stop. Otherwise the call returns with an `id`, and a later refusal is at the end of the launch's log:

@@ -52,10 +52,10 @@ another commit. Its owner, a human, merged it: 14 commits into `main`.
   never accepts one.
 - Hermes `>= 0.23.0`.
 
-Without the binary, the plugin refuses the launch at once and the answer says what is missing. Without an accepted
-profile or `srt`, Lydite itself refuses before any worker starts: `lydite_lancer` waits up to 3 seconds for such an
-immediate refusal and gives it in its answer; if it comes later, it is at the end of the launch's log (`lydite_etat`
-with the id).
+Without the binary, or without an accepted profile, the plugin refuses the launch before it asks for your approval, and
+the answer says what is missing. Without `srt`, Lydite itself refuses before any worker starts: `lydite_lancer` waits
+up to 3 seconds for such an immediate refusal and gives it in its answer; if it comes later, it is at the end of the
+launch's log (`lydite_etat` with the id).
 
 > If `lydite` is not on PATH, or if several programs could answer to that name, set the `binaire` setting to the
 > absolute path of the right one.
@@ -64,7 +64,7 @@ with the id).
 
 | Tool | What it does |
 | --- | --- |
-| `lydite_lancer` | Starts `lydite lancer <profile> --issue <n> --decouper --verifier "<proof>" --depot <repo> --pr main` in the background and returns with an id: it first waits up to 3 seconds for an immediate refusal from Lydite, which is then in the answer, else at the end of the launch's log (`lydite_etat` with the id) (Lydite 0.5 still reads those French words as doubles of its English ones: `lydite launch ... --split --verify ...`). Also takes `objective` (instead of `issue`), `plan` (instead of both: a plan file, the user's or one the agent wrote at their request, with its own models, files and `preuve :` line; see below; a plan that places files, with `place` lines, that carries a `forme :` line, or whose proof is over 98 characters, is refused before the prompt and without starting Lydite: launch it from a shell), `profile`, `pr`, and `observe` (the hand that splits the work runs, then the plan is shown; no wave is built). |
+| `lydite_lancer` | Starts `lydite lancer <profile> --issue <n> --decouper --verifier "<proof>" --depot <repo> --pr main` in the background and returns with an id: it first waits up to 3 seconds for an immediate refusal from Lydite, which is then in the answer, else at the end of the launch's log (`lydite_etat` with the id) (Lydite 0.5 still reads those French words as doubles of its English ones: `lydite launch ... --split --verify ...`). Also takes `objective` (instead of `issue`), `plan` (instead of both: a plan file, the user's or one the agent wrote at their request, with its own models, files and `preuve :` line; see below; a plan that places files, with `place` lines, that carries a `forme :` line, or whose proof is over 98 characters, is refused before the prompt and without starting Lydite: launch it from a shell), `profile` (one whose hands are Claude Code: any other is refused before the prompt, with the command to type), `pr`, and `observe` (the hand that splits the work runs, then the plan is shown; no wave is built). |
 | `lydite_etat` | Returns `lydite etat` (what Lydite itself recorded: tasks, proofs, pull request, CI) and the launches made from this plugin, with the end of a launch's log when given its `id`: raw text, where the words of the workers can be mixed with Lydite's lines, as the note beside it says. |
 | `lydite_lecons` | Returns the lessons of a repository: the written rules kept in the repository, each from a past mistake, which Lydite gives to its workers, one per folder under `.agents/skills/<name>/SKILL.md`. An ordinary skill of that folder is not a lesson. Without `name`, the list of each lesson's name, rule and files; with `name`, one lesson in full. It is read-only, and Lydite checks the lessons first. Nothing is approved, because nothing is started or written. |
 | `lydite_plan` | Runs `lydite plan <file>` on a plan file and returns what Lydite accepts or refuses, and why: the plan's SHA-256, its number of tasks, its proof line, the tasks that will wait for one another because they share a file, and Lydite's warnings (such as a plan with no critical task, which is not reviewed), or Lydite's refusal (its code, its rule, what was seen, the fix). It starts nothing and costs nothing, so nothing is approved: use it to fix a plan with the human before approving a launch. It refuses, without running Lydite, what `lydite_lancer` refuses of a plan file, such as `place` lines, a `forme :` line, a proof that the approval would not show in full, or a file that does not start with `plan 1`. |
@@ -79,8 +79,14 @@ binary carries the same skill, and `lydite skill` prints it, for an agent outsid
 
 The workers are **Claude Code sessions that Lydite starts itself**, on the models that the plan and the Lydite profile
 name, at the profile's provider (for example a DeepSeek endpoint; a profile can send its reviewer to Anthropic
-instead). They are never Hermes agents or subagents: the plugin starts only `lydite`, and
-Lydite starts the workers.
+instead). The plugin starts only `lydite`, Lydite starts the workers, and none of them is a Hermes agent or subagent:
+`lydite_lancer` refuses to launch a profile that does not run Claude Code (`sorte = commande`, a hand that runs another
+agent) *(not in 0.5.3)*, and gives the command `lydite launch ...` for you to type in your own terminal, with the
+profile's key set there. It refuses the launch only: `lydite_etat` reads a wave started that way like any other, for the
+command names the Lydite folder that Hermes uses, if `LYDITE_DOSSIER` sets one. In this version, Lydite itself starts no hand of that kind (6042).
+The plugin never reads the profile file. It asks Lydite (`lydite profile <name>`), and launches only if the answer
+shows Claude Code: a profile that Lydite refuses, or an answer that the plugin does not know, is refused too, with what
+Lydite said and the command.
 
 ### With hermes-security
 
@@ -168,9 +174,9 @@ proof, the profile and the target branch (with `observe`, the branch row says `p
 name, its size, its number of tasks, its origin, its proof line in full (a plan whose proof is over 98 characters is
 refused: put the command in a script) and the SHA-256 of its bytes; Lydite runs those exact bytes, and the launch is
 refused if the file changed since it was shown. Read the plan file before you approve: Hermes shows its name and its SHA-256, not its text. Check it
-with `sha256sum <file>` to see the bytes Lydite will run. Hermes waits for your approval before anything starts, unless it skips the prompt (see Approvals below).
+with `sha256sum <file>` to see the bytes Lydite will run. Hermes waits for your approval before any hand starts, unless it skips the prompt (see Approvals below).
 
-![The Hermes approval box for a Lydite launch: the repository, the issue, the proof command in full and the profile, shown before anything starts](docs/screenshot-approval.png)
+![The Hermes approval box for a Lydite launch: the repository, the issue, the proof command in full and the profile, shown before any hand starts](docs/screenshot-approval.png)
 
 ## If the model does the work itself
 
@@ -200,6 +206,8 @@ hermes config set tools.tool_search.enabled off
 - Nor can a plan that carries a `forme :` line, a command that Lydite runs besides the proof and that the approval does
   not show, or whose proof is over 98 characters, more than the approval shows in full: the plugin refuses it before
   asking. Launch it the same way.
+- Nor can any work under a profile that does not run Claude Code (`sorte = commande`): the plugin refuses it before
+  asking, and gives the command to type.
 - Lydite's proof is only as good as your command: a test that is wrong is replayed as faithfully as one that is right.
 - A plan born from a report is held to a required wall only while it carries the `report` line that `lydite_findings`
   writes (Lydite refuses it otherwise, 6037). A plan whose line was removed, or written by hand from a report, goes as
@@ -216,13 +224,15 @@ hermes config set tools.tool_search.enabled off
 ## What it does on your machine (disclosures)
 
 - **Commands.** One program only: the Lydite binary, started with an argument list, never through a shell. `lydite
-  lancer` (in the background), `lydite etat` (read-only, 30 s timeout), `lydite lecons <folder>` (read-only, 30 s
+  lancer` (in the background), `lydite profil <name>` (read-only, 10 s timeout, with the closed list of variables and
+  no provider key; before the approval, and again at the launch), `lydite etat` (read-only, 30 s timeout), `lydite
+  lecons <folder>` (read-only, 30 s
   timeout, with the closed list of variables and no provider key), and `lydite plan <file>` (read-only, 30 s timeout,
   with the closed list of variables and no provider key), and `lydite findings <report>` (read-only, 30 s timeout,
   same closed list; with `--plan <id> --verify <proof>` it writes a plan on its standard output, which the plugin saves;
   it starts no wave). The plugin starts these French words; Lydite 0.5
-  still reads them as doubles of its English ones (`launch`, `status`, `lessons`). Lydite in turn runs `git`, `gh` and the `claude`
-  process on the host, with your `gh` login and your `git` credentials; only the commands of a hand run in Claude Code's sandbox, and the proof
+  still reads them as doubles of its English ones (`launch`, `profile`, `status`, `lessons`). Lydite in turn runs
+  `git`, `gh` and the `claude` process on the host, with your `gh` login and your `git` credentials; only the commands of a hand run in Claude Code's sandbox, and the proof
   command is replayed in the wall (by srt under `mur = exige`, by Lydite's native wall under `mur = natif`); those are
   Lydite's, documented in its README.
 - **A requested wall.** A profile accepted with `mur = demande` leaves this: the commands of a hand may run outside
@@ -254,14 +264,15 @@ hermes config set tools.tool_search.enabled off
   proof: one that is too long is refused. A plan is
   shown by its file name, its size, its number of tasks, its origin (`report <finding id>` if its header carries a
   well-formed `report` line, else `none (no report line)`), its proof line and the SHA-256 of its bytes, not its text.
-  A request that would be refused anyway is answered without asking. "Always" only covers the same repository, profile,
+  What the plugin can refuse from the request itself, or from the kind of the profile, is answered without asking. A
+  missing provider key and a wave that still runs are seen after the approval. "Always" only covers the same repository, profile,
   issue, objective, target branch, mode (a dry run with `observe` or a real launch) and proof (or the same plan
   bytes). The plugin disables no guard and does
   not read Hermes' approval settings. Hermes itself skips the prompt in yolo mode, with `approvals.mode: off`, in
   a `hermes -z` one-shot, in an unattended run set to approve, and for a request already allowed with "always". (Read
   in Hermes 0.23.3, `tools/approval.py`, line 1231 and lines 1255 to 1275, outside this repository.)
 - **Files.** Reads nothing outside its own data folder except its own `skills/driving-lydite/SKILL.md` (when it
-  registers the skill), what the Lydite binary reports, `/proc/<pid>/cmdline` of a launch it made (to tell whether that
+  registers the skill), what the Lydite binary reports (never the profile file, which Lydite alone reads), `/proc/<pid>/cmdline` of a launch it made (to tell whether that
   launch still runs), the `plan` file named in a `lydite_lancer` call (to
   fingerprint its bytes and copy them for Lydite) or in a `lydite_plan` call (to fingerprint its bytes and count its
   tasks), the lesson files of the repository named in a `lydite_lecons` call (`.agents/skills/*/SKILL.md`, 4096 bytes

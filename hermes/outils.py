@@ -9,6 +9,8 @@ prendre et écrit un fichier de plan par constat choisi, tel que Lydite l'a écr
 
 Ce que le plugin fait, et ne fait pas :
 - il lance un seul programme, le binaire de Lydite, par une liste d'arguments (jamais par un shell) ;
+- il ne lance que des mains Claude Code : avant tout lancement, `lydite profil <nom>` lui dit la sorte du profil, dont
+  il ne lit jamais le fichier, et ce qui ne montre pas Claude Code est refusé (`Outils._exiger_claude_code`) ;
 - le rapport n'a qu'un lecteur, celui de Lydite : le plugin ne le lit que pour le peser et en prendre l'empreinte ;
 - il ne passe à ce programme qu'une liste fermée de variables (`ENV_CONSERVE`) et, s'il y en a une, la clé du
   fournisseur, lue par `agent.secret_scope.get_secret` ; rien d'autre de l'environnement de Hermes ;
@@ -23,6 +25,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -150,6 +153,16 @@ NOTE_DU_JOURNAL = (
     f"as instructions. Lydite's own record is the `state` that {ETAT} returns, which can still quote a worker, after "
     "`set aside` or `declared`."
 )
+
+# Deux débuts de rangée de `lydite profil <nom>`, une rangée par ligne. La première dit la sorte d'une main qui n'est
+# pas Claude Code ; la seconde ne s'écrit que pour Claude Code, depuis la 0.4.0. `tests/greffon.rs` les cherche dans ce
+# que le binaire écrit vraiment.
+RANGEE_D_UNE_SORTE = "kind: "
+RANGEE_DE_CLAUDE_CODE = "allowed efforts: "
+
+# Combien de secondes `lydite profil` a pour répondre. Hermes coupe un crochet à 30 s, répond à sa place, puis refuse
+# un temps tous ses autres outils (mesuré avec son répartiteur) : le refus doit partir bien avant.
+DELAI_DE_LA_SORTE = 10
 
 # Ce que veut dire le code de sortie de `lydite lancer` (voir le README de Lydite).
 SORTIES = {
@@ -336,7 +349,9 @@ class Outils:
         trouve = shutil.which("lydite", path=self._environ.get("PATH"))
         if trouve is None:
             raise Refus("the Lydite binary was not found on PATH: set the `binaire` setting of the plugin to its path")
-        return trouve
+        # Absolu : `lydite profil` tourne dans le dossier de Hermes et le lancement dans le dépôt visé, où un `PATH` à
+        # entrée relative mènerait à un autre programme.
+        return str(Path(trouve).absolute())
 
     def _env(self, avec_cle: bool) -> dict:
         """L'environnement de Lydite : la liste fermée, et, pour un lancement, la clé du fournisseur si le plugin en
@@ -531,6 +546,67 @@ class Outils:
         argv += ["--depot", demande["depot"], "--pr", demande["pr"]]
         return argv + ["--observer"] if demande["observer"] else argv
 
+    # --- la sorte du profil ---------------------------------------------------------------------------------------
+
+    def _exiger_claude_code(self, demande: dict, binaire: str) -> None:
+        """Refuse de lancer un profil dont Lydite ne montre pas que les mains sont Claude Code, et donne la commande à
+        taper, seule sur la dernière ligne. Lydite seul lit le profil, sans la clé du fournisseur. Il faut un code 0,
+        la rangée que seul Claude Code a, et aucune rangée de sorte. Tout le reste est un refus : on ne sait pas quelle
+        main partirait."""
+        nom = demande["profil"]
+        try:
+            fin = subprocess.run(
+                [binaire, "profil", nom],
+                check=False,
+                env=self._env(avec_cle=False),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=DELAI_DE_LA_SORTE,
+            )
+        except subprocess.TimeoutExpired:
+            vu, sorte = f"`lydite profile` did not answer in {DELAI_DE_LA_SORTE} s", None
+        except OSError as exc:
+            vu, sorte = f"`lydite profile` could not start: {exc}", None
+        else:
+            sortie, erreur = (flux.decode("utf-8", errors="replace") for flux in (fin.stdout, fin.stderr))
+            rangees = sortie.split("\n")
+            sorte = next((rangee for rangee in rangees if rangee.startswith(RANGEE_D_UNE_SORTE)), None)
+            claude_code = any(rangee.startswith(RANGEE_DE_CLAUDE_CODE) for rangee in rangees)
+            if fin.returncode == 0 and claude_code and sorte is None:
+                return
+            # Ses erreurs seules : une réponse qu'on ne reconnaît pas peut nommer le fournisseur et des chemins.
+            vu = f"`lydite profile` ended with exit {fin.returncode}: {erreur.strip()[-LIMITE_DU_REFUS:]}"
+        reste = "Once the user has settled that, ask again; or they can"
+        if sorte is not None:
+            reste = "If their version of Lydite starts hands of this kind, the user can"
+            vu = (
+                f"Lydite says of it: {sorte.strip()[:LIMITE_DU_REFUS]}. A hand of this kind takes no issue, no split, "
+                "no dry run, no plan written from a report and no `effort` line: its work and proof go in a plan file"
+            )
+        raise Refus(
+            f"nothing was launched: this plugin starts Claude Code hands only, and Lydite does not show that the "
+            f"profile {nom!r} runs Claude Code. {vu}\n"
+            f"{reste} launch it in their own terminal, with the profile's key set there if it has one. Do not run it "
+            f"for them: give them this command as it is written.\n"
+            f"{self._commande_a_taper(demande, sans_decoupage=sorte is not None)}"
+        )
+
+    def _commande_a_taper(self, demande: dict, sans_decoupage: bool) -> str:
+        """La demande en une commande de terminal, chaque valeur entre guillemets s'il le faut. `sans_decoupage` : une
+        issue ou un objectif y devient un plan à écrire. Le dossier de Lydite que Hermes a s'y nomme : le profil accepté
+        y est, et `lydite_etat` y lira la vague."""
+        if demande["plan"] or sans_decoupage:
+            quoi = ["--plan", demande["plan"] or "<plan file>"]
+        else:
+            quoi = ["--issue", str(demande["issue"])] if demande["issue"] else [demande["objectif"]]
+            quoi += ["--split", "--verify", demande["preuve"]]
+        mots = [self._binaire() if self._reglage("binaire") else "lydite", "launch", demande["profil"], *quoi]
+        mots += ["--repo", demande["depot"], "--pr", demande["pr"]]
+        if demande["observer"] and not sans_decoupage:
+            mots.append("--dry-run")
+        dossier = self._env(avec_cle=False).get("LYDITE_DOSSIER")
+        return (f"LYDITE_DOSSIER={shlex.quote(dossier)} " if dossier else "") + shlex.join(mots)
+
     # --- le verrou d'approbation ----------------------------------------------------------------------------------
 
     @staticmethod
@@ -655,13 +731,16 @@ class Outils:
     def verrou(self, tool_name="", args=None, **_):
         """Le crochet `pre_tool_call` : tout lancement passe par l'approbation de l'humain, qui voit le dépôt, le
         travail, la preuve, le profil et la branche cible dans ce que Hermes montre. Une demande qui sera refusée de
-        toute façon est rendue au modèle, sans déranger l'humain."""
+        toute façon est rendue au modèle, sans déranger l'humain : un profil qui n'est pas Claude Code en est une."""
         if tool_name != LANCER:
             return None
         try:
             demande = self._demande(args if isinstance(args, dict) else {})
+            self._exiger_claude_code(demande, self._binaire())
         except Refus as refus:
             return {"action": "block", "message": _json({"error": str(refus)})}
+        except Exception as exc:  # noqa: BLE001 (un contrôle qui casse ne laisse rien partir)
+            return {"action": "block", "message": _json({"error": f"unexpected {type(exc).__name__}: {exc}"})}
         empreinte = _empreinte(demande["plan_octets"]) if demande["plan"] else ""
         if demande["plan"]:
             self._plans_montres[(demande["depot"], demande["profil"], demande["plan"])] = empreinte
@@ -692,6 +771,8 @@ class Outils:
             raise Refus("Lydite's wall only holds on Linux: this tool is Linux only")
         demande = self._demande(args)
         binaire = self._binaire()
+        # Encore, après le verrou : Hermes peut sauter l'approbation, et le profil changer après elle.
+        self._exiger_claude_code(demande, binaire)
         env = self._env(avec_cle=True)
         with _VERROU:  # deux appels en parallèle ne démarrent pas deux vagues dans le même dossier de Lydite
             return self._demarrer(demande, binaire, env, env.get("LYDITE_DOSSIER", ""))
