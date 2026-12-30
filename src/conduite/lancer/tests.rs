@@ -3846,10 +3846,10 @@ fn six_independantes_ne_font_jamais_plus_de_quatre_mains_a_la_fois() {
     let _ = fs::remove_dir_all(&racine);
 }
 
-/// Ce que `lydite stop` fait d'une tâche : le code 7023, et sa preuve.
+/// Ce que `lydite stop` fait d'une tâche : le code 7024, et sa preuve.
 fn retenue(issue: &Result<Pris, String>) -> &str {
     let refus = issue.as_ref().unwrap_err();
-    assert!(refus.starts_with("refused (7023): "), "{refus}");
+    assert!(refus.starts_with("refused (7024): "), "{refus}");
     refus
 }
 
@@ -3898,7 +3898,7 @@ fn un_arret_demande_ne_fait_plus_rien_partir_et_laisse_finir_les_mains_parties()
     for (rang, (id, issue)) in (5..).zip(&issues[4..]) {
         assert!(retenue(issue).contains("does not start: a stop was asked"), "{issue:?}");
         assert!(!kraken.join("bacs").join(id).exists(), "ni bac");
-        assert_eq!(histoire_de(&fil(&kraken), rang).last().unwrap(), "refus 7023", "ni bail, ni début");
+        assert_eq!(histoire_de(&fil(&kraken), rang).last().unwrap(), "refus 7024", "ni bail, ni début");
     }
     assert_eq!(fusions(&fil(&kraken)).len(), 4);
     assert!(branche.is_some());
@@ -3920,7 +3920,7 @@ fn une_main_rouge_apres_un_arret_demande_n_est_pas_relancee() {
     let (_, issues) = lancer(&depot, &kraken, &Profil::faux(main, DELAI), &plan, BAIL).unwrap();
     let refus = retenue(&issues[0].1);
     assert!(refus.contains("is not retried: a stop was asked") && refus.contains("PREUVE: rouge"), "{refus}");
-    let attendu = ["vague 1", "bail 1", "début 1", "fin 1 Rouge Constate", "refus 7023"];
+    let attendu = ["vague 1", "bail 1", "début 1", "fin 1 Rouge Constate", "refus 7024"];
     assert_eq!(histoire(&fil(&kraken)), attendu);
     let _ = fs::remove_dir_all(&racine);
 }
@@ -5138,7 +5138,7 @@ mod coupure {
             assert_eq!(joue.lus.lines().count(), attendus, "la main en pause n'a pas joué : {}", joue.lus);
             let n = attendus + 1;
             let fin =
-                [format!("bail {n}"), format!("début {n}"), format!("fin {n} Rouge Constate"), "refus 7023".into()];
+                [format!("bail {n}"), format!("début {n}"), format!("fin {n} Rouge Constate"), "refus 7024".into()];
             assert!(histoire(&joue.evenements).ends_with(&fin), "{:?}", histoire(&joue.evenements));
             assert_eq!(joue.etapes.last(), Some(&format!("{n} paused")), "jamais dite au travail");
         }

@@ -743,18 +743,18 @@ is interrupted: `lydite status` is the command that says so at any time.
 
 *(not in 0.5.3)* `lydite stop` asks the launch that holds the state folder to start no new task, and kills nothing:
 
-- a task that has not started stays out, and a failed one is not retried: both are refused with 7023;
+- a task that has not started stays out, and a failed one is not retried: both are refused with 7024;
 - the hands at work finish, their proof is replayed, and what passes is merged into the wave branch;
 - the review of the merged critical tasks and its correction still run; if the review stops the wave, nothing is published,
   as without a stop;
 - with `--pr`, the pull request opens with the tasks merged so far, or not at all if there are none (8004). A red CI is not
   retried, and the pull request stays open and red (8011);
 - with `--split`, a splitter at work finishes, but the wave of its plan does not open (6043); one that has not started does
-  not start (6043), and one that fails is not retried (7023);
+  not start (6043), and one that fails is not retried (7024);
 - with an objective alone (neither `--plan` nor `--split`), nothing is merged or reviewed, as without a stop: the work of
   each hand stays in its copy, under `bacs/` in the state folder.
 
-The launch exits 1 if a task or the splitter was held back (7023), and 2 if a wave did not open (6043), except the retry of
+The launch exits 1 if a task or the splitter was held back (7024), and 2 if a wave did not open (6043), except the retry of
 a red CI, which exits 1. With `--dry-run`, a split that finishes still prints its plan and exits 0.
 
 It can take hours: a hand may run up to its time limit (`delai_main`, one hour by default), and the proof, the review, a

@@ -22,10 +22,10 @@
 //! donc pas.
 //!
 //! L'énumération ne tient que les codes que le programme construit : 1001, 1002, 1005, 1006, 1009 et 1010 du bloc
-//! 1000, 6001 à 6043 du bloc 6000, 7001 à 7023 du bloc 7000, 8001 à 8013 du bloc 8000. Les autres lignes du
-//! bloc 1000 de passerelle (1003, 1004, 1007, 1008 et 1011) n'y sont pas ; `tests::copie_du_bloc_1000` en garde la
-//! copie entière, sous `#[cfg(test)]` comme `Code::TOUS` : chaque code de 1000 à 5999 et de 9000 à 9999 en est une
-//! ligne, et ceux de ce dépôt vivent dans 6000 à 8999.
+//! 1000, 6001 à 6043 du bloc 6000, 7001 à 7022 et 7024 du bloc 7000 (7023 est réservé), 8001 à 8013 du bloc 8000.
+//! Les autres lignes du bloc 1000 de passerelle (1003, 1004, 1007, 1008 et 1011) n'y sont pas ;
+//! `tests::copie_du_bloc_1000` en garde la copie entière, sous `#[cfg(test)]` comme `Code::TOUS` : chaque code de 1000
+//! à 5999 et de 9000 à 9999 en est une ligne, et ceux de ce dépôt vivent dans 6000 à 8999.
 //!
 //! Ce qui diffère de passerelle, un écart par ligne avec sa raison :
 //!
@@ -311,7 +311,7 @@ codes! {
     EmpreinteDifferente = 7022, "vague.empreinte_differente",
         "A file that the plan pins by `sha256` has that SHA-256 in the commit Lydite freezes; otherwise the task is \
          refused without a retry, and nothing of it is merged.";
-    ArretDemande = 7023, "vague.arret_demande",
+    ArretDemande = 7024, "vague.arret_demande",
         "Once `lydite stop` has asked a launch to stop, no new task starts and no failed one is retried; the hands at \
          work finish.";
     // --- 8000 : forge ---

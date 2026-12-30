@@ -1197,7 +1197,7 @@ fn un_arret_demande_laisse_relire_corriger_et_publier_ce_qui_est_pris() {
         Evenement::Refus { vague, main, code, .. } => Some((vague.clone(), *main, *code)),
         _ => None,
     });
-    assert_eq!(refusees.collect::<Vec<_>>(), [(v.clone(), 2, 7023)]);
+    assert_eq!(refusees.collect::<Vec<_>>(), [(v.clone(), 2, 7024)]);
     // Relue, corrigée, relue encore, puis poussée, avec sa CI lue.
     assert_eq!(essai.distante(&format!("lydite/vague-{v}")), Some(tete_de(&fil, c)));
     assert!(fil.iter().any(|e| matches!(e, Evenement::Ci { couleur: Couleur::Vert, .. })));

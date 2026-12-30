@@ -332,7 +332,7 @@ fn stop_arrete_le_lancement_en_cours_et_lui_seul() {
     // La preuve sur la base joue jusqu'au bout, puis la tâche ne part pas : l'arrêt ne tue rien, et n'attend rien.
     finir(&racine, enfant);
     let (dit, _) = status(&racine, &[]);
-    assert!(dit.contains("refused (7023)"), "{dit}");
+    assert!(dit.contains("refused (7024)"), "{dit}");
 
     // Le lancement d'après oublie l'ordre : sa tâche part, et c'est son `claude` absent qui la classe.
     fs::remove_file(racine.join("libre")).unwrap();
@@ -341,7 +341,7 @@ fn stop_arrete_le_lancement_en_cours_et_lui_seul() {
     assert!(!ordre.exists());
     finir(&racine, enfant);
     let (dit, _) = status(&racine, &[]);
-    assert!(dit.contains("set aside") && !dit.contains("7023"), "{dit}");
+    assert!(dit.contains("set aside") && !dit.contains("refused (7024)"), "{dit}");
     let _ = fs::remove_dir_all(&racine);
 }
 

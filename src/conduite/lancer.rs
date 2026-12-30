@@ -29,7 +29,7 @@
 //! puis au gel (7022) ; la consigne de la main les lui dit.
 //!
 //! Un arrêt en douceur (`lydite stop`, l'ordre `profils/arret`) se lit à l'ouverture d'une vague, avant chaque départ
-//! et avant chaque relance : plus rien ne part (6043, 7023), rien n'est tué, et ce qui est pris s'assemble. La
+//! et avant chaque relance : plus rien ne part (6043, 7024), rien n'est tué, et ce qui est pris s'assemble. La
 //! relecture et la correction d'un travail déjà fait partent encore.
 //!
 //! Une vague de découpage, de relecture ou de correction porte de plus ses [`Liens`] : le juge de sa main, ce que
@@ -169,7 +169,7 @@ const ARRET: &str = "The wave stops: no more notes, starts or merges, and its ru
                      writable, or the settings that the proof names readable, then run again in a fresh wave the \
                      tasks that are not assembled.";
 
-/// La correction d'un arrêt demandé, pour une tâche (7023) comme pour une vague (6043).
+/// La correction d'un arrêt demandé, pour une tâche (7024) comme pour une vague (6043).
 const APRES_L_ARRET: &str = "The next launch forgets this stop. If tasks were merged, bring them into your base first, \
                              then launch what is left.";
 
@@ -1057,7 +1057,7 @@ impl<'a> Vague<'a> {
     /// Fait partir, dans l'ordre du plan, chaque tâche en attente dont toutes les dépendances sont assemblées, tant que
     /// moins de [`MAINS_A_LA_FOIS`] mains sont en vol ; saute sans bac, de proche en proche, celles dont une dépendance
     /// ne sera jamais assemblée. Une vague arrêtée ne fait plus rien partir. Après un arrêt demandé, chaque tâche en
-    /// attente est refusée (7023), qu'elle ait été prête ou non : les mains en vol finissent, et rien ne les suit.
+    /// attente est refusée (7024), qu'elle ait été prête ou non : les mains en vol finissent, et rien ne les suit.
     fn partir<'s>(&mut self, s: &'s Scope<'s, '_>, envoi: &Sender<Message>)
     where
         'a: 's,
@@ -1091,7 +1091,7 @@ impl<'a> Vague<'a> {
         self.arretable && arret_demande(self.fil.dossier())
     }
 
-    /// Refuse la tâche `k` que retient un arrêt demandé (7023) : elle ne part pas, ou, avec `precedente`, l'erreur de
+    /// Refuse la tâche `k` que retient un arrêt demandé (7024) : elle ne part pas, ou, avec `precedente`, l'erreur de
     /// sa dernière tentative, ne repart pas.
     fn retenir(&mut self, k: usize, precedente: Option<&str>) {
         let qui = format!("{} ({})", self.main(k), self.plan.taches[k - 1].id);
