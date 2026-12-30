@@ -866,9 +866,10 @@ more `- <path>` lines, written like a plan's `fichiers`; none means a general le
 bytes at most. `lydite lessons <repository folder>` reads every lesson of a repository: it exits 0 if all are right,
 otherwise it refuses (6031) with the file and the line of the first wrong one. In a subfolder with no `.agents/skills`
 of its own, it also refuses (6006) when git does not give the root of the repository, as for a repository that belongs
-to another user *(not in 0.5.3, which exits 0 without a word)*, or when the lessons of that root cannot be read;
-outside any repository, there is no lesson to read, and it exits 0. A lesson is written by the session or the pilot, in
-the pull request that fixes the mistake, never by a hand.
+to another user, or when the lessons of that root cannot be read *(not in 0.5.3, which exits 0 without a word when git
+gives no root, and when the `.agents/skills` of the root is a file)*; outside any repository, there is no lesson to
+read, and it exits 0. A lesson is written by the session or the pilot, in the pull request that fixes the mistake, never
+by a hand.
 
 The same folder may hold ordinary skills, which other agents read there. A `SKILL.md` with a `---`
 header and none of the titles `What happened`, `How it is checked` and `Falls when` is one of them: Lydite does not
