@@ -594,13 +594,17 @@ their own Claude account, their own API key or their provider's key, as they wou
   dropped). Other `CLAUDE*` variables (a `CLAUDE_CODE_OAUTH_TOKEN`, say), GitHub tokens and SSH agents are not passed
   on: Lydite removes your GitHub and SSH tokens from what an agent gets, and the variables of cargo's
   registry tokens (`CARGO_REGISTRY_TOKEN`, say) and the three that would make every sandbox build in one folder
-  (`CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR`, `CARGO_BUILD_BUILD_DIR`). Every other variable of your environment does
-  reach the hands, their commands and the replayed proof (a key for another service, say): launch Lydite from an
-  environment that holds no other secret. On Linux, a file that Lydite was started with already open (`3<file` in a
-  shell) stays with Lydite: neither a hand nor the replayed proof receives it *(in 0.5.3, they do)*. A hand, and a proof
-  replayed without a wall, run under your account all the same: they can open that file again through Lydite's own entry
-  in `/proc`. On Windows, a handle that Lydite received as inheritable still reaches them. What the `env` block of your
-  Claude Code settings sets reaches a hand and its commands too, and wins over what Lydite removes or sets.
+  (`CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR`, `CARGO_BUILD_BUILD_DIR`). Every other variable of your environment,
+  except those named below, does reach the hands, their commands and the replayed proof (a key for another service,
+  say): launch Lydite from an environment that holds no other secret. On Linux, a file that Lydite was started with
+  already open (`3<file` in a shell) reaches neither a hand nor the replayed proof *(in 0.5.3, it reaches both)*; the
+  `git` and `gh` that Lydite launches before them still receive it. A hand, and a proof replayed without a wall, run
+  under your account all the same: they can open that file again through Lydite's own entry in `/proc`. On Windows, a
+  handle that Lydite received as inheritable still reaches them. The variables by which git and Node name an open file
+  by its number reach nothing that Lydite launches, its own `git` and `gh` included *(in 0.5.3, they do)*: any
+  `GIT_TRACE*` variable set to one digit from 3 to 9, `NODE_CHANNEL_FD` and `NODE_CHANNEL_SERIALIZATION_MODE`. A
+  `GIT_TRACE*` variable set to a full path still passes. What the `env` block of your Claude Code settings sets reaches
+  a hand and its commands too, and wins over what Lydite removes or sets.
   The `gh` configuration folder, where `gh` keeps your token,
   is closed to the agents too, even outside your home folder (`GH_CONFIG_DIR`, `XDG_CONFIG_HOME`), and so is the folder
   `CLAUDE_CONFIG_DIR` names, where Claude Code keeps your sign-in: under a required wall only, both are closed to the
