@@ -1185,6 +1185,11 @@ impl<'a> Vague<'a> {
             self.refuser(k, refus, None);
             return;
         }
+        // Un second regard, juste avant le bail : l'arrêt a pu être demandé pendant que la main se préparait.
+        if self.retenue() {
+            self.retenir(k, precedente.as_deref());
+            return;
+        }
         let (depuis, ms) = (Instant::now(), maintenant());
         let pause = if repartie { self.pause } else { Duration::ZERO };
         let duree = self.duree + pause + rejeux_du_rouge(&profil, tache);

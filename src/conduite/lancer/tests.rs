@@ -3877,21 +3877,21 @@ fn un_arret_demande_ne_fait_plus_rien_partir_et_laisse_finir_les_mains_parties()
         "depend : a",
         "    f",
     ]);
-    let mut vu = (Vec::new(), 0);
+    let mut vu = (Vec::new(), 0, 0);
     let (branche, issues) = pendant_la_vague(&depot, &kraken, &profil, &plan, |vague| {
         attendre("les quatre marques", vague, || marques(&kraken).len() == 4);
         crate::branchements::dossier::demander_l_arret(&kraken).unwrap();
-        // Les tâches en attente sont refusées aussitôt ; les mains parties, elles, courent toujours.
+        // Les tâches en attente sont refusées pendant que les mains parties courent toujours.
         let refusees = || fil(&kraken).iter().filter(|e| matches!(e, Evenement::Refus { .. })).count();
         let debut = Instant::now();
         while refusees() < 2 && debut.elapsed() < Duration::from_secs(20) {
             thread::sleep(Duration::from_millis(50));
         }
         let fins = fil(&kraken).iter().filter(|e| matches!(e, Evenement::Fin { .. })).count();
-        vu = (marques(&kraken), fins);
+        vu = (marques(&kraken), fins, refusees());
         tout_liberer(&kraken, vague);
     });
-    assert_eq!((vu.0.len(), vu.1), (4, 0), "aucune main n'est tuée, aucune n'est partie de plus");
+    assert_eq!((vu.0.len(), vu.1, vu.2), (4, 0, 2), "quatre mains courent encore, et les deux autres sont refusées");
     for (id, issue) in &issues[..4] {
         assemblee(id, issue);
     }
@@ -3922,6 +3922,25 @@ fn une_main_rouge_apres_un_arret_demande_n_est_pas_relancee() {
     assert!(refus.contains("is not retried: a stop was asked") && refus.contains("PREUVE: rouge"), "{refus}");
     let attendu = ["vague 1", "bail 1", "début 1", "fin 1 Rouge Constate", "refus 7024"];
     assert_eq!(histoire(&fil(&kraken)), attendu);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn un_arret_demande_pendant_qu_une_main_se_prepare_la_retient() {
+    let racine = racine("arret-preparation");
+    let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+    let base = git(&depot, &["rev-parse", "HEAD"]);
+    let profil = Profil::faux(main_de_vague(&racine), DELAI);
+    // L'ordre arrive une fois la tâche choisie et son bac posé, avant son bail.
+    let ordre = |_: &Path| -> Result<(), Refus> {
+        crate::branchements::dossier::demander_l_arret(&kraken).unwrap();
+        Ok(())
+    };
+    let liens = Liens { preparation: Some(&ordre), ..Liens::default() };
+    let plan = Plan::copies("objectif", None, 1);
+    let menee = lancer_avec(&depot, &kraken, &profil, &plan, BAIL, &base, liens).unwrap();
+    assert!(retenue(&menee.issues[0].1).contains("does not start: a stop was asked"), "{:?}", menee.issues);
+    assert_eq!(histoire(&fil(&kraken)), ["vague 1", "refus 7024"], "ni bail, ni début");
     let _ = fs::remove_dir_all(&racine);
 }
 

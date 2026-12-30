@@ -312,8 +312,8 @@ codes! {
         "A file that the plan pins by `sha256` has that SHA-256 in the commit Lydite freezes; otherwise the task is \
          refused without a retry, and nothing of it is merged.";
     ArretDemande = 7024, "vague.arret_demande",
-        "Once `lydite stop` has asked a launch to stop, no new task starts and no failed one is retried; the hands at \
-         work finish.";
+        "Once `lydite stop` has asked a launch to stop, no new task starts and no failed one is retried, except those \
+         of a review or a correction; the hands at work finish.";
     // --- 8000 : forge ---
     DistantIllisible = 8001, "forge.distant_illisible",
         "With `--pr`, the target repository has a remote `origin` whose URL names a host, an owner and a \
