@@ -230,6 +230,61 @@ fn la_cle_dans_un_fichier_change_ou_dans_son_nom_refuse_la_tache() {
     // De même après une tentative rouge, que Lydite relancerait dans le même bac.
     let vu = laisser("neuf.txt", cle.as_bytes(), Err(Echec::Erreur("rouge".into())));
     refusee_pour_sa_cle(&vu, &nomme("neuf.txt"), &cle);
+    let ecrit = banc.ecrit();
+    assert!(!ecrit.contains(&cle) && !ecrit.contains(MASQUEE), "{ecrit}");
+}
+
+#[test]
+fn un_nom_sous_claude_que_git_dit_encore_ou_entre_guillemets_se_cherche() {
+    // Le refus 7006 dirait ces noms : ôté du disque mais gardé par l'index ou par un commit de la main ; et présent,
+    // mais rendu par git entre guillemets, car il a un signe hors de l'ASCII.
+    let cle = cle();
+    let (seul, accent) = (format!(".claude/{cle}.md"), format!(".claude/é-{cle}.md"));
+    let commiter: &[&str] = &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"];
+    for (cas, nom, commite, ote) in
+        [("index", &seul, false, true), ("commit", &seul, true, true), ("accent", &accent, false, false)]
+    {
+        let banc = Banc::neuf(&format!("cle-claude-{cas}"));
+        ecrire(&banc.bac, nom, "rien\n");
+        if ote {
+            git(&banc.bac, &["add", "-f", nom]);
+            if commite {
+                git(&banc.bac, commiter);
+                git(&banc.bac, &["rm", "-q", nom]);
+                git(&banc.bac, commiter);
+            } else {
+                fs::remove_file(banc.bac.join(nom)).unwrap();
+            }
+        }
+        refusee_pour_sa_cle(&banc.repondre(&banc.profil(&commande(), &cle), "fait"), NOM, &cle);
+        assert!(!banc.ecrit().contains(&cle), "{cas}");
+    }
+}
+
+#[test]
+fn une_tache_dont_le_travail_porte_la_cle_n_entre_pas_dans_la_branche_de_la_vague() {
+    let plan = Plan::lire("plan 1\nobjectif : o\npreuve : exit 0\n\ntache a\n    Écris.\n".as_bytes()).unwrap();
+    for (contenu, entres) in [(cle(), 0), ("un travail honnête\n".to_string(), 1)] {
+        let banc = Banc::neuf("cle-assemblage");
+        // La preuve de la vague se joue sans le mur de cette sorte, qui n'est que sous Linux.
+        let (profil, sans_mur) = (banc.profil(&commande(), &cle()), banc.profil("sorte = claude\n", ""));
+        let id = lot();
+        let mut vague = vague_d_une_copie(&id, &banc.depot, &banc.kraken, &profil, &plan, &banc.base);
+        vague.assemblage =
+            Some(assemblage::ouvrir(&banc.depot, &banc.kraken, &sans_mur, &id, &banc.base, "exit 0").unwrap());
+        ecrire(&banc.bac, "neuf.txt", &contenu);
+        vague.baux.ouvrir(1, Instant::now(), BAIL).unwrap();
+        let (bac, depart, echeance) = (banc.bac.clone(), banc.base.clone(), instant(maintenant()));
+        vague.taches[0] = Etat::Partie { bac, depart, echeance };
+        let (envoi, _recu) = mpsc::channel();
+        let rendu = (None, None, prise("fait"), None, Vec::new());
+        thread::scope(|s| vague.recevoir(s, &envoi, Message { main: 1, tentative: 1, rendu }));
+        let Etat::Finie(issue) = &vague.taches[0] else { panic!("une tâche finie") };
+        assert_eq!(issue.is_ok(), entres == 1, "{issue:?}");
+        let branche = format!("{}..{}", banc.base, vague.assemblage.as_ref().unwrap().branche());
+        let changes = faire(geste(&banc.depot, &["log", "--format=", "--name-only", &branche])).unwrap();
+        assert_eq!(changes.lines().filter(|ligne| *ligne == "neuf.txt").count(), entres, "{changes}");
+    }
 }
 
 /// Git garde d'un lien sa cible, que la main a écrite ; ce qu'il y a au bout, elle ne l'a pas changé.
@@ -269,7 +324,7 @@ fn ce_qui_se_cherche_suit_la_longueur_de_la_cle_et_jamais_ses_seuls_huit_premier
     let banc = Banc::neuf("cle-formes");
     let longue = cle();
     // La valeur de la variable ; ce qui refuse ; ce qui passe.
-    let cas: [(&str, &[&str], &[&str]); 5] = [
+    let cas: [(&str, &[&str], &[&str]); 6] = [
         // Elle commence comme toutes celles de son fournisseur. Les blancs de ses bords n'en sont pas.
         (&format!(" {longue}\r\n"), &[&longue, MASQUEE], &["sk-or-v1", PREFIXE, "sk-or-v1...", "...wxyz"]),
         // Elle ne commence comme aucune autre : ses huit premiers signes seuls passent de même.
@@ -280,6 +335,7 @@ fn ce_qui_se_cherche_suit_la_longueur_de_la_cle_et_jamais_ses_seuls_huit_premier
         ("leurre-court", &["leurre-court"], &["leurre-c...ourt", "***"]),
         // Plus courte, ce n'est pas une clé : un fournisseur qui n'en demande pas fait poser un mot de tous les jours.
         ("none", &[], &["display: none", "none"]),
+        ("onze-signes", &[], &["onze-signes"]),
     ];
     for (valeur, refusent, passent) in cas {
         let profil = banc.profil(&commande(), valeur);

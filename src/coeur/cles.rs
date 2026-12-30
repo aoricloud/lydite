@@ -71,13 +71,14 @@ pub(crate) fn forme_de_cle(texte: &str) -> Option<&'static str> {
 }
 
 /// Ce qui trahit la clé `cle` dans un texte : ses seize derniers signes, ou elle entière si elle est plus courte, sans
-/// les blancs de ses bords (une sortie que Lydite coupe garde sa fin : une clé à cheval sur la coupe se voit encore) ;
-/// et, à plus de douze signes, la forme masquée que Hermes Agent en écrit dans la copie d'une demande ratée (1.0.8,
-/// `agent/api_error_summary.py`), ses huit premiers signes, `...`, ses quatre derniers. Les huit premiers seuls n'en
-/// sont pas une : un fournisseur ouvre souvent toutes ses clés de même (`sk-or-v1-`), et un travail honnête peut parler
-/// de ce préfixe. D'une clé de douze signes, Hermes ne montre rien. Rien ne se cherche d'une valeur plus courte : ce
-/// n'est pas une clé, mais le mot posé pour un fournisseur qui n'en demande pas (`none`), qu'un travail honnête écrit.
-/// Chacune en UTF-8 et en UTF-16 : git garde en UTF-8 un fichier UTF-16 sous l'attribut `working-tree-encoding`.
+/// les blancs de ses bords (une sortie que Lydite coupe garde sa fin : une clé dont la coupe laisse ces seize signes se
+/// voit encore) ; et, à plus de douze signes, la forme masquée que Hermes Agent en écrit dans la copie d'une demande
+/// ratée (1.0.8, `agent/api_error_summary.py`), ses huit premiers signes, `...`, ses quatre derniers. Les huit premiers
+/// seuls n'en sont pas une : un fournisseur ouvre souvent toutes ses clés de même (`sk-or-v1-`), et un travail honnête
+/// peut parler de ce préfixe. D'une clé de douze signes, Hermes ne montre rien. Rien ne se cherche d'une valeur plus
+/// courte : ce n'est pas une clé, mais le mot posé pour un fournisseur qui n'en demande pas (`none`), qu'un travail
+/// honnête écrit. Chacune en UTF-8 et en UTF-16 : git garde en UTF-8 un fichier UTF-16 sous l'attribut
+/// `working-tree-encoding`.
 // raccourci : une clé coupée, encodée ou masquée autrement n'est pas vue, comme ce que Hermes laisse d'une clé qu'il
 // caviarde dans un texte (six premiers signes, ou quatre) ; monter si ce reste doit refuser aussi
 pub(crate) fn traces_de(cle: &str) -> Vec<Vec<u8>> {

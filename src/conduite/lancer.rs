@@ -711,11 +711,11 @@ fn flux_porte_une_trace(mut flux: impl Read, traces: &[Vec<u8>]) -> io::Result<b
 
 /// Où une de ces `traces` paraît dans ce qui a changé dans le bac, parti de `depart`, et que le gel prendrait
 /// ([`assemblage::chemins_changes`]) ou dont un refus dirait le nom ([`chemins_sous_claude`]) : le nom d'un fichier,
-/// que le lieu ne redit pas, puis ce que porte un fichier, que le lieu nomme. `None` si nulle part. Ni ce qui n'est
-/// plus là, ni les fichiers que Lydite a posés lui-même (`poses`), ne se cherchent : ôter la clé d'un dépôt est un
-/// travail honnête. Aucune histoire n'est lue : le mur de cette sorte devra fermer le git commun en écriture. Un git
-/// qui ne dit pas ce qui a changé, ou un fichier qui ne se lit pas, est une erreur : rien ne montre alors que la clé
-/// n'y est pas.
+/// que le lieu ne redit pas, puis ce que porte un fichier que le gel prendrait, que le lieu nomme. `None` si nulle
+/// part. De ce que le gel prendrait, ni ce qui n'est plus là, ni les fichiers que Lydite a posés lui-même (`poses`), ne
+/// se cherchent : ôter la clé d'un dépôt est un travail honnête. L'histoire des commits de la main n'est pas lue, et la
+/// fusion la prend : le mur de cette sorte devra fermer le git commun en écriture. Un git qui ne dit pas ce qui a
+/// changé, ou un fichier qui ne se lit pas, est une erreur : rien ne montre alors que la clé n'y est pas.
 fn trace_dans_le_bac(
     bac: &Path,
     depart: &str,
@@ -724,7 +724,8 @@ fn trace_dans_le_bac(
     traces: &[Vec<u8>],
 ) -> Result<Option<String>, String> {
     let mut changes = assemblage::chemins_changes(bac, depart, proteges).map_err(|refus| en_erreur(&refus))?;
-    changes.extend(chemins_sous_claude(bac, depart).map_err(|refus| en_erreur(&refus))?);
+    // Un refus 7006 dirait ces noms tels que git les rend : effacés du disque, ou entre guillemets, ils comptent aussi.
+    let sous_claude = chemins_sous_claude(bac, depart).map_err(|refus| en_erreur(&refus))?;
     changes.retain(|chemin| {
         let absent = |vu: io::Error| matches!(vu.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory);
         // Un nom hors de l'UTF-8 se lit de git avec pertes, et ne se rouvre pas : il n'est pas effacé pour autant.
@@ -732,7 +733,7 @@ fn trace_dans_le_bac(
             !chemin.contains(char::REPLACEMENT_CHARACTER) && fs::symlink_metadata(bac.join(chemin)).is_err_and(absent);
         !efface && !poses.contains(&chemin.as_str())
     });
-    if changes.iter().any(|chemin| porte_une_trace(chemin.as_bytes(), traces)) {
+    if changes.iter().chain(&sous_claude).any(|chemin| porte_une_trace(chemin.as_bytes(), traces)) {
         return Ok(Some("the name of a file changed in its sandbox".to_string()));
     }
     for chemin in changes {
@@ -1892,9 +1893,9 @@ impl<'a> Vague<'a> {
         Ok(())
     }
 
-    /// Les `main.usage` de la tentative `tentative` de la tâche `k`, dans `bac` : voir [`usages_de`], sous le modèle et
-    /// le profil de la tâche ; puis son `main.duree`, s'il y en a une ([`duree_de`]). Aucun pour une main brute : elle
-    /// n'a ni modèle ni usage.
+    /// Les `main.usage` de la tentative `tentative` de la tâche `k` : voir [`usages_de`], sous le modèle et le profil
+    /// de la tâche ; puis son `main.duree`, s'il y en a une ([`duree_de`]). Aucun pour une main brute : elle n'a ni
+    /// modèle ni usage.
     fn usages(&self, k: usize, tentative: usize, constat: &Constat) -> Vec<Evenement> {
         let profil = profil_de(self.profil, &self.plan.taches[k - 1]);
         // Une relance porte l'erreur d'avant ; une tentative qui repart sur une coupure n'en est pas une.
