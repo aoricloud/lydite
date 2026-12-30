@@ -16,7 +16,7 @@ fn constante(nom: &str) -> String {
     valeur.unwrap_or_else(|| panic!("hermes/outils.py ne donne pas {nom}")).to_string()
 }
 
-/// Un chemin absolu pour le système qui joue l'essai : il n'est jamais lu.
+/// Un chemin absolu pour le système qui joue l'essai, où il n'y a rien.
 fn absolu(nom: &str) -> String {
     if cfg!(windows) { format!(r"C:\outils\{nom}") } else { format!("/outils/{nom}") }
 }
