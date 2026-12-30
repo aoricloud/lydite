@@ -541,8 +541,8 @@ fn sous_la_sorte_commande_le_refus_6028_ne_conseille_aucun_autre_mur() {
     let sous_claude = profil_borne("sorte = claude\nmur = natif\n", &dir);
     // Sous WSL, puis sans `bwrap` : ce qu'il faut faire reste ; à la place du conseil d'écrire un mur que cette sorte
     // refuse, ce à quoi le mur sert sous elle.
-    let suite = " This version starts no hand of the kind `commande` (6042): with this profile, only `lydite rehearse` \
-                 needs the wall.";
+    let suite = " This version starts no hand of the kind `commande` (6042): with this profile, the wall serves only \
+                 `lydite rehearse`.";
     for (proc, reste) in
         [(wsl.as_path(), "Run Lydite on a Linux that is not WSL"), (proc_ordinaire(), "set LYDITE_BWRAP")]
     {

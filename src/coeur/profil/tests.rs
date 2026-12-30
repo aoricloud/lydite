@@ -2268,6 +2268,21 @@ fn une_lecture_qui_n_est_ni_absolue_ni_du_dossier_personnel_est_refusee() {
 }
 
 #[test]
+fn une_lecture_en_tilde_sans_dossier_personnel_connu_est_refusee_sur_sa_ligne() {
+    // `~/` ne mène nulle part : aucun dossier personnel, ou un chemin relatif.
+    for personnel in [None, Some(Path::new("relatif"))] {
+        let mut profil = lu("sorte = claude\nlecture = ~/outils\n").unwrap();
+        let (kraken, git) = (absolu("k").join("lydite"), absolu("depot").join(".git"));
+        let refus = profil.borner(&kraken, &git, Some(&leurres().0), None, personnel).unwrap_err();
+        assert_eq!(refus.code, Code::ProfilLigneRefusee, "{personnel:?}");
+        let faute =
+            ":2 : « lecture » : ~/outils mène par ~/ au dossier personnel, qui n'est pas connu en chemin absolu";
+        assert!(refus.preuve.ends_with(faute), "{refus}");
+        assert_eq!(profil.demande(&absolu("bac"), None, false).argv, Vec::<String>::new(), "la main ne part pas");
+    }
+}
+
+#[test]
 fn une_entree_lecture_qui_recouvre_le_dossier_de_kraken_est_refusee() {
     let (dossier, git, (config, personnel)) = (absolu("k").join("lydite"), absolu("depot").join(".git"), leurres());
     // Lui, un de ses ancêtres, la racine, un chemin sous lui : le refus 6009, qui nomme la ligne lecture.

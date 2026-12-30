@@ -41,11 +41,12 @@
 //!     un port et un chemin facultatifs, le chemin en `[A-Za-z0-9._~/-]`, ni identifiants ni requête. `cle` est le
 //!     *nom* de la variable d'environnement de Kraken qui tient la clé, en `[A-Z0-9_]`, jamais la clé elle-même :
 //!     l'empreinte du profil porte ce nom, jamais la valeur. Au lancement, la variable est posée et non blanche
-//!     ([`Profil::fournir`]), sinon la main ne part pas. Une faute est le refus 6027, qui ne reprend jamais la valeur
-//!     d'une de ces lignes, pas plus que le 6009 d'une ligne vide, en `-` ou redite. Seule la main reçoit le
-//!     fournisseur, `ANTHROPIC_BASE_URL` et `ANTHROPIC_API_KEY`, un `ANTHROPIC_AUTH_TOKEN` hérité retiré : sa preuve
-//!     n'a ni ces deux variables ni celle que `cle` nomme. Le fil note l'hôte de `api` à chaque lancement. Le mur, les
-//!     réglages et les règles de la main ne changent pas ;
+//!     ([`Profil::fournir`]), sinon la main ne part pas. Une faute est le refus 6027. À la lecture du profil, il ne
+//!     reprend jamais la valeur d'une de ces lignes, pas plus que le 6009 d'une ligne vide, en `-` ou redite ; au
+//!     lancement, il nomme la variable, et l'hôte de `api` sous `sorte = claude`. Seule la main reçoit le fournisseur,
+//!     `ANTHROPIC_BASE_URL` et `ANTHROPIC_API_KEY`, un `ANTHROPIC_AUTH_TOKEN` hérité retiré : sa preuve n'a ni ces deux
+//!     variables ni celle que `cle` nomme. Le fil note l'hôte de `api` à chaque lancement. Le mur, les réglages et les
+//!     règles de la main ne changent pas ;
 //!   - `api_relecteur`, avec `api` et `cle` seulement, de seule valeur `anthropic` : le relecteur (ses deux
 //!     tentatives, à la première relecture comme à la seconde) parle chez Anthropic, sous la connexion Claude Code de
 //!     l'humain, comme la main d'un profil sans `api` ; `relecteur` nomme alors un modèle de Claude. Sa main ne reçoit

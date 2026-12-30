@@ -230,8 +230,8 @@ const REPLI_DEMANDE: &str = "To run here anyway, knowingly, with no wall that ho
 
 /// La suite de toute correction 6028 d'un profil de la sorte `commande` : aucun autre mur ne lui est permis, et un mur
 /// qui tient ne ferait pas partir sa main.
-const SANS_MAIN: &str = "This version starts no hand of the kind `commande` (6042): with this profile, only `lydite \
-                         rehearse` needs the wall.";
+const SANS_MAIN: &str = "This version starts no hand of the kind `commande` (6042): with this profile, the wall serves \
+                         only `lydite rehearse`.";
 
 /// Ce qui montre que Lydite tourne sous WSL, vu depuis `proc` (`/proc`), `None` ailleurs. Le nom du noyau, dans
 /// `sys/kernel/osrelease`, qui contient `microsoft` sans égard à la casse, passe d'abord : `its kernel is <nom>`. Un
