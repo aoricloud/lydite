@@ -12,6 +12,8 @@ use crate::essais::{ecrire, en_lettres, l_aide_dit, lancer_sur, pour_sh, script}
 use std::env;
 use std::fs::{self, File};
 
+mod portee;
+
 /// Le corps de la vague `id` rejouée, sans réglage changé : son reçu est celui du fil.
 fn corps_sans_reglage(
     plan: &Plan,
@@ -1303,9 +1305,11 @@ type VueDeLaPr<'a> = (usize, &'a dyn Fn(&str, &str) -> String);
 
 impl Lieu {
     /// La proposition de `--pr main`, lue comme avant une vague : `gh auth status`, l'appel 1 du faux `gh`, réussit
-    /// faute d'autre consigne.
+    /// faute d'autre consigne. Elle n'attend pas entre deux essais d'un push ou de l'ouverture de la PR.
     fn proposition(&self) -> Proposition<'_> {
-        avant_la_vague(&self.gh.programme, &self.kraken, &self.depot, "main").unwrap()
+        let mut proposition = avant_la_vague(&self.gh.programme, &self.kraken, &self.depot, "main").unwrap();
+        proposition.forge.pause = &|_| {};
+        proposition
     }
 
     /// La vague de ce plan, partie de la base de la proposition : chaque main écrit sa consigne dans son bac.
@@ -3505,7 +3509,11 @@ fn le_corps_refait_ne_remplace_que_celui_que_lydite_a_ecrit() {
         ("corps changé par une personne", Box::new(|t, c| vue_du_corps(t, "OPEN", &format!("{c}Merci !\n"))), false),
         ("fermée", Box::new(|t, c| vue_du_corps(t, "CLOSED", c)), false),
         ("tête changée par une personne", Box::new(|_, c| vue_du_corps(TETE, "OPEN", c)), false),
-        ("état que gh ne dit pas", Box::new(|t, _| format!(r#"{{"body":"x","headRefOid":"{t}"}}"#)), false),
+        (
+            "état que gh ne dit pas",
+            Box::new(|t, c| vue_du_corps(t, "OPEN", c).replace(r#","state":"OPEN""#, "")),
+            false,
+        ),
         ("corps que gh ne dit pas", Box::new(|t, _| format!(r#"{{"headRefOid":"{t}","state":"OPEN"}}"#)), false),
         ("gh muet", Box::new(|_, _| String::new()), false),
     ];

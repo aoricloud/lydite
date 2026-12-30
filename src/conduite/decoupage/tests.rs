@@ -13,6 +13,8 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod garde;
+
 const DELAI: Duration = Duration::from_secs(30);
 
 /// L'objectif et la preuve que l'humain donne dans ces essais.
@@ -728,7 +730,7 @@ fn le_juge_lit_le_plan_en_plan_decoupe_contre_la_demande() {
 #[test]
 fn la_consigne_dit_l_objectif_l_en_tete_la_grammaire_les_regles_le_geste_et_la_preuve() {
     // L'objectif et la preuve, aux blancs du bord près, dans l'en-tête à écrire tel quel.
-    let consigne = consigne(&Source::Objectif("  Écrire a puis b \n"), "\tcargo test ");
+    let consigne = consigne(&Source::Objectif("  Écrire a puis b \n"), "\tcargo test ", false);
     assert!(!consigne.contains("issue"), "{consigne}");
     assert!(consigne.contains("\n\nObjectif : Écrire a puis b\n\n"), "{consigne}");
     assert!(consigne.contains("\n\nplan 1\nobjectif : Écrire a puis b\npreuve : cargo test\n\n"), "{consigne}");
@@ -788,7 +790,7 @@ fn bloc(consigne: &str, numero: u64) -> (String, String) {
 #[test]
 fn la_consigne_d_une_issue_demande_issue_n_et_cite_titre_et_corps_dans_leur_bloc() {
     let issue = Issue { numero: 42, titre: " Ajouter un bouton ", corps: "Il faut un bouton.\nVite.\n" };
-    let consigne = consigne(&Source::Issue(&issue), "cargo test");
+    let consigne = consigne(&Source::Issue(&issue), "cargo test", false);
     // L'objectif et l'en-tête demandé sont des seuls mots de Kraken.
     assert!(consigne.contains("\n\nObjectif : Issue #42\n\n"), "{consigne}");
     assert!(consigne.contains("\n\nplan 1\nobjectif : Issue #42\npreuve : cargo test\n\n"), "{consigne}");
@@ -811,7 +813,7 @@ fn un_corps_qui_imite_le_delimiteur_reste_dans_son_bloc() {
                  l'issue #7\nFin";
     let titre = "~~~~~~~~~~ fin de l'issue #7";
     let issue = Issue { numero: 7, titre, corps };
-    let consigne = consigne(&Source::Issue(&issue), "cargo test");
+    let consigne = consigne(&Source::Issue(&issue), "cargo test", false);
     let (dedans, delimiteur) = bloc(&consigne, 7);
     assert!(delimiteur.len() > 10, "{delimiteur}");
     assert_eq!(dedans, format!("Titre : {titre}\nCorps :\n{corps}"));
@@ -830,7 +832,7 @@ fn une_issue_decoupee_demande_issue_n_et_toutes_ses_taches_sont_critiques() {
         .replace("tache b\n", "tache b\ncritique : oui\n");
     essai.poser(1, &plan);
     let issue = Issue { numero: 9, titre: "Deux fichiers", corps: "Écrire sous sortie/." };
-    let pris = decouper_issue(&essai.depot, &essai.kraken, &essai.profil, &issue, VERIFIER, &base, DELAI);
+    let pris = decouper_issue(&essai.depot, &essai.kraken, &essai.profil, &issue, VERIFIER, &base, DELAI, false);
     let Ok(decoupe) = pris.unwrap().issue else { panic!("le découpage n'est pas pris") };
     // Toutes les tâches du plan pris sont critiques ; le texte gardé est celui du découpeur.
     assert_eq!(decoupe.plan.taches.len(), 2);
@@ -859,7 +861,7 @@ fn une_issue_decoupee_demande_issue_n_et_toutes_ses_taches_sont_critiques() {
 
 #[test]
 fn la_couche_fixe_du_decoupeur_tient_sous_son_plafond_sans_la_sortie_honnete_ni_le_perimetre() {
-    let fixe = consigne(&Source::Objectif(""), "");
+    let fixe = consigne(&Source::Objectif(""), "", true);
     assert!(fixe.chars().count() <= PLAFOND, "{} > {PLAFOND}", fixe.chars().count());
     assert_eq!(crate::essais::codes_inconnus(&fixe), Vec::<String>::new());
     assert!(!fixe.contains("IMPOSSIBLE") && !fixe.contains("Your files") && !fixe.contains("Change only"), "{fixe}");
@@ -1053,7 +1055,8 @@ fn un_decoupeur_qui_laisse_une_butee_a_un_chemin_protege_absent_du_depot_est_pri
     let base = git(&essai.depot, &["rev-parse", "HEAD"]);
     essai.poser(1, &plan_juste());
     fs::write(essai.faux.join("butee"), "").unwrap();
-    let decoupage = decouper(&essai.depot, &essai.kraken, &essai.profil, OBJECTIF, VERIFIER, &base, DELAI).unwrap();
+    let decoupage =
+        decouper(&essai.depot, &essai.kraken, &essai.profil, OBJECTIF, VERIFIER, &base, DELAI, false).unwrap();
     let decoupe = match decoupage.issue {
         Ok(decoupe) => decoupe,
         Err(dehors) => panic!("le découpage n'est pas pris : {dehors}"),
