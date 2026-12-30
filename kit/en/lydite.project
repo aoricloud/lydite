@@ -1,0 +1,15 @@
+# The card of this project, for a program that shows it. It only describes: nothing runs from it.
+# One `key = value` per line; a comment has a line of its own. No access key, no password, no path outside this folder.
+# What each line means: https://github.com/aoricloud/lydite/blob/main/docs/project-card.md
+
+# nom = [fill in: the name of the project]
+# The git repository: `.` is this folder; otherwise, the path of its folder inside this one.
+depot = .
+# The page that says where things stand.
+etat = STATE.md
+# The check, the same as in AGENTS.md: if one changes, so does the other.
+# preuve = [fill in: the command of the check, for example cargo test]
+# A name only: the limits are in that profile of Lydite, not here.
+# profil = [fill in: the name of the profile, for example first]
+# Where the work is meant to run: a hint, not a protection.
+# machine = [fill in: a word you will recognize, not a host name or an address]

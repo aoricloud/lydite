@@ -77,6 +77,7 @@ const TABLE: &[(u16, &str)] = &[
     (6040, "lancer.compilation_partagee"),
     (6041, "lancer.fichier_deja_la"),
     (6042, "lancer.sorte_refusee"),
+    (6043, "lancer.arret_demande"),
     // --- 7000 : vague ---
     (7001, "vague.bac_impossible"),
     (7002, "vague.main_active"),
@@ -101,6 +102,7 @@ const TABLE: &[(u16, &str)] = &[
     (7021, "vague.ouverture_executable"),
     (7022, "vague.empreinte_differente"),
     (7023, "vague.cle_trouvee"),
+    (7024, "vague.arret_demande"),
     // --- 8000 : forge ---
     (8001, "forge.distant_illisible"),
     (8002, "forge.base_inconnue"),
@@ -174,6 +176,24 @@ fn chaque_code_a_sa_regle() {
         let phrase = !regle.trim().is_empty() && regle.ends_with('.') && !regle.contains('\n');
         assert!(phrase, "{code} : une phrase non vide, pas {regle:?}");
     }
+}
+
+#[test]
+fn les_regles_disent_ce_que_la_sorte_commande_change() {
+    // Un plan s'éprouve, et non un profil ; un plan né d'un rapport ne s'éprouve pas sous cette sorte.
+    let sorte = Code::SorteRefusee.regle();
+    assert!(sorte.contains("a plan is rehearsed under it unless it was written from a report"), "{sorte}");
+    assert!(!sorte.contains("shown and rehearsed"), "{sorte}");
+    // Aucun effort sous elle, et un prix pour chaque modèle nommé.
+    let effort = Code::EffortNonPermis.regle();
+    assert!(effort.contains("A profile of the kind `commande` allows none"), "{effort}");
+    let incomplet = Code::ProfilIncomplet.regle();
+    assert!(
+        incomplet.contains(
+            "under the kind `commande`, `prix` has a price for each model that the profile or the plan names"
+        ),
+        "{incomplet}"
+    );
 }
 
 /// L'en-tête de `docs/refusals.md` : ce qui précède la table.

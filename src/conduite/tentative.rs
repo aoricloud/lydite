@@ -58,6 +58,9 @@ pub(crate) enum Echec {
     /// La clé du fournisseur est dans ce qu'une main de la sorte `commande` a laissé (`Vague::sans_la_cle`) ; le texte
     /// dit où, sans la clé. Refusée sans relance, à toute tentative.
     Cle(String),
+    /// Un arrêt a été demandé pendant la pause d'une tentative qui repartait : sa main n'est pas partie. Le texte le
+    /// dit.
+    Retenue(String),
     /// Toute autre erreur, dite en texte. Suit la relance.
     Erreur(String),
 }
@@ -67,7 +70,7 @@ impl Echec {
     pub(crate) fn texte(&self) -> &str {
         match self {
             Self::Impossible(texte) | Self::Contredite(texte) | Self::Coupure(_, texte) | Self::Tuee(texte) => texte,
-            Self::Plafond(texte) | Self::Cle(texte) | Self::Erreur(texte) => texte,
+            Self::Plafond(texte) | Self::Cle(texte) | Self::Retenue(texte) | Self::Erreur(texte) => texte,
         }
     }
 }

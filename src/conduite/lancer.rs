@@ -33,6 +33,10 @@
 //! par `sha256` n'est tenu que si git le garde sous cette empreinte, à la fin de la tentative (elle est rouge sinon)
 //! puis au gel (7022) ; la consigne de la main les lui dit.
 //!
+//! Un arrêt en douceur (`lydite stop`, l'ordre `profils/arret`) se lit à l'ouverture d'une vague, avant chaque départ
+//! et avant chaque relance : plus rien ne part (6043, 7024), rien n'est tué, et ce qui est pris s'assemble. La
+//! relecture et la correction d'un travail déjà fait partent encore.
+//!
 //! Une vague de découpage, de relecture ou de correction porte de plus ses [`Liens`] : le juge de sa main, ce que
 //! Kraken pose dans le bac de sa main avant qu'elle parte (le `DIFF.lydite` du relecteur), le découpage dont elle joue
 //! le plan, la vague qu'elle corrige, et celle que relit son relecteur.
@@ -52,7 +56,9 @@ use std::time::{Duration, Instant};
 
 use crate::branchements::bac::{bac, chemins_sous_claude, poser, reglages_du_bac, retirer_de_force, sans_claude};
 use crate::branchements::direct;
-use crate::branchements::dossier::{Fil, depense_du_jour, ecrire_consigne, lire_quota, retenir_la_vague, tenir};
+use crate::branchements::dossier::{
+    Fil, arret_demande, depense_du_jour, ecrire_consigne, lire_quota, retenir_la_vague, tenir,
+};
 use crate::branchements::git::octets_gardes;
 use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, OctetsGardes, empreinte_gardee, entree_de_l_index};
 use crate::branchements::git::{faire, geste, lecons_du_commit, racines};
@@ -177,6 +183,10 @@ const CLE_A_REVOQUER: &str = "Revoke this key at your provider, set a new one in
                               nothing is merged, and nothing is noted but the name of that file, if it is in one. Its \
                               sandbox stays on this machine and may hold the key; so may unused git objects of your \
                               repository.";
+
+/// La correction d'un arrêt demandé, pour une tâche (7024) comme pour une vague (6043).
+const APRES_L_ARRET: &str = "The next launch forgets this stop. If tasks were merged, bring them into your base first, \
+                             then launch what is left.";
 
 /// La durée du bail de chaque main de la vague : le délai de la main, quatre délais de preuve (la preuve et le rouge,
 /// chacun rejoué une fois s'il est tué), et une minute de marge. Une tentative conclut donc avant son échéance, qui ne
@@ -348,6 +358,13 @@ pub(crate) fn lancer_avec(
         (_, _, Some(_), None) => Role::Decoupeur,
         _ => Role::Main,
     };
+    // Un arrêt demandé (`lydite stop`) ne laisse s'ouvrir que ce qui sert le travail déjà fait : sa relecture et sa
+    // correction.
+    let arretable = !matches!(role, Role::Relecteur | Role::Correction);
+    if arretable && arret_demande(dossier) {
+        let preuve = "a stop was asked (lydite stop) before this wave opened";
+        return Err(Refus::new(Code::ArretAvantLaVague, preuve, APRES_L_ARRET));
+    }
     // Le genre de la vague, comme `status --json` le dit.
     let genre = match role {
         Role::Relance => "ci_retry",
@@ -412,6 +429,7 @@ pub(crate) fn lancer_avec(
         lecons,
         corrige: liens.corrige.is_some() || liens.relance_ci,
         role,
+        arretable,
         ids_au_direct: plan.preuve.is_some() && liens.decoupage.is_none(),
         preparation: liens.preparation,
         poses: liens.poses,
@@ -724,7 +742,7 @@ fn trace_dans_le_bac(
     traces: &[Vec<u8>],
 ) -> Result<Option<String>, String> {
     let mut changes = assemblage::chemins_changes(bac, depart, proteges).map_err(|refus| en_erreur(&refus))?;
-    // Un refus 7006 dirait ces noms tels que git les rend : effacés du disque, ou entre guillemets, ils comptent aussi.
+    // Un refus 7006 dirait tous ces noms, même effacés du disque : ils se cherchent avant le tri qui suit.
     let sous_claude = chemins_sous_claude(bac, depart).map_err(|refus| en_erreur(&refus))?;
     changes.retain(|chemin| {
         let absent = |vu: io::Error| matches!(vu.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory);
@@ -1060,6 +1078,8 @@ struct Vague<'a> {
     corrige: bool,
     /// Le rôle de ses mains, que dit leur `main.consigne`.
     role: Role,
+    /// Vrai si un arrêt demandé retient ses mains : toutes, sauf celles qui relisent ou corrigent un travail déjà fait.
+    arretable: bool,
     /// Le direct dit les ids de ses tâches : pas ceux de copies, que `status --json` tait aussi, ni ceux d'un plan
     /// découpé, qu'une main a écrits.
     ids_au_direct: bool,
@@ -1144,7 +1164,8 @@ impl<'a> Vague<'a> {
 
     /// Fait partir, dans l'ordre du plan, chaque tâche en attente dont toutes les dépendances sont assemblées, tant que
     /// moins de [`MAINS_A_LA_FOIS`] mains sont en vol ; saute sans bac, de proche en proche, celles dont une dépendance
-    /// ne sera jamais assemblée. Une vague arrêtée ne fait plus rien partir.
+    /// ne sera jamais assemblée. Une vague arrêtée ne fait plus rien partir. Après un arrêt demandé, chaque tâche en
+    /// attente est refusée (7024), qu'elle ait été prête ou non : les mains en vol finissent, et rien ne les suit.
     fn partir<'s>(&mut self, s: &'s Scope<'s, '_>, envoi: &Sender<Message>)
     where
         'a: 's,
@@ -1161,7 +1182,9 @@ impl<'a> Vague<'a> {
                 if !matches!(self.taches[k - 1], Etat::Attente) {
                     continue;
                 }
-                if tache.depend.iter().any(|id| self.perdue(id)) {
+                if self.retenue() {
+                    self.retenir(k, None);
+                } else if tache.depend.iter().any(|id| self.perdue(id)) {
                     self.sauter(k);
                     encore = true;
                 } else if self.en_vol.len() < MAINS_A_LA_FOIS && tache.depend.iter().all(|id| self.assemblee(id)) {
@@ -1169,6 +1192,22 @@ impl<'a> Vague<'a> {
                 }
             }
         }
+    }
+
+    /// Un arrêt est demandé, et il retient les mains de cette vague.
+    fn retenue(&self) -> bool {
+        self.arretable && arret_demande(self.fil.dossier())
+    }
+
+    /// Refuse la tâche `k` que retient un arrêt demandé (7024) : elle ne part pas, ou, avec `precedente`, l'erreur de
+    /// sa dernière tentative, ne repart pas.
+    fn retenir(&mut self, k: usize, precedente: Option<&str>) {
+        let qui = format!("{} ({})", self.main(k), self.plan.taches[k - 1].id);
+        let preuve = match precedente {
+            None => format!("{qui} does not start: a stop was asked (lydite stop)"),
+            Some(erreur) => format!("{qui} is not retried: a stop was asked (lydite stop); its last attempt: {erreur}"),
+        };
+        self.refuser(k, Refus::new(Code::ArretDemande, preuve, APRES_L_ARRET), None);
     }
 
     fn assemblee(&self, id: &str) -> bool {
@@ -1254,6 +1293,11 @@ impl<'a> Vague<'a> {
             self.refuser(k, refus, None);
             return;
         }
+        // Un second regard, juste avant le bail : l'arrêt a pu être demandé pendant que la main se préparait.
+        if self.retenue() {
+            self.retenir(k, precedente.as_deref());
+            return;
+        }
         let (depuis, ms) = (Instant::now(), maintenant());
         let pause = if repartie { self.pause } else { Duration::ZERO };
         let duree = self.duree + pause + rejeux_du_rouge(&profil, tache);
@@ -1313,6 +1357,7 @@ impl<'a> Vague<'a> {
         // La mise en forme du plan, que `tenter` joue avant la preuve d'une main de tâche ; jamais pour un juge. Ce
         // qu'elle change se juge ensuite comme le travail de la main (`dans_ses_fichiers`, `textes_exacts`).
         let forme = if juge.is_none() { plan.forme.as_deref() } else { None };
+        let arretable = self.arretable;
         let (depot, dossier, main_id, vague) =
             (self.depot, self.fil.dossier().to_path_buf(), self.main(k), self.id.clone());
         let journal_du_rouge = self.fil.dossier().join(format!("verif-{}-{k}-{tentative}-rouge.tmp", self.id));
@@ -1321,6 +1366,15 @@ impl<'a> Vague<'a> {
             let avancer = |etape: &str| direct::changer(&dossier, |direct| direct.avancer(&main_id, etape));
             if !pause.is_zero() {
                 thread::sleep(pause);
+                // Demandé pendant la pause, l'arrêt retient encore cette main, qui n'a rien commencé.
+                // raccourci : son début est déjà au fil, et le reçu la compte parmi les mains, au coût inconnu ; monter
+                // vers un début noté après la pause si ce compte gêne
+                if arretable && arret_demande(&dossier) {
+                    let retenue = "an API outage cut the one before, and this one had not started yet";
+                    let rendu = (None, None, Err(Echec::Retenue(retenue.into())), None, Vec::new());
+                    let _ = envoi.send(Message { main: k, tentative, rendu });
+                    return;
+                }
                 avancer(direct::AU_TRAVAIL);
             }
             let rendu = en_message(|| {
@@ -1557,6 +1611,10 @@ impl<'a> Vague<'a> {
             }
             // La première coupure de la tâche repart, après une pause, sans compter comme une relance, avec l'erreur
             // que portait la tentative coupée ; la seconde la classe, la cause dite.
+            Err(Echec::Retenue(pourquoi)) => self.retenir(k, Some(&pourquoi)),
+            Err(Echec::Coupure(statut, _)) if self.coupures[k - 1] == 0 && self.retenue() => {
+                self.retenir(k, Some(&format!("API outage ({statut})")));
+            }
             Err(Echec::Coupure(..)) if self.coupures[k - 1] == 0 => {
                 self.coupures[k - 1] = 1;
                 let precedente = self.precedentes[k - 1].clone();
@@ -1650,6 +1708,8 @@ impl<'a> Vague<'a> {
             let correction = "The task is refused without a retry, because its hand's tree may still be running: \
                               raise the hand's timeout in its profile, or give it a smaller task, in a fresh wave.";
             self.refuser(k, Refus::new(Code::MainTuee, preuve, correction), None);
+        } else if self.retenue() {
+            self.retenir(k, Some(&erreur));
         } else {
             self.depart(s, envoi, k, Some(erreur), false);
         }

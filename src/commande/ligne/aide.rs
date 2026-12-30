@@ -33,7 +33,7 @@ pub(super) struct Page {
 }
 
 /// Les commandes, dans l'ordre où une personne les rencontre.
-pub(super) const PAGES: [Page; 14] = [
+pub(super) const PAGES: [Page; 15] = [
     Page {
         nom: "doctor",
         phrase: "Checks this machine before a launch, and says what to fix.",
@@ -55,10 +55,12 @@ each agent. Without a profile, it tries no sandbox.",
         detail: "\
 AGENTS.md holds what your agent must know, with brackets for you to fill in;
 CLAUDE.md sends to it; STATE.md says where things stand, and DECISIONS.md what
-you decided. With --verify, it also writes .github/workflows/check.yml, which
-makes GitHub run your test command on every pull request, on Linux with sh;
-GitHub reads it only when <folder> is the root of a repository. --lang fr writes
-them in French, with ETAT.md for STATE.md and preuve.yml for check.yml.
+you decided. lydite.project is a card, for a program that shows this project:
+nothing runs from it. With --verify, it also writes
+.github/workflows/check.yml, which makes GitHub run your test command on every
+pull request, on Linux with sh; GitHub reads it only when <folder> is the root
+of a repository. --lang fr writes them in French, with ETAT.md for STATE.md and
+preuve.yml for check.yml.
 If one of these files is already there, it writes nothing; with --keep, it
 writes only the missing ones. It never replaces a file.",
         exige: "nothing: no account, no profile, no git repository.",
@@ -185,11 +187,33 @@ to wait for, and exits 2.",
         exemple: "lydite wait",
     },
     Page {
+        nom: "stop",
+        phrase: "Asks the running launch to start no new task, and to finish.",
+        detail: "\
+It kills nothing. No new task starts, and a failed one that would have been
+retried is not: they are refused, with the code 7024. The hands at work finish,
+and what passes its proof is merged. The merged tasks that the plan marks
+critical are still reviewed and corrected. With --pr, the pull request opens
+with the tasks merged so far, if there are any and the review does not stop it;
+a red CI is not retried. With an objective alone (neither --plan nor --split),
+nothing is merged, as without a stop: the work of each hand stays in its copy.
+The launch can then take hours to end: a hand may run up to its time limit,
+which `lydite profile <profile>` shows, and the proof, the review, a correction
+and the CI come after. This command does not wait: `lydite wait` does.
+Exit code: 0 once asked, 1 if no launch holds Lydite's folder. A launch takes
+that folder after its first checks: just after its start, try again.
+The launch itself exits 1 if a task was held back (7024), and 2 if a wave did
+not open (6043), as when you stop --split before the wave of its plan opens.",
+        exige: "nothing.",
+        exemple: "lydite stop",
+    },
+    Page {
         nom: "plan",
         phrase: "Checks a plan file, which gives a launch its tasks; runs nothing.",
         detail: "\
-It reads the file as `lydite launch --plan` does, and names the first thing that
-is wrong in it, partly in French. A good plan may print nothing at all.
+It reads the file as `lydite launch --plan` does under a `sorte = claude`
+profile, and names the first thing that is wrong in it, partly in French. A good
+plan may print nothing at all.
 It sees neither your repository nor your profile: a path of `fichiers` that does
 not exist passes. When two tasks share a path, with no order between them, it
 prints a line in French: `b attend a : elles partagent <path>` means that Lydite

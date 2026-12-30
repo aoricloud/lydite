@@ -1,5 +1,6 @@
 //! L'empreinte d'un profil : le SHA-256 de FIPS 180-4, écrit à la main avec la std seule, car le dépôt n'a aucune
-//! dépendance. [`sha256`] hache des octets ; [`hex`] écrit le résultat en 64 hexadécimaux minuscules.
+//! dépendance. [`sha256`] hache des octets ; [`Passe`], leurs débuts à plusieurs longueurs, en une fois ; [`hex`] écrit
+//! le résultat en 64 hexadécimaux minuscules.
 
 // raccourci : SHA-256 à la main, tout en mémoire ; monter vers sha2 si de gros objets doivent s'empreindre
 
@@ -29,6 +30,37 @@ pub(crate) fn sha256(octets: &[u8]) -> [u8; 32] {
     for bloc in blocs {
         compresser(&mut etat, bloc);
     }
+    finir(etat, reste, octets.len())
+}
+
+/// Une passe sur des octets, qui rend le SHA-256 de leur début à des longueurs croissantes : chaque bloc n'entre
+/// qu'une fois dans l'état, quel que soit le nombre de longueurs demandées.
+pub(crate) struct Passe<'o> {
+    octets: &'o [u8],
+    /// Les octets déjà entrés dans `etat`, des blocs entiers.
+    entres: usize,
+    etat: [u32; 8],
+}
+
+impl<'o> Passe<'o> {
+    pub(crate) fn sur(octets: &'o [u8]) -> Passe<'o> {
+        Passe { octets, entres: 0, etat: H0 }
+    }
+
+    /// Le SHA-256 des `longueur` premiers octets ; `None` s'il n'y en a pas tant, ou si un bloc d'après est déjà entré.
+    pub(crate) fn jusque(&mut self, longueur: usize) -> Option<[u8; 32]> {
+        let (blocs, reste) = self.octets.get(self.entres..longueur)?.as_chunks::<64>();
+        for bloc in blocs {
+            compresser(&mut self.etat, bloc);
+        }
+        self.entres = longueur - reste.len();
+        Some(finir(self.etat, reste, longueur))
+    }
+}
+
+/// Finit un SHA-256 : `etat` a pris les blocs entiers de l'entrée, `reste` est ce qui les suit, 63 octets au plus, et
+/// `longueur` est celle de toute l'entrée, en octets.
+fn finir(mut etat: [u32; 8], reste: &[u8], longueur: usize) -> [u8; 32] {
     // Le bourrage (§5.1.1) : le reste, l'octet 0x80, des zéros, puis la longueur de l'entrée en bits sur huit octets,
     // grand-boutiste. Le reste fait 63 octets au plus : jusqu'à 55, ces pièces tiennent dans un bloc, sinon dans deux.
     let mut fin = [0; 128];
@@ -36,7 +68,7 @@ pub(crate) fn sha256(octets: &[u8]) -> [u8; 32] {
     fin[reste.len()] = 0x80;
     let taille = if reste.len() < 56 { 64 } else { 128 };
     // Modulo 2^64 : aucune entrée n'atteint 2^61 octets, et `wrapping_mul` ne panique pas même à cette limite.
-    let bits = (octets.len() as u64).wrapping_mul(8);
+    let bits = (longueur as u64).wrapping_mul(8);
     fin[taille - 8..taille].copy_from_slice(&bits.to_be_bytes());
     for bloc in fin[..taille].as_chunks::<64>().0 {
         compresser(&mut etat, bloc);
@@ -53,8 +85,16 @@ pub(crate) fn hex(empreinte: &[u8; 32]) -> String {
     empreinte.iter().map(|octet| format!("{octet:02x}")).collect()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Les blocs que ce fil d'exécution a fait entrer dans un état : un essai compte le travail, sans chronomètre.
+    pub(crate) static BLOCS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Un bloc de 64 octets entre dans l'état (§6.2.2). Les additions se font modulo 2^32.
 fn compresser(etat: &mut [u32; 8], bloc: &[u8; 64]) {
+    #[cfg(test)]
+    BLOCS.set(BLOCS.get() + 1);
     // L'échéancier W : les 16 mots du bloc, grand-boutistes, puis 48 mots qui en découlent (σ0 et σ1 du §4.1.2).
     let mut w = [0u32; 64];
     for (mot, octets) in w.iter_mut().zip(bloc.as_chunks::<4>().0) {

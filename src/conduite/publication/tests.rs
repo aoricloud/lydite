@@ -1860,6 +1860,24 @@ fn la_garde_rejouee_sur_la_poussee_d_une_relance_de_ci_refuse_8005() {
 }
 
 #[test]
+fn une_ci_rouge_apres_un_arret_demande_n_est_pas_relancee() {
+    let lieu = lieu("forge-arret");
+    let proposition = lieu.proposition();
+    let plan = plan_de_a();
+    let menee = lieu.vague_rouge(&proposition, &plan);
+    dossier::demander_l_arret(&lieu.kraken).unwrap();
+    let relance = lieu.relance(main_de_vague(&lieu.racine), 9, Vec::new());
+    assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &relance, Duration::from_secs(60)), ExitCode::FAILURE);
+    assert_eq!(lieu.vagues().len(), 1, "aucune vague de relance");
+    let notes = lieu.forge_du_fil(&menee.id);
+    assert_eq!(mots(&notes), ["poussée", "pr 12", "ci Rouge", "refus 8011", "rangement"]);
+    let Evenement::RefusForge { preuve, .. } = &notes[3] else { panic!("{notes:?}") };
+    assert!(preuve.contains("a stop was asked (lydite stop): no retry: "), "{preuve}");
+    assert!(preuve.len() > preuve.find("no retry: ").unwrap() + 10, "les checks en échec se disent : {preuve}");
+    let _ = fs::remove_dir_all(&lieu.racine);
+}
+
+#[test]
 fn une_ci_rouge_deux_fois_est_8011_et_la_pr_reste_ouverte_et_rouge() {
     let lieu = lieu("forge-rouge-deux-fois");
     let proposition = lieu.proposition();
@@ -2065,7 +2083,12 @@ fn une_relance_non_assemblee_est_8011_sous_la_relance() {
     let plan = plan_de_a();
     let menee = lieu.vague_rouge(&proposition, &plan);
     let (tete, branche) = (menee.tete.clone().unwrap(), format!("lydite/vague-{}", menee.id));
-    let echoue = lieu.relance(main_qui_echoue(&lieu.racine), 9, Vec::new());
+    // La relance part comme `mener_sur` la lance, sous son drapeau : le fil dit son rôle.
+    let profil = Profil::faux(main_qui_echoue(&lieu.racine), PREUVE);
+    let echoue = |plan: &Plan, base: &str| -> Result<Menee, Refus> {
+        let liens = crate::conduite::lancer::Liens { relance_ci: true, ..Default::default() };
+        crate::conduite::lancer::lancer_avec(&lieu.depot, &lieu.kraken, &profil, plan, BAIL, base, liens)
+    };
     assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &echoue, Duration::from_secs(60)), ExitCode::FAILURE);
     // La relance s'ouvre mais sa tâche est classée : le refus 8011 se note sous elle, rien ne se pousse.
     let vagues = lieu.vagues();
@@ -2082,12 +2105,49 @@ fn une_relance_non_assemblee_est_8011_sous_la_relance() {
     assert!(matches!(&notes[1], Evenement::Rangement { retires: vus, .. } if *vus == retires), "{notes:?}");
     assert!(bacs.join(format!("main-{relance}-1")).is_dir() && !bacs.join(format!("vague-{relance}")).exists());
     assert_eq!(git(&lieu.depot, &["branch", "--list", &format!("lydite/vague-{relance}")]), "");
-    // `lydite etat` montre la relance, qui n'a pas de PR à elle : son objectif, sa tâche classée, puis le refus.
+    // `lydite etat` montre la vague relancée, puis la relance, qui n'a pas de PR à elle : son objectif, sa tâche
+    // classée, puis le refus. Le reçu de la première compte les mains des deux.
     let (dit, code) = lieu.etat();
     assert_eq!(code, ExitCode::FAILURE, "{dit}");
-    assert!(dit.starts_with("Make the CI of PR 12 green\n"), "{dit}");
+    let (premiere, seconde) = dit.split_once("\n\n").unwrap_or_else(|| panic!("{dit}"));
+    assert!(premiere.starts_with(&plan.objectif) && premiere.ends_with("CI red (observed)"), "{dit}");
+    assert!(seconde.starts_with("Make the CI of PR 12 green\n"), "{dit}");
+    let evenements = lieu.fil();
+    let vagues = etat(&evenements);
+    assert_eq!(vagues[1].role, Some(fil::Role::Relance), "le moteur dit au fil le rôle de sa main");
+    let mains = recu_de(&vagues, &notes_de(&evenements), &menee.id).mains_de_pr();
+    assert_eq!(mains, "3 hands, 1 retry, 1 set aside");
     assert!(dit.contains(&format!("main-{relance}-1 ci : set aside")), "{dit}");
     assert!(dit.ends_with(&format!("\nrefused (8011): {}", Code::CiRouge.regle())), "{dit}");
+    let _ = fs::remove_dir_all(&lieu.racine);
+}
+
+#[test]
+fn une_relance_que_le_quota_du_jour_refuse_se_montre_avec_la_vague_qu_elle_relance() {
+    let lieu = lieu("forge-relance-quota");
+    let proposition = lieu.proposition();
+    let plan = plan_de_a();
+    let menee = lieu.vague_rouge(&proposition, &plan);
+    // La vague a dépensé le quota du jour : la main de la relance ne part pas, et le fil ne dit pas son rôle.
+    fs::create_dir_all(lieu.kraken.join("profils")).unwrap();
+    fs::write(lieu.kraken.join("profils").join("quota"), "0.50\n").unwrap();
+    Fil::seance(&lieu.kraken, "humain").noter(&usage(&menee.id, 600_000, fil::Base::Estime)).unwrap();
+    let profil = Profil::faux(main_qui_echoue(&lieu.racine), PREUVE);
+    let relancer = |plan: &Plan, base: &str| -> Result<Menee, Refus> {
+        let liens = crate::conduite::lancer::Liens { relance_ci: true, ..Default::default() };
+        crate::conduite::lancer::lancer_avec(&lieu.depot, &lieu.kraken, &profil, plan, BAIL, base, liens)
+    };
+    assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &relancer, Duration::from_secs(60)), ExitCode::FAILURE);
+    let evenements = lieu.fil();
+    let vagues = etat(&evenements);
+    let [_, relance] = &vagues[..] else { panic!("{vagues:?}") };
+    assert_eq!((relance.role, relance.mains[&1].tentatives.len()), (None, 0), "la main n'est pas partie");
+    assert_eq!(relance.relance_de.as_deref(), Some(menee.id.as_str()));
+    let (dit, code) = lieu.etat();
+    assert_eq!(code, ExitCode::FAILURE, "{dit}");
+    let (premiere, seconde) = dit.split_once("\n\n").unwrap_or_else(|| panic!("{dit}"));
+    assert!(premiere.starts_with(&plan.objectif) && premiere.ends_with("CI red (observed)"), "{dit}");
+    assert!(seconde.contains("ci : refused (6030)") && seconde.contains("refused (8011)"), "{dit}");
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 

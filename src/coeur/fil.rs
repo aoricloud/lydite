@@ -282,8 +282,9 @@
 //! - `vague.sceau {vague, octets, empreinte}` : le sceau du fil. `octets` est la longueur du fil au moment du sceau,
 //!   un entier positif sans la borne de 10 000, comme le `numero` d'une PR ; `empreinte` est le SHA-256 de ses `octets`
 //!   premiers octets, en 64 hexadécimaux minuscules. Une note de Kraken, sans `foi`, type neuf qui ne change pas `v`.
-//!   Une vague le note juste avant de construire le corps de sa PR, puis à sa fin, sur chacune de ses sorties, qu'elle
-//!   publie ou non ; le reçu de la PR reprend le premier. Plusieurs séances écrivent le même fil : le sceau couvre ce
+//!   Une vague le note juste avant de construire le corps de sa PR, de nouveau avant de le refaire quand la relance
+//!   d'une CI rouge a changé sa tête, puis à sa fin, sur chacune de ses sorties, qu'elle publie ou non ; le reçu de la
+//!   PR reprend celui noté juste avant son corps. Plusieurs séances écrivent le même fil : le sceau couvre ce
 //!   qui précède ses `octets`, même si d'autres lignes se glissent avant la sienne. `lydite etat` relit chaque sceau
 //!   et recalcule l'empreinte ; le premier qui ne correspond plus est nommé sur stderr (sa vague, ses octets), et la
 //!   sortie est 2. Un sceau dont les `octets` dépassent le début de sa propre ligne ne correspond pas.
@@ -337,7 +338,10 @@
 //!   `forge.refus` : un `forge.pr` ou un `forge.ci` déclaré ne compte pas ;
 //! - une vague en relance une autre quand son `forge.pr` nomme la branche d'assemblage, celle de son
 //!   `vague.assemblage`, d'une autre vague : le rejeu garde ce lien, et `lydite etat` montre d'abord la vague
-//!   relancée ;
+//!   relancée. Une relance arrêtée avant sa poussée n'a pas de `forge.pr` : la `base` de son `vague.assemblage` est le
+//!   `sha` du `forge.pr` de la vague qu'elle relance, la dernière avant elle, et sa `main.consigne` la dit `relance`,
+//!   ou son premier `forge.refus` est 8011 (sa main n'est pas partie, ou le fil est d'avant `main.consigne`). Sans l'un
+//!   ni l'autre, elle n'a pas de lien : tuée trop tôt, ou un vieux fil arrêté sur un autre refus ;
 //! - `forge.poussee` et `forge.rangement` disent seulement que la forge a agi : rien d'autre ne s'en rejoue.
 //!
 //! Et des notes de découpage, de relecture et de correction, chacune sur la vague qui la porte, ce qu'il dit : un fait
@@ -436,7 +440,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::coeur::constats;
-use crate::coeur::empreinte::{hex, sha256};
+use crate::coeur::empreinte::{Passe, hex, sha256};
 use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::json::{self, Valeur};
 use crate::coeur::plan::{DECLARE, Rouge};
@@ -715,11 +719,11 @@ impl SceauVague {
         ]
     }
 
-    /// Le sceau tient-il encore sur `fil`, dont sa ligne commence à l'octet `debut` ? Ses `octets` ne dépassent pas
-    /// le début de sa ligne, et l'empreinte de ces octets est la sienne.
-    fn tient(&self, debut: usize, fil: &[u8]) -> bool {
+    /// Le sceau tient-il encore sur le fil de cette `passe`, où sa ligne commence à l'octet `debut` ? Ses `octets` ne
+    /// dépassent pas le début de sa ligne, et l'empreinte de ces octets est la sienne.
+    fn tient(&self, debut: usize, passe: &mut Passe<'_>) -> bool {
         let Ok(octets) = usize::try_from(self.octets) else { return false };
-        octets <= debut && fil.get(..octets).is_some_and(|avant| hex(&sha256(avant)) == self.empreinte)
+        octets <= debut && passe.jusque(octets).is_some_and(|empreinte| hex(&empreinte) == self.empreinte)
     }
 }
 
@@ -841,9 +845,15 @@ pub(crate) struct SceauLu {
 }
 
 /// Le premier des `sceaux` lus dans `fil` qui ne tient plus : ses octets dépassent le début de sa ligne, ou leur
-/// empreinte a changé. Un octet changé après le dernier sceau, ou une ligne ajoutée après lui, ne se voit pas.
+/// empreinte a changé. Un octet changé après le dernier sceau, ou une ligne ajoutée après lui, ne se voit pas. Le fil
+/// ne se hache qu'une fois : les sceaux se vérifient du plus court au plus long, et le premier rompu est celui de
+/// l'ordre de `sceaux`, qui peut être un autre, car des séances écrivent ensemble.
 pub(crate) fn premier_sceau_rompu<'a>(fil: &[u8], sceaux: &'a [SceauLu]) -> Option<&'a SceauVague> {
-    sceaux.iter().find(|lu| !lu.sceau.tient(lu.debut, fil)).map(|lu| &lu.sceau)
+    let mut par_longueur: Vec<(usize, &SceauLu)> = sceaux.iter().enumerate().collect();
+    par_longueur.sort_by_key(|(_, lu)| lu.sceau.octets);
+    let mut passe = Passe::sur(fil);
+    let rompus = par_longueur.into_iter().filter(|(_, lu)| !lu.sceau.tient(lu.debut, &mut passe));
+    rompus.min_by_key(|&(rang, _)| rang).map(|(_, lu)| &lu.sceau)
 }
 
 /// Ce qu'une ligne d'un type connu donne : une note d'[`Evenement`], l'issue d'une vague, son sceau, le lancement qui
@@ -1822,7 +1832,8 @@ pub(crate) struct Vague {
     /// déclaré ne compte pas).
     pub(crate) forge: Option<Forge>,
     /// L'id de la vague qu'elle relance, `None` si elle n'en relance aucune : son `forge.pr` nomme la branche
-    /// d'assemblage d'une autre vague. Le lien se tire de tout le fil, pas d'une vague seule.
+    /// d'assemblage d'une autre vague ; sans `forge.pr`, le fil la dit relance, et elle est partie de la tête que la PR
+    /// d'une vague d'avant porte. Le lien se tire de tout le fil, pas d'une vague seule.
     pub(crate) relance_de: Option<String>,
     /// `vague.decoupage` : le nombre de tâches du plan que ce découpage a pris, `None` sans note.
     pub(crate) plan_pris: Option<usize>,
@@ -2125,10 +2136,29 @@ pub(crate) fn etat(evenements: &[Evenement]) -> Vec<Vague> {
     // Une relance nomme, dans son `forge.pr`, la branche d'assemblage d'une autre vague : la vague qu'elle relance.
     let branches: Vec<(String, String)> =
         vagues.iter().filter_map(|vague| Some((vague.assemblage.as_ref()?.0.clone(), vague.id.clone()))).collect();
-    for vague in &mut vagues {
-        let pr = vague.forge.as_ref().and_then(|forge| forge.pr.as_ref());
-        let relancee =
-            pr.and_then(|pr| branches.iter().find(|(branche, id)| *branche == pr.branche && *id != vague.id));
+    // Arrêtée avant sa poussée, elle n'en a pas : elle est partie de la tête que porte la PR de cette vague, une vague
+    // d'avant. Un plan qu'une personne lance depuis cette même tête n'est pas une relance : il faut aussi le rôle de sa
+    // main, ou le refus 8011, que seule une relance porte sans PR à elle.
+    let rouge = Code::CiRouge.numero();
+    let est_8011 = |refus: &Option<Issue>| matches!(refus, Some(Issue::Refusee { code, .. }) if *code == rouge);
+    let tetes: Vec<Option<(String, String)>> =
+        vagues.iter().map(|vague| Some((vague.forge.as_ref()?.pr.as_ref()?.sha.clone(), vague.id.clone()))).collect();
+    let bases: BTreeMap<&str, &String> = evenements
+        .iter()
+        .filter_map(|evenement| match evenement {
+            Evenement::Assemblage { vague, base, .. } => Some((vague.as_str(), base)),
+            _ => None,
+        })
+        .collect();
+    for (rang, vague) in vagues.iter_mut().enumerate() {
+        let relancee = match vague.forge.as_ref().and_then(|forge| forge.pr.as_ref()) {
+            Some(pr) => branches.iter().find(|(branche, id)| *branche == pr.branche && *id != vague.id),
+            None if vague.role == Some(Role::Relance) || est_8011(&vague.refus_de_forge) => {
+                let base = bases.get(vague.id.as_str()).copied();
+                tetes[..rang].iter().flatten().rfind(|(sha, _)| Some(sha) == base)
+            }
+            None => None,
+        };
         vague.relance_de = relancee.map(|(_, id)| id.clone());
     }
     vagues

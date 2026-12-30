@@ -105,7 +105,10 @@ If `v` changes, a reader made for 2 stops at the first line of the new version, 
 One launch can open several waves: the splitter's, the one that plays the plan, one or two reviewers', the correction's, a
 CI retry. `vague.joue`, `vague.relecteur`, `vague.relecture` and `vague.correction` name the other wave. A CI retry that
 pushes writes a `forge.pr` with the branch of the wave it retries; one that stops before has none, and its
-`vague.assemblage.base` is the `sha` of the `forge.pr` it retried. The launch itself has no id in the thread.
+`vague.assemblage.base` is the `sha` of the `forge.pr` it retried: if several earlier waves have that `sha` in their
+`forge.pr` (the one with `foi` `constate`), the last of them. The base alone does not make a retry, since a plan can be
+launched from that commit: the `role` of its `main.consigne` is `relance`, or its first `forge.refus` is 8011. The launch
+itself has no id in the thread.
 
 ## Three states that no line says
 
@@ -129,7 +132,11 @@ that does not hold says that a line before it was changed or removed. It says no
 thread rewritten with its seals redone; the receipt of a pull request, off the machine, keeps the seal noted just before
 its body was built, or built again after the correction of a red CI.
 
-`lydite status` checks every seal and exits 2 on the first that does not hold.
+`lydite status` checks every seal and exits 2 on the first that does not hold. `lydite launch` says it before its first
+hand, and does not stop for it: the waves it opens go to the same file. Lydite does not repair, move or delete the
+thread. To start again, move `fil.jsonl` to another folder while no launch runs, and keep it: the next launch starts a new
+thread, without the earlier waves, and the spend that the daily quota counts starts again from zero. In 0.5.3 or earlier,
+`lydite launch` says nothing of a broken seal.
 
 ## The lines of a wave
 
@@ -540,7 +547,9 @@ Lydite saw the test of the task fail on the base with only the test files added.
 ### `main.coupure`
 
 The attempt ended on an outage of the API. After the first outage of a task the hand starts again, and that attempt is not
-a retry; a second outage sets the task aside.
+a retry; a second outage sets the task aside. After a `lydite stop`, the hand does not start again, and the task is refused
+(7024). If the stop comes while the next attempt waits, that attempt is in the thread, from its `main.bail` to a red
+`main.fin`, although its hand never started.
 
 | Field | Value | Meaning |
 |---|---|---|

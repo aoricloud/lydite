@@ -1,14 +1,15 @@
 name: hermes
 
-# Le plugin Hermes (dossier hermes/) : ses tests, sans rien installer (bibliothèque standard seulement).
+# Le plugin Hermes (dossier hermes/) et le conducteur de Hermes (conducteurs/) : leurs tests, sans rien installer
+# (bibliothèque standard seulement).
 # `hermes plugins validate` se joue à la main sur une machine qui a Hermes : voir hermes/README.md.
 
 on:
   push:
     branches: [main]
-    paths: ["hermes/**", ".github/workflows/hermes.yml"]
+    paths: ["hermes/**", "conducteurs/**", ".github/workflows/hermes.yml"]
   pull_request:
-    paths: ["hermes/**", ".github/workflows/hermes.yml"]
+    paths: ["hermes/**", "conducteurs/**", ".github/workflows/hermes.yml"]
 
 permissions:
   contents: read
@@ -28,3 +29,5 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -W error -m unittest discover -s hermes/tests -t hermes
+      - if: ${{ !cancelled() }}
+        run: python -W error -m unittest discover -s conducteurs/tests

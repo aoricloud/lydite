@@ -7,6 +7,7 @@ use crate::branchements::git::{faire, geste, lieux};
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::natif::TOUJOURS_REFUSES;
+use crate::coeur::texte::en_ligne;
 
 /// Un bac neuf : un worktree du dépôt sous `<dossier>/bacs/<id>`, sur la branche `lydite/<id>`, posée sur `depart` (un
 /// sha, ou `HEAD` du dépôt). Le dossier est un chemin absolu (voir `dossier::dossier`) : git le lit depuis le dépôt.
@@ -132,19 +133,24 @@ pub(crate) fn exclusions_de_l_etat() -> Vec<String> {
 /// - `git diff --cached` : l'index, que les trois autres taisent quand le bac stage un `.claude` puis l'efface du
 ///   worktree. Le gel le commiterait, car son exclusion empêche l'ajout mais ne retire pas une entrée déjà stagée.
 ///
+/// `-z` : chaque chemin finit par NUL, tel quel. Sans lui, git met entre guillemets un chemin accentué, ses octets en
+/// octal : il se nommerait illisible, et une butée du mur à ce nom ne se reconnaîtrait pas.
+///
 /// Triés, chacun une fois. Un échec de git, qu'il ne parte pas ou qu'il refuse, est le refus 7009, jamais un bac
 /// propre : une sortie vide ne vaut « rien sous `.claude` » que si git a réussi.
 pub(crate) fn chemins_sous_claude(bac: &Path, depart: &str) -> Result<Vec<String>, Refus> {
-    let suivi = geste(bac, &["diff", "--name-only", depart, "--"]);
+    let suivi = geste(bac, &["diff", "--name-only", "-z", depart, "--"]);
     // `-m` : une fusion dit ses fichiers, que `--name-only` taît sans lui. `--full-history` : git n'élague aucun côté
     // d'une fusion (essai joué, git 2.54 : `-m` l'implique déjà ; on le dit pour n'en pas dépendre).
     // `--no-show-signature` : le `log.showSignature` du dépôt visé lancerait son `gpg.program` hors du mur.
     let plage = format!("{depart}..HEAD");
-    let commite =
-        geste(bac, &["log", "--full-history", "-m", "--format=", "--name-only", "--no-show-signature", &plage, "--"]);
-    let mut non_suivi = geste(bac, &["ls-files", "--others", "--"]);
+    let commite = geste(
+        bac,
+        &["log", "--full-history", "-m", "-z", "--format=", "--name-only", "--no-show-signature", &plage, "--"],
+    );
+    let mut non_suivi = geste(bac, &["ls-files", "--others", "-z", "--"]);
     non_suivi.args(exclusions_de_l_etat());
-    let index = geste(bac, &["diff", "--cached", "--name-only", depart, "--"]);
+    let index = geste(bac, &["diff", "--cached", "--name-only", "-z", depart, "--"]);
     let mut vus = Vec::new();
     for (rang, mut commande) in [suivi, commite, non_suivi, index].into_iter().enumerate() {
         commande.args(CLAUDE);
@@ -153,9 +159,11 @@ pub(crate) fn chemins_sous_claude(bac: &Path, depart: &str) -> Result<Vec<String
                               task is refused without being retried or frozen.";
             Refus::new(Code::GitImpossible, vu, correction)
         })?;
-        // Le rang 2 est le non-suivi : une butée du mur n'y compte pas.
-        let nom_vu = |nom: &&str| !nom.is_empty() && !(rang == 2 && est_une_butee(bac, nom));
-        vus.extend(sortie.lines().filter(nom_vu).map(str::to_string));
+        // Le rang 2 est le non-suivi : une butée du mur n'y compte pas. Un nom hors de l'UTF-8 se lit avec U+FFFD, qui
+        // peut être le nom d'un autre fichier : il n'en est jamais une.
+        let butee = |nom: &str| rang == 2 && !nom.contains(char::REPLACEMENT_CHARACTER) && est_une_butee(bac, nom);
+        let nom_vu = |nom: &&str| !nom.is_empty() && !butee(nom);
+        vus.extend(sortie.split('\0').filter(nom_vu).map(str::to_string));
     }
     vus.sort();
     vus.dedup();
@@ -169,6 +177,8 @@ pub(crate) fn sans_claude(bac: &Path, depart: &str) -> Result<(), Refus> {
     if vus.is_empty() {
         return Ok(());
     }
+    // Une main choisit ces noms : un retour de ligne dans l'un ne s'y lit pas comme un autre nom.
+    let vus: Vec<String> = vus.iter().map(|nom| en_ligne(nom)).collect();
     Err(Refus::new(
         Code::ClaudeTouche,
         format!("the hand touched a .claude folder in its sandbox {}: {}", bac.display(), vus.join(", ")),

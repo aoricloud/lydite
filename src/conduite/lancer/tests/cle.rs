@@ -235,9 +235,9 @@ fn la_cle_dans_un_fichier_change_ou_dans_son_nom_refuse_la_tache() {
 }
 
 #[test]
-fn un_nom_sous_claude_que_git_dit_encore_ou_entre_guillemets_se_cherche() {
+fn un_nom_sous_claude_que_git_dit_encore_ou_accentue_se_cherche() {
     // Le refus 7006 dirait ces noms : ôté du disque mais gardé par l'index ou par un commit de la main ; et présent,
-    // mais rendu par git entre guillemets, car il a un signe hors de l'ASCII.
+    // avec un signe hors de l'ASCII, que git peut rendre autrement qu'il n'est sur le disque.
     let cle = cle();
     let (seul, accent) = (format!(".claude/{cle}.md"), format!(".claude/é-{cle}.md"));
     let commiter: &[&str] = &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"];

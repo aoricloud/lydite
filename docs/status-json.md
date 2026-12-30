@@ -201,7 +201,7 @@ plan's formatting command and, in the attempt that follows an `outage`, the minu
 |---|---|---|
 | `estimated_micro_dollars` | integer | the attempts priced with the profile's `prix` or, on an Anthropic API key, at the list price that Claude Code announces |
 | `subscription_micro_dollars` | integer | the equivalent that Claude Code announces when it names no API key: a subscription, but also a bearer token or a cloud provider |
-| `unknown_attempts` | integer | the attempts with no usage in the thread, or a part of it without a price, the running ones included |
+| `unknown_attempts` | integer | the attempts with no usage in the thread, or a part of it without a price, the running ones included, and so is one that a stop held back while it waited after an outage, although it spent nothing |
 
 If `unknown_attempts` is not 0, the two sums are partial. They can be short by a little even when it is 0: a killed hand
 that is priced with `prix` is counted only for what it had said it used.
@@ -254,8 +254,10 @@ its meaning. A new key may come without notice, and so may a new word (a `state`
 key you do not know pass, and show an unknown word as it is.
 
 Nothing else is promised: not the order of the keys, not the size of the object, not the wording nor the language of the
-texts, not the time it takes. Lydite checks every seal at each call, and that grows with the thread: we saw 4 to 6 seconds
-on threads of 7 to 10 MB. To follow a wave, do not call it every second: call it when `fil.jsonl` has grown, and also now and
-then when it has not, because `running`, `interrupted` and `silent` change without a new line.
+texts, not the time it takes. Lydite reads the whole thread and checks every seal at each call, in one pass, so the time
+grows with the thread: we saw about 0.1 second on a synthetic thread of 10 MB, and about 0.9 second on one of 100 MB.
+Lydite 0.5.3 or earlier hashes the thread from its start for each seal: we saw 4 to 6 seconds on threads of 7 to 10 MB.
+To follow a wave, do not call it every second: call it when `fil.jsonl` has grown, and also now and then when it has
+not, because `running`, `interrupted` and `silent` change without a new line.
 
 The lines behind the object are described in [thread.md](thread.md).

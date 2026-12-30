@@ -344,8 +344,9 @@ name a `gh`, `claude` or `srt` that is not on your `PATH`.
 
 **No project yet?** `lydite new my-project --verify "cargo test"` writes the first files of one, and
 replaces no file: instructions for the coding agent you work with (`AGENTS.md`, and a `CLAUDE.md` that sends to it;
-Lydite does not give them to its hands), a page for where things stand, a page for what you decided, and a GitHub check
-that runs your proof on every pull request. `--lang fr` writes them in French.
+Lydite does not give them to its hands), a page for where things stand, a page for what you decided, a
+[card](https://github.com/aoricloud/lydite/blob/main/docs/project-card.md) for a program that shows the project *(not in
+0.5.3)*, and a GitHub check that runs your proof on every pull request. `--lang fr` writes them in French.
 [docs/new-project.md](https://github.com/aoricloud/lydite/blob/main/docs/new-project.md) goes from there to the first
 wave, with a proof to start from in Rust and in Python.
 
@@ -672,10 +673,11 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 | `lydite status [--json]` | says the last wave, read from the thread; with `--json`, prints every wave as one JSON object, for a program | 0 if it was carried through and green, or there is none; 1 if it is running or red, and while a launch holds the state folder, or if the launch that led it ended with another code than 0 (a line on stderr gives that code when the wave reads green and no launch holds the folder); 2 if the thread cannot be read or a seal is broken; 3 if the launch was interrupted (see [Waiting for a wave](#waiting-for-a-wave)): what it counted is partial. For a thread written by an earlier Lydite, it does not check that the wave was sealed (a killed launch can read green): `lydite wait` does |
 | `lydite status --live` | says what the running launch is doing now (the proof on the base, the hands at work, a merge, the CI), from a file that Lydite writes as it goes; a hint, not a proof (see [docs/live.md](https://github.com/aoricloud/lydite/blob/main/docs/live.md)) *(not in 0.5.3)* | 0 if it says where the launch stands; 1 if no launch is running, or its file is missing or cannot be read |
 | `lydite wait [--json]` | waits for a running launch, then says the last wave, or prints the object of `status --json` | see [Waiting for a wave](#waiting-for-a-wave) |
+| `lydite stop` | asks the running launch to start no new task, and to finish; it kills nothing and does not wait (see [Stopping a launch](#stopping-a-launch)) *(not in 0.5.3)* | 0 once asked; 1 if no launch holds the state folder |
 | `lydite doctor [<profile>]` | checks this machine, and the wall when a profile is named | 0 if ready, 1 if something is missing |
 | `lydite memory` | prints an index of the thread, one line per line the reader took from it; read-only (see [Memory](#memory-read-only)) | 0; 2 if a seal is broken or the thread is refused |
 | `lydite memory recall <address>` | prints that exact line of the thread; read-only; its help is `lydite memory --help` *(not in 0.5.3)* | 0; 2 if a seal is broken, or if the address is refused (6034, 6035) |
-| `lydite plan [--split] <file>` | reads a plan as `launch` would, and runs nothing | 0 |
+| `lydite plan [--split] <file>` | reads a plan as `launch` would under a `sorte = claude` profile, and runs nothing | 0 |
 | `lydite rehearse <profile> --plan <file> --reference <commit>` | plays the wave of a plan without any hand, with the files of a commit in place of their work (see [Rehearsing a plan](#rehearsing-a-plan)) | 0 if every task passes and each file the reference changes ends on the branch as it is in the reference; 1 otherwise |
 | `lydite remarks <file>` | reads a reviewer's remarks file | 0 |
 | `lydite lessons <folder>` | reads a repository's lessons; a subfolder with no `.agents/skills` of its own stands for the repository | 0 |
@@ -732,11 +734,39 @@ and its wave wrote its `vague.fin` and is not interrupted. When the `vague.fin` 
 another code than 0, neither `status` nor `wait` exits 0; if the wave reads green and no launch holds the folder, a line
 on stderr gives that code. If the folder was held and then freed with no new note (a
 launch refused before it opened its wave), it says so on stderr and exits 2; but it says the last wave of the thread
-instead, and exits 3, if the launch of that wave was interrupted, or 1, if that wave carries no seal and is not a split
-whose plan was taken (such as an earlier launch killed before its first seal, in a thread without `vague.lancement`).
+instead, and exits 3, if the launch of that wave was interrupted, or 1, if neither that wave nor the wave it retried (for
+the retry of a red CI) carries a seal and it is not a split whose plan was taken (such as an earlier launch killed before
+its first seal, in a thread without `vague.lancement`).
 Run just before the launch takes the folder, it waits at most
 60 seconds for a note; with no new note and no held folder it says so and exits 2, even if the last wave of the thread
 is interrupted: `lydite status` is the command that says so at any time.
+
+### Stopping a launch
+
+*(not in 0.5.3)* `lydite stop` asks the launch that holds the state folder to start no new task, and kills nothing:
+
+- a task that has not started stays out, and a failed one that would have been retried is not: both are refused with 7024;
+- the hands at work finish, their proof is replayed, and what passes is merged into the wave branch;
+- the review of the merged critical tasks and its correction still run, and their hands are retried as without a stop; if
+  the review stops the wave, nothing is published;
+- with `--pr`, the pull request opens with the tasks merged so far, or not at all if there are none (8004). A red CI is not
+  retried, and the pull request stays open and red (8011);
+- with `--split`, a splitter at work finishes, but the wave of its plan does not open (6043); one that has not started does
+  not start (6043), and one that fails is not retried (7024);
+- with an objective alone (neither `--plan` nor `--split`), nothing is merged or reviewed, as without a stop: the work of
+  each hand stays in its copy, under `bacs/` in the state folder.
+
+The launch exits 1 if a task or the splitter was held back (7024), and 2 if a wave did not open (6043), except the retry of
+a red CI, which exits 1. With `--dry-run`, a split that finishes still prints its plan and exits 0. If the stop comes while
+the proof plays on the base of a plan, its wave still opens, with every task refused (7024). A wave that did not open (6043)
+leaves no trace in the thread: `lydite status` then shows the wave before, and only the output of the launch says why.
+
+The launch can take hours to end: a hand may run up to its time limit (`delai_main`, one hour by default), and the proof, the review, a
+correction and the CI come after. `lydite status --live` says where the launch stands, and `lydite wait` waits for its end.
+Do not kill the `lydite` process alone to go faster: its hands may go on without it, and spend.
+
+The order is an empty file, `profils/arret`, in the state folder; the next launch removes it. A launch takes the folder
+after its first checks: before that, `lydite stop` finds nothing to stop.
 
 ### A profile
 
@@ -864,8 +894,12 @@ It starts with a header of exactly `name: <name>` (the folder's name: `a-z`, dig
 this order, each with text: `## What happened`, `## Why`, `## How it is checked`, `## Pitfall`, `## Files` (zero or
 more `- <path>` lines, written like a plan's `fichiers`; none means a general lesson) and `## Falls when`. UTF-8, 4096
 bytes at most. `lydite lessons <repository folder>` reads every lesson of a repository: it exits 0 if all are right,
-otherwise it refuses (6031) with the file and the line of the first wrong one. A lesson is written by the session or the
-pilot, in the pull request that fixes the mistake, never by a hand.
+otherwise it refuses (6031) with the file and the line of the first wrong one. In a subfolder with no `.agents/skills`
+of its own, it also refuses (6006) when git does not give the root of the repository, as for a repository that belongs
+to another user, or when the lessons of that root cannot be read *(not in 0.5.3, which exits 0 without a word when git
+gives no root, and when the `.agents/skills` of the root is a file)*; outside any repository, there is no lesson to
+read, and it exits 0. A lesson is written by the session or the pilot, in the pull request that fixes the mistake, never
+by a hand.
 
 The same folder may hold ordinary skills, which other agents read there. A `SKILL.md` with a `---`
 header and none of the titles `What happened`, `How it is checked` and `Falls when` is one of them: Lydite does not
@@ -902,9 +936,13 @@ reviewer get the list of all lessons, one line each, the same way.
   opened, published or not), a wave writes a `vague.sceau` line: the journal's length in bytes and the SHA-256 of those
   bytes; a split alone (`--split --dry-run`) writes none. The PR receipt repeats the one written just before its body
   (`Thread sealed at <bytes> bytes: sha256 <hash>.`), which is written again after the correction of a red CI.
-  `lydite status` recomputes every seal, names the first one that no longer matches (its wave, its bytes) on stderr, and exits 2. A seal shows a line changed or
-  removed before it. It does not show a line appended after it, nor a journal rewritten with its seals redone (the
-  receipt in the PR, off the machine, keeps its own).
+  `lydite status` recomputes every seal, names the first one that no longer matches (its wave, its bytes) on stderr, and exits 2.
+  It also says how to start again: while no launch runs, move `fil.jsonl` to another folder, and keep it. The next launch
+  then starts a new thread; the waves noted so far no longer show, and the spend that the daily quota counts starts again
+  from zero. `lydite launch` says the same before its first hand; a broken seal does not stop it, but `lydite status` shows no
+  wave written to that thread *(in 0.5.3, `status` does not say how to start again, and `launch` says nothing of the seal)*.
+  A seal shows a line changed or removed before it. It does not show a line appended after it, nor a journal rewritten
+  with its seals redone (the receipt in the PR, off the machine, keeps its own).
 - **A launch and its end**. When a launch opens a wave, it writes a `vague.lancement` line: the wave, the version of
   Lydite, and the SHA-256 of the plan file (null for a wave with no plan file). When it exits, it writes a `vague.fin`
   line on the last wave it opened: the exit code of the launch. A wave with a `vague.lancement` and no `vague.fin`, once
@@ -933,8 +971,9 @@ taken (like `lydite status`), and no hand is launched.
 
 A line of a type Lydite does not know is not listed, and a session with an unusual name (a blank, a control or non-ASCII
 character, a `/`) has no address: its lines show `-` in the index, and only their SHA-256 recalls them. A broken seal
-stops both commands as it stops `lydite status`: the first seal that no longer holds is named on stderr, nothing is
-printed on stdout, and the exit is 2. As for `lydite status`, a seal does not cover lines appended after it.
+stops both commands as it stops `lydite status`: the first seal that no longer holds is named on stderr, with how to
+start again *(not in 0.5.3)*, nothing is printed on stdout, and the exit is 2. As for `lydite status`, a seal
+does not cover lines appended after it.
 
 ### Reviews
 
@@ -953,6 +992,7 @@ printed on stdout, and the exit is 2. As for `lydite status`, a seal does not co
 ```bash
 cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check
 python3 -m unittest discover -s hermes/tests -t hermes     # the Hermes plugin
+python3 -m unittest discover -s conducteurs/tests          # the Hermes conductor (Linux only)
 ```
 
 The code is in three layers (`coeur`, `branchements`, `conduite`, under `commande`); `tests/couches.rs` checks that

@@ -76,6 +76,7 @@ fn la_page_d_une_commande_donne_ses_formes_et_elles_seules_dans_l_ordre_et_la_li
         "lydite doctor [<profile>]",
         "lydite status [--json | --live]",
         "lydite wait [--json]",
+        "lydite stop",
         "lydite memory",
         "lydite memory recall <address>",
         "lydite skill",

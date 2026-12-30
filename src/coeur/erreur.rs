@@ -22,10 +22,10 @@
 //! donc pas.
 //!
 //! L'énumération ne tient que les codes que le programme construit : 1001, 1002, 1005, 1006, 1009 et 1010 du bloc
-//! 1000, 6001 à 6042 du bloc 6000, 7001 à 7023 du bloc 7000, 8001 à 8013 du bloc 8000. Les autres lignes du
-//! bloc 1000 de passerelle (1003, 1004, 1007, 1008 et 1011) n'y sont pas ; `tests::copie_du_bloc_1000` en garde la
-//! copie entière, sous `#[cfg(test)]` comme `Code::TOUS` : chaque code de 1000 à 5999 et de 9000 à 9999 en est une
-//! ligne, et ceux de ce dépôt vivent dans 6000 à 8999.
+//! 1000, 6001 à 6043 du bloc 6000, 7001 à 7024 du bloc 7000, 8001 à 8013 du bloc 8000.
+//! Les autres lignes du bloc 1000 de passerelle (1003, 1004, 1007, 1008 et 1011) n'y sont pas ;
+//! `tests::copie_du_bloc_1000` en garde la copie entière, sous `#[cfg(test)]` comme `Code::TOUS` : chaque code de 1000
+//! à 5999 et de 9000 à 9999 en est une ligne, et ceux de ce dépôt vivent dans 6000 à 8999.
 //!
 //! Ce qui diffère de passerelle, un écart par ligne avec sa raison :
 //!
@@ -139,8 +139,8 @@ codes! {
         "Each line of the profile is `key = value` for a known key, its value in its domain, each key once; no \
          budget.";
     ProfilIncomplet = 6010, "lancer.profil_incomplet",
-        "A profile says its kind, and gives every key that its kind requires. Under `sorte = commande`, `prix` has a \
-         price for every model that the profile or the plan names.";
+        "A profile says its kind, and gives every key that its kind requires; under the kind `commande`, `prix` has a \
+         price for each model that the profile or the plan names.";
     ProfilNonAccepte = 6011, "lancer.profil_non_accepte",
         "A profile, in a file or built in, is launched only once its fingerprint is accepted.";
     ProfilChange = 6012, "lancer.profil_change",
@@ -212,7 +212,8 @@ codes! {
         "A launch holds Lydite's folder for itself until its process ends: a second launch on the same folder \
          is refused, because they would write the same thread and read the same quota.";
     EffortNonPermis = 6033, "lancer.effort_non_permis",
-        "A plan asks only for an effort that the profile allows (`efforts_permis`).";
+        "A plan asks only for an effort that the profile allows (`efforts_permis`). A profile of the kind \
+         `commande` allows none.";
     MemoireTexteAbsent = 6034, "lancer.memoire_texte_absent",
         "A memory recall names a line that the thread carries, by its address `<session>/<seq>` or by its \
          SHA-256; otherwise nothing is recalled.";
@@ -236,8 +237,12 @@ codes! {
         "`lydite new` replaces no file: when one of those it would write is already there, in either language, it \
          writes none; with `--keep`, it writes only the missing ones.";
     SorteRefusee = 6042, "lancer.sorte_refusee",
-        "In this version, a profile of the kind `commande` is only read, accepted, shown and rehearsed: no hand of \
-         this kind starts, and none splits an objective or works from an issue or a report.";
+        "In this version, a profile of the kind `commande` is only read, accepted and shown, and a plan is rehearsed \
+         under it unless it was written from a report: no hand of this kind starts, and none splits an objective or \
+         works from an issue or a report.";
+    ArretAvantLaVague = 6043, "lancer.arret_demande",
+        "Once `lydite stop` has asked a launch to stop, it opens no new wave, except to review or correct what its \
+         hands have already done.";
     // --- 7000 : vague ---
     VagueBacImpossible = 7001, "vague.bac_impossible",
         "Each task has its own worktree, which git creates just before its hand; a task without a worktree is \
@@ -318,6 +323,9 @@ codes! {
          branch, and is not searched. This is a net for an accident, not a barrier: a key that is cut, encoded \
          or written otherwise is not seen, and a value of fewer than twelve characters is not looked for. Only the \
          wall is a barrier.";
+    ArretDemande = 7024, "vague.arret_demande",
+        "Once `lydite stop` has asked a launch to stop, no new task starts and no failed one is retried, except those \
+         of a review or a correction; the hands at work finish.";
     // --- 8000 : forge ---
     DistantIllisible = 8001, "forge.distant_illisible",
         "With `--pr`, the target repository has a remote `origin` whose URL names a host, an owner and a \

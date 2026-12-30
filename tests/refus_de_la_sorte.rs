@@ -202,8 +202,12 @@ fn une_lecture_qui_montre_un_fichier_de_cles_est_refusee_sur_sa_ligne() {
     ];
     for (ligne, fichier) in &cas {
         let (preuve, _) = refuse(&essai.eprouver("commande", ligne, &plan("", "")), 6009);
-        assert!(preuve.contains(&format!("commande.profil:10 : « {ligne} » : ")), "{preuve}");
+        assert!(preuve.contains("commande.profil:10 : « lecture » : "), "{preuve}");
         assert!(preuve.contains(&format!("shows {}", fichier.display())), "{} : {preuve}", fichier.display());
+        // Il ne promet que ce que Lydite regarde : deux noms, sur le chemin ou à sa racine.
+        assert!(preuve.contains("a file called `.env` or `auth.json`"), "{preuve}");
+        assert!(preuve.contains("nor a folder with one at its root"), "{preuve}");
+        assert!(preuve.ends_with("(Lydite looks for these two names only, and no deeper)"), "{preuve}");
         // Un lancement le refuse de même, avant de chercher la clé du fournisseur, que rien ne pose ici.
         let (au_lancement, _) = refuse(&essai.lydite(&["launch", "commande", "objectif"]), 6009);
         assert_eq!(au_lancement, preuve);

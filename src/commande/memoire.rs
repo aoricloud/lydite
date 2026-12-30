@@ -40,7 +40,7 @@ pub(crate) fn memoire_ecrivant(
         let _ = writeln!(erreur, "{refus}");
     }
     if let Some(sceau) = rompu {
-        dire_le_sceau_rompu(erreur, &sceau);
+        dire_le_sceau_rompu(erreur, dossier, &sceau);
         return Ok(ExitCode::from(2));
     }
     ecrire_d_un_bloc(sortie, memoire::index(&octets, &lignes).as_bytes())
@@ -66,7 +66,7 @@ pub(crate) fn rappel_ecrivant(
     }
     let ((_, _, _, rompu), lignes, octets) = lire_avec_lignes(dossier)?;
     if let Some(sceau) = rompu {
-        dire_le_sceau_rompu(erreur, &sceau);
+        dire_le_sceau_rompu(erreur, dossier, &sceau);
         return Ok(ExitCode::from(2));
     }
     let mut ligne = memoire::rappeler(&octets, &lignes, texte)?.to_vec();
