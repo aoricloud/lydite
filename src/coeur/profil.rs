@@ -72,8 +72,9 @@
 //!     seul, il demande bubblewrap et `lydite-reseau`. Les commandes d'une main Claude Code restent sous le bac à
 //!     sable de Claude Code, et ses réglages sont les mêmes à l'octet sous `exige` et sous `natif` ;
 //!   - `reseau` : les domaines que la main joint, en `[A-Za-z0-9.-]`, sans joker ni port : chacun se joint sur tous ses
-//!     ports. La machine elle-même (`localhost`, un nom en `.localhost`, une adresse en `127.` ou en `0.`) ne s'y
-//!     nomme pas ;
+//!     ports. Un domaine n'a pas de partie vide (ni point en tête, ni deux points de suite) : le filtre réseau ne
+//!     partirait pas. La machine elle-même (`localhost`, un nom en `.localhost`, une adresse en `127.` ou en `0.`) ne
+//!     s'y nomme pas ;
 //!   - `lecture` : ce que les commandes de la main lisent hors du bac, des chemins absolus ou en `~/…`, sans `..` ni
 //!     joker (`* ? [ ] { }`), qui ne recouvrent ni le dossier de Kraken ni un dossier de connexion de Claude
 //!     (`CLAUDE_CONFIG_DIR`, le `.claude` du dossier personnel) : ni l'un d'eux, ni un de ses ancêtres, ni un chemin
@@ -1787,6 +1788,10 @@ pub(crate) fn lire(
             "mur" => return refus("le mur est exige, demande ou natif"),
             "reseau" if !elements.iter().all(domaine) => {
                 return refus("un domaine s'écrit en [A-Za-z0-9.-], sans joker ni port");
+            }
+            // `lydite-reseau` refuserait de partir avec un tel nom (`normaliser_hote`, reseau/src/adresses.rs).
+            "reseau" if elements.iter().any(|hote| hote.starts_with('.') || hote.contains("..")) => {
+                return refus("a domain in `reseau` has no empty part: no dot at its start, no two dots in a row");
             }
             "reseau" if elements.iter().any(|hote| mene_a_la_machine(hote)) => {
                 return refus(
