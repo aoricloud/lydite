@@ -32,7 +32,7 @@ const USAGE: &str = concat!(
     " or lydite accept <profile>",
     " or lydite profile <profile>",
     " or lydite doctor [<profile>]",
-    " or lydite status [--json]",
+    " or lydite status [--json | --live]",
     " or lydite wait [--json]",
     " or lydite --version",
     " or lydite memory",
@@ -111,6 +111,8 @@ pub(crate) enum Commande {
     Doctor(Option<String>),
     /// La dernière vague du fil, ou, sous `--json`, tout le fil en un objet.
     Etat(Forme),
+    /// `lydite status --live` : où en est le lancement qui tient le dossier.
+    Direct,
     /// `lydite --version` : la version du binaire, du `CARGO_PKG_VERSION` du `Cargo.toml`.
     Version,
     /// Attend la fin du lancement qui tient le dossier, puis dit la dernière vague comme `Etat`.
@@ -308,6 +310,7 @@ fn lire_la_ligne(args: &[OsString]) -> Result<Commande, Refus> {
         return Err(refus_de_ligne(Code::CommandeMalFormee, preuve));
     }
     match (nom, reste) {
+        (Some("status"), [direct]) if direct == "--live" => Ok(Commande::Direct),
         (Some("status"), reste) => forme(reste, "status").map(Commande::Etat),
         (Some("--version"), []) | (Some("-V"), []) => Ok(Commande::Version),
         (Some("wait"), reste) => forme(reste, "wait").map(Commande::Attendre),
@@ -356,16 +359,18 @@ fn lire_la_ligne(args: &[OsString]) -> Result<Commande, Refus> {
     }
 }
 
-/// Lit ce qui suit `status` ou `wait` : rien, ou `--json`, qui n'a pas de double français. Tout autre mot, ou un de
-/// plus, est le refus 1006, qui le nomme.
+/// Lit ce qui suit `status` ou `wait` : rien, ou `--json`, qui n'a pas de double français, pas plus que `--live`, que
+/// `status` seul lit avant. Tout autre mot, ou un de plus, est le refus 1006, qui le nomme.
 fn forme(args: &[OsString], commande: &str) -> Result<Forme, Refus> {
     let autre = match args {
         [] => return Ok(Forme::Texte),
         [json] if json == "--json" => return Ok(Forme::Json),
         [json, autre, ..] if json == "--json" => autre,
+        [direct, autre, ..] if direct == "--live" && commande == "status" => autre,
         [autre, ..] => autre,
     };
-    let preuve = format!("`{commande}` takes no argument but `--json`, and {} follows it", mot(autre));
+    let permis = if commande == "status" { "only `--json` or `--live`, not both" } else { "no argument but `--json`" };
+    let preuve = format!("`{commande}` takes {permis}, and {} follows it", mot(autre));
     Err(refus_de_ligne(Code::CommandeMalFormee, preuve))
 }
 

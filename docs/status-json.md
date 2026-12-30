@@ -183,7 +183,8 @@ Hands work side by side, so runs can overlap, and a run can come in the list aft
 starts before the wave is `opened`; in a `split`, it is the proof of the plan to come.
 
 A proof that is still playing has no run yet, and the run of a `task` or a `red_first` comes only when its attempt ends.
-Until then, nothing here tells a hand at work from its proof being played.
+Until then, nothing here tells a hand at work from its proof being played: `lydite status --live` does, see
+[live.md](live.md) *(not in 0.5.3)*.
 
 No run does not always mean no proof. An earlier Lydite noted no times: today, a wave with a `branch`, or a `split`, that has
 no `base` run comes from one, unless its launch died, or could not write a line (6006), while it opened the wave; nothing

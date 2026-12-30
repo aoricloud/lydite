@@ -536,8 +536,8 @@ pub(crate) const PR: &str = "https://forge.test/p/d/pull/12";
 /// Un faux `gh` qui suit la vague sans rien savoir d'elle d'avance, écrit dans `<racine>/gh` : il note ses arguments
 /// dans `appels.txt` ; `auth status` réussit ; `pr create` garde son corps (`corps.txt`) et la branche de `--head`,
 /// puis rend l'adresse de la PR 12 ; `pr view <branche>` rend la PR sur la tête que la branche a dans `depot` ; `pr
-/// view 12`, la PR ouverte, sans conflit, sur la tête de la branche gardée ; `run list`, un run vert ; `api`, aucun
-/// statut. Rend son chemin.
+/// view 12`, la PR ouverte, sans conflit, sur la tête de la branche gardée ; `run list`, un run vert, une fois ajouté à
+/// `direct-ci.txt` le `direct.json` de `<racine>/lydite`, s'il y est ; `api`, aucun statut. Rend son chemin.
 pub(crate) fn gh_qui_suit(racine: &Path, depot: &Path) -> PathBuf {
     let dir = racine.join("gh");
     fs::create_dir_all(&dir).unwrap();
@@ -556,6 +556,7 @@ pub(crate) fn gh_qui_suit(racine: &Path, depot: &Path) -> PathBuf {
             format!("set \"d={d}\""),
             ">>\"%d%\\appels.txt\" echo %*".into(),
             "if \"%1\"==\"auth\" exit /b 0".into(),
+            "if \"%1\"==\"run\" type \"%d%\\..\\lydite\\direct.json\" >> \"%d%\\direct-ci.txt\" 2>nul".into(),
             format!("if \"%1\"==\"run\" echo {runs}& exit /b 0"),
             format!("if \"%1\"==\"api\" echo {statuts}& exit /b 0"),
             "if \"%2\"==\"create\" goto creer".into(),
@@ -581,6 +582,7 @@ pub(crate) fn gh_qui_suit(racine: &Path, depot: &Path) -> PathBuf {
             format!("d='{d}'"),
             "echo \"$*\" >> \"$d/appels.txt\"".to_string(),
             "if [ \"$1\" = auth ]; then exit 0; fi".into(),
+            "if [ \"$1\" = run ]; then cat \"$d/../lydite/direct.json\" >> \"$d/direct-ci.txt\" 2>/dev/null; fi".into(),
             format!("if [ \"$1\" = run ]; then echo '{runs}'; exit 0; fi"),
             format!("if [ \"$1\" = api ]; then echo '{statuts}'; exit 0; fi"),
             format!(
