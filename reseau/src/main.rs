@@ -162,8 +162,7 @@ fn argument_manquant(nom: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, format!("missing argument: {nom}"))
 }
 
-// raccourci : la résolution système n'a pas de délai propre ; elle occupe une place du plafond de connexions.
-// Monter avec un résolveur borné si un DNS lent doit être interrompu.
+/// Les adresses d'un nom, par le résolveur du système. Son délai est celui de `Decideur`.
 fn resoudre(hote: &str) -> io::Result<Vec<IpAddr>> {
     let adresses = (hote, 0).to_socket_addrs()?;
     Ok(adresses.map(|adresse| adresse.ip()).collect())

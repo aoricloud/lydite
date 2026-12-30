@@ -257,6 +257,61 @@ fn un_lancement_qui_n_a_pas_ouvert_sa_vague_se_dit_apres_la_vague_verte_d_avant(
 }
 
 #[test]
+fn status_live_dit_ou_en_est_le_lancement_puis_perime_ce_qu_un_mort_a_laisse() {
+    let racine = racine("live");
+    depot(&racine);
+    let direct = racine.join("lydite").join("direct.json");
+    let aucun = ("No launch is running.\n".to_string(), Some(1));
+    assert_eq!(status(&racine, &["--live"]), aucun);
+
+    let mut enfant = lancement_tenu(&racine);
+    let (pendant, code) = status(&racine, &["--live"]);
+    assert_eq!(code, Some(0), "{pendant}");
+    let lignes: Vec<&str> = pendant.lines().collect();
+    assert!(lignes[0].starts_with("proof on the base, for ") && lignes[1].starts_with("The launch started "));
+    assert_eq!(lignes.len(), 2, "{pendant}");
+    let premier = fs::read_to_string(&direct).unwrap();
+
+    // Un second lancement, refusé en 6032, ne touche pas au direct de celui qui tient le dossier.
+    let second = lydite(&racine, &["launch", "claude", "o", "--repo"])
+        .arg(racine.join("depot"))
+        .env("LYDITE_SRT", racine.join(if cfg!(windows) { "faux-srt.cmd" } else { "faux-srt.sh" }))
+        .output()
+        .unwrap();
+    let erreur = String::from_utf8_lossy(&second.stderr);
+    assert!(second.status.code() == Some(2) && erreur.contains("6032"), "{erreur}");
+    assert_eq!(fs::read_to_string(&direct).unwrap(), premier);
+
+    // Tué, il laisse son fichier : personne ne tient le dossier, et l'étape ne se montre plus. Un enfant du lancement
+    // peut tenir le verrou un instant après sa mort (`tests/vague.rs`).
+    enfant.kill().unwrap();
+    enfant.wait().unwrap();
+    let debut = Instant::now();
+    let (apres, code) = loop {
+        let (dit, code) = status(&racine, &["--live"]);
+        if code == Some(1) || debut.elapsed() > Duration::from_secs(30) {
+            break (dit, code);
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(code, Some(1), "{apres}");
+    assert!(apres.starts_with("No launch is running. direct.json is stale: ") && !apres.contains("proof"), "{apres}");
+    assert_eq!(fs::read_to_string(&direct).unwrap(), premier, "`status` ne touche à rien");
+
+    // Le lancement d'après remplace ce reste, dit sa propre étape, et retire son fichier en sortant. La preuve
+    // orpheline du premier attend encore `libre`, que `finir` pose pour les deux.
+    fs::remove_file(racine.join("demarre")).unwrap();
+    let enfant = lancement_tenu(&racine);
+    assert_eq!(status(&racine, &["--live"]).1, Some(0));
+    assert_ne!(fs::read_to_string(&direct).unwrap(), premier);
+    finir(&racine, enfant);
+    assert_eq!(status(&racine, &["--live"]), aucun);
+    let restes: Vec<_> = fs::read_dir(racine.join("lydite")).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert!(!restes.iter().any(|nom| nom.to_string_lossy().starts_with("direct.json")), "{restes:?}");
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
 fn un_fil_vide_et_un_lancement_en_cours_disent_no_wave_puis_la_ligne() {
     let racine = racine("fil-vide");
     depot(&racine);

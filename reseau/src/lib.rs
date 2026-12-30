@@ -18,7 +18,7 @@ pub mod relais;
 pub mod filtre;
 
 pub use decision::{Refus, Verdict, decider};
-pub use flux::{Flux, tunnel};
+pub use flux::{BORNES, Bornes, Flux, tunnel};
 pub use journal::Journal;
 pub use proxy::{DELAI, Decideur, servir};
 pub use relais::{relais, relais_sur};

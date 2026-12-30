@@ -141,6 +141,91 @@ fn un_dossier_neuf_recoit_les_quatre_fichiers_du_kit_et_rien_d_autre() {
     }
 }
 
+/// Le corps d'une section `## <titre>` d'une page posée : ses lignes, jusqu'au titre suivant.
+fn section<'a>(page: &'a str, titre: &str) -> &'a str {
+    let (_, apres) = page.split_once(&format!("\n## {titre}\n")).unwrap_or_else(|| panic!("« {titre} » : {page}"));
+    apres.split_once("\n## ").map_or(apres, |(corps, _)| corps)
+}
+
+/// La forme fixe d'une question qui attend la personne, au mot près : une page se relit champ par champ.
+const FORME_EN: &str = "
+*Held by `<name of the session or of the person>` (declared), reread on <date> at <time> UTC.*
+
+**Q1. <The question, in one sentence?>**
+- What it blocks: <one line>
+- My advice: <one line>
+- Where to answer: <the window of the session, or what to do>
+";
+const FORME_FR: &str = "
+*Tenu par `<nom de la session ou de la personne>` (déclaré), relu le <date> à <heure> UTC.*
+
+**Q1. <La question, en une phrase ?>**
+- Ce qu'elle bloque : <une ligne>
+- Mon conseil : <une ligne>
+- Où répondre : <la fenêtre de la session, ou le geste à faire>
+";
+
+#[test]
+fn la_page_d_etat_posee_porte_la_forme_d_une_question_et_sa_section_en_tete() {
+    let cas = [
+        ("en", EN[4], "Waiting for the person", "The form of a question", FORME_EN, "Nothing is waiting for you here."),
+        ("fr", FR[4], "Ce qui attend la personne", "La forme d'une question", FORME_FR, "Rien ne t'attend ici."),
+    ];
+    for (langue, page, attente, forme, attendue, rien) in cas {
+        let ici = neuf(&format!("question-{langue}"));
+        pose(&poser(&ici, &[".", "--lang", langue]));
+        let page = texte(&arbre(&ici)[page]);
+        let premier = page.lines().find_map(|ligne| ligne.strip_prefix("## "));
+        assert_eq!(premier, Some(attente), "la personne lit d'abord ce qui l'attend : {page}");
+        // Une page neuve ne pose aucune question : sa section n'a qu'un crochet, et le modèle vit plus bas.
+        let vide = section(&page, attente);
+        assert!(vide.starts_with('[') && vide.trim_end().ends_with(']') && vide.lines().count() == 1, "{vide}");
+        let regles = section(&page, forme);
+        assert_eq!(regles.split("```").nth(1), Some(attendue), "{regles}");
+        assert!(regles.contains(&format!("`**{rien}**`")), "{regles}");
+        // Le crochet mène à la forme, et la forme dit de rester et comment servir.
+        let mots = match langue {
+            "en" => ["bottom of this page", "Keep this part", "Only one open question", "A settled question leaves"],
+            _ => {
+                ["en bas de la page", "Garde cette partie-ci", "Une seule question ouverte", "Une question réglée sort"]
+            }
+        };
+        assert!(vide.contains(mots[0]) && mots[1..].iter().all(|mot| regles.contains(mot)), "{page}");
+        let _ = fs::remove_dir_all(&ici);
+    }
+}
+
+#[test]
+fn les_consignes_posees_decrivent_ce_que_le_projet_demande_sans_rien_borner() {
+    let cas = [
+        (
+            "en",
+            "What this project needs",
+            "it allows nothing and limits nothing",
+            ["Programs: ", "Preparation: ", "Sites: "],
+        ),
+        (
+            "fr",
+            "Ce que ce projet demande",
+            "elle n'autorise rien et ne borne rien",
+            ["Les programmes : ", "La préparation : ", "Les sites : "],
+        ),
+    ];
+    for (langue, titre, reserve, champs) in cas {
+        let ici = neuf(&format!("besoins-{langue}"));
+        pose(&poser(&ici, &[".", "--lang", langue]));
+        let consignes = texte(&arbre(&ici)["AGENTS.md"]);
+        let besoins = section(&consignes, titre);
+        assert!(besoins.contains(reserve), "{besoins}");
+        let lignes: Vec<&str> = besoins.lines().filter_map(|ligne| ligne.strip_prefix("- ")).collect();
+        assert_eq!(lignes.len(), champs.len(), "{besoins}");
+        for (ligne, champ) in lignes.iter().zip(champs) {
+            assert!(ligne.strip_prefix(champ).is_some_and(|reste| reste.starts_with('[')), "{champ} : {besoins}");
+        }
+        let _ = fs::remove_dir_all(&ici);
+    }
+}
+
 fn lu(chemin: &Path) -> Vec<u8> {
     fs::read(chemin).unwrap_or_else(|e| panic!("{} : {e}", chemin.display()))
 }
