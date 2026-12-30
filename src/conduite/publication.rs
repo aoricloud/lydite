@@ -1190,6 +1190,7 @@ pub(crate) struct Recu {
     micro_dollars: u64,
     forfait: bool,
     estime: bool,
+    /// Une tentative au moins n'a aucun `main.usage` au fil, ou en a un sans prix : la somme est partielle.
     inconnu: bool,
     /// La somme des jetons des mêmes `main.usage`, par modèle, sous le nom que [`nom_publiable`] lui donne.
     jetons: BTreeMap<String, Jetons>,
@@ -1280,6 +1281,7 @@ pub(crate) fn recu_de(vagues: &[Vague], notes: &[Note], id: &str) -> Recu {
             mains.clone().filter(|main| matches!(main.verdict, Some((fil::Verdict::Impossible, _)))).count();
         recu.refusees += mains.clone().filter(|main| matches!(main.issue, Some(fil::Issue::Refusee { .. }))).count();
         recu.mur_demande |= mains.clone().any(sous_mur_demande);
+        recu.inconnu |= mains.clone().flat_map(|main| main.tentatives.values()).any(|t| t.usages.is_empty());
         recu.jetons_partiels |= mains
             .clone()
             .flat_map(|main| main.tentatives.values())
