@@ -11,7 +11,9 @@ and `rustup` installs it on first use. Lydite has no crate dependency, and keeps
 ```bash
 cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check
 python3 -m unittest discover -s hermes/tests -t hermes     # the Hermes plugin
-ruff check hermes .github && ruff format --check hermes .github   # if Python changed (ruff 0.17.2, as in CI)
+python3 -m unittest discover -s conducteurs/tests          # the Hermes conductor (Linux only)
+# if Python changed (ruff 0.17.2, as in CI)
+ruff check hermes conducteurs .github && ruff format --check hermes conducteurs .github
 ```
 
 The tests never start a real Claude Code or a real `gh`: they use stand-ins. You do not need an account to run them.
@@ -29,7 +31,8 @@ The tests never start a real Claude Code or a real `gh`: they use stand-ins. You
 
 ## What checks a pull request
 
-- **CI**: the tests on Linux and Windows, `clippy`, `rustfmt`, `ruff` and the plugin's tests.
+- **CI**: the tests on Linux and Windows, `clippy`, `rustfmt`, `ruff`, and the tests of the plugin
+  and of the conductor.
 - **`garde`**: looks for private names, private network addresses and personal paths in what a pull request adds
   (its files, commits, title and body). Write example values, never your own paths or addresses.
 - **`tete`**: applies only to branches named `lydite/…`, which Lydite itself opens; it checks that the head is the

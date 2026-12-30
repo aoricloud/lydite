@@ -952,6 +952,7 @@ printed on stdout, and the exit is 2. As for `lydite status`, a seal does not co
 ```bash
 cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check
 python3 -m unittest discover -s hermes/tests -t hermes     # the Hermes plugin
+python3 -m unittest discover -s conducteurs/tests          # the Hermes conductor (Linux only)
 ```
 
 The code is in three layers (`coeur`, `branchements`, `conduite`, under `commande`); `tests/couches.rs` checks that
