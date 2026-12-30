@@ -572,6 +572,7 @@ impl Declaration {
             tentative,
             profil: self.profil.clone(),
             empreinte: self.empreinte.clone(),
+            commande: false,
             modele: self.modele.clone(),
             effort: self.effort.clone(),
             mur: self.mur,

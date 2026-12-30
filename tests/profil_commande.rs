@@ -417,10 +417,10 @@ fn l_accord_couvre_le_contenu_du_conducteur() {
     let vu = accepter();
     assert!(vu.contains("cannot be read") && vu.contains("before you launch"), "{vu}");
     assert!(!accord.exists());
-    assert!(lancer("6011").contains("has no accepted fingerprint"));
+    assert!(lancer("6011").contains("has no accepted fingerprint, and cannot be read: "));
     // Le profil accepté, mais pas son conducteur, comme avant qu'un accord le couvre : à accepter de nouveau.
     fs::write(&conducteur, "x").unwrap();
-    lancer("6011");
+    assert!(!lancer("6011").contains("cannot be read"));
     // Le SHA-256 de `x`, écrit et montré. Le lancement passe alors à ce qui suit : le mur, qui n'est pas là.
     let empreinte = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
     assert_eq!(accepter(), format!("conductor fingerprint: {empreinte}"));
@@ -450,7 +450,7 @@ fn l_accord_couvre_le_contenu_du_conducteur() {
     accepter();
     fs::remove_file(&conducteur).unwrap();
     let erreur = lancer("6012");
-    assert!(erreur.contains("cannot be read") && erreur.contains("what you accepted still holds"), "{erreur}");
+    assert!(erreur.contains("cannot be read") && erreur.contains("nothing is to be accepted again"), "{erreur}");
     fs::write(&conducteur, "x").unwrap();
     lancer("6028");
     // Un dossier à sa place n'est pas un script. Accepté ainsi, l'accord d'avant ne reste pas, et la ligne le dit.
@@ -487,16 +487,32 @@ fn un_accord_du_conducteur_qui_ne_s_ecrit_pas_n_accepte_rien() {
     hermes(&essai, &conducteur);
     let accord = essai.fichier("hermes").with_extension("conducteur.empreinte");
     fs::create_dir(&accord).unwrap();
-    // Le conducteur absent, l'accord est à effacer ; présent, il est à écrire. Un dossier tient sa place.
-    for geste in ["erasing", "writing"] {
+    // Un dossier tient la place de l'accord, qui ne s'efface donc pas, que le conducteur soit là ou non.
+    for _ in 0..2 {
         let sortie = essai.lydite(&["accept", "hermes"]);
         let erreur = String::from_utf8_lossy(&sortie.stderr);
         assert!(sortie.status.code() == Some(2) && sortie.stdout.is_empty(), "{}", dit(&sortie));
         assert!(erreur.starts_with("lydite : 6006 "), "{erreur}");
-        assert!(erreur.contains(&format!("{geste} the fingerprint {}", accord.display())), "{erreur}");
+        assert!(erreur.contains(&format!("erasing the fingerprint {}", accord.display())), "{erreur}");
         assert!(!essai.fichier("hermes").with_extension("empreinte").exists(), "le profil n'est pas accepté non plus");
         fs::write(&conducteur, "x").unwrap();
     }
+    // De même si c'est l'empreinte du profil qui ne s'écrit pas : le script changé depuis l'accord n'est pas accepté,
+    // et celui d'avant ne l'est plus.
+    fs::remove_dir(&accord).unwrap();
+    let accepter = || essai.lydite(&["accept", "hermes"]);
+    assert_eq!(accepter().status.code(), Some(0));
+    fs::write(&conducteur, "y").unwrap();
+    let garde = essai.fichier("hermes").with_extension("empreinte");
+    let empreinte = fs::read(&garde).unwrap();
+    fs::remove_file(&garde).unwrap();
+    fs::create_dir(&garde).unwrap();
+    let sortie = accepter();
+    assert!(sortie.status.code() == Some(2) && sortie.stdout.is_empty(), "{}", dit(&sortie));
+    fs::remove_dir(&garde).unwrap();
+    fs::write(&garde, empreinte).unwrap();
+    let sortie = essai.lydite(&["launch", "hermes", "objectif"]);
+    assert!(String::from_utf8_lossy(&sortie.stderr).starts_with("lydite : 6011 "), "{}", dit(&sortie));
 }
 
 #[test]

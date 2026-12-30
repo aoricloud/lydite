@@ -32,6 +32,7 @@ fn lancement(vague: &str, main: usize, tentative: usize, mur: fil::Mur) -> Evene
         tentative,
         profil: "claude".into(),
         empreinte: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".into(),
+        commande: false,
         modele: "sonnet".into(),
         effort: None,
         mur,
@@ -1321,6 +1322,7 @@ fn usage(vague: &str, micro_dollars: u64, base: fil::Base) -> Evenement {
         reflexion: 0,
         micro_dollars,
         base,
+        au_plafond: false,
     }
 }
 

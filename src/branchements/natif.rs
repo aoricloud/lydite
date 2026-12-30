@@ -579,6 +579,7 @@ fn preparer(maison: &Path, profil: &Profil, bac: &Path, reglage: &Reglage) -> Re
         ecrits: &ecrits,
         refuses: &refuses,
         bac: &absolu,
+        liens: entier,
         toujours: &TOUJOURS_REFUSES,
     };
     let echec = RefCell::new(None);

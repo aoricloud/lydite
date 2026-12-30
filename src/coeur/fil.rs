@@ -488,6 +488,7 @@ pub(crate) enum Evenement {
         tentative: usize,
         profil: String,
         empreinte: String,
+        commande: bool,
         modele: String,
         effort: Option<String>,
         mur: Mur,
@@ -646,6 +647,7 @@ pub(crate) enum Evenement {
         reflexion: u64,
         micro_dollars: u64,
         base: Base,
+        au_plafond: bool,
     },
     /// `main.duree` : la durée, en millisecondes, et les tours que Claude Code annonce de la tentative, `None` pour ce
     /// qu'il ne dit pas. Toujours déclaré : la ligne porte `foi: declare`, qui n'est pas un champ.
@@ -1423,6 +1425,7 @@ fn note(objet: &BTreeMap<String, Option<Valeur>>) -> Result<Option<Lue>, String>
                 tentative: nombre("tentative")?,
                 profil: jeton_ascii("profil")?,
                 empreinte: jeton_ascii("empreinte")?,
+                commande: false,
                 modele: jeton_ascii("modele")?,
                 // Facultatif : la clé manque quand rien n'est déclaré, et un fil d'avant ce champ se relit sans lui.
                 effort: valeur("effort").map(|_| effort("effort")).transpose()?,
@@ -1669,6 +1672,7 @@ fn note(objet: &BTreeMap<String, Option<Valeur>>) -> Result<Option<Lue>, String>
                 reflexion: entier("reflexion")?,
                 micro_dollars: entier("micro_dollars")?,
                 base: jeton(&Base::TOUTES, Base::mot, "base", texte("base")?)?,
+                au_plafond: false,
             }
         }
         "main.duree" => {
@@ -2380,6 +2384,7 @@ impl Evenement {
                 tentative,
                 profil,
                 empreinte,
+                commande: _,
                 modele,
                 effort,
                 mur,
@@ -2607,6 +2612,7 @@ impl Evenement {
                 reflexion,
                 micro_dollars,
                 base,
+                au_plafond: _,
             } => vec![
                 ("vague", texte(vague)),
                 ("main", entier(*main)),

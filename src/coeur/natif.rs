@@ -106,6 +106,8 @@ pub(crate) struct Regles<'a> {
     pub(crate) refuses: &'a [PathBuf],
     /// Le bac, où vivent les chemins de [`Regles::toujours`].
     pub(crate) bac: &'a Path,
+    /// Recréer dans le mur un lien que [`Regles::lus`] nomme sous un dossier fermé. Le commit suivant l'écrit.
+    pub(crate) liens: bool,
     /// Les noms, relatifs au bac, toujours refusés en écriture s'ils existent : [`TOUJOURS_REFUSES`].
     pub(crate) toujours: &'a [&'a str],
 }

@@ -2306,6 +2306,7 @@ fn usages_de(
                 reflexion,
                 micro_dollars: depense,
                 base,
+                au_plafond: false,
             }
         })
         .collect()

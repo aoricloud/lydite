@@ -760,6 +760,7 @@ fn chaque_type_fait_l_aller_retour() {
         tentative: 1,
         profil: "claude".into(),
         empreinte: EMPREINTE.into(),
+        commande: false,
         modele: "sonnet".into(),
         effort: None,
         mur,
@@ -878,6 +879,13 @@ fn chaque_type_fait_l_aller_retour() {
         reflexion: 300,
         micro_dollars,
         base,
+        au_plafond: false,
+    };
+    let au_plafond = |mut evenement| {
+        if let Evenement::Usage { au_plafond, .. } = &mut evenement {
+            *au_plafond = true;
+        }
+        evenement
     };
     let consigne = |role, systeme: Option<&str>, lecons: &str, ecartees: &str| Evenement::Consigne {
         vague: "v".into(),
@@ -933,6 +941,15 @@ fn chaque_type_fait_l_aller_retour() {
                 r#""base":"inconnu","foi":"declare""#,
             ),
         ),
+        // Le compte d'une main de la sorte `commande` manque : la clé `compte` le dit, et manque à toutes les autres.
+        (
+            au_plafond(usage("inconnu-1", 500_000, Base::Estime)),
+            concat!(
+                r#""type":"main.usage","vague":"v","main":2,"tentative":1,"modele":"inconnu-1","entree":1"#,
+                r#"2000,"sortie":800,"cache_ecrit":5,"cache_lu":40000,"reflexion":300,"micro_dollars":5"#,
+                r#"00000,"base":"estime","compte":"plafond","foi":"declare""#,
+            ),
+        ),
         (
             ouverture(Some("cargo test")),
             concat!(
@@ -979,6 +996,7 @@ fn chaque_type_fait_l_aller_retour() {
                 tentative: 1,
                 profil: "claude".into(),
                 empreinte: EMPREINTE.into(),
+                commande: false,
                 modele: "sonnet".into(),
                 effort: Some("high".into()),
                 mur: Mur::Exige,
@@ -990,6 +1008,28 @@ fn chaque_type_fait_l_aller_retour() {
                 r#"preinte":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","mod"#,
                 r#"ele":"sonnet","effort":"high","mur":"exige","reglages":"{\"disableAllHooks\":tru"#,
                 r#"e}","reglages_depot":"","foi":"declare""#,
+            ),
+        ),
+        // Une main de la sorte `commande` : la clé `sorte` suit l'empreinte, et manque à toutes les autres.
+        (
+            Evenement::Lancement {
+                vague: "v".into(),
+                main: 2,
+                tentative: 1,
+                profil: "hermes".into(),
+                empreinte: EMPREINTE.into(),
+                commande: true,
+                modele: "Vendeur/Modele-1".into(),
+                effort: None,
+                mur: Mur::Natif,
+                reglages: "{}".into(),
+                reglages_depot: String::new(),
+            },
+            concat!(
+                r#""type":"main.lancement","vague":"v","main":2,"tentative":1,"profil":"hermes","em"#,
+                r#"preinte":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","sor"#,
+                r#"te":"commande","modele":"Vendeur/Modele-1","mur":"natif","reglages":"{}","reglag"#,
+                r#"es_depot":"","foi":"declare""#,
             ),
         ),
         (
@@ -1388,6 +1428,7 @@ fn le_lancement_et_le_constat_font_l_aller_retour() {
         tentative: 1,
         profil: "claude".into(),
         empreinte: EMPREINTE.into(),
+        commande: false,
         modele: "claude-sonnet-5-5".into(),
         // Le lancement de la main 2 déclare un effort, les autres non.
         effort: (main == 2).then(|| "xhigh".to_string()),
@@ -1491,6 +1532,7 @@ fn le_fil_relit_les_trois_valeurs_du_mur_sans_changer_de_version() {
         tentative: 1,
         profil: "claude".into(),
         empreinte: EMPREINTE.into(),
+        commande: false,
         modele: "sonnet".into(),
         effort: None,
         mur,
@@ -1548,6 +1590,8 @@ fn un_lancement_ou_un_constat_hors_domaine_est_mal_forme() {
         // `main` et `tentative` vont de 1 à la borne.
         change(lancement("s", 0), r#""main":1"#, r#""main":0"#),
         change(constat("s", 0), r#""tentative":1"#, r#""tentative":10001"#),
+        // `sorte` est `commande`, ou manque.
+        change(lancement("s", 0), r#""mur":"demande""#, r#""mur":"demande","sorte":"autre""#),
     ];
     // Une ligne bien formée avant et après : les mal formées comptent dans leur séance, sans faux trou.
     let lignes: Vec<String> = std::iter::once(lancement("s", 0))
@@ -1581,6 +1625,7 @@ fn un_lancement_ou_un_constat_hors_domaine_est_mal_forme() {
         "modele",
         "main",
         "tentative",
+        "sorte",
     ];
     assert_eq!(ecarts.len(), champs.len());
     for ((_, refus), champ) in ecarts.iter().zip(champs) {
@@ -1668,6 +1713,8 @@ fn un_usage_hors_domaine_est_mal_forme() {
         (change(r#""foi":"declare""#, r#""foi":"constate""#), "foi"),
         (change(r#""base":"estime""#, r#""base":"gratuit""#), "base"),
         (change(r#""base":"estime""#, r#""base":null"#), "base"),
+        (change(r#""base":"estime""#, r#""base":"estime","compte":"entier""#), "compte"),
+        (change(r#""base":"estime""#, r#""base":"estime","compte":null"#), "compte"),
         (change(r#""modele":"deepseek-flash""#, r#""modele":"deepseek flash""#), "modele"),
         (change(r#""modele":"deepseek-flash""#, r#""modele":"""#), "modele"),
         (change(r#""sortie":2"#, r#""sortie":-2"#), "sortie"),
@@ -1755,6 +1802,7 @@ fn le_rejeu_garde_les_jetons_et_la_duree_sur_leur_tentative_sans_en_ouvrir_une()
         reflexion: 5,
         micro_dollars: 6,
         base: Base::Forfait,
+        au_plafond: false,
     };
     let vagues = etat(&[
         debut(1),
@@ -1881,6 +1929,7 @@ fn un_fil_d_avant_m2_se_rejoue_a_l_identique() {
                 tentative,
                 profil: "claude".into(),
                 empreinte: EMPREINTE.into(),
+                commande: false,
                 modele: "sonnet".into(),
                 effort: None,
                 mur: Mur::Exige,

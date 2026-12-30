@@ -41,6 +41,7 @@ fn usage(vague: &str, micro_dollars: u64, base: fil::Base) -> Evenement {
         reflexion: 0,
         micro_dollars,
         base,
+        au_plafond: false,
     }
 }
 
@@ -335,6 +336,49 @@ fn le_corps_de_la_pr_dit_la_mesure_sur_une_ligne_a_part_quand_un_reglage_est_pos
 }
 
 #[test]
+fn une_main_qui_n_est_pas_claude_code_n_en_prend_pas_l_effort_au_recu() {
+    let ouverte =
+        Evenement::Vague { vague: "v".into(), n: 1, depot: "d".into(), verifier: None, objectif: "Un test".into() };
+    let lancee = Evenement::Lancement {
+        vague: "v".into(),
+        main: 1,
+        tentative: 1,
+        profil: "essai".into(),
+        empreinte: "e".into(),
+        commande: true,
+        modele: "m".into(),
+        effort: None,
+        mur: fil::Mur::Natif,
+        reglages: "{}".into(),
+        reglages_depot: String::new(),
+    };
+    let consigne = Evenement::Consigne {
+        vague: "v".into(),
+        main: 1,
+        tentative: 1,
+        role: fil::Role::Main,
+        consigne: "c".into(),
+        systeme: None,
+        lecons: String::new(),
+        ecartees: String::new(),
+        mesure: String::new(),
+    };
+    let evenements = [ouverte, lancee, consigne];
+    let note = |(evenement, seq): (&Evenement, u64)| fil::Note {
+        seance: "s".into(),
+        seq,
+        instant: "2026-10-31T21:00:00.000Z".into(),
+        origine: "humain".into(),
+        origine_foi: Foi::Declare,
+        evenement: evenement.clone(),
+    };
+    let notes: Vec<fil::Note> = evenements.iter().zip(1..).map(note).collect();
+    let plan = Plan::lire(b"plan 1\nobjectif : Un test\npreuve : cargo test\n\ntache a\n    Ecrire a.txt\n").unwrap();
+    let texte = corps_sans_reglage(&plan, &etat(&evenements), "v", None, None, &notes);
+    assert!(texte.lines().any(|ligne| ligne == "- Effort: hand: the agent's own"), "{texte}");
+}
+
+#[test]
 fn le_corps_de_la_pr_dit_l_effort_de_chaque_role_dans_son_recu() {
     let plan = Plan::lire(b"plan 1\nobjectif : Un test\npreuve : cargo test\n\ntache a\n    Ecrire a.txt\n").unwrap();
     let (v, c) = ("1761901500000_11_0", "1761901500001_11_0");
@@ -347,6 +391,7 @@ fn le_corps_de_la_pr_dit_l_effort_de_chaque_role_dans_son_recu() {
                 tentative,
                 profil: "essai".into(),
                 empreinte: "e".into(),
+                commande: false,
                 modele: "sonnet".into(),
                 effort: effort.map(str::to_string),
                 mur: fil::Mur::Exige,
@@ -478,6 +523,7 @@ fn le_cout_du_recu_dit_sa_part_inconnue_des_qu_une_tentative_n_a_aucun_usage() {
         reflexion: 0,
         micro_dollars,
         base,
+        au_plafond: false,
     };
     let cout = |evenements: &[Evenement]| recu_de(&etat(evenements), &notes_de(evenements), v).cout_de_pr();
     // Chaque tentative a son prix : la somme est entière.
@@ -520,6 +566,7 @@ fn le_recu_dit_les_jetons_de_chaque_modele_cache_compris_et_ce_qu_il_ne_sait_pas
         reflexion: 0,
         micro_dollars: 0,
         base: fil::Base::Inconnu,
+        au_plafond: false,
     };
     let duree = |main, duree_ms, tours| Evenement::Duree { vague: v.into(), main, tentative: 1, duree_ms, tours };
     let a_la_relance = |mut evenement: Evenement| {
@@ -3392,6 +3439,7 @@ fn trois_taches(v: &str, mur: fil::Mur, declarees: &[usize], impossible: Option<
         tentative: 1,
         profil: "essai".into(),
         empreinte: "e".into(),
+        commande: false,
         modele: "sonnet".into(),
         effort: None,
         mur,

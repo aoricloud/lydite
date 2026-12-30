@@ -396,6 +396,7 @@ fn la_depense_du_jour_somme_les_usages_estimes_de_ce_jour_seulement() {
         reflexion: 0,
         micro_dollars,
         base,
+        au_plafond: false,
     };
     let seance = Fil::seance(&dossier, "humain");
     for evenement in [
