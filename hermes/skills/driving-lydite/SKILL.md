@@ -222,6 +222,9 @@ plan").
 
 If a wave ends with set-aside tasks, report them. What happens next is the user's decision.
 
+When a seal is broken, relay what Lydite says and stop there. Moving the thread is for the user: the spend that the daily
+quota counts then starts again from zero.
+
 In Hermes, if `lydite_lancer` and `lydite_etat` are not available here (Linux only, or the binary is missing), say so
 and stop. Outside Hermes, go to "Without the plugin".
 

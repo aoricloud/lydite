@@ -864,8 +864,11 @@ It starts with a header of exactly `name: <name>` (the folder's name: `a-z`, dig
 this order, each with text: `## What happened`, `## Why`, `## How it is checked`, `## Pitfall`, `## Files` (zero or
 more `- <path>` lines, written like a plan's `fichiers`; none means a general lesson) and `## Falls when`. UTF-8, 4096
 bytes at most. `lydite lessons <repository folder>` reads every lesson of a repository: it exits 0 if all are right,
-otherwise it refuses (6031) with the file and the line of the first wrong one. A lesson is written by the session or the
-pilot, in the pull request that fixes the mistake, never by a hand.
+otherwise it refuses (6031) with the file and the line of the first wrong one. In a subfolder with no `.agents/skills`
+of its own, it also refuses (6006) when git does not give the root of the repository, as for a repository that belongs
+to another user *(not in 0.5.3, which exits 0 without a word)*, or when the lessons of that root cannot be read;
+outside any repository, there is no lesson to read, and it exits 0. A lesson is written by the session or the pilot, in
+the pull request that fixes the mistake, never by a hand.
 
 The same folder may hold ordinary skills, which other agents read there. A `SKILL.md` with a `---`
 header and none of the titles `What happened`, `How it is checked` and `Falls when` is one of them: Lydite does not
@@ -902,9 +905,13 @@ reviewer get the list of all lessons, one line each, the same way.
   opened, published or not), a wave writes a `vague.sceau` line: the journal's length in bytes and the SHA-256 of those
   bytes; a split alone (`--split --dry-run`) writes none. The PR receipt repeats the one written just before its body
   (`Thread sealed at <bytes> bytes: sha256 <hash>.`), which is written again after the correction of a red CI.
-  `lydite status` recomputes every seal, names the first one that no longer matches (its wave, its bytes) on stderr, and exits 2. A seal shows a line changed or
-  removed before it. It does not show a line appended after it, nor a journal rewritten with its seals redone (the
-  receipt in the PR, off the machine, keeps its own).
+  `lydite status` recomputes every seal, names the first one that no longer matches (its wave, its bytes) on stderr, and exits 2.
+  It also says how to start again: while no launch runs, move `fil.jsonl` to another folder, and keep it. The next launch
+  then starts a new thread; the waves noted so far no longer show, and the spend that the daily quota counts starts again
+  from zero. `lydite launch` says the same before its first hand; a broken seal does not stop it, but `lydite status` shows no
+  wave written to that thread *(in 0.5.3, `status` does not say how to start again, and `launch` says nothing of the seal)*.
+  A seal shows a line changed or removed before it. It does not show a line appended after it, nor a journal rewritten
+  with its seals redone (the receipt in the PR, off the machine, keeps its own).
 - **A launch and its end**. When a launch opens a wave, it writes a `vague.lancement` line: the wave, the version of
   Lydite, and the SHA-256 of the plan file (null for a wave with no plan file). When it exits, it writes a `vague.fin`
   line on the last wave it opened: the exit code of the launch. A wave with a `vague.lancement` and no `vague.fin`, once
@@ -933,8 +940,9 @@ taken (like `lydite status`), and no hand is launched.
 
 A line of a type Lydite does not know is not listed, and a session with an unusual name (a blank, a control or non-ASCII
 character, a `/`) has no address: its lines show `-` in the index, and only their SHA-256 recalls them. A broken seal
-stops both commands as it stops `lydite status`: the first seal that no longer holds is named on stderr, nothing is
-printed on stdout, and the exit is 2. As for `lydite status`, a seal does not cover lines appended after it.
+stops both commands as it stops `lydite status`: the first seal that no longer holds is named on stderr, with how to
+start again *(not in 0.5.3)*, nothing is printed on stdout, and the exit is 2. As for `lydite status`, a seal
+does not cover lines appended after it.
 
 ### Reviews
 
