@@ -619,8 +619,8 @@ impl Profil {
         }
     }
 
-    /// Ce que compte une main de ce profil qui est partie sans rendre de compte lisible, en micro-dollars : son plafond
-    /// entier, car rien ne dit ce qui manque.
+    /// Ce que compte une main de ce profil qui est partie sans rendre de compte lisible, ou qui se contredit, en
+    /// micro-dollars : son plafond entier, car rien ne dit ce qui manque.
     pub(crate) fn plancher(&self) -> u64 {
         self.plafond.saturating_mul(10_000)
     }
@@ -1236,22 +1236,28 @@ impl Profil {
              `commande` (6042).",
             claude.nom
         );
-        let relire = format!("Read {conducteur}, the script that is to receive your provider's key, {accepter}");
+        let relire = format!("{conducteur}, the script that is to receive your provider's key, {accepter}");
         let garde = claude.fichier.as_ref().map(|fichier| fichier.with_extension(ACCORD_DU_CONDUCTEUR));
         let accepte = garde.map_or(Ok(None), |garde| accepte(&garde))?;
         let vu = vu(Path::new(conducteur));
         let Some(accepte) = accepte else {
-            let absent = vu.err().map_or_else(String::new, |vu| format!(", and cannot be read: {vu}"));
+            let (absent, lire) = match vu {
+                Ok(_) => (String::new(), "Read"),
+                Err(vu) => (format!(", and cannot be read: {vu}"), "Put in place, or make readable, then read"),
+            };
             let preuve =
                 format!("the conductor {conducteur} of the profile {} has no accepted fingerprint{absent}", claude.nom);
-            return Err(Refus::new(Code::ProfilNonAccepte, preuve, relire));
+            return Err(Refus::new(Code::ProfilNonAccepte, preuve, format!("{lire} {relire}")));
         };
         let (change, correction) = match vu {
             Ok(vu) if vu == accepte => {
                 claude.conducteur_accepte = Some(accepte);
                 return Ok(());
             }
-            Ok(vu) => (format!("has changed: accepted fingerprint {accepte}, fingerprint read {vu}"), relire),
+            Ok(vu) => (
+                format!("has changed: accepted fingerprint {accepte}, fingerprint read {vu}"),
+                format!("Read {relire}"),
+            ),
             // Accepter de nouveau effacerait un accord encore bon : le remettre suffit.
             Err(vu) => (
                 format!("cannot be read: {vu}"),

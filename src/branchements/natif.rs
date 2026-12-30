@@ -438,7 +438,8 @@ pub(super) struct MurDeLaMain {
 }
 
 /// Pose le mur de la main de `profil` dans `bac`, lance son filtre réseau, et forme la commande qui y joue `commande` :
-/// la main n'a plus qu'à partir. Un échec ne laisse ni filtre lancé, ni verrou ; le journal du filtre reste.
+/// la main n'a plus qu'à partir. Un échec ne laisse ni filtre lancé, ni dossier temporaire ; le journal du filtre
+/// reste.
 pub(super) fn murer(
     profil: &Profil,
     commande: &str,
@@ -449,7 +450,11 @@ pub(super) fn murer(
         return Err("a hand that is not Claude Code runs only in the native wall, on Linux".into());
     }
     let programme = bwrap_entier(&programme())?;
-    let mur = preparer_pour(&maison()?, profil, bac, &Reglage::de_l_environnement(), Some(de_la_main))?;
+    let mur = preparer_pour(&maison()?, profil, bac, &Reglage::de_l_environnement(), Some(de_la_main));
+    // Un mur qui échoue une fois son dossier temporaire créé le laisserait : personne ne le tient encore.
+    let mur = mur.inspect_err(|_| {
+        let _ = fs::canonicalize(bac).ok().and_then(|bac| temporaire_de(&bac)).map(fs::remove_dir_all);
+    })?;
     let mut mur = MurDeLaMain { mur, filtre: None };
     mur.filtre = mur.mur.reseau.as_ref().map(demarrer_le_filtre).transpose()?;
     let commande = sous_le_mur(programme.as_os_str(), commande, bac, profil.variable_de_la_cle(), &mur.mur);
@@ -620,8 +625,8 @@ fn preparer(maison: &Path, profil: &Profil, bac: &Path, reglage: &Reglage) -> Re
 }
 
 /// [`preparer`]. Avec `de_la_main`, le mur est celui de la main elle-même : l'hôte de son modèle s'ajoute aux domaines
-/// permis, son filtre réseau a son journal, et la copie de son conducteur s'y lit. Rien d'autre ne le distingue de
-/// celui de sa preuve, qui n'a rien à lire du conducteur.
+/// permis, son filtre réseau a son journal, et la copie de son conducteur s'y lit, par un chemin tenu
+/// ([`Regles::tenu`]). Rien d'autre ne le distingue de celui de sa preuve, qui n'a rien à lire du conducteur.
 fn preparer_pour(
     maison: &Path,
     profil: &Profil,
@@ -655,7 +660,7 @@ fn preparer_pour(
     let chemins = |liste: &[String]| liste.iter().map(PathBuf::from).collect::<Vec<_>>();
     let (mut fermes, mut lus, ecrits, refuses) =
         (chemins(&listes.fermes), chemins(&listes.lus), chemins(&listes.ecrits), chemins(&listes.refuses));
-    lus.extend(conducteur);
+    lus.extend(conducteur.clone());
     if entier {
         let racine =
             entrees_de_la_racine(Path::new("/")).map_err(|e| format!("the root folder cannot be read: {e}"))?;
@@ -671,7 +676,7 @@ fn preparer_pour(
         refuses: &refuses,
         bac: &absolu,
         liens: entier,
-        tenu: None,
+        tenu: conducteur.as_deref(),
         toujours: &TOUJOURS_REFUSES,
     };
     let echec = RefCell::new(None);

@@ -2265,7 +2265,7 @@ impl<'a> Vague<'a> {
 /// Une main de la sorte `commande` n'a qu'une ligne, son total sous `modele` : son conducteur n'appelle que lui, et les
 /// noms qu'elle écrit n'entrent pas au fil. Partie, et sans compte lisible, elle vaut au moins son plafond entier
 /// ([`Profil::plancher`]), quels que soient les jetons déjà lus, et la ligne le dit (`au_plafond`). Un compte lisible à
-/// zéro ne coûte rien, ni une main que son constat dit jamais partie.
+/// zéro ne coûte rien s'il ne se contredit pas ([`compte_perdu`]), ni une main que son constat dit jamais partie.
 fn usages_de(
     vague: &str,
     main: usize,
@@ -2276,7 +2276,7 @@ fn usages_de(
 ) -> Vec<Evenement> {
     let Usage { jetons, micro_dollars, modeles, .. } = &constat.usage;
     let commande = profil.commande().is_some();
-    let perdu = commande && !constat.compte && !constat.jamais_partie;
+    let perdu = compte_perdu(modele, profil, constat);
     if constat.usage.est_vide() && !perdu {
         return Vec::new();
     }
@@ -2296,6 +2296,7 @@ fn usages_de(
             let (base, depense) = if let Some(base) = annoncee.filter(|_| ligne.base.as_deref() == Some("list")) {
                 (base, ligne.micro_dollars)
             } else if let Some(prix) = profil.prix(&ligne.modele).or_else(|| profil.prix(modele)) {
+                // Jamais les dollars qu'elle annonce : un montant absurde fermerait le quota du jour.
                 (Base::Estime, estimer(&ligne.jetons, &prix).max(if perdu { profil.plancher() } else { 0 }))
             } else {
                 (Base::Inconnu, 0)
@@ -2320,15 +2321,28 @@ fn usages_de(
         .collect()
 }
 
-/// Le compte d'une main de la sorte `commande` manque. Le commit suivant y ajoute ceux qui se contredisent.
-#[cfg(test)]
-fn compte_perdu(_modele: &str, profil: &Profil, constat: &Constat) -> bool {
-    profil.commande().is_some() && !constat.compte && !constat.jamais_partie
+/// Les dollars qu'annonce une main de la sorte `commande`, en micro-dollars : son total, ou la somme de son détail si
+/// elle en dit plus. Chaque ligne du détail est arrondie au plus proche : ce que l'arrondi a pu ajouter s'ôte de la
+/// somme.
+fn dollars_annonces(usage: &Usage) -> u64 {
+    let du_detail = usage.modeles.iter().fold(0u64, |somme, modele| somme.saturating_add(modele.micro_dollars));
+    usage.micro_dollars.max(du_detail.saturating_sub(usage.modeles.len() as u64 / 2))
+}
+
+/// Le compte d'une main de la sorte `commande`, partie, manque : son résultat ne le dit pas ([`Constat::compte`]), ou
+/// se contredit, car il annonce plus de dollars que n'en valent ses jetons au prix du profil, ou son plafond atteint
+/// quand ils valent moins. L'agent a alors dépensé ce que ses jetons ne disent pas. Faux pour toute autre main.
+fn compte_perdu(modele: &str, profil: &Profil, constat: &Constat) -> bool {
+    if profil.commande().is_none() || constat.jamais_partie {
+        return false;
+    }
+    let vaut = profil.prix(modele).map_or(0, |prix| estimer(&constat.usage.jetons, &prix));
+    !constat.compte || dollars_annonces(&constat.usage) > vaut || (constat.plafond && vaut < profil.plancher())
 }
 
 /// Ce qu'une main partie coûte au plafond du lancement, en micro-dollars : ce qu'elle dit avoir dépensé, tel que ses
 /// `main.usage` le disent ([`usages_de`]), l'équivalent d'un abonnement compris. Si son compte manque
-/// ([`Constat::depense_dite`], ou [`Constat::compte`] sous la sorte `commande`), si une de ses lignes n'a pas de base
+/// ([`Constat::depense_dite`], ou [`compte_perdu`] sous la sorte `commande`), si une de ses lignes n'a pas de base
 /// connue, ou si elle n'a pas de constat (son fil d'exécution a paniqué), rien ne borne ce qui manque : elle vaut sa
 /// part entière ([`Profil::plancher`]), ou ce que son constat garde de ce qu'elle a dit, si c'est plus. De même hors
 /// d'un fournisseur si Claude Code annonce des jetons et aucun dollar : un montant qui ne se lit pas vaut zéro
@@ -2340,7 +2354,8 @@ fn cout_de(modele: &str, profil: &Profil, constat: Option<&Constat>) -> u64 {
     if constat.jamais_partie {
         return 0;
     }
-    let compte = if profil.commande().is_some() { constat.compte } else { constat.depense_dite };
+    let commande = profil.commande().is_some();
+    let compte = if commande { !compte_perdu(modele, profil, constat) } else { constat.depense_dite };
     let (mut dit, mut entier) = (0u64, compte);
     for usage in usages_de("", 1, 1, modele, profil, constat) {
         if let Evenement::Usage { micro_dollars, base, entree, sortie, cache_ecrit, cache_lu, .. } = usage {
@@ -2351,7 +2366,8 @@ fn cout_de(modele: &str, profil: &Profil, constat: Option<&Constat>) -> u64 {
         }
     }
     // Le total annoncé est aux prix de Claude Code : il ne vaut pas chez un fournisseur, sauf si le compte manque.
-    let (total, ailleurs) = (constat.usage.micro_dollars, profil.parle_a_un_fournisseur());
+    let total = if commande { dollars_annonces(&constat.usage) } else { constat.usage.micro_dollars };
+    let ailleurs = profil.parle_a_un_fournisseur();
     entier &= ailleurs || total > 0 || constat.usage.est_a_zero();
     match (entier, ailleurs) {
         (true, true) => dit,
