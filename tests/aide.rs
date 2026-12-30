@@ -56,15 +56,21 @@ fn la_page_d_une_commande_donne_ses_formes_et_elles_seules_dans_l_ordre_et_la_li
     let liste = dit(&dossier, &["--help"]);
     let formes = [
         "lydite new <folder> [--lang en|fr] [--verify \"<proof>\"] [--keep]",
-        "lydite launch <profile> \"<objective>\" [--n N] [--verify \"<command>\"] [--repo <path>]",
-        "lydite launch <profile> --plan <file> [--repo <path>] [--pr <branch>]",
+        concat!(
+            "lydite launch <profile> \"<objective>\" [--n N] [--verify \"<command>\"] [--repo <path>]",
+            " [--ceiling <dollars> --review-reserve <dollars>]"
+        ),
+        concat!(
+            "lydite launch <profile> --plan <file> [--repo <path>] [--pr <branch>]",
+            " [--ceiling <dollars> --review-reserve <dollars>]"
+        ),
         concat!(
             "lydite launch <profile> \"<objective>\" --split --verify \"<proof>\" [--dry-run] [--repo <path>]",
-            " [--pr <branch>]"
+            " [--pr <branch>] [--ceiling <dollars> --review-reserve <dollars>]"
         ),
         concat!(
             "lydite launch <profile> --issue <n> --split --verify \"<proof>\" [--dry-run] [--repo <path>]",
-            " [--pr <branch>]"
+            " [--pr <branch>] [--ceiling <dollars> --review-reserve <dollars>]"
         ),
         "lydite rehearse <profile> --plan <file> --reference <commit> [--repo <path>]",
         "lydite plan [--split] <file>",

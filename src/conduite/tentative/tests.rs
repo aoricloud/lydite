@@ -203,8 +203,15 @@ fn tenter_ne_rend_de_constat_que_d_une_main_declaree() {
     let claude = profil_borne("sorte = claude\nprogramme = lydite-claude-introuvable\n", &dir);
     let (constat, verif, verdict, _) =
         tenter(&claude, &bac, "objectif", Some("exit 0"), Some("échec"), &journal, None, None, None);
-    assert_eq!((constat, verif), (Some(Constat::default()), None));
+    assert_eq!((constat, verif), (Some(Constat { jamais_partie: true, ..Constat::default() }), None));
     assert!(erreur(verdict).starts_with("cannot start lydite-claude-introuvable"));
+    // Sous un mur exigé, un dossier temporaire qui ne se fait pas la retient de même : elle n'est jamais partie. La
+    // racine du système n'a pas de nom, dont ce dossier tirerait le sien.
+    let exige = profil_borne("sorte = claude\nmur = exige\nprogramme = lydite-claude-introuvable\n", &dir);
+    let sans_nom = std::env::current_dir().unwrap().ancestors().last().unwrap().to_path_buf();
+    let (constat, _, verdict, _) = tenter(&exige, &sans_nom, "objectif", None, None, &journal, None, None, None);
+    assert_eq!(constat, Some(Constat { jamais_partie: true, ..Constat::default() }));
+    assert!(erreur(verdict).contains("has no name"));
     let _ = fs::remove_dir_all(&dir);
 }
 

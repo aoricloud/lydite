@@ -302,6 +302,11 @@
 //!   Règle de lecture de ces deux lignes : un seul lancement tient le dossier à la fois, donc la dernière vague du fil
 //!   est la dernière qu'a ouverte le dernier lancement ; si elle porte un `vague.lancement` et aucun `vague.fin`, ce
 //!   lancement n'est pas sorti. Un fil d'avant, sans ces lignes, se lit comme avant.
+//! - `vague.seuil {vague, plafond, reserve}` : le lancement qui ouvre la vague `vague` a un plafond (`--ceiling`) et
+//!   une réserve pour ses relectures (`--review-reserve`), deux entiers de micro-dollars, `reserve` positive et sous
+//!   `plafond`. Noté une fois par lancement, sur sa première vague, à son ouverture, avant la preuve de la base et le
+//!   `vague.lancement` ; un lancement sans plafond n'en note pas. Une note de Kraken, sans `foi`. Type neuf, il ne
+//!   change pas `v`. Le rejeu n'en retient rien ; `lydite status --json` la dit.
 //! - `vague.preuve {vague, sorte, main, tentative, debut, fin}` : Kraken a joué une preuve de la vague de `debut` à
 //!   `fin`, jamais avant lui, deux instants écrits et lus comme `instant` : l'heure de la machine juste avant le rejeu,
 //!   et cette heure plus le temps qu'il a pris, qui comprend la préparation du mur et, d'une preuve tuée du dehors, ses
@@ -770,6 +775,29 @@ impl FinVague {
     }
 }
 
+/// `vague.seuil` : le lancement qui ouvre la vague `vague`, sa première, a ce plafond et cette réserve, en
+/// micro-dollars. Un événement plat comme [`LancementVague`].
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SeuilVague {
+    pub(crate) vague: String,
+    pub(crate) plafond: u64,
+    pub(crate) reserve: u64,
+}
+
+impl SeuilVague {
+    /// Son nom, le `type` de sa ligne.
+    const GENRE: &'static str = "vague.seuil";
+
+    /// Les champs de son corps, dans l'ordre de l'en-tête.
+    fn champs(&self) -> Vec<(&'static str, Valeur)> {
+        vec![
+            ("vague", Valeur::Texte(self.vague.clone())),
+            ("plafond", Valeur::Entier(self.plafond)),
+            ("reserve", Valeur::Entier(self.reserve)),
+        ]
+    }
+}
+
 /// Les heures d'un rejeu de la preuve, écrites comme `instant`, à la milliseconde : la fin n'est jamais avant le début.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Heures {
@@ -829,12 +857,13 @@ impl PreuveVague {
     }
 }
 
-/// Une ligne `vague.lancement`, `vague.fin` ou `vague.preuve` lue, dans l'ordre du fil.
+/// Une ligne `vague.lancement`, `vague.fin`, `vague.preuve` ou `vague.seuil` lue, dans l'ordre du fil.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum LancementLu {
     Ouvert(LancementVague),
     Sorti(FinVague),
     Preuve(PreuveVague),
+    Seuil(SeuilVague),
 }
 
 /// Un sceau lu, avec l'octet où sa ligne commence.
@@ -857,7 +886,7 @@ pub(crate) fn premier_sceau_rompu<'a>(fil: &[u8], sceaux: &'a [SceauLu]) -> Opti
 }
 
 /// Ce qu'une ligne d'un type connu donne : une note d'[`Evenement`], l'issue d'une vague, son sceau, le lancement qui
-/// l'ouvre ou sa fin, ou les heures d'une de ses preuves.
+/// l'ouvre, sa fin ou son plafond, ou les heures d'une de ses preuves.
 enum Lue {
     Note(Box<Note>),
     Issue(IssueVague),
@@ -865,6 +894,7 @@ enum Lue {
     Lancement(LancementVague),
     Fin(FinVague),
     Preuve(PreuveVague),
+    Seuil(SeuilVague),
 }
 
 /// Comment une tentative finit.
@@ -1029,6 +1059,11 @@ pub(crate) fn ligne_de_preuve(seance: &str, seq: u64, origine: &str, preuve: &Pr
     ligne(seance, seq, origine.into(), PreuveVague::GENRE, preuve.champs())
 }
 
+/// La ligne du `vague.seuil` d'un lancement, comme [`ligne_d_issue`] : à l'origine de la séance.
+pub(crate) fn ligne_de_seuil(seance: &str, seq: u64, origine: &str, seuil: &SeuilVague) -> String {
+    ligne(seance, seq, origine.into(), SeuilVague::GENRE, seuil.champs())
+}
+
 /// Une ligne, son enveloppe puis son corps.
 fn ligne(seance: &str, seq: u64, origine: String, genre: &str, corps: Vec<(&'static str, Valeur)>) -> String {
     debug_assert!(origine_lue(&origine), "une origine que le fil lit : {origine}");
@@ -1057,8 +1092,8 @@ pub(crate) fn lire_octets(chemin: &Path, octets: &[u8]) -> Result<Lu, Refus> {
     lire_octets_avec_lignes(chemin, octets).map(|(lu, _)| lu)
 }
 
-/// Ce que `lire_octets` rend, et de plus les `vague.lancement`, `vague.fin` et `vague.preuve` lus, dans l'ordre du
-/// fil : la dernière vague du fil, si elle porte un lancement et aucune fin, n'est pas sortie.
+/// Ce que `lire_octets` rend, et de plus les `vague.lancement`, `vague.fin`, `vague.preuve` et `vague.seuil` lus, dans
+/// l'ordre du fil : la dernière vague du fil, si elle porte un lancement et aucune fin, n'est pas sortie.
 pub(crate) fn lire_octets_avec_lancements(chemin: &Path, octets: &[u8]) -> Result<(Lu, Vec<LancementLu>), Refus> {
     passer(chemin, octets).map(|(lu, _, lancements)| (lu, lancements))
 }
@@ -1194,6 +1229,7 @@ fn passer(chemin: &Path, octets: &[u8]) -> Result<Passage, Refus> {
                     Lue::Lancement(lancement) => lancements.push(LancementLu::Ouvert(lancement)),
                     Lue::Fin(fin) => lancements.push(LancementLu::Sorti(fin)),
                     Lue::Preuve(preuve) => lancements.push(LancementLu::Preuve(preuve)),
+                    Lue::Seuil(seuil) => lancements.push(LancementLu::Seuil(seuil)),
                 }
             }
             Ok(None) => {} // un type d'une autre pièce, ignoré au rejeu
@@ -1666,6 +1702,15 @@ fn note(objet: &BTreeMap<String, Option<Valeur>>) -> Result<Option<Lue>, String>
             let fin = FinVague { vague: texte("vague")?.into(), code };
             en_trop(&fin.champs())?;
             return Ok(Some(Lue::Fin(fin)));
+        }
+        SeuilVague::GENRE => {
+            let (plafond, reserve) = (entier("plafond")?, entier("reserve")?);
+            if reserve == 0 || reserve >= plafond {
+                return Err(format!("« reserve » vaut {reserve}, hors de son domaine : positive et sous {plafond}"));
+            }
+            let seuil = SeuilVague { vague: texte("vague")?.into(), plafond, reserve };
+            en_trop(&seuil.champs())?;
+            return Ok(Some(Lue::Seuil(seuil)));
         }
         PreuveVague::GENRE => {
             let nombre_ou_nul =

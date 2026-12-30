@@ -58,6 +58,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 6041 | `lancer.fichier_deja_la` | `lydite new` replaces no file: when one of those it would write is already there, in either language, it writes none; with `--keep`, it writes only the missing ones. |
 | 6042 | `lancer.sorte_refusee` | In this version, a profile of the kind `commande` is only read, accepted and shown, and a plan is rehearsed under it unless it was written from a report: no hand of this kind starts, and none splits an objective or works from an issue or a report. |
 | 6043 | `lancer.arret_demande` | Once `lydite stop` has asked a launch to stop, it opens no new wave, except to review or correct what its hands have already done. |
+| 6044 | `lancer.plafond_trop_bas` | The review reserve of a launch (`--review-reserve`) holds one hand, and its ceiling (`--ceiling`) holds the reserve and one more hand, or two when a hand first splits the work into a plan that is then played, each counted at the profile's `plafond`; otherwise nothing is launched. |
 | 7001 | `vague.bac_impossible` | Each task has its own worktree, which git creates just before its hand; a task without a worktree is refused, and the others go on. |
 | 7002 | `vague.main_active` | A task never has two active hands: a hand starts only on a task with no lease, open or expired. |
 | 7003 | `vague.resultat_perime` | A result is taken only if it carries the attempt of its task's open lease; any other is stale. |
@@ -84,6 +85,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 7024 | `vague.arret_demande` | Once `lydite stop` has asked a launch to stop, no new task starts and no failed one is retried, except those of a review or a correction; the hands at work finish. |
 | 7025 | `vague.cle_refusee` | When the API refuses the key or the login of a hand (HTTP 401), its task is refused without a retry and no other hand of the wave starts, because they all use the same one; the running hands finish. |
 | 7026 | `vague.changement_cache` | A file that git tracks, changed or deleted in a hand's worktree, is not hidden from git by the mark `assume-unchanged` or `skip-worktree`; hidden, it turns the attempt red, and Lydite does not commit it while the mark hides it. |
+| 7027 | `vague.plafond_du_lancement` | Under `--ceiling`, a hand starts only if what the launch has counted, plus the profile's `plafond` for each hand at work and for this one, stays within the ceiling, less the review reserve unless it is a reviewer. Without room, it waits while another hand of its wave is at work, then is not started. |
 | 8001 | `forge.distant_illisible` | With `--pr`, the target repository has a remote `origin` whose URL names a host, an owner and a repository. |
 | 8002 | `forge.base_inconnue` | The base that `--pr` names is a branch of the remote, which Lydite fetches before the wave. |
 | 8003 | `forge.gh_injoignable` | `gh` starts and says it is logged in to the remote's host before the wave. |

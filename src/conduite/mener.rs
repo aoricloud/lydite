@@ -25,6 +25,7 @@ use crate::conduite::lancer::{lancer_avec, poses_posables};
 use crate::conduite::publication;
 use crate::conduite::publication::Proposition;
 use crate::conduite::relecture::{Origine, Prise, Relue, Seconde, relire, relire_issue};
+use crate::conduite::seuil::Seuil;
 use crate::conduite::tentative::Pris;
 
 /// Ce que `lancer` demande.
@@ -44,6 +45,8 @@ pub(crate) struct Options {
     /// `--issue <n>`, avec `--decouper` : l'issue du distant `origin` que la main découpe, à la place d'un objectif
     /// tapé (`objectif` est alors vide).
     pub(crate) issue: Option<u64>,
+    /// `--ceiling` et `--review-reserve`, ensemble : le plafond du lancement (`seuil.rs`).
+    pub(crate) seuil: Option<Seuil>,
 }
 
 /// Ce qu'une vague de `lancer` tient de `preparer` et de son environnement : le profil, le dépôt visé, le dossier de

@@ -2123,7 +2123,7 @@ fn prix_de(element: &str) -> Option<(&str, Prix)> {
 }
 
 /// Un plafond : un décimal strictement positif, sans signe ni exposant, deux décimales au plus, en centimes.
-fn centimes(nombre: &str) -> Option<u64> {
+pub(crate) fn centimes(nombre: &str) -> Option<u64> {
     let (entier, fraction) = nombre.split_once('.').unwrap_or((nombre, ""));
     let chiffres = |s: &str| s.bytes().all(|c| c.is_ascii_digit());
     let permis = !entier.is_empty() && chiffres(entier) && chiffres(fraction) && fraction.len() <= 2;

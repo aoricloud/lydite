@@ -246,6 +246,23 @@ what the splitter writes may quote them.
 | `vague` | text | the wave |
 | `issue` | integer, 1 or more | the number of the issue |
 
+### `vague.seuil`
+
+The launch that opens this wave has a ceiling (`lydite launch … --ceiling <dollars> --review-reserve <dollars>`). It is
+written once for a launch, on its first wave, when that wave opens; a launch without a ceiling writes none, and neither
+does Lydite 0.5.3 or earlier.
+
+| Field | Value | Meaning |
+|---|---|---|
+| `vague` | text | the wave |
+| `plafond` | integer | the ceiling, in millionths of a dollar |
+| `reserve` | integer, 1 or more, below `plafond` | the part of it that only a review may use, in millionths of a dollar |
+
+What the launch has counted is not in the thread: do not work it out from the `main.usage` lines, because a hand without a
+full account of its spend counts there for nothing, or for a part, and against the ceiling for its whole `plafond` or
+more. A task that had
+no room has a `vague.refus` 7027.
+
 ### `vague.lancement`
 
 A launch has just opened this wave. It is the last line of the opening: no hand has started yet.
@@ -548,9 +565,10 @@ Lydite saw the test of the task fail on the base with only the test files added.
 
 The attempt ended on an outage of the API. After the first outage of a task the hand starts again, and that attempt is not
 a retry; a second outage sets the task aside. After a `lydite stop`, or once the API has refused the key or the login of
-another hand, the hand does not start again, and the task is refused (7024, or 7025 for the key). If this comes while the
-next attempt waits, that attempt is in the thread, from its `main.bail` to a red `main.fin`, although its hand never
-started.
+another hand, the hand does not start again, and the task is refused (7024, or 7025 for the key). If this comes
+during the pause before the next attempt, that attempt is in the thread, from its `main.bail` to a red `main.fin`,
+although its hand never started. When the launch has a ceiling and no room for it, the hand waits, with no line, or the
+task is refused (7027).
 
 | Field | Value | Meaning |
 |---|---|---|

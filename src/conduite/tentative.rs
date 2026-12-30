@@ -418,7 +418,10 @@ pub(crate) fn tenter(
     let fournisseur = profil.environnement();
     // Sous un mur exigé seul, le dossier temporaire est recréé vide avant la main ([`temporaire`]).
     let (constat, jeu) = match profil.exige().then(|| temporaire(bac, true)).transpose() {
-        Err(erreur) => (attendu.as_ref().map(|_| Constat::default()), Err(ErreurMain::Autre(erreur))),
+        Err(erreur) => {
+            let constat = Constat { jamais_partie: true, ..Constat::default() };
+            (attendu.as_ref().map(|_| constat), Err(ErreurMain::Autre(erreur)))
+        }
         Ok(_) => jouer(&argv, bac, consigne, profil.delai_main(), attendu.as_ref(), juge.is_some(), fournisseur),
     };
     let coupure = constat.as_ref().and_then(|constat| constat.coupure);

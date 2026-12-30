@@ -13,6 +13,7 @@ use std::process::Command;
 mod cle;
 mod comptes;
 mod preuves;
+mod seuil;
 
 /// Les notes du fil du dossier de Kraken, lues par `dossier::lire` : toutes ses lignes se lisent, sans écart, et aucune
 /// tâche n'y a deux mains actives (`une_main_a_la_fois`). Chaque test de vague lit son fil par elle.

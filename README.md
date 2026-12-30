@@ -494,6 +494,42 @@ of Lydite's [state folder](#a-profile). Once the spend counted since midnight UT
   an Anthropic key, a cost without a list price, or a hand that ends before it says its cost. If the launch itself is
   killed, the hands it was running are not counted.
 
+**A ceiling per launch** *(not in 0.5.3)*. Two flags, which go together in every form of `launch`, bound what the hands
+of one launch may spend, and keep a part for the review:
+
+```bash
+lydite launch first --plan plan.txt --pr main --ceiling 100 --review-reserve 20
+```
+
+A hand starts only if what the launch has counted, plus one `plafond` for each hand at work and one for itself, stays
+within the ceiling less the reserve. Only a reviewer may use the reserve too. Without room, a task or its retry waits for
+the hands at work; once none is, the task is refused (7027), the tasks that depend on it are skipped (7011), and the
+launch exits 1. The tasks merged by then go on as in any launch: the critical ones are reviewed and, with `--pr`, the
+branch is published unless the review stops it.
+
+- **The profile's `plafond` decides how low you can go.** The reserve holds at least one, and the ceiling one more: at
+  20 dollars, the default, a ceiling under 40 is refused before any proof and any hand (6044). At 40, one hand starts,
+  and a second one only reviews, unless the first cost nothing. With `--split` or `--issue`, the hand that splits the
+  work counts too: 60 at least, unless you add `--dry-run`. For a smaller ceiling, or more hands under the same one,
+  write a lower `plafond` in a profile, and accept it yourself.
+- **What counts.** What Claude Code says that a hand spent, sub-agents included, or, with another provider, the estimate
+  at the profile's `prix`. A subscription counts too, by the equivalent that Claude Code announces, which is not a bill.
+  A hand that ends without a full account of its spend, or with a part of it that Lydite cannot price (with another
+  provider, when neither the model it names nor the model of the hand has a `prix`), counts for its whole `plafond`, or
+  for what it said if that is more. A hand whose program could not start costs nothing.
+- **A reserve of one `plafond` pays for one attempt of a review, not for its retry**, and is left unused when nothing is
+  reviewed. If a first review fails and its retry has no room, nothing is pushed (7016); twice the `plafond` in reserve
+  leaves room for both. A correction does not use the reserve: without room, it does not start, no pull request opens
+  (7017), and the work stays on the wave branch. If the second review, the one of the correction, has no room, the
+  correction goes on without it, and the pull request says so. Without room for the retry of a red CI, the pull request
+  stays open and red (8011).
+- **It is not an exact limit.** Claude Code holds each hand to its `plafond` on its own estimate, and we have not
+  measured how far a hand can go past it; with another provider, its real prices can take it further. What a hand spends
+  beyond its `plafond` counts too, and can use up the reserve: the first review then does not start, and nothing is
+  pushed (7016). What Claude Code spends after it has given its result is not counted. The ceiling never stops a hand at
+  work.
+- The count starts from zero at each launch, and the quota per day still holds.
+
 **The French words you meet first in a profile or a plan** (the full lists are `CLES` in `src/coeur/profil.rs`, and
 `CLES_ENTETE` and `CLES_TACHE` in `src/coeur/plan.rs`):
 
@@ -711,7 +747,7 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 |---|---|---|
 | `lydite` | says in a few lines what Lydite is and where to start *(not in 0.5.3, which refuses it: 1006, exit 2)* | 0 |
 | `lydite new <folder> [--lang en\|fr] [--verify "<proof>"] [--keep]` | writes the first files of a project, and says what is left to you (see [docs/new-project.md](https://github.com/aoricloud/lydite/blob/main/docs/new-project.md)). If one of them is already there, it writes nothing (6041); with `--keep`, it leaves that one as it is and writes the others | 0 |
-| `lydite launch` | runs a wave from an objective, a plan file (`--plan <file>`) or an issue (`--issue <n>`, with `--split`); `lydite launch --help` prints every form *(in 0.5.3, `lydite --help` does)* (see [Try it](#try-it)) | 0 if every task was taken, its proof replayed green and, with `--pr`, the CI green; 1 otherwise. With `--split --dry-run`: 0 once the plan is printed |
+| `lydite launch` | runs a wave from an objective, a plan file (`--plan <file>`) or an issue (`--issue <n>`, with `--split`); `lydite launch --help` prints every form *(in 0.5.3, `lydite --help` does)* (see [Try it](#try-it)). `--ceiling` with `--review-reserve` bounds what its hands may spend *(not in 0.5.3)* | 0 if every task was taken, its proof replayed green and, with `--pr`, the CI green; 1 otherwise. With `--split --dry-run`: 0 once the plan is printed |
 | `lydite status [--json]` | says the last wave, read from the thread; with `--json`, prints every wave as one JSON object, for a program | 0 if it was carried through and green, or there is none; 1 if it is running or red, and while a launch holds the state folder, or if the launch that led it ended with another code than 0 (a line on stderr gives that code when the wave reads green and no launch holds the folder); 2 if the thread cannot be read or a seal is broken; 3 if the launch was interrupted (see [Waiting for a wave](#waiting-for-a-wave)): what it counted is partial. For a thread written by an earlier Lydite, it does not check that the wave was sealed (a killed launch can read green): `lydite wait` does |
 | `lydite status --live` | says what the running launch is doing now (the proof on the base, the hands at work, a merge, the CI), from a file that Lydite writes as it goes; a hint, not a proof (see [docs/live.md](https://github.com/aoricloud/lydite/blob/main/docs/live.md)) *(not in 0.5.3)* | 0 if it says where the launch stands; 1 if no launch is running, or its file is missing or cannot be read |
 | `lydite wait [--json]` | waits for a running launch, then says the last wave, or prints the object of `status --json` | see [Waiting for a wave](#waiting-for-a-wave) |
@@ -789,8 +825,8 @@ is interrupted: `lydite status` is the command that says so at any time.
 
 - a task that has not started stays out, and a failed one that would have been retried is not: both are refused with 7024;
 - the hands at work finish, their proof is replayed, and what passes is merged into the wave branch;
-- the review of the merged critical tasks and its correction still run, and their hands are retried as without a stop; if
-  the review stops the wave, nothing is published;
+- the review of the merged critical tasks and its correction still run, as long as the launch has room under its ceiling
+  (7027), and their hands are retried as without a stop; if the review stops the wave, nothing is published;
 - with `--pr`, the pull request opens with the tasks merged so far, or not at all if there are none (8004). A red CI is not
   retried, and the pull request stays open and red (8011);
 - if the API also refuses the key or the login of a hand, before or after the stop, each task held back from then on says it
@@ -995,7 +1031,8 @@ reviewer get the list of all lessons, one line each, the same way.
   with its seals redone (the receipt in the PR, off the machine, keeps its own).
 - **A launch and its end**. When a launch opens a wave, it writes a `vague.lancement` line: the wave, the version of
   Lydite, and the SHA-256 of the plan file (null for a wave with no plan file). When it exits, it writes a `vague.fin`
-  line on the last wave it opened: the exit code of the launch. A wave with a `vague.lancement` and no `vague.fin`, once
+  line on the last wave it opened: the exit code of the launch. Under `--ceiling`, its first wave has a `vague.seuil`
+  line too, with the two amounts *(not in 0.5.3)*. A wave with a `vague.lancement` and no `vague.fin`, once
   no launch holds the folder, is an interrupted launch (see [Waiting for a wave](#waiting-for-a-wave)).
 - **A killed proof is replayed once**. A proof killed from outside (signal 9 or 15, or exit code 137 or 143; never
   on Windows) is not a red proof: Lydite replays it once, and the thread says so in the first line of its `verif`,
