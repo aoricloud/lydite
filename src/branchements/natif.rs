@@ -671,6 +671,7 @@ fn preparer_pour(
         refuses: &refuses,
         bac: &absolu,
         liens: entier,
+        tenu: None,
         toujours: &TOUJOURS_REFUSES,
     };
     let echec = RefCell::new(None);

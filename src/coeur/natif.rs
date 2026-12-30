@@ -110,6 +110,8 @@ pub(crate) struct Regles<'a> {
     /// Recréer dans le mur un lien que [`Regles::lus`] nomme sous un dossier fermé, où il n'est plus : seul son chemin
     /// réel y est monté.
     pub(crate) liens: bool,
+    /// Un chemin que rien, dans le mur, ne doit mener ailleurs. Le commit suivant l'écrit.
+    pub(crate) tenu: Option<&'a Path>,
     /// Les noms, relatifs au bac, toujours refusés en écriture s'ils existent : [`TOUJOURS_REFUSES`].
     pub(crate) toujours: &'a [&'a str],
 }

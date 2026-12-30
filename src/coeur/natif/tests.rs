@@ -53,6 +53,7 @@ impl Cas {
             refuses: &self.refuses,
             bac: &self.bac,
             liens: false,
+            tenu: None,
             toujours: &self.toujours,
         };
         arguments(&regles, |chemin| faux.sonder(chemin))

@@ -2320,6 +2320,12 @@ fn usages_de(
         .collect()
 }
 
+/// Le compte d'une main de la sorte `commande` manque. Le commit suivant y ajoute ceux qui se contredisent.
+#[cfg(test)]
+fn compte_perdu(_modele: &str, profil: &Profil, constat: &Constat) -> bool {
+    profil.commande().is_some() && !constat.compte && !constat.jamais_partie
+}
+
 /// Ce qu'une main partie coûte au plafond du lancement, en micro-dollars : ce qu'elle dit avoir dépensé, tel que ses
 /// `main.usage` le disent ([`usages_de`]), l'équivalent d'un abonnement compris. Si son compte manque
 /// ([`Constat::depense_dite`], ou [`Constat::compte`] sous la sorte `commande`), si une de ses lignes n'a pas de base
