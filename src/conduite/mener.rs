@@ -347,14 +347,16 @@ pub(crate) fn mener_sur(
 /// `--issue`, avant tout bac, un profil dont le mur n'est pas exigé est le
 /// refus 6029, puis l'issue se lit sur le distant `origin` du dépôt visé (`github::lire_issue`). Avec `--pr`, la forge
 /// lit ensuite ce qu'il lui faut et la base est la tête distante, sinon le `HEAD` du dépôt visé ; avec `--pr` encore,
-/// l'objectif et la preuve que la PR portera se jugent avant le découpeur (8005, [`Proposition::entete_publiable`]) ;
-/// puis le découpage
-/// (`decoupage::decouper`, ou `decoupage::decouper_issue`), qui éprouve la base (6022) avant son découpeur. Dehors, la
-/// ligne de sa main va sur stderr, aucune vague ne part, et le code est 1. Pris, le découpage se dit sur stderr ; avec
-/// `--observer`, le plan va sur stdout, et le code est 0 (2 s'il ne s'écrit pas pour une autre cause qu'un tube fermé),
-/// sans vague ; sinon la vague du plan part de la même base, liée à son découpage (et à son issue, `vague.issue`), et
-/// `mener_sur` la mène comme celle d'un `--plan`, avec `--pr` jusqu'à sa PR, dont le corps ferme l'issue
-/// (`Closes #<n>`).
+/// l'objectif et la preuve que la PR portera se jugent avant le découpeur (8005, [`Proposition::entete_publiable`]),
+/// sauf avec `--observer`, qui ne publie rien ; puis le découpage (`decoupage::decouper`, ou
+/// `decoupage::decouper_issue`), qui éprouve la base (6022) avant son découpeur. Dehors, la ligne de sa main va sur
+/// stderr, aucune vague ne part, et le code est 1. Pris, le découpage se dit sur stderr ; avec `--observer`, le plan va
+/// sur stdout, et le code est 0 (2 s'il ne s'écrit pas pour une autre cause qu'un tube fermé), sans vague ; avec `--pr`
+/// encore, stderr dit le refus que ce plan aurait par `--plan` (8005, [`Proposition::plan_publiable`]). Sans
+/// `--observer`, le refus du plan découpé arrête tout, et le plan, payé, va d'abord sur stdout : il se corrige, puis se
+/// relance par `--plan`. Sinon la vague du plan part de la même base, liée à son découpage (et à son issue,
+/// `vague.issue`), et `mener_sur` la mène comme celle d'un `--plan`, avec `--pr` jusqu'à sa PR, dont le corps nomme
+/// l'issue (`Closes #<n>`, ou `Part of #<n>` si une tâche est dehors).
 pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Refus> {
     if let Some(nom) = lieu.profil.commande() {
         return Err(Refus::new(
@@ -384,8 +386,8 @@ pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Ref
     // `options` ne lit pas `--decouper` sans `--verifier`.
     let preuve = o.verifier.as_deref().unwrap_or_default();
     // Avec `--pr`, l'objectif et la preuve que la PR portera se jugent avant le découpeur (8005) ; le plan entier se
-    // juge après lui, dans `mener_sur`.
-    if let Some(proposition) = &proposition {
+    // juge après lui. `--observer` ne publie rien : son plan se montre, avec le refus à venir.
+    if let Some(proposition) = proposition.as_ref().filter(|_| !o.observer) {
         let objectif = issue.as_ref().map_or_else(|| o.objectif.clone(), |lue| format!("Issue #{}", lue.numero));
         proposition.entete_publiable(&objectif, preuve, lieu.personnel)?;
     }
@@ -398,9 +400,9 @@ pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Ref
     let Decoupage { main, issue: sortie } = match &issue {
         Some(lue) => {
             let source = decoupage::Issue { numero: lue.numero, titre: &lue.titre, corps: &lue.corps };
-            decoupage::decouper_issue(depot, dossier, profil, &source, preuve, &base, bail)?
+            decoupage::decouper_issue(depot, dossier, profil, &source, preuve, &base, bail, o.pr.is_some())?
         }
-        None => decoupage::decouper(depot, dossier, profil, &o.objectif, preuve, &base, bail)?,
+        None => decoupage::decouper(depot, dossier, profil, &o.objectif, preuve, &base, bail, o.pr.is_some())?,
     };
     let decoupe = match sortie {
         Ok(decoupe) => decoupe,
@@ -410,13 +412,41 @@ pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Ref
         }
     };
     eprintln!("split taken: {main} · {} tasks", decoupe.plan.taches.len());
-    if o.observer {
+    // Le découpeur est payé : un plan que la PR ne publierait pas (8005) va sur stdout, au lieu de rester dans le seul
+    // fil, et son refus sur stderr. Montré par `--observer`, il ne repart que par `--plan`, et se juge comme lui : sa
+    // PR citerait la première ligne de chaque tâche.
+    let juger = |vue: &Proposition| vue.plan_publiable(&decoupe.plan, !o.observer, lieu.personnel).err();
+    let refus = proposition.as_ref().and_then(juger);
+    if o.observer || refus.is_some() {
         // Le plan est tout le rendu : un tube que plus personne ne lit n'est pas une faute, un disque plein en est une.
-        let plan = texte::en_lignes_du_plan(decoupe.texte.trim_end());
-        return match writeln!(io::stdout(), "{plan}") {
-            Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(nommee(e, "writing the plan").into()),
+        // Un découpeur peut écrire en CRLF : montré, le `\r` de chaque fin de ligne casserait le plan qu'on relance.
+        let plan = texte::en_lignes_du_plan(&decoupe.texte.trim_end().replace("\r\n", "\n"));
+        let ecrit = match writeln!(io::stdout(), "{plan}") {
+            Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(Refus::from(nommee(e, "writing the plan"))),
             _ => Ok(ExitCode::SUCCESS),
         };
+        // Le plan d'une issue naît d'un texte écrit par un autre : `--plan` n'exige ni le mur ni la relecture, et le
+        // plan montré ne porte pas la `critique` que `--issue` donne à ses tâches.
+        let garde = if issue.is_some() {
+            ", under a Claude Code profile that requires the wall, with `critique : oui` in each of its tasks"
+        } else {
+            ""
+        };
+        if o.observer {
+            if let Some(refus) = &refus {
+                eprintln!("with --pr, Lydite would refuse this plan:\n{refus}");
+            }
+            if issue.is_some() {
+                eprintln!("launch this plan with --plan{garde}");
+            }
+            return ecrit;
+        }
+        let Some(refus) = refus else { return ecrit };
+        match ecrit {
+            Ok(_) => eprintln!("the plan is on stdout: correct it, then launch it with --plan{garde}"),
+            Err(rate) => eprintln!("{rate}"),
+        }
+        return Err(refus);
     }
     let numero = issue.as_ref().map(|issue| issue.numero);
     let liens = Liens { decoupage: Some(&decoupe.vague), issue: numero, ..Liens::default() };

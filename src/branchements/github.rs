@@ -3,7 +3,8 @@
 //! `--repo <h/p/d>`, sauf `gh auth status`, qui n'a pas ce drapeau et prend `--hostname <h>`, lancé dans le dossier de
 //! Kraken et jamais dans le dépôt visé, avec `GH_PROMPT_DISABLED=1` et l'environnement de Kraken (ses identifiants).
 //! Chaque commande écrit sa sortie et ses erreurs dans deux fichiers du dossier de Kraken, effacés une fois lus, et a
-//! son délai ([`DELAI`]) : au-delà, son arbre meurt, et c'est le refus de son étape.
+//! son délai ([`DELAI`]) : au-delà, son arbre meurt, et c'est le refus de son étape, sauf un push ou l'ouverture d'une
+//! PR, qui se rejoue d'abord ([`Forge::essayer`]).
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -30,6 +31,42 @@ pub(crate) const ATTENTE_DE_LA_CI: (Duration, Duration) = (Duration::from_secs(1
 // raccourci : un ssh qui attendrait une saisie n'est borné que par ce délai ; monter (BatchMode) si un fetch ou un push
 // ssh se montre lent à échouer
 pub(crate) const DELAI: Duration = Duration::from_secs(120);
+
+/// Les pauses avant le second et le troisième essai d'un push ou de l'ouverture d'une PR ([`Forge::essayer`]).
+const PAUSES: [Duration; 2] = [Duration::from_secs(10), Duration::from_secs(60)];
+
+/// Ce que git, `gh` et la forge écrivent, en minuscules, d'un refus que dix ou soixante secondes ne changent pas : une
+/// branche distante qui a avancé (`[rejected]`), une règle ou un crochet de la forge, un droit qui manque, une demande
+/// qu'elle ne prend pas (404, 422, un corps trop long). Les trois derniers (une clé de déploiement en lecture
+/// seule, un dépôt absent ou fermé, dit à git puis à `gh`) sont ce qu'on sait de GitHub : aucun n'a été lu dans une
+/// vraie sortie.
+// raccourci : une liste de mots, car git sort en 128 pour un réseau coupé comme pour un droit qui manque, et `gh` en 1
+// pour les deux ; un refus qu'elle ne nomme pas se rejoue deux fois pour rien (70 s) ; monter : y ajouter ses mots
+// quand il se montre
+const SANS_ESPOIR: [&str; 18] = [
+    "[rejected]",
+    "declined",
+    "refusing to allow",
+    "permission denied",
+    "permission to",
+    "authentication failed",
+    "could not read username",
+    "error: 403",
+    "http 401",
+    "http 403",
+    "http 404",
+    "http 422",
+    "not accessible",
+    "must be a collaborator",
+    "is too long",
+    "marked as read only",
+    "repository not found",
+    "could not resolve to a repository",
+];
+
+/// Ce que `gh pr view <branche>` écrit d'une branche qui n'a pas de PR : la seule lecture après laquelle un create raté
+/// se rejoue.
+const AUCUNE_PR: &str = "no pull requests found";
 
 /// Ce que la forge pose sur chacun de ses gestes git, en plus de `git::geste` : git lit les objets tels qu'ils sont,
 /// sans les remplacements que le dépôt déclare, et ne demande rien à personne.
@@ -212,6 +249,12 @@ fn jouer(commande: Command, dossier: &Path, entree: Option<&Path>, delai: Durati
     Ok(Rendu { quoi, statut, sortie: String::from_utf8_lossy(&sortie).into_owned(), erreurs })
 }
 
+/// Une commande de la forge qui a raté : ce qui a été vu, et si un autre essai peut passer.
+struct Rate {
+    vu: String,
+    passager: bool,
+}
+
 /// Ce que [`jouer_borne`] rend : la sortie en octets, telle qu'elle est lue, au plus `borne` + 1.
 struct Brut {
     quoi: String,
@@ -348,7 +391,7 @@ pub(crate) fn lire_issue(gh: &OsStr, dossier: &Path, depot: &Path, numero: u64) 
         )
     };
     let n = numero.to_string();
-    let forge = Forge { gh, dossier, depot, distant: distant.clone() };
+    let forge = Forge { gh, dossier, depot, distant: distant.clone(), pause: &thread::sleep };
     let vue = forge.gh(&["issue", "view", &n, "--json", "number,state,title,body,url"]);
     let Brut { quoi, statut, sortie, erreurs } =
         jouer_borne(vue, dossier, None, DELAI, SORTIE_D_UNE_ISSUE).map_err(illisible)?;
@@ -413,6 +456,8 @@ pub(crate) struct Forge<'a> {
     /// Le dépôt visé, où joue git.
     pub(crate) depot: &'a Path,
     pub(crate) distant: Distant,
+    /// L'attente entre deux essais ([`PAUSES`]) : `thread::sleep`, ou ce que les essais mettent à sa place.
+    pub(crate) pause: &'a dyn Fn(Duration),
 }
 
 /// Une PR ouverte, telle que `gh` la relit : son numéro et son adresse.
@@ -445,6 +490,22 @@ impl Forge<'_> {
     /// Joue la commande sous [`DELAI`] : sa sortie si elle réussit, sinon ce qui a été vu.
     pub(crate) fn faire(&self, commande: Command, entree: Option<&Path>) -> Result<String, String> {
         jouer(commande, self.dossier, entree, DELAI).and_then(Rendu::reussi)
+    }
+
+    /// [`Forge::faire`], dont l'échec dit de plus si un autre essai peut passer : la commande n'a pas rendu dans son
+    /// délai, ou rien de ce qu'elle a écrit n'est dans [`SANS_ESPOIR`]. Une limite de débit passe, que GitHub rend
+    /// aussi en 403. Seul se juge ce que la commande a écrit : sa ligne porte un titre, qui peut citer « HTTP 403 ».
+    fn essayer(&self, commande: Command, entree: Option<&Path>) -> Result<String, Rate> {
+        let rendu = jouer(commande, self.dossier, entree, DELAI).map_err(|vu| Rate { vu, passager: true })?;
+        let dit = format!("{}{}", rendu.erreurs, rendu.sortie).to_lowercase();
+        let passager = dit.contains("rate limit") || !SANS_ESPOIR.iter().any(|mot| dit.contains(mot));
+        rendu.reussi().map_err(|vu| Rate { vu, passager })
+    }
+
+    /// Dit sur stderr ce qui a raté, puis attend `pause` avant l'essai suivant.
+    fn patienter(&self, pause: Duration, vu: &str) {
+        eprintln!("next try in {} s: {vu}", pause.as_secs());
+        (self.pause)(pause);
     }
 
     pub(crate) fn git(&self, args: &[&str]) -> Command {
@@ -761,37 +822,52 @@ impl Forge<'_> {
     /// Pousse `tete`, un sha et jamais un nom, dans `refs/heads/<branche>` du distant (8006) : `git -c
     /// push.gpgSign=false push --no-follow-tags --recurse-submodules=no <url> <tete>:refs/heads/<branche>`, sans
     /// forcer. Un commit étranger sur la branche distante fait refuser le push, et le distant ne bouge pas ; la tête
-    /// d'une relance, qui descend de la précédente, avance la branche.
+    /// d'une relance, qui descend de la précédente, avance la branche. Un échec qui peut passer ([`Forge::essayer`])
+    /// se rejoue deux fois, après chacune des [`PAUSES`] : pousser deux fois le même sha ne change rien. git y parle
+    /// anglais (`LC_ALL=C`), pour que ses mots se lisent.
     pub(crate) fn pousser(&self, tete: &str, branche: &str) -> Result<(), Refus> {
+        let cible = format!("{tete}:refs/heads/{branche}");
         let refus = |preuve: String| {
             let correction = format!(
-                "Nothing is opened: look at why the remote refuses {branche} (a branch of the same name, permissions), \
-                 then push it yourself."
+                "Look at why the push failed (the network, a branch of the same name, permissions), then push \
+                 {branche} yourself: `git push origin {cible}`. If the branch has no PR, open one."
             );
             Refus::new(Code::PousseeRefusee, preuve, correction)
         };
         if !est_sha(tete) {
             return Err(refus(format!("\"{tete}\" is not a sha of 40 hexadecimals: Lydite only pushes a commit")));
         }
-        let cible = format!("{tete}:refs/heads/{branche}");
-        let push = self.git(&[
-            "-c",
-            "push.gpgSign=false",
-            "push",
-            "--no-follow-tags",
-            "--recurse-submodules=no",
-            &self.distant.url,
-            &cible,
-        ]);
-        self.faire(push, None).map(drop).map_err(refus)
+        let mut pauses = PAUSES.into_iter();
+        loop {
+            let mut push = self.git(&[
+                "-c",
+                "push.gpgSign=false",
+                "push",
+                "--no-follow-tags",
+                "--recurse-submodules=no",
+                &self.distant.url,
+                &cible,
+            ]);
+            push.env("LC_ALL", "C");
+            let Err(rate) = self.essayer(push, None) else { return Ok(()) };
+            match pauses.next() {
+                Some(pause) if rate.passager => self.patienter(pause, &rate.vu),
+                _ => return Err(refus(rate.vu)),
+            }
+        }
     }
 
     /// Ouvre la PR de `branche` contre `base` (8007) : `gh pr create … --title <titre> --body-file -`, le corps sur son
     /// entrée, puis `gh pr view <branche> … --json number,url,headRefOid`, dont la tête doit être `tete`, le sha
     /// poussé. Rend son numéro et son adresse. Un create raté, ou tué à son délai, a pu ouvrir la PR avant de mourir :
     /// la relecture de la branche se joue donc après lui quoi qu'il ait rendu, et la PR qu'elle donne sur `tete` est
-    /// prise, dite sur stderr, sans que rien se rejoue. Sinon, la branche reste poussée, sans PR, et le refus dit le
-    /// create puis la relecture.
+    /// prise, dite sur stderr, sans que rien se rejoue. Un échec qui peut passer ([`Forge::essayer`]) vaut deux essais
+    /// de plus, après chacune des [`PAUSES`]. Jamais deux PR : le create ne se rejoue que s'il a raté et que la
+    /// branche, relue après la pause, n'a pas de PR ([`AUCUNE_PR`]) ; réussi, ou la relecture ratée autrement, seule la
+    /// relecture se rejoue. Sinon, la branche reste poussée, et le refus dit le create puis la relecture : le corps
+    /// reste dans son fichier du dossier de Lydite, que la correction nomme.
+    // raccourci : ce fichier reste jusqu'à ce que la personne l'efface ; monter (l'effacer quand la PR paraît) si ces
+    // fichiers s'accumulent
     pub(crate) fn ouvrir(
         &self,
         base: &str,
@@ -800,33 +876,62 @@ impl Forge<'_> {
         corps: &str,
         tete: &str,
     ) -> Result<PrOuverte, Refus> {
-        let refus = |preuve: String| {
+        let fichier = self.dossier.join(format!("forge-{}.corps", lot()));
+        fs::create_dir_all(self.dossier).and_then(|()| fs::write(&fichier, corps)).map_err(|e| {
+            let preuve = format!("the body of the PR cannot be written to {}: {e}", fichier.display());
             let correction = format!(
                 "The branch {branche} stays pushed, without a PR: open it yourself against {base}, or remove the \
                  branch from the remote."
             );
             Refus::new(Code::PrImpossible, preuve, correction)
+        })?;
+        let refus = |preuve: String| {
+            let correction = format!(
+                "The branch {branche} stays pushed. If it has no PR, open it yourself against {base}, with the body \
+                 that Lydite kept in {} (`gh pr create --body-file`), shortened if the forge says that it is too \
+                 long, or remove the branch from the remote.",
+                fichier.display()
+            );
+            Refus::new(Code::PrImpossible, preuve, correction)
         };
-        let fichier = self.dossier.join(format!("forge-{}.corps", lot()));
-        fs::create_dir_all(self.dossier)
-            .and_then(|()| fs::write(&fichier, corps))
-            .map_err(|e| refus(format!("the body of the PR cannot be written to {}: {e}", fichier.display())))?;
-        let cree = self.gh(&["pr", "create", "--base", base, "--head", branche, "--title", titre, "--body-file", "-"]);
-        let creee = self.faire(cree, Some(&fichier));
-        let _ = fs::remove_file(&fichier);
-        let vue = self.faire(self.gh(&["pr", "view", branche, "--json", "number,url,headRefOid"]), None);
-        match (creee, vue.and_then(|json| lire_pr(&json, tete))) {
-            (creee, Ok(pr)) => {
-                if let Err(vu) = creee {
-                    eprintln!(
-                        "gh pr create failed, but PR {} already carries {tete}: Lydite takes it ({vu})",
-                        pr.numero
-                    );
+        let creer = || {
+            let args = ["pr", "create", "--base", base, "--head", branche, "--title", titre, "--body-file", "-"];
+            self.essayer(self.gh(&args), Some(&fichier))
+        };
+        let relire = || self.essayer(self.gh(&["pr", "view", branche, "--json", "number,url,headRefOid"]), None);
+        let mut pauses = PAUSES.into_iter();
+        let mut creee = creer();
+        let mut lue = relire();
+        loop {
+            let relue = match lue.and_then(|json| lire_pr(&json, tete).map_err(|vu| Rate { vu, passager: false })) {
+                Ok(pr) => {
+                    if let Err(Rate { vu, .. }) = creee {
+                        eprintln!(
+                            "gh pr create failed, but PR {} already carries {tete}: Lydite takes it ({vu})",
+                            pr.numero
+                        );
+                    }
+                    let _ = fs::remove_file(&fichier);
+                    return Ok(pr);
                 }
-                Ok(pr)
+                Err(relue) => relue,
+            };
+            let vu = match &creee {
+                // Réussi, le create a dit l'adresse de la PR : elle ne se perd pas.
+                Ok(dit) => format!("gh pr create answered {:?}, but {}", dit.trim(), relue.vu),
+                Err(Rate { vu, .. }) => format!("{vu}; the PR of the branch cannot be read back: {}", relue.vu),
+            };
+            let passager = relue.passager && creee.as_ref().err().is_none_or(|rate| rate.passager);
+            match pauses.next() {
+                Some(pause) if passager => self.patienter(pause, &vu),
+                _ => return Err(refus(vu)),
             }
-            (Ok(_), Err(relue)) => Err(refus(relue)),
-            (Err(vu), Err(relue)) => Err(refus(format!("{vu}; the PR of the branch cannot be read back: {relue}"))),
+            // Le create raté a pu ouvrir la PR pendant la pause : il ne se rejoue que si `gh` dit qu'il n'y en a pas.
+            lue = relire();
+            if creee.is_err() && lue.as_ref().is_err_and(|rate| rate.vu.contains(AUCUNE_PR)) {
+                creee = creer();
+                lue = relire();
+            }
         }
     }
 
@@ -981,9 +1086,9 @@ impl Forge<'_> {
         // PR en attend un
         // raccourci : un `workflow_dispatch` lancé à la main compte comme un autre run ; un run arrêté dans les 360
         // secondes du départ d'un autre s'ôte quelle qu'en soit la cause (une règle `concurrency`, un `timeout-minutes`
-        // tombé par hasard là, une main qui l'annule) ; un vert qui porte un run se croit tout de suite, même si
-        // un autre workflow n'a pas encore paru ; monter vers les check runs de l'api quand l'un des trois se montre
-        // faux
+        // qui y tombe, comme un délai court quand les deux runs partent ensemble, une main qui l'annule) ; un vert qui
+        // porte un run se croit tout de suite, même si un autre workflow n'a pas encore paru ; monter vers les check
+        // runs de l'api quand l'un des trois se montre faux
         let limite = COUPEE.to_string();
         let runs = self.gh(&["run", "list", "--commit", tete, "--limit", &limite, "--json", CHAMPS_DES_RUNS]);
         let (_, chemin) = self.distant.depot.split_once('/').unwrap_or_default();
@@ -1200,8 +1305,7 @@ fn saute(check: &Json) -> bool {
 }
 
 /// L'instant `cle` (`startedAt`, `createdAt` ou `updatedAt`) d'un check, tel que `gh` l'écrit ; `None` sans lui, vide,
-/// ou à
-/// l'instant nul `0001-01-01T00:00:00Z` que `gh` écrit pour ce qui n'a pas commencé.
+/// ou à l'instant nul `0001-01-01T00:00:00Z` que `gh` écrit pour ce qui n'a pas commencé.
 fn instant<'a>(check: &'a Json, cle: &str) -> Option<&'a str> {
     Some(champ_de(check, cle)).filter(|instant| !instant.is_empty() && !instant.starts_with("0001-01-01"))
 }
@@ -1271,14 +1375,14 @@ fn secondes(instant: &str) -> Option<i64> {
 
 /// Les secondes que GitHub laisse aux étapes d'un run annulé avant de le tuer : cinq minutes, et une de marge. Mesuré
 /// sur 274 runs annulés puis remplacés de huit dépôts publics : 273 ont fini 323 s au plus après le départ de celui
-/// qui les remplaçait. Un run annulé qui finit plus tard a été arrêté par autre chose, son `timeout-minutes` par
-/// exemple ; GitHub écrit `cancelled` dans les deux cas.
+/// qui les remplaçait. Un run annulé qui finit plus tard est tenu pour arrêté par autre chose, son `timeout-minutes`
+/// par exemple ; GitHub écrit `cancelled` dans les deux cas.
 const SECONDES_DES_ETAPES_ANNULEES: i64 = 360;
 
 /// Le run `suite` est parti avant la fin `fin` (`updatedAt`, en secondes) d'un run annulé, et
-/// `SECONDES_DES_ETAPES_ANNULEES` au plus avant : une règle `concurrency` l'a annulé quand `suite`
-/// partait. Le départ est `startedAt` ou `createdAt` : un run relancé plus tard change le premier et garde le second.
-/// Sans fin, sans départ ou sans instant lisible, non.
+/// `SECONDES_DES_ETAPES_ANNULEES` au plus avant : ce run annulé est tenu pour remplacé par `suite`, comme par une règle
+/// `concurrency`, quelle que soit la vraie cause. Le départ est `startedAt` ou `createdAt` : un run relancé plus tard
+/// change le premier et garde le second. Sans fin, sans départ ou sans instant lisible, non.
 fn parti_pendant_l_arret(fin: Option<i64>, suite: &Json) -> bool {
     let Some(fin) = fin else { return false };
     ["startedAt", "createdAt"]
@@ -1291,8 +1395,8 @@ fn parti_pendant_l_arret(fin: Option<i64>, suite: &Json) -> bool {
 /// le run d'avant, et seul le plus récent compte ([`plus_recent`]). La liste garde son ordre. D'abord s'ôte tout run
 /// annulé (`CANCELLED`) que suit un run plus récent du même workflow, quel que soit l'événement de celui-ci, si ce
 /// run est parti avant que l'annulé finisse (`updatedAt`), et `SECONDES_DES_ETAPES_ANNULEES` au plus avant
-/// ([`parti_pendant_l_arret`]) : c'est ce que laisse une règle `concurrency` commune à deux événements, alors qu'un
-/// run arrêté à son `timeout-minutes` finit sans rapport avec le départ du suivant et reste un échec. Il ne prend la
+/// ([`parti_pendant_l_arret`]) : c'est ce que laisse une règle `concurrency` commune à deux événements. Un run arrêté à
+/// son `timeout-minutes` hors de ces 360 secondes reste un échec ; dedans, rien ne l'en distingue. Il ne prend la
 /// place d'aucun autre, sinon il cacherait le rouge d'avant lui. Un run sauté (`SKIPPED`) n'en est pas la suite, rien
 /// n'y a tourné ; annulé et sans suite, ou sans `updatedAt`, il reste un échec. Ensuite, à workflow et événement égaux,
 /// un run sauté ne remplace jamais un run qui a tourné ou qui tourne, et tout autre le remplace, même plus ancien : une
@@ -1420,9 +1524,10 @@ impl Garde {
     /// La preuve du refus 8005 que `lieux` (chacun son nom et son texte) méritent, ou `None` : d'abord une ligne de la
     /// garde qui paraît dans l'un d'eux, puis un des `chemins` du poste, écrit avec `\` et avec `/`, sans casse sous
     /// Windows. La preuve dit la ligne de la garde et le lieu, jamais le mot gardé ; pour un chemin, celui qu'elle a
-    /// trouvé, tel que le texte le porte. Un chemin sans nom, une racine, ne compte pas : il paraîtrait partout. La
-    /// lecture de `publiable` sur ce qu'il publie, et celle de `plan_publiable` sur ce que la PR reprendrait du plan :
-    /// une seule, pour qu'elles ne divergent pas.
+    /// trouvé, tel que le texte le porte, sans son séparateur final. Un chemin sans nom, une racine, ne compte pas : il
+    /// paraîtrait partout ; ni, pour un chemin d'un seul nom, un passage pris dans un autre chemin (`/root` dans
+    /// `src/root.rs`, [`dans_un_nom`]). La lecture de `publiable` sur ce qu'il publie, et celle de `plan_publiable` sur
+    /// ce que la PR reprendrait du plan : une seule, pour qu'elles ne divergent pas.
     fn dans_les_lieux(&self, lieux: &[(String, String)], chemins: &[&Path]) -> Option<String> {
         let formes: Vec<Texte> = lieux.iter().map(|(_, texte)| Texte::new(texte)).collect();
         for ligne in &self.lignes {
@@ -1434,15 +1539,37 @@ impl Garde {
         let lieux: Vec<(&str, String)> = lieux.iter().map(|(lieu, texte)| (lieu.as_str(), casse(texte))).collect();
         for chemin in chemins.iter().filter(|chemin| chemin.file_name().is_some()) {
             let ecrit = chemin.to_string_lossy();
+            let ecrit = ecrit.trim_end_matches(['/', '\\']);
+            // Un chemin d'un seul nom (`/root`, `/app`) est celui d'une machine et se prend dans d'autres ; un plus
+            // long, le dossier de quelqu'un, compte partout où il paraît.
+            // raccourci : `/ada` n'a qu'un nom et nomme quelqu'un ; monter (n'innocenter que `/root` et `/app`) si un
+            // poste en a un
+            let un_nom = ecrit.matches(['/', '\\']).count() == 1;
             for forme in [ecrit.replace('\\', "/"), ecrit.replace('/', "\\")] {
                 let cherche = casse(&forme);
-                if let Some((lieu, _)) = lieux.iter().find(|(_, texte)| texte.contains(&cherche)) {
+                let porte = |texte: &str| {
+                    let mut passages = texte.match_indices(&cherche);
+                    passages.any(|(debut, vu)| !un_nom || !dans_un_nom(&texte[..debut], &texte[debut + vu.len()..]))
+                };
+                if let Some((lieu, _)) = lieux.iter().find(|(_, texte)| porte(texte)) {
                     return Some(format!("the workstation path {forme} appears in {lieu}"));
                 }
             }
         }
         None
     }
+}
+
+/// Le chemin trouvé entre `avant` et `suite` est pris dans un autre : un nom le touche des deux côtés. Avant, c'est une
+/// lettre ou un chiffre ASCII, `.`, `-` ou `_` ; après, une lettre ou un chiffre ASCII, que `.`, `-` et `_` peuvent
+/// précéder.
+/// Touché d'un seul côté, il compte, et rien ne se publie : un nom plus long (`/root-old`), un drapeau
+/// (`-I/root/include`), un texte sans espace (`路径为/root的目录`).
+// raccourci : un dossier `root` au milieu d'un chemin (`src/root/mod.rs`) se prend encore pour `/root` ; monter
+// (l'innocenter aussi) si une personne qui travaille en root le rencontre
+fn dans_un_nom(avant: &str, suite: &str) -> bool {
+    avant.ends_with(|c: char| c.is_ascii_alphanumeric() || "._-".contains(c))
+        && suite.trim_start_matches(['.', '-', '_']).starts_with(|c: char| c.is_ascii_alphanumeric())
 }
 
 /// Le fichier `garde` de `dossier` : absent, la garde est vide ; qui ne se lit pas, ou pas en UTF-8, est le refus 6006
@@ -1561,6 +1688,8 @@ fn nom_sans_echappements(nom: &str) -> String {
     sortie
 }
 
+#[cfg(test)]
+mod encore;
 #[cfg(test)]
 mod evenements;
 #[cfg(test)]

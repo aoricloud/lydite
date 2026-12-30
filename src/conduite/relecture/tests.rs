@@ -20,6 +20,8 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod portee;
+
 /// Un plan de trois tâches : a et c sont critiques et partagent `sortie/` (c attend a), b ne l'est pas.
 const PLAN: &str = "plan 1\nobjectif : Ecrire deux fichiers\npreuve : exit 0\n\n\
                     tache a\nfichiers : sortie/\ncritique : oui\n    Ecrire le fichier critique\n    en deux lignes\n\n\

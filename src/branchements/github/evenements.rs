@@ -183,7 +183,7 @@ fn un_run_annule_ne_s_ote_que_s_il_finit_quand_le_suivant_part() {
 
 fn forge(lieu: &Lieu) -> Forge<'_> {
     let distant = distant(&lieu.kraken, &lieu.depot).unwrap();
-    Forge { gh: &lieu.gh.programme, dossier: &lieu.kraken, depot: &lieu.depot, distant }
+    Forge { gh: &lieu.gh.programme, dossier: &lieu.kraken, depot: &lieu.depot, distant, pause: &|_| {} }
 }
 
 #[test]
