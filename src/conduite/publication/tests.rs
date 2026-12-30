@@ -2053,7 +2053,9 @@ fn une_relance_non_assemblee_est_8011_sous_la_relance() {
     assert!(premiere.starts_with(&plan.objectif) && premiere.ends_with("CI red (observed)"), "{dit}");
     assert!(seconde.starts_with("Make the CI of PR 12 green\n"), "{dit}");
     let evenements = lieu.fil();
-    let mains = recu_de(&etat(&evenements), &notes_de(&evenements), &menee.id).mains_de_pr();
+    let vagues = etat(&evenements);
+    assert_eq!(vagues[1].role, Some(fil::Role::Relance), "le moteur dit au fil le rôle de sa main");
+    let mains = recu_de(&vagues, &notes_de(&evenements), &menee.id).mains_de_pr();
     assert_eq!(mains, "3 hands, 1 retry, 1 set aside");
     assert!(dit.contains(&format!("main-{relance}-1 ci : set aside")), "{dit}");
     assert!(dit.ends_with(&format!("\nrefused (8011): {}", Code::CiRouge.regle())), "{dit}");

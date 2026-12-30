@@ -336,7 +336,8 @@
 //!   `vague.assemblage`, d'une autre vague : le rejeu garde ce lien, et `lydite etat` montre d'abord la vague
 //!   relancée. Une relance arrêtée avant sa poussée n'a pas de `forge.pr` : la `base` de son `vague.assemblage` est le
 //!   `sha` du `forge.pr` de la vague qu'elle relance, la dernière avant elle, et sa `main.consigne` la dit `relance`,
-//!   ou, si sa main n'est pas partie, son `forge.refus` est 8011. Tuée avant l'un et l'autre, elle n'a pas de lien ;
+//!   ou son premier `forge.refus` est 8011 (sa main n'est pas partie, ou le fil est d'avant `main.consigne`). Sans l'un
+//!   ni l'autre, elle n'a pas de lien : tuée trop tôt, ou un vieux fil arrêté sur un autre refus ;
 //! - `forge.poussee` et `forge.rangement` disent seulement que la forge a agi : rien d'autre ne s'en rejoue.
 //!
 //! Et des notes de découpage, de relecture et de correction, chacune sur la vague qui la porte, ce qu'il dit : un fait
