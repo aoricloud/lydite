@@ -84,7 +84,7 @@ use crate::branchements::srt::{FinDuRejeu, Jeu, Rejeu, rejouer_si_tuee};
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::erreur::{entete_et_queue, nommee, queue};
 use crate::coeur::fil::lot;
-use crate::coeur::natif::{Disque, Regles, TOUJOURS_REFUSES, arguments, racine_fermee};
+use crate::coeur::natif::{Disque, Regles, TOUJOURS_REFUSES, arguments, deplier, racine_fermee};
 use crate::coeur::profil::Profil;
 use crate::coeur::verrou::{Architecture, filtre, filtre_de_la_main};
 
@@ -526,6 +526,13 @@ fn entrees_de_la_racine(racine: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(entrees)
 }
 
+/// Le chemin réel de chacun de ces chemins, et le chemin lui-même s'il ne se lit pas. Ils sont absolus, `~/` déjà
+/// déplié ([`deplier`]) : écrit tel quel, il se lirait depuis le dossier courant, le dépôt visé, dont le contenu
+/// déciderait alors de ce que le mur laisse ouvert.
+fn chemins_reels(chemins: Vec<PathBuf>) -> Vec<PathBuf> {
+    chemins.into_iter().map(|chemin| fs::canonicalize(&chemin).unwrap_or(chemin)).collect()
+}
+
 /// Les arguments du mur pour un rejeu dans `bac`, et son fichier du filtre écrit : le dossier temporaire du bac est
 /// recréé vide d'abord, comme sous srt. Rien n'est créé si le profil n'exige pas le mur, ni si le filtre réseau qu'il
 /// demande ne se prévoit pas ([`prevoir_le_reseau`]), ni, du filtre d'appels système, si le mur ne se forme pas.
@@ -558,7 +565,7 @@ fn preparer(maison: &Path, profil: &Profil, bac: &Path, reglage: &Reglage) -> Re
             entrees_de_la_racine(Path::new("/")).map_err(|e| format!("the root folder cannot be read: {e}"))?;
         // raccourci : un lien que `lecture` nomme s'ouvre à son chemin réel, et sous un dossier fermé le lien lui-même
         // n'est plus là ; le recréer (`--symlink`) avant qu'une main entre dans ce mur
-        let ouverts: Vec<PathBuf> = lus.iter().map(|lu| fs::canonicalize(lu).unwrap_or_else(|_| lu.clone())).collect();
+        let ouverts = chemins_reels(deplier(&lus, maison)?);
         // La racine d'abord : fermer `/home` après `~/` recouvrirait le dossier personnel lui-même.
         fermes.splice(0..0, racine_fermee(&racine, &ouverts));
     }

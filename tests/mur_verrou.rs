@@ -63,7 +63,7 @@ fn le_verrou_d_une_main_entiere_refuse_de_plus_le_trousseau_du_noyau() {
 }
 
 #[test]
-fn le_verrou_d_une_main_claude_code_n_a_pas_ces_refus() {
+fn le_verrou_d_une_main_claude_code_a_trois_instructions_de_moins() {
     let banc = Banc::neuf();
     let verrou = banc.relever(&banc.claude("")).verrou;
     assert_eq!(verrou.len(), (VERROU.len() - 3) * 8, "trois instructions de moins");

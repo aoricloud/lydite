@@ -222,7 +222,10 @@ pub(crate) fn arguments(regles: &Regles, disque: impl Fn(&Path) -> Disque) -> Re
 }
 
 /// Les `chemins` avec un `~` en tête déplié en `maison`. `Err` si l'un n'est pas absolu après cela : `maison` compris.
-fn deplier<'a>(chemins: impl IntoIterator<Item = &'a PathBuf>, maison: &Path) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn deplier<'a>(
+    chemins: impl IntoIterator<Item = &'a PathBuf>,
+    maison: &Path,
+) -> Result<Vec<PathBuf>, String> {
     let mut deplies = Vec::new();
     for chemin in chemins {
         let deplie = match chemin.strip_prefix("~") {

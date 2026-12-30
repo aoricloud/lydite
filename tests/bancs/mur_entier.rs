@@ -41,6 +41,8 @@ pub struct Releve {
     pub filtres: Vec<String>,
     /// Les variables que reçoit ce faux `lydite-reseau`, par appel.
     pub env_des_filtres: Vec<Variables>,
+    /// Les variables que reçoit `bwrap --version`, l'épreuve qui précède tout mur, par appel de Lydite.
+    pub epreuves: Vec<Variables>,
     /// Les octets du verrou que le second `bwrap` a lus au descripteur 9.
     pub verrou: Vec<u8>,
 }
@@ -127,7 +129,8 @@ impl Banc {
     /// Accepte ce profil et répète le plan sous lui ; rend la sortie de la répétition.
     pub fn repeter(&self, profil: &str) -> Output {
         fs::write(self.racine.join("l").join("profils").join("p.profil"), profil).unwrap();
-        for note in ["murs.txt", "exterieur.env", "preuve.env", "filtre.txt", "filtre.env", "verrou.bin"] {
+        for note in ["murs.txt", "exterieur.env", "preuve.env", "filtre.txt", "filtre.env", "version.env", "verrou.bin"]
+        {
             let _ = fs::remove_file(self.racine.join("faux").join(note));
         }
         let accepte = self.lydite(&["accept", "p"]);
@@ -154,6 +157,7 @@ impl Banc {
             preuves: notes(&lire("preuve.env")),
             filtres: lire("filtre.txt").lines().map(String::from).collect(),
             env_des_filtres: notes(&lire("filtre.env")),
+            epreuves: notes(&lire("version.env")),
             verrou: fs::read(faux.join("verrou.bin")).unwrap(),
         };
         let comptes = (releve.murs.len(), releve.exterieures.len(), releve.preuves.len());
@@ -193,7 +197,7 @@ fn poser_les_faux(dir: &Path) {
         "#!/bin/sh",
         &ici,
         r#"case "$1" in"#,
-        r#"  --version) env > "$ici/version.env"; exit 0 ;;"#,
+        r#"  --version) { env; echo ---; } >> "$ici/version.env"; exit 0 ;;"#,
         r#"  --new-session) { for a in "$@"; do printf '%s\n' "$a"; done; echo '---fin'; } >> "$ici/murs.txt""#,
         r#"    { env; echo ---; } >> "$ici/exterieur.env" ;;"#,
         r#"  *) { env; echo ---; } >> "$ici/preuve.env"; cat <&9 > "$ici/verrou.bin" ;;"#,

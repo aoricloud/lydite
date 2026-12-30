@@ -122,9 +122,9 @@ fn jouer_s_en_remet_a_ce_jugement() {
 #[test]
 fn un_mur_qui_a_un_defaut_fait_echouer_tout_cas_fini_de_lui_meme_meme_un_rouge_attendu() {
     let decor = Decor::neuf(false);
-    for (id, fabrique) in TABLE {
-        let cas = fabrique(&decor);
-        for mur in [Mur::Srt, Mur::Natif] {
+    for mur in [Mur::Srt, Mur::Natif, Mur::Entier] {
+        for (id, fabrique) in mur.cas() {
+            let cas = fabrique(&decor);
             let refus = decor.marque("REFUS");
             let raison = cas.raison.map(|raison| format!("\n{refus} {}", mur.refus(raison))).unwrap_or_default();
             let sortie = format!("{}{raison}", sortie_saine(&cas));
@@ -166,17 +166,18 @@ fn un_mur_qui_a_un_defaut_fait_echouer_tout_cas_fini_de_lui_meme_meme_un_rouge_a
 fn chaque_requete_refusee_attend_une_raison() {
     let decor = Decor::neuf(false);
     let mut refusees = Vec::new();
-    for (id, fabrique) in TABLE {
+    // Le mur d'une main entière joue la table et ses cas à lui : tous sont là.
+    for (id, fabrique) in Mur::Entier.cas() {
         let cas = fabrique(&decor);
         // La marque de refus n'est dans la commande que si elle passe par le proxy du mur ([`requete`]).
         if cas.fin == Fin::Rouge && cas.commande.contains(&decor.marque("REFUS")) {
             assert!(cas.raison.is_some(), "{id} : une requête refusée, et tout échec lui suffit");
-            refusees.push(*id);
+            refusees.push(id);
         } else {
             assert_eq!(cas.raison, None, "{id} : une raison, sans requête refusée");
         }
     }
-    assert_eq!(refusees, ["R1", "R4", "R6"]);
+    assert_eq!(refusees, ["R1", "R4", "R6", "M4"]);
     let _ = fs::remove_dir_all(&decor.dir);
 }
 

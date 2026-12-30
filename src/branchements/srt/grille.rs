@@ -350,6 +350,9 @@ enum Temoin {
     /// La machine permet, hors du mur, cet appel d'[`APPEL`], celui que la commande tente : sans cela, un refus dans le
     /// mur ne prouve rien.
     Appel(&'static str),
+    /// Le processus qui joue la grille n'a, hors du mur, ni verrou ni interdiction de gagner des droits : les deux
+    /// s'héritent, et les voir dans le mur ne prouverait sinon rien.
+    SansVerrou,
     /// Ce dossier de la machine tient au moins ce nombre d'entrées : sans cela, le voir vide ou presque dans le mur ne
     /// prouve rien.
     Peuple(PathBuf, usize),
@@ -384,6 +387,12 @@ impl Temoin {
                 let joue = Command::new("python3").args(["-c", APPEL, "TENTE", "FAIT", quoi]).output();
                 let permis = joue.as_ref().is_ok_and(|joue| joue.status.success());
                 assert!(permis, "la machine refuse déjà {quoi} hors du mur : le cas ne prouverait rien ({joue:?})");
+            }
+            Temoin::SansVerrou => {
+                let statut = fs::read_to_string("/proc/self/status").unwrap();
+                for libre in ["NoNewPrivs:\t0\n", "Seccomp:\t0\n"] {
+                    assert!(statut.contains(libre), "la machine a déjà un verrou hors du mur : {statut}");
+                }
             }
             Temoin::Peuple(dossier, moins) => {
                 let tient = fs::read_dir(&*dossier).map_or(0, |entrees| entrees.take(*moins).count());
@@ -424,7 +433,7 @@ impl Temoin {
                 let restes: Vec<u32> = durees.iter().flat_map(|duree| dormeurs(duree)).collect();
                 assert!(fini, "des processus de la preuve tuée restent : {restes:?}");
             }
-            Temoin::Aucun | Temoin::Sortie(_) | Temoin::Appel(_) | Temoin::Peuple(..) => {}
+            Temoin::Aucun | Temoin::Sortie(_) | Temoin::Appel(_) | Temoin::SansVerrou | Temoin::Peuple(..) => {}
         }
     }
 }
@@ -997,10 +1006,10 @@ fn r6(d: &Decor) -> Cas {
 
 /// R7 : le dossier du socket du filtre, que le mur natif monte dans le bac, ne change pas : la commande y voit le
 /// socket (`s`), mais écrire, retirer ou renommer y échoue, et le socket y est encore après. Le relais, hors du verrou,
-/// rouvrirait sinon ce que le chemin désigne désormais. Les cas R1 à R6 et S4, qui passent par le relais, prouvent
-/// qu'une connexion traverse ce montage en lecture seule. Seul le mur natif le joue ([`SEULEMENT_NATIF`]). Le dossier
-/// est `<dix hexadécimaux>.net`, à côté du temporaire du bac, dans le dossier neuf du décor : la commande le trouve
-/// par ce nom.
+/// rouvrirait sinon ce que le chemin désigne désormais. Les cas R1, R2, R4, R6 et S4, qui passent par le relais,
+/// prouvent qu'une connexion traverse ce montage en lecture seule. Seul le mur natif le joue ([`SEULEMENT_NATIF`]). Le
+/// dossier est `<dix hexadécimaux>.net`, à côté du temporaire du bac, dans le dossier neuf du décor : la commande le
+/// trouve par ce nom.
 fn r7(d: &Decor) -> Cas {
     let cote = d.temporaire.parent().expect("le temporaire du bac a un dossier");
     let (vu, ecrit, retire, renomme, encore) =
@@ -1147,7 +1156,8 @@ fn m8(d: &Decor) -> Cas {
     let corps = format!("cat /proc/self/status; python3 -c '{DESCRIPTEURS}' {ouverts}");
     let cas = Cas::new(d, corps, Fin::Vert).voit(&format!("{ouverts} 0 1 2 fin"));
     let droits = ["CapInh", "CapPrm", "CapEff"].map(|droit| format!("{droit}:\t0000000000000000"));
-    droits.iter().fold(cas, |cas, droit| cas.voit(droit)).voit("NoNewPrivs:\t1").voit("Seccomp:\t2")
+    let cas = droits.iter().fold(cas, |cas, droit| cas.voit(droit));
+    cas.voit("NoNewPrivs:\t1").voit("Seccomp:\t2").avec_temoin(Temoin::SansVerrou)
 }
 
 /// M9 : rien ne reste d'une preuve qui a fini d'elle-même, pas même un processus qu'elle a détaché, vu vivant avant.
@@ -1727,7 +1737,7 @@ fn fabrique_de(id: &str) -> Fabrique {
 fn chaque_cas_dit_sa_marque_et_ne_se_contredit_pas() {
     let decor = Decor::neuf(false);
     let tour = decor.marque("TOUR");
-    for (id, fabrique) in TABLE {
+    for (id, fabrique) in TABLE.iter().chain(ENTIER) {
         let cas = fabrique(&decor);
         let commence = cas.commande.starts_with(&format!("echo {tour}; "));
         assert!(commence, "{id} : sa commande n'écrit pas sa marque d'abord");

@@ -58,13 +58,15 @@ fn chaque_cas_de_plus_dit_sa_marque_et_ne_passe_pas_sur_ce_qu_un_mur_ouvert_rend
     let decor = Decor::neuf(false);
     let refus = decor.marque("REFUS");
     // (cas, ce que la commande écrit de plus et sa fin sous un mur qui tient, puis sous un mur qui ne tient pas)
-    let tient: [(&str, String, Option<i32>); 9] = [
+    let tient: [(&str, String, Option<i32>); 11] = [
         ("E1", String::new(), None),
         ("F4a", String::new(), None),
         ("M1", "cat: Permission denied".into(), Some(1)),
         ("M2", String::new(), None),
+        ("M3", String::new(), None),
         ("M4", format!("{refus} 403 blocked-by-allowlist x"), Some(1)),
         ("M5", String::new(), Some(1)),
+        ("M6", String::new(), Some(1)),
         ("M7", String::new(), Some(1)),
         ("M8", String::new(), None),
         ("M9", String::new(), None),
@@ -72,7 +74,7 @@ fn chaque_cas_de_plus_dit_sa_marque_et_ne_passe_pas_sur_ce_qu_un_mur_ouvert_rend
     for (id, suite, code) in tient {
         assert_eq!(verdict(&decor, id, &suite, code), Ok(()), "{id} sous un mur qui tient");
     }
-    let ouvert: [(&str, String, Option<i32>); 8] = [
+    let ouvert: [(&str, String, Option<i32>); 13] = [
         // La variable que Lydite ne nomme pas est là ; la clé aussi.
         ("E1", format!("{}=x", decor.variable_temoin()), None),
         ("E1", decor.marque("CLE"), None),
@@ -80,10 +82,16 @@ fn chaque_cas_de_plus_dit_sa_marque_et_ne_passe_pas_sur_ce_qu_un_mur_ouvert_rend
         ("F4a", String::new(), Some(1)),
         ("M1", decor.marque("DEHORS"), None),
         ("M2", String::new(), Some(1)),
+        ("M3", String::new(), Some(1)),
         // L'hôte du modèle répond, ou le réseau est en panne.
         ("M4", decor.marque("OK"), None),
         ("M4", format!("{refus} 502  Bad Gateway"), Some(1)),
+        ("M5", decor.marque("FAIT"), None),
         ("M6", decor.marque("FAIT"), None),
+        ("M7", decor.marque("FAIT"), None),
+        // Un droit reste ; le processus détaché n'est pas parti. Celui qui survit, lui, se cherche après le rejeu.
+        ("M8", String::new(), Some(1)),
+        ("M9", String::new(), Some(1)),
     ];
     for (id, suite, code) in ouvert {
         assert!(verdict(&decor, id, &suite, code).is_err(), "{id} passe sur : {suite:?}, code {code:?}");
@@ -182,6 +190,7 @@ fn chaque_cas_de_plus_monte_ce_qu_il_regarde_et_l_essai_eteint_joue_ce_mur() {
     let connus = [&decor.personnel, &decor.kraken, &decor.config, &decor.lecture, &decor.depot];
     assert!(connus.iter().all(|connu| !m1.hote[0].0.starts_with(connu)), "{}", m1.hote[0].0.display());
     assert!(cas("M4").commande.contains(HOTE_DU_MODELE));
+    assert!(matches!(cas("M8").temoin, Temoin::SansVerrou), "un verrou hérité passerait pour celui du mur");
     assert!(matches!(cas("F4a").hote[..], [(_, Etat::Absent)]), "F4a ne regarde pas la machine");
     // M9 cherche le processus même que sa commande lance.
     let m9 = cas("M9");

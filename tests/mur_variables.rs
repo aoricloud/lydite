@@ -12,7 +12,8 @@ use std::path::Path;
 /// Les noms que le mur d'une main entière laisse passer, quand Lydite les a ; `TMPDIR` se juge à part.
 const NOMMEES: [&str; 8] = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TZ", "CARGO_HOME", "RUSTUP_HOME"];
 
-/// Des variables que Lydite reçoit et que ce mur ne donne pas : aucune n'est de celles que Lydite sait retirer.
+/// Des variables que Lydite reçoit et que ce mur ne donne pas. Le mur d'une main Claude Code en retire peu : le socket
+/// de l'agent SSH, et rien de ce que Lydite ne connaît pas.
 const ETRANGERES: [(&str, &str); 11] = [
     ("NOM_INCONNU_DE_LYDITE", "inconnu"),
     ("AWS_ESSAI", "nuage"),
@@ -65,7 +66,8 @@ fn une_variable_nommee_que_lydite_n_a_pas_ne_s_invente_pas_et_une_vide_reste_vid
 
 #[test]
 fn avec_un_domaine_le_mur_recoit_de_plus_les_variables_du_relais_et_jamais_l_hote_du_modele() {
-    let banc = Banc::neuf().avec(&ETRANGERES).avec(&[("HTTPS_PROXY", "http://mandataire.exemple.test:8080")]);
+    let banc = Banc::neuf().avec(&ETRANGERES).avec(&[(CLE, "leurre")]);
+    let banc = banc.avec(&[("HTTPS_PROXY", "http://mandataire.exemple.test:8080")]);
     let releve = banc.relever(&banc.entier("reseau = exemple.test\n"));
     let mut attendues: Variables =
         banc.donnees.clone().into_iter().filter(|(n, _)| ["PATH", "HOME", "USER"].contains(&n.as_str())).collect();
@@ -81,6 +83,7 @@ fn avec_un_domaine_le_mur_recoit_de_plus_les_variables_du_relais_et_jamais_l_hot
         ("NO_PROXY", locaux),
         ("no_proxy", locaux),
     ]));
+    chacun_recoit(&banc, &releve.exterieures, &attendues);
     chacun_recoit(&banc, &releve.preuves, &attendues);
     // Le filtre reçoit les domaines du profil, et eux seuls : la preuve ne joint pas l'hôte du modèle. Aucune variable.
     assert_eq!(releve.env_des_filtres, vec![Variables::new(); 4]);
@@ -97,7 +100,8 @@ fn la_variable_de_la_cle_ne_passe_pas_meme_si_elle_est_nommee() {
     // Un profil peut nommer n'importe quelle variable par `cle` : `TZ` est de celles que le mur laisse passer.
     let banc = Banc::neuf().avec(&[("TZ", "leurre"), ("LANG", "C")]);
     let releve = banc.relever(&banc.entier("").replace(CLE, "TZ"));
-    for recue in releve.exterieures.iter().chain(&releve.preuves) {
+    assert!(!releve.epreuves.is_empty(), "Lydite n'a pas éprouvé `bwrap`");
+    for recue in releve.exterieures.iter().chain(&releve.preuves).chain(&releve.epreuves) {
         assert_eq!((recue.get("TZ"), recue.get("LANG").map(String::as_str)), (None, Some("C")), "{recue:?}");
     }
 }
@@ -145,10 +149,11 @@ fn un_bwrap_que_seul_un_dossier_relatif_du_path_donne_arrete_tout_avant_la_preuv
 #[test]
 fn l_epreuve_de_bwrap_ne_recoit_que_les_variables_nommees() {
     let banc = Banc::neuf().avec(&ETRANGERES).avec(&[(CLE, "leurre")]);
-    banc.relever(&banc.entier(""));
-    let recues = std::fs::read_to_string(banc.racine.join("faux").join("version.env")).unwrap();
-    assert!(recues.contains("PATH="), "le faux note ce qu'il reçoit : {recues}");
-    for nom in ETRANGERES.iter().map(|(nom, _)| *nom).chain([CLE]) {
-        assert!(!recues.lines().any(|ligne| ligne.starts_with(&format!("{nom}="))), "{nom} : {recues}");
+    let releve = banc.relever(&banc.entier(""));
+    let attendues: Variables =
+        banc.donnees.clone().into_iter().filter(|(n, _)| NOMMEES.contains(&n.as_str())).collect();
+    assert!(!releve.epreuves.is_empty(), "Lydite n'a pas éprouvé `bwrap`");
+    for recue in &releve.epreuves {
+        assert_eq!(recue, &attendues);
     }
 }

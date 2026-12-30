@@ -57,6 +57,7 @@ fn tout_ce_qui_n_est_pas_du_systeme_se_ferme_avant_que_rien_ne_se_rouvre() {
                 assert!(ferme < ouverture, "{} se ferme après une ouverture", chemin.display());
                 assert!(ferme < personnel, "{} se ferme après `~/`, et le recouvrirait", chemin.display());
             } else {
+                // Si cette machine n'a aucun fichier à sa racine, seul `branchements/natif/tests/entier.rs` les essaie.
                 assert_eq!(mur[ferme + 1], "/dev/null", "{} se rouvre", chemin.display());
             }
             fermees += 1;
@@ -109,7 +110,7 @@ fn une_lecture_plus_profonde_laisse_son_dossier_de_la_racine_ferme() {
 }
 
 #[test]
-fn le_mur_d_une_main_claude_code_ne_ferme_rien_de_plus() {
+fn le_mur_d_une_main_claude_code_ne_ferme_aucun_dossier_de_la_racine() {
     let banc = Banc::neuf();
     let releve = banc.relever(&banc.claude(""));
     for mur in &releve.murs {
@@ -121,10 +122,24 @@ fn le_mur_d_une_main_claude_code_ne_ferme_rien_de_plus() {
     }
 }
 
-/// Ce chemin se voit dans ce mur : le dernier montage posé sur lui, ou au-dessus de lui, n'est pas une fermeture.
+/// Ce chemin se voit dans ce mur : le dernier montage posé sur lui, ou au-dessus de lui, n'est pas une fermeture, ni
+/// celle d'un dossier (`--tmpfs`) ni celle d'un fichier (`/dev/null`).
 fn se_voit(mur: &[String], chemin: &Path) -> bool {
     let dernier = |option: &str| chemin.ancestors().filter_map(|dessus| place(mur, option, dessus)).max();
-    dernier("--ro-bind").max(dernier("--bind")) > dernier("--tmpfs")
+    let ouvre = dernier("--ro-bind").max(dernier("--bind"));
+    ouvre > dernier("--tmpfs") && ouvre.is_some_and(|i| mur[i + 1] != "/dev/null")
+}
+
+/// Les dossiers de la racine de cette machine que ce mur ferme.
+fn fermes_de_la_racine(mur: &[String]) -> Vec<PathBuf> {
+    racine().into_iter().map(|(chemin, _)| chemin).filter(|chemin| place(mur, "--tmpfs", chemin).is_some()).collect()
+}
+
+/// Un dossier de la racine de cette machine, hors du système et hors de ce que le banc emploie.
+fn dossier_libre(banc: &Banc) -> PathBuf {
+    let du_systeme = |chemin: &Path| DU_SYSTEME.contains(&chemin.file_name().unwrap().to_str().unwrap());
+    let libre = |chemin: &Path| !banc.racine.starts_with(chemin) && !du_systeme(chemin);
+    racine().into_iter().find(|(chemin, dossier)| *dossier && libre(chemin)).expect("un dossier de la racine libre").0
 }
 
 /// Les chemins que le mur nomme après ses montages, et qu'il ferme : le fichier du verrou, le second `bwrap`, et, avec
@@ -160,12 +175,41 @@ fn un_dossier_de_lydite_derriere_un_lien_se_voit_aussi() {
 #[test]
 fn une_lecture_qui_mene_par_un_lien_a_un_dossier_de_la_racine_l_ouvre() {
     let banc = Banc::neuf();
-    let sous_le_banc = |chemin: &Path| banc.racine.starts_with(chemin);
-    let du_systeme = |chemin: &Path| DU_SYSTEME.contains(&chemin.file_name().unwrap().to_str().unwrap());
-    let libre = racine().into_iter().find(|(c, dossier)| *dossier && !sous_le_banc(c) && !du_systeme(c)).unwrap().0;
-    std::os::unix::fs::symlink(&libre, banc.racine.join("lien")).unwrap();
-    let lien = banc.racine.join("lien");
-    for mur in &banc.relever(&banc.entier(&format!("lecture = {}\n", lien.display()))).murs {
-        assert!(se_voit(mur, &libre), "{} est nommé par un lien, et se ferme", libre.display());
+    let libre = dossier_libre(&banc);
+    let tous = fermes_de_la_racine(&banc.relever(&banc.entier("")).murs[0]);
+    assert!(tous.contains(&libre));
+    // Le lien se nomme par son chemin, ou depuis le dossier personnel : `~/` se déplie avant de se suivre.
+    let (lien, personnel) = (banc.racine.join("lien"), banc.racine.join("humain").join("outils"));
+    for pose in [&lien, &personnel] {
+        std::os::unix::fs::symlink(&libre, pose).unwrap();
+    }
+    for ecrit in [lien.display().to_string(), "~/outils".to_string()] {
+        for mur in &banc.relever(&banc.entier(&format!("lecture = {ecrit}\n"))).murs {
+            assert!(se_voit(mur, &libre), "{} est nommé par {ecrit}, et se ferme", libre.display());
+            let mut fermes = fermes_de_la_racine(mur);
+            fermes.push(libre.clone());
+            fermes.sort();
+            let mut attendus = tous.clone();
+            attendus.sort();
+            assert_eq!(fermes, attendus, "{ecrit} ouvre autre chose que ce qu'il nomme");
+        }
+    }
+}
+
+#[test]
+fn un_dossier_nomme_tilde_dans_le_depot_vise_n_ouvre_rien() {
+    // Lydite est lancé dans le dépôt visé : un `~/outils` qui s'y lirait mènerait à ce lien, que le dépôt porte.
+    let banc = Banc::neuf();
+    let libre = dossier_libre(&banc);
+    fs::create_dir(banc.racine.join("humain").join("outils")).unwrap();
+    let profil = banc.entier("lecture = ~/outils\n");
+    let sans = fermes_de_la_racine(&banc.relever(&profil).murs[0]);
+    assert!(sans.contains(&libre));
+    let tilde = banc.racine.join("depot").join("~");
+    fs::create_dir(&tilde).unwrap();
+    std::os::unix::fs::symlink(&libre, tilde.join("outils")).unwrap();
+    for mur in &banc.relever(&profil).murs {
+        assert_eq!(fermes_de_la_racine(mur), sans, "le contenu du dépôt change ce que le mur ferme");
+        assert!(!se_voit(mur, &libre), "{}", libre.display());
     }
 }
