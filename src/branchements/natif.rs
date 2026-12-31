@@ -68,7 +68,7 @@
 //!
 //! Sous Windows, où aucun mur natif ne tient, rien de cela ne se prépare ([`est_entier`]).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -418,10 +418,9 @@ fn jouer_sous_le_mur(
     // Même quand la vérification n'a pas pu partir : le journal que le mur a commencé se lit et s'efface.
     let sortie = lire_journal(journal);
     // Sa fin, la clé de la main jamais coupée en deux : la preuve lit ce que la main a écrit.
-    let mut fin_de_la_sortie = queue_sans_couper(&sortie, cle);
+    let fin_de_la_sortie = queue_sans_couper(&sortie, cle);
     if commun.is_some_and(|commun| verser(&journal_du_filtre(journal), &commun, cle)) {
-        fin_de_la_sortie.push_str(HOTE_DEMANDE);
-        fin_de_la_sortie.push_str(cle);
+        HOTE_DEMANDE.set(true);
     }
     let (issue, arret) = match jouee {
         Ok(jouee) => jouee,
@@ -512,10 +511,17 @@ pub(super) fn verser(journal: &Path, vers: &Path, cle: &str) -> bool {
     porte
 }
 
-/// Ce que Lydite ajoute à la sortie d'une preuve qui a demandé un hôte dont le nom porte la clé, avant la clé
-/// elle-même : qui juge la preuve l'y cherche, comme dans tout ce qu'elle dit, et sait que ce n'est pas elle qui l'a
-/// écrite.
-pub(crate) const HOTE_DEMANDE: &str = "\nlydite: this proof asked for a host whose name holds ";
+thread_local! {
+    /// Une commande rejouée par ce fil d'exécution a demandé un hôte dont le nom porte la clé. À part de sa sortie, que
+    /// l'appelant peut jeter : une preuve tuée puis rejouée, une mise en forme qui réussit, un rejeu du rouge.
+    static HOTE_DEMANDE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Vrai si une commande rejouée par ce fil d'exécution, depuis le dernier appel, a demandé un hôte dont le nom porte la
+/// clé. Qui juge une preuve le lit juste après elle ; le fil d'exécution d'une main, une fois, quand elle a fini.
+pub(crate) fn hote_demande() -> bool {
+    HOTE_DEMANDE.take()
+}
 
 /// Ce que le mur d'une main entière a de plus que celui de sa preuve.
 pub(super) struct DeLaMain {

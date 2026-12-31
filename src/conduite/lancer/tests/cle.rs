@@ -516,6 +516,7 @@ fn la_cle_que_dit_la_preuve_d_une_tache_qui_en_suit_une_autre_condamne_la_vague(
     let (profil, mut plan) = (banc.profil(&commande(), &cle), Plan::copies("objectif", None, 1));
     let rouge_mal_fini = Err(Echec::Erreur(format!("vérification rouge : {cle}")));
     let heures = || vec![(Jouee::Tache { main: 1, tentative: 1 }, crate::coeur::fil::Heures::de(0, Duration::ZERO))];
+    let demande = Constat { cle_demandee: true, cle_demandee_par_preuve: true, ..Constat::default() };
     for (cas, de_la_tete, refusee_avant, perime, rendu, attendu) in [
         ("prise", true, false, false, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
         ("périmée", true, false, true, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
@@ -526,6 +527,15 @@ fn la_cle_que_dit_la_preuve_d_une_tache_qui_en_suit_une_autre_condamne_la_vague(
         ("dans son bac, sans preuve", true, false, false, (None, None, prise("fait"), None, Vec::new()), false),
         ("indépendante, dans son bac", false, false, false, (None, None, prise("fait"), None, heures()), false),
         ("dans l'erreur d'une preuve", true, false, false, (None, None, rouge_mal_fini, None, heures()), true),
+        // La mise en forme n'a pas d'heures : son constat le dit seul, même quand la main a demandé cet hôte aussi.
+        (
+            "un hôte, par la mise en forme",
+            true,
+            false,
+            false,
+            (Some(demande), None, prise("fait"), None, Vec::new()),
+            true,
+        ),
         ("dans la réponse", true, false, false, (None, None, prise(&cle), None, Vec::new()), false),
         ("indépendante", false, false, false, (None, Some(cle.clone()), prise("fait"), None, heures()), false),
     ] {

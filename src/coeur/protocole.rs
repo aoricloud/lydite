@@ -176,6 +176,8 @@ pub(crate) struct Constat {
     pub(crate) cle_refusee: bool,
     /// Une main murée a demandé au filtre réseau un hôte dont le nom porte la clé de son fournisseur.
     pub(crate) cle_demandee: bool,
+    /// Une commande que Lydite a rejouée pour cette main, une preuve ou la mise en forme, en a demandé un.
+    pub(crate) cle_demandee_par_preuve: bool,
 }
 
 /// Les jetons d'une main, ou d'un de ses modèles.

@@ -74,7 +74,7 @@ use crate::branchements::dossier::{
 use crate::branchements::git::octets_gardes;
 use crate::branchements::git::{Arbre, BORNE_EMPREINTE, Gardee, OctetsGardes, empreinte_gardee, entree_de_l_index};
 use crate::branchements::git::{faire, geste, lecons_du_commit, racines};
-use crate::branchements::natif::HOTE_DEMANDE;
+use crate::branchements::natif::hote_demande;
 use crate::branchements::srt::FinDuRejeu;
 use crate::coeur::bail::Baux;
 use crate::coeur::cles::{masquer, masquer_le_refus, porte_une_trace, traces_de};
@@ -205,6 +205,11 @@ const CLE_A_REVOQUER: &str = "Revoke this key at your provider, set a new one in
 /// la vague ou dans le bac d'une tâche qui en est partie.
 const RIEN_NE_PART: &str = "No other hand of this wave starts, and nothing of it is pushed: a part of the key may be \
                             in a task merged before.";
+
+/// La même, à la relance d'une CI : la tête dont elle part est déjà en ligne.
+const RIEN_DE_PLUS_NE_PART: &str = "No other hand of this wave starts, and nothing more is pushed. The branch that \
+                                    this wave starts from is already pushed, and its pull request may hold a part of \
+                                    the key.";
 
 /// La correction d'un arrêt demandé, pour une tâche (7024) comme pour une vague (6043).
 const APRES_L_ARRET: &str = "The next launch forgets this stop. If tasks were merged, bring them into your base first, \
@@ -359,13 +364,15 @@ pub(crate) fn lancer_avec(
     let lecons = match liens.lecons {
         Some(donnees) => donnees.to_vec(),
         None => {
-            let (lecons, ordinaires) = lecons_du_commit(depot, base)?;
+            // Elles citent des noms de fichiers du dépôt, donc la clé si l'un la porte.
+            let cle = profil.cle_a_chercher();
+            let (lecons, ordinaires) = lecons_du_commit(depot, base).map_err(|refus| masquer_le_refus(refus, cle))?;
             // Dits une fois par lancement : la vague d'un plan découpé les a déjà lus après le découpeur, qui les a
             // dits.
             if liens.decoupage.is_none()
                 && let Some(dits) = lecons::ordinaires_dits(&ordinaires)
             {
-                eprintln!("{dits}");
+                eprintln!("{}", masquer(&dits, cle));
             }
             lecons
         }
@@ -1638,6 +1645,9 @@ impl<'a> Vague<'a> {
             // Une main de la sorte `commande` rend toujours un constat : sans lui, son fil d'exécution a paniqué, et
             // rien ne dit ce qu'elle a dépensé.
             rendu.0 = rendu.0.or_else(|| profil.commande().map(|_| Constat::default()));
+            if let Some(constat) = &mut rendu.0 {
+                constat.cle_demandee_par_preuve = hote_demande();
+            }
             // Avant son message : la vague, qui le reçoit, retire la main du direct.
             avancer(direct::RENDUE);
             // La vague lit le canal jusqu'au dernier message qu'elle attend : celui-ci ne se perd pas.
@@ -1647,11 +1657,12 @@ impl<'a> Vague<'a> {
 
     /// Ce que la main de la tâche `k` a rendu, une fois la clé de son fournisseur cherchée dans ce que la vague en
     /// noterait ou en figerait ([`traces_de`]) : ce qu'elle dit et qui entrerait au fil (la sortie de sa preuve, celle
-    /// de son rouge d'abord, sa réponse ou son erreur, la version qu'elle donne), ou qu'elle a demandé au filtre réseau
-    /// (`Constat::cle_demandee`), puis, tant que sa tâche court, son bac ([`trace_dans_le_bac`]). Trouvée, rien de ce
-    /// que la main a écrit n'en sort : restent les nombres de son constat, les heures de ses preuves, et
-    /// [`Echec::Cle`], qui nomme le lieu et la variable de la clé, jamais la clé. Un bac qui ne se lit pas rougit une
-    /// prise. Seule la sorte `commande` est cherchée : ce que rend toute autre main passe tel quel.
+    /// de son rouge d'abord, sa réponse ou son erreur, la version qu'elle donne), ou ce qu'elle a demandé au filtre
+    /// réseau (`Constat::cle_demandee`), elle ou une commande rejouée pour elle (`Constat::cle_demandee_par_preuve`),
+    /// puis, tant que sa tâche court, son bac ([`trace_dans_le_bac`]). Trouvée, rien de ce que la main a écrit n'en
+    /// sort : restent les nombres de son constat, les heures de ses preuves, et [`Echec::Cle`], qui nomme le lieu et la
+    /// variable de la clé, jamais la clé. Un bac qui ne se lit pas rougit une prise. Seule la sorte `commande` est
+    /// cherchée : ce que rend toute autre main passe tel quel.
     fn sans_la_cle(&self, k: usize, rendu: Rendu) -> Rendu {
         let Some(Fournisseur { cle, variable, .. }) = self.profil.commande().and(self.profil.fournisseur()) else {
             return rendu;
@@ -1662,24 +1673,27 @@ impl<'a> Vague<'a> {
             Some(Evenement::Rouge { verif, .. }) => Some(verif.as_str()),
             _ => None,
         };
-        let demande_un_hote = verif.as_ref().is_some_and(|verif| verif.contains(HOTE_DEMANDE));
-        let de_sa_preuve =
-            if demande_un_hote { "the name of a host that its proof asked for" } else { "the output of its proof" };
         let dits = [
-            (de_sa_preuve, verif.as_deref()),
+            ("the output of its proof", verif.as_deref()),
             ("the output of its red-first test", du_rouge),
             ("its answer or its error", Some(verdict.as_ref().map_or_else(Echec::texte, |pris| &pris.sortie))),
             ("the version it gives", constat.as_ref().and_then(|constat| constat.version.as_deref())),
         ];
         let porte = |texte: &str| porte_une_trace(texte.as_bytes(), &traces);
         let demandee = constat.as_ref().is_some_and(|constat| constat.cle_demandee);
+        let d_un_hote = constat.as_ref().is_some_and(|constat| constat.cle_demandee_par_preuve);
         let dit = dits.iter().position(|(_, dit)| dit.is_some_and(porte));
-        // Les deux premiers lieux sont ceux de ses preuves ; son erreur en est un aussi, si l'une d'elles a tourné : au
-        // doute, comme d'un fichier de trop que nomme un 7013, toute la vague s'arrête.
-        let d_une_preuve = matches!(verdict, Err(Echec::Erreur(_))) && !preuves.is_empty();
-        let preuve = dit.is_some_and(|rang| rang < 2 || (rang == 2 && d_une_preuve));
+        // Les deux premiers lieux sont ceux de ses preuves ; son erreur et son bac en sont aussi, si l'une d'elles a
+        // tourné : au doute, comme d'un fichier de trop que nomme un 7013, toute la vague s'arrête.
+        let jouee = !preuves.is_empty();
+        let preuve = d_un_hote
+            || match dit {
+                Some(rang) => rang < 2 || (rang == 2 && jouee && matches!(verdict, Err(Echec::Erreur(_)))),
+                None => jouee && !demandee,
+            };
         let lieu = match (dit, &self.taches[k - 1]) {
             (Some(rang), _) => Ok(Some(dits[rang].0.to_string())),
+            (None, _) if d_un_hote => Ok(Some("the name of a host that its proof asked for".into())),
             (None, _) if demandee => Ok(Some("the name of a host that it asked for".into())),
             (None, Etat::Partie { bac, depart, .. }) => {
                 let poses: &[&str] = if self.juge.is_some() { &[DIFF, FICHIER_PREUVE] } else { &[] };
@@ -2076,7 +2090,8 @@ impl<'a> Vague<'a> {
     /// Une preuve a dit la clé, que `refus` (7023) nomme : un de ses morceaux peut être dans une tâche déjà fusionnée.
     /// Plus aucune main de la vague ne part, et rien d'elle ne se poussera. Rend `refus`, dont la correction le dit.
     fn condamner_la_cle(&mut self, refus: Refus) -> Refus {
-        let refus = Refus { correction: format!("{} {RIEN_NE_PART}", refus.correction), ..refus };
+        let suite = if self.role == Role::Relance { RIEN_DE_PLUS_NE_PART } else { RIEN_NE_PART };
+        let refus = Refus { correction: format!("{} {suite}", refus.correction), ..refus };
         self.cle_refusee.get_or_init(|| refus.clone());
         self.cle_dite.get_or_insert_with(|| refus.clone());
         refus
@@ -2087,7 +2102,9 @@ impl<'a> Vague<'a> {
     /// il s'en est rejoué après elle), et l'issue est ce refus en clair. Si la note ne s'écrit pas, l'issue garde ce
     /// refus après celui qui a arrêté la vague.
     fn refuser(&mut self, k: usize, refus: Refus, verif: Option<String>) {
-        let refus = masquer_le_refus(refus, self.profil.cle_a_chercher());
+        let cle = self.profil.cle_a_chercher();
+        let refus = masquer_le_refus(refus, cle);
+        let verif = verif.map(|verif| masquer(&verif, cle));
         let clair = en_clair(&refus);
         let Refus { code, preuve, correction } = refus;
         let regle = code.regle().into();

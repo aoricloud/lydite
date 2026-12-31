@@ -2347,10 +2347,8 @@ fn lecture_permise(chemin: &str) -> bool {
 /// Une entrée de `lecture` qui, après `~/`, a une barre de plus avant tout nom : `~//x`, et `~/.//x` ou `~/ /x`, qu'un
 /// lecteur qui en ôterait le point ou le blanc lirait de même.
 fn double_barre(chemin: &str) -> bool {
-    let sans_nom = |c: char| c == '.' || c.is_whitespace();
-    chemin
-        .strip_prefix("~/")
-        .is_some_and(|reste| reste.trim_start_matches(sans_nom).starts_with(std::path::is_separator))
+    let premier = chemin.strip_prefix("~/").and_then(|reste| reste.split_once(std::path::is_separator));
+    premier.is_some_and(|(nom, _)| matches!(nom.trim(), "" | "." | ".."))
 }
 
 /// Ce chemin, sa casse ôtée : deux chemins qu'un système de fichiers qui ignore la casse tient pour un seul y sont

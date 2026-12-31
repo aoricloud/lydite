@@ -91,7 +91,7 @@ use crate::coeur::profil::Profil;
 use crate::coeur::remarques::{FORME, Remarque, lire_fichier};
 use crate::coeur::texte::{en_ligne, en_lignes};
 use crate::conduite::alarmes;
-use crate::conduite::assemblage::seul_change;
+use crate::conduite::assemblage::{citer_l_echec, seul_change};
 use crate::conduite::decoupage::retirer_le_bac;
 use crate::conduite::lancer::{Liens, Menee, en_erreur, lancer_avec};
 use crate::conduite::publication::{RougeTenu, RougesTenus, reprise, rouges_tenus};
@@ -979,10 +979,8 @@ impl Relecture<'_> {
         let manque = |preuve: String| Refus::new(Code::BloquantesRestantes, preuve, SANS_CORRECTION);
         let liens = Liens { corrige: Some(id), lecons: Some(&self.menee.lecons), ..Liens::default() };
         let profil = self.profil.pour_la_correction();
-        let corrigee =
-            lancer_avec(self.depot, self.dossier, &profil, &correction, self.bail, tete, liens).map_err(|echec| {
-                manque(format!("the correction of wave {id} does not open, {}: {}", echec.code, echec.preuve))
-            })?;
+        let corrigee = lancer_avec(self.depot, self.dossier, &profil, &correction, self.bail, tete, liens)
+            .map_err(|echec| manque(format!("the correction of wave {id} does not open, {}", citer_l_echec(&echec))))?;
         let dehors = corrigee.issues.iter().find_map(|(_, issue)| issue.as_ref().err());
         if corrigee.arretee || dehors.is_some() {
             // L'erreur en entier : sa coupe en ôterait le début, qui nomme la tâche et la commande d'une preuve rouge.

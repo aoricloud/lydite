@@ -156,9 +156,10 @@ So, in your script:
   last sixteen characters, and for its first eight, `...` and its last four, in what the hand says, in the end of the
   output of its proofs, in the names of the hosts that it or they ask for, and in the files that it changed, with their
   names. Found, the task is refused (7023), with no second try. When a proof said it, after a merge or in a task that
-  depends on another, no other hand of the wave starts, and nothing of it is pushed. It does not see a key cut or
-  encoded in another way, nor one in a file that git ignores or in `TMPDIR`. It is a net for an accident: the agent
-  holds the key, so use one made for this, with a limit.
+  depends on another, or when the files of such a task hold it once its proof has run, no other hand of the wave
+  starts, and nothing of it is pushed. It does not see a key cut or encoded in another way, nor one in a file that git
+  ignores or in `TMPDIR`, nor one that your script writes on another line than its `result`, or on the error output of
+  a hand that succeeds. It is a net for an accident: the agent holds the key, so use one made for this, with a limit.
 - **Put the key in its own environment**. If your agent is a program that reads its key from a variable, set it for that
   program only, and keep the rest: `env={**os.environ, "NAME": key}`.
 - **Leave its output to the agent**, or write a second `result` line.

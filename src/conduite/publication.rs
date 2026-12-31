@@ -43,6 +43,7 @@ use crate::coeur::protocole::{self, Jetons};
 use crate::coeur::remarques::lire_fichier;
 use crate::coeur::texte::en_ligne;
 use crate::conduite::alarmes;
+use crate::conduite::assemblage::citer_l_echec;
 use crate::conduite::lancer::{Issues, Menee};
 use crate::conduite::relecture::{avec_les_rouges, diff_coupe, empreintes_de, exacts_de};
 
@@ -1000,7 +1001,7 @@ impl Proposition<'_> {
         let ouverte = lancer(&relance, tete);
         direct::changer(self.forge.dossier, |direct| direct.hors_vague(direct::PUBLIE));
         let ouverte = ouverte.map_err(|echec| {
-            refus(format!("the retry wave of PR {numero} does not open, {}: {}", echec.code, echec.preuve))
+            refus(format!("the retry wave of PR {numero} does not open, {}", citer_l_echec(&echec)))
         })?;
         let (id, nouvelle) = (ouverte.id.clone(), ouverte.tete.clone().filter(|nouvelle| nouvelle != tete));
         let assemblee = !ouverte.arretee && ouverte.issues.iter().all(|(_, issue)| issue.is_ok());

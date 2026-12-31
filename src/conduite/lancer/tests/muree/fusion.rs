@@ -2,7 +2,7 @@
 //! preuve rejouée, ce que git et les preuves disent dans tout autre refus, et les noms d'hôtes demandés au filtre.
 
 use super::*;
-use crate::conduite::assemblage::{Assemblage, Jouees, eprouver_la_base, ouvrir, ouvrir_une_suite};
+use crate::conduite::assemblage::{Assemblage, Jouees, citer_l_echec, eprouver_la_base, ouvrir, ouvrir_une_suite};
 
 /// La forme masquée que Hermes Agent écrit de la fausse clé.
 const MASQUEE: &str = "leurre-d...1234";
@@ -355,6 +355,10 @@ fn une_suite_qui_dit_la_cle_le_dit_sans_nier_les_mains_d_avant() {
         let conseil = &refus.correction;
         assert!(conseil.contains("Revoke this key") && conseil.contains("pull request"), "{conseil}");
         assert!(!conseil.contains("No hand started"), "{conseil}");
+        // La vague qui ne se corrige pas, ou la PR dont la CI ne se relance pas, le dit aussi.
+        assert!(citer_l_echec(&refus).ends_with(conseil), "{}", citer_l_echec(&refus));
+        let autre = Refus::new(Code::BaseRouge, "rouge", "conseil");
+        assert_eq!(citer_l_echec(&autre), format!("{}: rouge", Code::BaseRouge));
     });
 }
 

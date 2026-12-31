@@ -133,15 +133,19 @@ pub(crate) fn porte_une_trace(octets: &[u8], traces: &[Vec<u8>]) -> bool {
 
 /// Ce qui, dans un texte, ne se coupe pas en deux et ne se montre pas : `cle` entière, sans les blancs de ses bords, et
 /// chacune de ses traces ([`traces_de`]), dans chacun de leurs encodages quand il s'y écrit, et telles que Rust ou git
-/// les citent. Rien d'une valeur trop courte pour avoir des traces.
+/// les citent ; puis de même la clé en minuscules, comme un client écrit l'hôte qu'il demande. Rien d'une valeur trop
+/// courte pour avoir des traces.
 fn ecritures_de(cle: &str) -> Vec<String> {
-    let textes = textes_de(cle);
-    let entiere = (!textes.is_empty()).then(|| cle.trim().to_string());
+    let minuscule = cle.to_lowercase();
+    let formes = [cle, &minuscule];
+    let formes = if minuscule == cle { &formes[..1] } else { &formes[..] };
+    let textes: Vec<String> = formes.iter().flat_map(|forme| textes_de(forme)).collect();
+    let entieres = formes.iter().map(|forme| forme.trim().to_string()).filter(|_| !textes.is_empty());
     let ecrit = |texte: String| {
         let encodees = encodages_de(&texte).into_iter().filter_map(|ecriture| String::from_utf8(ecriture).ok());
         encodees.chain(citations_de(&texte))
     };
-    entiere.into_iter().chain(textes).flat_map(ecrit).collect()
+    entieres.chain(textes.iter().cloned()).flat_map(ecrit).collect()
 }
 
 /// Où couper `octets`, à `coupe` ou avant : si une écriture de `cle` ([`ecritures_de`]) est à cheval dessus, la coupe
