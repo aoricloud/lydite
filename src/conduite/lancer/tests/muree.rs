@@ -13,6 +13,8 @@ use crate::essais::mains::DELAI;
 use std::env;
 use std::os::unix::fs::PermissionsExt;
 
+mod contrat;
+
 /// La fausse clé, telle que sa variable la porte : ses blancs n'en font pas partie.
 const CLE: &str = "leurre-de-la-cle-du-fournisseur-1234";
 /// Une variable que le mur laisse passer, sauf si elle tient la clé.
