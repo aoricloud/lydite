@@ -311,7 +311,7 @@ Lydite refuses a task. The last of `vague.fusion` and `vague.refus` wins: a refu
 | `regle` | text | the rule |
 | `preuve` | text | what Lydite saw |
 | `correction` | text | what to do about it |
-| `verif` | text or `null` | the end of the output of the last proof played at the merge, the wave's or a task's own; `null` if it did not run |
+| `verif` | text or `null` | the end of the output of the last proof played at the merge, the wave's or a task's own; `null` if it did not run, or if it printed the provider's key (7023) |
 
 ### `vague.preuve`
 

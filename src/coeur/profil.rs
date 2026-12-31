@@ -44,7 +44,8 @@
 //!     l'empreinte du profil porte ce nom, jamais la valeur. Au lancement, la variable est posée et non blanche
 //!     ([`Profil::fournir`]), sinon la main ne part pas. Une faute est le refus 6027. À la lecture du profil, il ne
 //!     reprend jamais la valeur d'une de ces lignes, pas plus que le 6009 d'une ligne vide, en `-` ou redite ; au
-//!     lancement, il nomme la variable, et l'hôte de `api` sous `sorte = claude`. Seule la main reçoit le fournisseur,
+//!     lancement, il nomme la variable et l'hôte de `api` sous `sorte = claude`, ni l'un ni l'autre sous `sorte =
+//!     commande`. Seule la main reçoit le fournisseur,
 //!     `ANTHROPIC_BASE_URL` et `ANTHROPIC_API_KEY`, un `ANTHROPIC_AUTH_TOKEN` hérité retiré : sa preuve n'a ni ces deux
 //!     variables ni celle que `cle` nomme. Le fil note l'hôte de `api` à chaque lancement. Le mur, les réglages et les
 //!     règles de la main ne changent pas ;
@@ -129,7 +130,7 @@
 //!   sont des briques externes.
 //! - Sous la sorte `commande`, l'accord couvre aussi le contenu du conducteur, qui recevra la clé : `lydite accepter
 //!   <nom>` écrit le SHA-256 de ses octets dans `<nom>.conducteur.empreinte`, à côté de l'empreinte du profil, qui ne
-//!   change pas, ou dit que ce fichier ne se lit pas, et n'est donc pas accepté. `lydite lancer` refuse un conducteur
+//!   change pas, ou dit que ce fichier ne se lit pas, et n'est donc pas accepté. `lydite launch` refuse un conducteur
 //!   sans cet accord (6011), ou changé depuis (6012). L'accord ne couvre que ce fichier : ni ce qu'il charge lui-même,
 //!   ni `programme`.
 //!
@@ -1158,7 +1159,8 @@ impl Profil {
             };
             let faute = format!(
                 "under `sorte = commande`, `lecture` names neither a file called `.env` or `auth.json`, where agents \
-                 keep keys, nor a folder with one at its root, and {entree} shows {}: name the folders the hand needs, \
+                 keep keys, nor a folder with one at its root, and {entree} shows {}, or Lydite cannot tell that \
+                 it is absent: name the folders the hand needs, \
                  without that file (Lydite looks for these two names only, and no deeper)",
                 fichier.display()
             );
@@ -1170,7 +1172,9 @@ impl Profil {
     /// Lit au lancement la clé du fournisseur du profil, dans la variable d'environnement que `cle` nomme : `lire` la
     /// cherche par son nom, que `preparer` fait lire dans l'environnement, pour qu'aucun test n'y touche. Absente, qui
     /// n'est pas de l'UTF-8, vide ou blanche, c'est le refus 6027, dont la preuve nomme la variable et jamais sa
-    /// valeur ; sous la sorte `commande`, dont aucune main ne part, la correction dit que la poser ne suffirait pas.
+    /// valeur ; sous la sorte `commande`, elle ne la nomme pas non plus, car une clé collée à la place d'un nom, en
+    /// majuscules et en chiffres, se lit comme lui ; et, aucune main de cette sorte ne partant, la correction dit que
+    /// la poser ne suffirait pas.
     /// Tant que la clé n'est pas lue, la main d'un profil qui nomme un fournisseur ne part pas (voir
     /// [`Profil::demande`]). Sans fournisseur, comme pour une main brute, il n'y a rien à lire.
     pub(crate) fn fournir(&mut self, lire: impl Fn(&str) -> Option<OsString>) -> Result<(), Refus> {
@@ -1178,12 +1182,13 @@ impl Profil {
         let lieu = claude.lieu();
         let Some(fournisseur) = &mut claude.fournisseur else { return Ok(()) };
         let (nom, hote) = (fournisseur.cle.clone(), fournisseur.hote.clone());
-        let correction = if claude.conducteur.is_some() {
+        let commande = claude.conducteur.is_some();
+        let correction = if commande {
             format!(
-                "Launch under a profile of the kind `claude`. Setting {nom} would not start a hand: this version \
-                 starts none of the kind `commande` (6042). With it set, `lydite doctor {0}` tries the conductor, \
-                 without giving it the key. `lydite rehearse {0} --plan <file> --reference <commit>` plays a plan \
-                 without a hand, and without the key.",
+                "Launch under a profile of the kind `claude`. Setting this variable would not start a hand: this \
+                 version starts none of the kind `commande` (6042). With it set, `lydite doctor {0}` tries the \
+                 conductor, without giving it the key. `lydite rehearse {0} --plan <file> --reference <commit>` plays \
+                 a plan without a hand, and without the key.",
                 claude.nom
             )
         } else {
@@ -1192,14 +1197,21 @@ impl Profil {
                  jamais dans le profil), puis relance."
             )
         };
-        let refus = |motif: &str| {
-            let preuve = format!("{lieu} : la variable d'environnement {nom}, que cle nomme, {motif}");
+        let refus = |motif: &str, motif_anglais: &str| {
+            let preuve = if commande {
+                format!(
+                    "{lieu}: the environment variable that `cle` names {motif_anglais} (its name is not repeated \
+                     here, in case a key was pasted in its place)"
+                )
+            } else {
+                format!("{lieu} : la variable d'environnement {nom}, que cle nomme, {motif}")
+            };
             Refus::new(Code::Fournisseur, preuve, correction.as_str())
         };
-        let Some(valeur) = lire(&nom) else { return Err(refus("n'est pas posée")) };
-        let Ok(valeur) = valeur.into_string() else { return Err(refus("n'est pas de l'UTF-8")) };
+        let Some(valeur) = lire(&nom) else { return Err(refus("n'est pas posée", "is not set")) };
+        let Ok(valeur) = valeur.into_string() else { return Err(refus("n'est pas de l'UTF-8", "is not UTF-8")) };
         if valeur.trim().is_empty() {
-            return Err(refus("est vide"));
+            return Err(refus("est vide", "is empty"));
         }
         fournisseur.valeur = Some(valeur);
         Ok(())
@@ -1212,6 +1224,12 @@ impl Profil {
         let Sorte::Claude(claude) = &self.sorte else { return None };
         let conducteur = Path::new(claude.conducteur.as_ref()?);
         Some((claude.programme.as_str(), conducteur, claude.conducteur_accepte.as_deref()))
+    }
+
+    /// La clé que tient une main de la sorte `commande`, sans ses blancs : Lydite la cherche dans ce qu'elle
+    /// laisse, et ne la coupe jamais en deux (`cles::queue_sans_couper`). Vide pour toute autre main.
+    pub(crate) fn cle_a_chercher(&self) -> &str {
+        self.commande().and(self.fournisseur()).map_or("", |fournisseur| fournisseur.cle.trim())
     }
 
     /// Le nom de l'hôte à qui parle la main, sans son port : le filtre du réseau permet un nom. `None` sans
@@ -1281,6 +1299,11 @@ impl Profil {
     /// Une main brute ne l'exige pas.
     pub(crate) fn exige(&self) -> bool {
         self.mur_du_rejeu() != MurDuRejeu::Aucun
+    }
+
+    /// Vrai si le profil permet des domaines à ses commandes (une ligne `reseau`).
+    pub(crate) fn permet_des_domaines(&self) -> bool {
+        matches!(&self.sorte, Sorte::Claude(claude) if !claude.reseau.is_empty())
     }
 
     /// Le mur qui rejoue la preuve du profil : aucun sous un mur demandé et pour une main brute, srt sous `mur =
@@ -1855,9 +1878,10 @@ pub(crate) fn lire(
             }
             "efforts_permis" => claude.efforts_permis = Some(liste()),
             "api" => match hote_de(valeur) {
-                Some(hote) if commande && hote_de_la_machine_ou_ip(nom_d_hote(hote)) => {
+                Some(hote) if commande && [adresse, mene_a_la_machine].iter().any(|vu| vu(nom_d_hote(hote))) => {
                     let regle = "under `sorte = commande`, the provider is a host name, neither an IP address nor \
-                                 `localhost`";
+                                 `localhost` or a name that ends in `.localhost`, and its last part is neither empty \
+                                 nor a number";
                     return Err(fournisseur_refuse(&lieu, nom, n, "api", regle));
                 }
                 Some(hote) => api = Some((n, valeur, hote)),
@@ -1935,6 +1959,10 @@ pub(crate) fn lire(
                 );
             }
             "reseau" => claude.reseau = liste(),
+            // Lydite la lirait sous le dossier personnel, un autre lecteur peut-être à la racine du disque.
+            "lecture" if elements.iter().any(|chemin| double_barre(chemin)) => {
+                return refus("after `~/`, `lecture` gives a name, not another slash: write `~/x`, not `~//x`");
+            }
             "lecture" if elements.iter().all(|chemin| lecture_permise(chemin)) => {
                 (claude.lecture, claude.ligne_lecture) = (liste(), n);
             }
@@ -2016,12 +2044,12 @@ pub(crate) fn lire(
                 ));
             }
         }
-        if claude.reseau.iter().any(|hote| adresse_ecrite(nom_d_hote(hote)).is_some()) {
+        if claude.reseau.iter().any(|hote| adresse(nom_d_hote(hote))) {
             return Err(refusee(
                 ligne_reseau,
                 Some("reseau"),
-                "under `sorte = commande`, `reseau` gives host names, not IP addresses: the network filter lets a \
-                 written address through without checking where it leads",
+                "under `sorte = commande`, `reseau` gives host names, whose last part is not a number, not IP \
+                 addresses: the network filter lets one written in full through without checking where it leads",
             ));
         }
         let hote_de_api = api.map(|(_, _, hote)| nom_d_hote(hote));
@@ -2081,6 +2109,9 @@ pub(crate) fn lire(
             format!("Ajoute la ligne « sorte = claude » à {lieu}, puis accepte le profil : lydite accepter {nom}."),
         ));
     }
+    // Les deux barrières qui gardent cette sorte hors de la voie de Claude Code, `mener` et une ligne de commande vide
+    // ([`Profil::demande_avec`]), la reconnaissent à son conducteur, et non à la ligne `sorte`.
+    assert_eq!(commande, claude.conducteur.is_some(), "a profile of the kind `commande` has a conductor");
     Ok(Profil { sorte: Sorte::Claude(Box::new(claude)), delai_main, delai_preuve, plafond, proteges, mesure })
 }
 
@@ -2201,9 +2232,15 @@ fn nom_d_hote(hote: &str) -> &str {
     sans_port.strip_suffix('.').unwrap_or(sans_port)
 }
 
-/// Vrai si `hote`, sans son port, est une adresse écrite ou mène à la machine elle-même.
-fn hote_de_la_machine_ou_ip(hote: &str) -> bool {
-    adresse_ecrite(hote).is_some() || mene_a_la_machine(hote)
+/// Vrai si `hote`, sans son port ni point final, est une adresse IPv4 sous une forme que lirait un résolveur : en
+/// entier, courte (`127.1`), en un seul nombre, en octal ou en hexadécimal (`0x7f000001`). Son dernier mot est alors un
+/// nombre, ce que n'est celui d'aucun nom public ; un nom privé qui finirait ainsi (`gpu.1`) est refusé avec elles.
+fn adresse(hote: &str) -> bool {
+    let dernier = hote.rsplit('.').next().unwrap_or(hote).to_ascii_lowercase();
+    match dernier.strip_prefix("0x") {
+        Some(chiffres) => chiffres.bytes().all(|c| c.is_ascii_hexdigit()),
+        None => dernier.bytes().all(|c| c.is_ascii_digit()),
+    }
 }
 
 /// L'adresse IPv4 que `hote` écrit en entier, lue par la bibliothèque standard, un point final toléré :
@@ -2293,13 +2330,20 @@ fn lecture_permise(chemin: &str) -> bool {
         && !chemin.contains(JOKERS)
 }
 
-/// Le chemin qu'une entrée de `lecture` nomme : `~/…` déplié sous `personnel`, ou l'entrée telle quelle. `None` si elle
-/// mène par `~/` à un dossier personnel qu'on ne connaît pas.
+/// Une entrée de `lecture` qui, après `~/`, commence par une barre de plus.
+fn double_barre(chemin: &str) -> bool {
+    chemin.strip_prefix("~/").is_some_and(|reste| reste.starts_with(std::path::is_separator))
+}
+
+/// Le chemin qu'une entrée de `lecture` nomme : `~/…` déplié sous `personnel`, ou l'entrée telle quelle, dans les deux
+/// cas sans barre ni `/.` à sa fin : le système ne trouverait pas de fichier à `auth.json/`, et le mur natif, qui ôte
+/// cette fin sous `~/`, l'ouvrirait. `None` si elle mène par `~/` à un dossier personnel qu'on ne connaît pas.
 fn chemin_de_lecture(entree: &str, personnel: Option<&Path>) -> Option<PathBuf> {
-    match entree.strip_prefix("~/") {
-        Some(reste) => personnel.map(|personnel| personnel.join(reste)),
-        None => Some(PathBuf::from(entree)),
-    }
+    let chemin = match entree.strip_prefix("~/") {
+        Some(reste) => personnel?.join(reste),
+        None => PathBuf::from(entree),
+    };
+    Some(chemin.components().collect())
 }
 
 /// Les morceaux de la preuve que Kraken prête à la main : la commande coupée sur ` && `. Chaque morceau donne

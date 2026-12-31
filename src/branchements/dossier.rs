@@ -635,16 +635,20 @@ pub(crate) fn connexion_presente(dossier: &Path) -> bool {
 const FICHIERS_DE_CLES: [&str; 2] = [".env", "auth.json"];
 
 /// Le fichier de clés que ce chemin montre : lui-même s'il en porte le nom (`.env` ou `auth.json`), sinon celui qui
-/// est à sa racine, s'il y en a un. Seule son existence se regarde, jamais son contenu. Un dossier de ce nom n'en est
-/// pas un (un environnement Python s'appelle souvent `.env`), et plus bas que la racine rien n'est cherché.
+/// est à sa racine, s'il y en a un. Seule son existence se regarde, jamais son contenu : un tube ou une socket de ce
+/// nom en est un, comme un lien cassé, dont la cible peut venir, et une entrée qu'on ne peut pas dire absente (un refus
+/// d'accès). Un dossier de ce nom n'en est pas un (un environnement Python s'appelle souvent `.env`), et plus bas que
+/// la racine rien n'est cherché.
 // raccourci : un lien d'un autre nom vers un fichier de clés passe, et la clé d'un autre outil ne se voit pas ; monter
 // (suivre les liens, chercher plus bas) si une main de la sorte `commande` doit s'en voir fermer d'autres
 pub(crate) fn fichier_de_cles(chemin: &Path) -> Option<PathBuf> {
+    let absent = |e: &io::Error| matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory);
+    let present = |fichier: &Path| !fichier.is_dir() && !matches!(fs::symlink_metadata(fichier), Err(e) if absent(&e));
     let nomme = chemin.file_name().is_some_and(|nom| FICHIERS_DE_CLES.iter().any(|cles| nom == *cles));
-    if nomme && chemin.is_file() {
+    if nomme && present(chemin) {
         return Some(chemin.to_path_buf());
     }
-    FICHIERS_DE_CLES.iter().map(|nom| chemin.join(nom)).find(|fichier| fichier.is_file())
+    FICHIERS_DE_CLES.iter().map(|nom| chemin.join(nom)).find(|fichier| present(fichier))
 }
 
 /// Le fichier du profil `nom` : `<dossier>/profils/<nom>.profil`. Un nom hors de `[A-Za-z0-9_-]`, qui sortirait de

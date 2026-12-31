@@ -3,6 +3,8 @@
 //! laisserait, et donnent à la vague le message qu'elle rendrait.
 
 use super::*;
+use crate::coeur::cles::{masquer, queue_sans_couper};
+use crate::coeur::erreur::queue;
 use std::ffi::OsString;
 
 /// Ce qui ouvre toutes les clés d'un fournisseur connu : un travail honnête peut en parler.
@@ -354,13 +356,71 @@ fn une_cle_que_lydite_coupe_en_deux_se_voit_encore() {
     // Lydite ne garde que la fin d'une sortie : la coupe tombe ici sur le premier signe de la clé.
     let (banc, cle) = (Banc::neuf("cle-coupee"), cle());
     let profil = banc.profil(&commande(), &cle);
-    let sortie = crate::coeur::erreur::queue(&format!("{cle}{}", "x".repeat(4000 + 1 - cle.len())));
+    let sortie = queue(&format!("{cle}{}", "x".repeat(4000 + 1 - cle.len())));
     assert!(!sortie.contains(&cle) && sortie.contains(&cle[1..]), "{sortie}");
     refusee_pour_sa_cle(
         &banc.recevoir(&profil, (None, Some(sortie), prise("fait"), None, Vec::new())),
         "the output of its proof",
         &cle[1..],
     );
+}
+
+#[test]
+fn aucune_coupe_de_lydite_ne_partage_une_ecriture_de_la_cle() {
+    // La clé entière, ses seize derniers signes et sa forme masquée, dont l'une a des signes de plusieurs octets.
+    let cle = "leurre-de-la-clé-du-fournisseur-é-1234";
+    let bout: String = cle.chars().skip(cle.chars().count() - 16).collect();
+    for ecriture in [cle, &bout, "leurre-d...1234"] {
+        let n = ecriture.chars().count();
+        // Autant de signes après elle qu'il en faut pour que `reste` des siens tombent dans les 4000 derniers.
+        let texte = |reste: usize| format!("avant {ecriture}{}", "é".repeat(4000 - reste));
+        for reste in 1..=n {
+            let attendu = format!("{ecriture}{}", "é".repeat(4000 - reste));
+            assert!(queue_sans_couper(&texte(reste), cle) == attendu, "{ecriture}, {reste}");
+        }
+        // Hors de la coupe, d'un côté ou de l'autre, ou sans clé, c'est `queue`.
+        for texte in [texte(0), texte(n + 1), "court".into(), String::new()] {
+            assert!(queue_sans_couper(&texte, cle) == queue(&texte), "{ecriture}");
+        }
+        assert!(queue_sans_couper(&texte(3), "") == queue(&texte(3)));
+    }
+    // En UTF-16, entière ou par sa fin : la coupe, sur le second de ses octets, recule au premier.
+    let cle = "leurre-de-la-cle-du-fournisseur-1234";
+    for octets in [u16::to_le_bytes, u16::to_be_bytes] {
+        for ecriture in [cle, &cle[cle.len() - 16..]] {
+            let large = String::from_utf8(ecriture.encode_utf16().flat_map(octets).collect()).unwrap();
+            let texte = format!("avant {large}{}", "x".repeat(4001 - large.len()));
+            let fin = queue_sans_couper(&texte, cle);
+            assert!(fin.starts_with(&large) && fin.len() == 4001, "{ecriture}");
+        }
+    }
+    // Deux copies qui se chevauchent : la coupe tombe dans les deux, puis dans la seconde seule.
+    let (cle, deux) = ("ab-0123456789-ab", "ab-0123456789-ab-0123456789-ab");
+    for (suite, debut) in [(3985, deux), (3990, cle)] {
+        let texte = format!("{deux}{}", "x".repeat(suite));
+        assert!(queue_sans_couper(&texte, cle) == format!("{debut}{}", "x".repeat(suite)), "{suite}");
+    }
+}
+
+#[test]
+fn le_masque_tient_la_place_de_chaque_ecriture_de_la_cle() {
+    let cle = "leurre-de-la-clé-du-fournisseur-é-1234";
+    let bout: String = cle.chars().skip(cle.chars().count() - 16).collect();
+    for ecriture in [cle, &bout, "leurre-d...1234"] {
+        assert_eq!(masquer(&format!("à {ecriture}é"), cle), "à [key]é");
+        assert_eq!(masquer(&format!("{ecriture}{ecriture}"), &format!(" {cle}\n")), "[key][key]");
+    }
+    // En UTF-16, entière : pas seulement par sa fin.
+    let ascii = "leurre-de-la-cle-du-fournisseur-1234";
+    for octets in [u16::to_le_bytes, u16::to_be_bytes] {
+        let large = String::from_utf8(ascii.encode_utf16().flat_map(octets).collect()).unwrap();
+        assert_eq!(masquer(&format!("<{large}>"), ascii), "<[key]>");
+    }
+    // Deux copies qui se chevauchent ne laissent rien de la seconde.
+    assert_eq!(masquer("<ab-0123456789-ab-0123456789-ab>", "ab-0123456789-ab"), "<[key]>");
+    // Un mot posé pour un fournisseur qui ne demande pas de clé n'en est pas une : un texte honnête l'écrit.
+    assert_eq!(masquer("none of them", "none"), "none of them");
+    assert_eq!(masquer("rien", ""), "rien");
 }
 
 /// Git dit ce nom avec pertes, et rien ne s'ouvre à ce nom-là ; le gel, lui, prendrait le fichier.

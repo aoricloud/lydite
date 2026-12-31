@@ -54,6 +54,10 @@ else:
         assert_eq!(essai, attendu);
         banc.rien_de_l_essai();
         let [recu] = &banc.recus()[..] else { panic!("un essai") };
+        // Dans un bac à lui, neuf et vide.
+        let bacs = banc.kraken.join("bacs").join("essai-");
+        assert!(texte(recu, "dossier").starts_with(bacs.to_str().unwrap()), "{recu:?}");
+        assert_eq!(champ(recu, "contenu"), &Json::Liste(Vec::new()));
         // Le prix, le modèle et l'adresse, comme une main ; ni tâche, ni clé, nulle part.
         let Json::Objet(demande) = json::document(texte(recu, "demande").trim_end()).unwrap() else {
             panic!("un objet")
@@ -102,15 +106,80 @@ fn un_conducteur_qui_ne_forme_pas_son_agent_dit_pourquoi_et_ne_laisse_rien() {
         // Il ne reçoit pas la clé ; s'il la tenait d'ailleurs, sa raison se montrerait sans elle.
         let bavard = jouer("python3", &format!("print('la clé : {CLE}', file=sys.stderr)\nsys.exit(4)"));
         assert!(bavard.contains("la clé : [key]") && !bavard.contains(CLE), "{bavard}");
+        // De même quand la coupe des erreurs, à 4000 signes, tombe au milieu d'elle.
+        let coupee = jouer("python3", &format!("print('{CLE}' + 'y' * 3990, file=sys.stderr)\nsys.exit(4)"));
+        assert!(coupee.contains("\n[key]yyy") && !coupee.contains("1234yyy"), "{coupee}");
+        // Ou celle de leur lecture, à 4 Mio, dont les blancs s'ôtent ensuite.
+        let lue = jouer("python3", &format!("sys.stderr.write('{CLE}' + ' ' * (4 * 1024 * 1024 - 35))\nsys.exit(4)"));
+        assert!(lue.contains("\n[key]\n") && !lue.contains("eurre-de-la"), "{lue}");
+        // Et de ses autres écritures, que Lydite chercherait dans ce que laisse une main.
+        let autres = jouer("python3", "print('leurre-d...1234 et fournisseur-1234', file=sys.stderr)\nsys.exit(4)");
+        assert!(autres.contains("[key] et [key]"), "{autres}");
         // Un succès dit, puis une sortie en erreur : pas un succès.
         assert!(jouer("python3", "rendre(found='1')\nsys.exit(3)").contains("exit status: 3"));
         assert!(jouer("pas-de-python", "rendre()").contains("pas-de-python is not in the wall"));
+        // Même si son chemin porte une barre inverse, que l'`echo` de `dash` lirait.
+        let inverse = r"/pas/la\custom/python3";
+        assert!(jouer(inverse, "rendre()").contains(&format!("{inverse} is not in the wall")));
+        // Même si son chemin est plus long que la fin des erreurs que Lydite garde.
+        assert!(jouer(&format!("/{}", "p".repeat(4094)), "rendre()").contains("ppp is not in the wall"));
+        // Même si ce chemin est aussi la clé, que Lydite masque ensuite.
+        let mut profil = banc.profil_par("pas-de-python", &format!("{DEBUT}rendre()\n"), "");
+        profil.fournir(|_| Some("pas-de-python".into())).unwrap();
+        assert!(raison(a_blanc(&profil, &banc.kraken)).contains("\n[key] is not in the wall"));
         // Un conducteur changé depuis son accord ne se lance pas, même à blanc.
         let profil = banc.profil("rendre()", "");
         let murs = banc.murs().len();
         fs::write(banc.conducteur(), "autre").unwrap();
         assert!(raison(a_blanc(&profil, &banc.kraken)).contains("has changed since it was accepted"));
         assert_eq!(banc.murs().len(), murs);
+        banc.rien_de_l_essai();
+    });
+}
+
+#[test]
+fn un_mur_qui_ne_se_monte_pas_est_un_refus_du_mur_et_non_du_conducteur() {
+    dans_son_environnement(|banc| {
+        let profil = banc.profil("rendre()", "");
+        let refus = || match a_blanc(&profil, &banc.kraken) {
+            Err(Echec::Mur(erreur)) => refus_du_mur_de_la_main(erreur),
+            autre => panic!("{autre:?}"),
+        };
+        // `bwrap` part et ne monte rien ; puis le relais du réseau, dans le mur, tombe.
+        for (marque, dit) in [("casse", "bwrap: rien ne se monte"), ("tombe", "lydite-reseau: le relais tombe")] {
+            let marque = banc.racine.join("faux").join(marque);
+            fs::write(&marque, format!("{dit}\n")).unwrap();
+            let refus = refus();
+            fs::remove_file(&marque).unwrap();
+            assert_eq!(refus.code, Code::MurRefuse, "{refus}");
+            assert!(refus.preuve.contains("its wall did not start it") && refus.preuve.contains(dit), "{refus}");
+            assert!(refus.correction.starts_with("Read what the proof says"), "{refus}");
+            banc.rien_de_l_essai();
+        }
+        // Un chemin de `lecture` absent, qui porte les mots de l'autre cas, n'y change rien.
+        let ailleurs = banc.profil("rendre()", "lecture = /srv/essai is not in the wall\n");
+        let marque = banc.racine.join("faux/casse");
+        fs::write(&marque, "bwrap: rien ne se monte\n").unwrap();
+        assert!(matches!(a_blanc(&ailleurs, &banc.kraken), Err(Echec::Mur(_))));
+        fs::remove_file(&marque).unwrap();
+        // La copie du conducteur ne s'écrit pas dans le dossier de Lydite : rien ne part, et le conducteur n'y est pour
+        // rien.
+        let murs = banc.murs().len();
+        let fige = |fige: bool| {
+            let droits = if fige { 0o500 } else { 0o700 };
+            fs::set_permissions(&banc.kraken, fs::Permissions::from_mode(droits)).unwrap();
+        };
+        fs::create_dir_all(banc.kraken.join("bacs")).unwrap();
+        fige(true);
+        // Sous root, les droits d'un dossier n'arrêtent rien : le reste de l'essai se saute.
+        if fs::write(banc.kraken.join("temoin"), "").is_ok() {
+            fige(false);
+            return eprintln!("fin de l'essai sautée : ce processus écrit dans un dossier en mode 500 (root ?)");
+        }
+        let refus = refus();
+        fige(false);
+        assert!(refus.code == Code::MurRefuse && refus.preuve.contains("is not copied to"), "{refus}");
+        assert_eq!((banc.murs().len(), banc.lire("recu.txt")), (murs, String::new()));
         banc.rien_de_l_essai();
     });
 }
@@ -142,14 +211,17 @@ fn un_lien_que_lecture_nomme_se_dit_avec_son_chemin_reel() {
         let essai = a_blanc(&profil, &banc.kraken).unwrap();
         let (lien, reel) = (lien.display(), reel.display());
         let attendu = format!(
-            "it finds version 1.2 of its agent. `lecture` names {lien}, a link to {reel}: the hand can replace this \
-             link, so nothing is sure of what goes through it once the agent has started. Name {reel} if the conductor \
-             finds its agent there, or install the agent at a path without a link"
+            "it finds version 1.2 of its agent. `lecture` names {lien}, a path that goes through a link, to {reel}: \
+             the hand can replace this link, so nothing is sure of what goes through it once the agent has started. \
+             Name {reel} if the conductor finds its agent there, or install the agent at a path without a link"
         );
         assert_eq!(essai.to_string(), attendu);
         // Nommé par son chemin réel, il n'y a rien à en dire. Et une clé dans la version ne se montrerait pas.
-        let profil = banc.profil(&format!("rendre(found='1.2 {CLE}')"), &format!("lecture = {reel}\n"));
-        assert_eq!(a_blanc(&profil, &banc.kraken).unwrap().to_string(), "it finds version 1.2 [key] of its agent");
+        let profil = banc.profil(&format!("rendre(found='1.2 {CLE} leurre-d...1234')"), &format!("lecture = {reel}\n"));
+        assert_eq!(
+            a_blanc(&profil, &banc.kraken).unwrap().to_string(),
+            "it finds version 1.2 [key] [key] of its agent"
+        );
     });
 }
 
@@ -189,6 +261,8 @@ fn un_filtre_muet_ou_un_socket_trop_long_est_un_refus_du_mur() {
         fs::create_dir(&long).unwrap();
         let refus = mur(&long);
         assert!(refus.correction.starts_with("Use a shorter Lydite state folder"), "{refus}");
+        // Ce dossier-là aussi est rangé : son bac effacé, il ne reste que `bacs`, vide.
+        assert_eq!((noms(&long), noms(&long.join("bacs"))), (vec!["bacs".to_string()], Vec::new()));
         fs::write(banc.racine.join("faux/muet"), "").unwrap();
         let refus = mur(&banc.kraken);
         assert!(refus.preuve.contains("le filtre ne part pas"), "{refus}");

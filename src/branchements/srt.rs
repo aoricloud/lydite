@@ -336,9 +336,9 @@ fn refus_sous_commande(programme: &OsStr, cause: &Cause) -> Refus {
     refus_natif_suivi(programme, cause, "`true`", SANS_MAIN)
 }
 
-/// Le refus 6028 du mur d'une main entière, qui n'a pas pu se poser pour l'essai à blanc de son conducteur, alors que
-/// `true` s'est joué dans celui de sa preuve : `erreur` est ce qu'il a dit. Le filtre réseau, que ce mur-là a toujours,
-/// en est la première cause.
+/// Le refus 6028 du mur d'une main entière, qui ne s'est pas formé pour l'essai à blanc de son conducteur, alors que
+/// `true` s'est joué dans celui de sa preuve : `erreur` est ce qui a été dit. Le filtre réseau, que ce mur-là a
+/// toujours, en est la première cause.
 pub(crate) fn refus_du_mur_de_la_main(erreur: String) -> Refus {
     let cause = Cause::Rejeu(natif::manque_du_mur(&erreur), erreur);
     refus_natif_suivi(&natif::programme(), &cause, "the check of the conductor", SANS_MAIN)

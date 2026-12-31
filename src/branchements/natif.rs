@@ -85,8 +85,9 @@ use crate::branchements::processus::{
     variables_nommees,
 };
 use crate::branchements::srt::{FinDuRejeu, Jeu, Rejeu, rejouer_si_tuee};
+use crate::coeur::cles::queue_sans_couper;
 use crate::coeur::empreinte::{hex, sha256};
-use crate::coeur::erreur::{entete_et_queue, nommee, queue};
+use crate::coeur::erreur::nommee;
 use crate::coeur::fil::lot;
 use crate::coeur::natif::{Disque, Regles, TOUJOURS_REFUSES, arguments, deplier, racine_fermee};
 use crate::coeur::profil::Profil;
@@ -225,7 +226,7 @@ pub(crate) fn manque(erreur: &str) -> Manque {
     manque_selon(mur, sortie)
 }
 
-/// [`manque`], d'une erreur que le mur d'une main a écrite lui-même avant de la lancer ([`murer`]).
+/// [`manque`], d'une erreur du mur d'une main qui n'est pas partie : écrite par Lydite ([`murer`]), ou par ce mur.
 pub(crate) fn manque_du_mur(erreur: &str) -> Manque {
     manque_selon(erreur, "")
 }
@@ -407,6 +408,8 @@ fn jouer_sous_le_mur(
     let _ = fs::remove_file(&mur.filtre);
     // Même quand la vérification n'a pas pu partir : le journal que le mur a commencé se lit et s'efface.
     let sortie = lire_journal(journal);
+    // Sa fin, la clé de la main jamais coupée en deux : la preuve lit ce que la main a écrit.
+    let fin_de_la_sortie = queue_sans_couper(&sortie, profil.cle_a_chercher());
     let (issue, arret) = match jouee {
         Ok(jouee) => jouee,
         Err(erreur) => return ((None, Err(erreur)), FinDuRejeu::Autre),
@@ -427,11 +430,11 @@ fn jouer_sous_le_mur(
             if let Some(ferme) = mur.ferme.as_ref().filter(|_| matches!(statut.code(), Some(126 | 127))) {
                 entete = format!("{entete}\n{ferme}");
             }
-            Err(entete_et_queue(&entete, &sortie))
+            Err(format!("{entete}\n{fin_de_la_sortie}"))
         }
         Ok(None) => {
             let entete = format!("vérification « {commande} » : temps dépassé ({} s) :", delai.as_secs_f32());
-            Err(entete_et_queue(&entete, &sortie))
+            Err(format!("{entete}\n{fin_de_la_sortie}"))
         }
     };
     // Un filtre qui ne s'arrête pas n'est jamais tu : même une preuve verte le dit.
@@ -440,7 +443,7 @@ fn jouer_sous_le_mur(
         (Ok(()), Some(echec)) => Err(format!("vérification « {commande} » : {echec}")),
         (Err(erreur), Some(echec)) => Err(format!("{erreur}\n{echec}")),
     };
-    ((Some(queue(&sortie)), rejeu), fin)
+    ((Some(fin_de_la_sortie), rejeu), fin)
 }
 
 /// Ce que le mur d'une main entière a de plus que celui de sa preuve.

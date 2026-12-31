@@ -59,6 +59,7 @@ use crate::branchements::git::{
     Arbre, BORNE_EMPREINTE, Gardee, changes_caches, decrire, empreinte_gardee, entree_de_l_index, faire, geste,
     tout_montrer,
 };
+use crate::coeur::cles::{masquer, porte_une_trace, traces_de};
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{Heures, lot};
 use crate::coeur::natif::TOUJOURS_REFUSES;
@@ -211,6 +212,12 @@ const PREUVE_PROPRE_ROUGE: &str = "The task is refused without a retry, and the 
                                    change it so that it stays green with this work. `lydite rehearse` plays these \
                                    proofs without any hand.";
 
+/// La correction de la clé du fournisseur dans la sortie d'une preuve rejouée à la fusion (7023).
+const CLE_A_LA_FUSION: &str = "Revoke this key at your provider, set a new one in that variable, then run the task \
+                               again in a fresh wave. The task is refused without a retry, the wave branch did not \
+                               move, and that output is not noted. The hand's sandbox and its branch \
+                               (`lydite/main-...`), like the wave's folder, may hold the key.";
+
 /// La correction d'un assemblage fermé (7010).
 const FERME: &str = "Nothing more is merged in this wave, and its branch stays at its last head: look at the wave's \
                      worktree and its locks (index.lock), then run the unassembled tasks again in a fresh wave.";
@@ -245,7 +252,8 @@ pub(crate) struct Assemblage<'a> {
 /// chaque preuve jouée, dans l'ordre, celle de la vague d'abord.
 #[derive(Debug, Default)]
 pub(crate) struct Jouees {
-    /// La fin de la sortie de la dernière preuve jouée ; `None` si elle n'a pas pu partir, ou si rien n'a été joué.
+    /// La fin de la sortie de la dernière preuve jouée ; `None` si elle n'a pas pu partir, si rien n'a été
+    /// joué, ou si elle a dit la clé du fournisseur.
     pub(crate) verif: Option<String>,
     /// Les heures de chaque preuve jouée qui a pu partir, dans l'ordre où elles se sont jouées.
     pub(crate) heures: Vec<Heures>,
@@ -257,6 +265,12 @@ impl Jouees {
         let (verif, heures) = datee.unzip();
         self.verif = verif;
         self.heures.extend(heures);
+    }
+
+    /// Note ses heures seules : sa sortie ne doit pas sortir d'ici.
+    fn taire(&mut self, datee: Option<(String, Heures)>) {
+        self.noter(datee);
+        self.verif = None;
     }
 }
 
@@ -347,6 +361,8 @@ fn ouvrir_selon<'a>(
             if let Err(echec) = assemblage.retirer() {
                 refus.preuve = format!("{}\nthen {echec}", refus.preuve);
             }
+            // Aucune tâche n'est à refuser ici : une clé que la base porte, dans un fichier ou dans son nom, se masque.
+            refus.preuve = masquer(&refus.preuve, profil.cle_a_chercher());
             Err(refus)
         }
     }
@@ -482,15 +498,18 @@ impl Assemblage<'_> {
     /// 7. la preuve de la vague, rejouée dans le worktree (journal `verif-<v>-fusion-<k>.tmp`, effacé) ; rouge, 7008 ;
     ///    puis, verte, chaque preuve propre des tâches déjà entrées (`tenues`), puis celles que la prise apporte
     ///    (`propres`) dont la commande n'y est pas déjà, la première rouge arrêtant : 7008, qui nomme la tâche qui la
-    ///    porte et celle qui entre. Avant chacune, et après la dernière, le worktree revient à la fusion ;
+    ///    porte et celle qui entre. Avant chacune, et après la dernière, le worktree revient à la fusion. Verte ou
+    ///    rouge, une preuve qui dit la clé du fournisseur, dans la fin de sa sortie que Lydite garde, est d'abord le
+    ///    refus 7023 ([`Assemblage::cle_dite`]) ;
     /// 8. `noter(sha, verif)`, qui note la fusion au fil, avec la sortie de la preuve de la vague ; ratée, 7012 ; puis
     ///    la branche avance par `update-ref` sur son ancienne tête ; raté après la note, 7009, dont le `vague.refus`
     ///    suit la note. Les preuves propres neuves rejoignent alors `tenues`.
     ///
     /// Sur un refus, le worktree revient à la tête, et la branche n'a pas bougé ; si ce retour rate, l'assemblage se
-    /// ferme, et c'est le refus 7010. Fermé, il refuse toute prise en 7010. Un autre échec de git est le refus 7009.
-    /// Rend le `verif` de la dernière preuve jouée (`None` si elle n'a pas tourné), et le sha de la nouvelle tête ou le
-    /// refus.
+    /// ferme, et c'est le refus 7010, sauf d'un 7023, qui reste le sien. Fermé, il refuse toute prise en 7010. Un autre
+    /// échec de git est le refus 7009.
+    /// Rend le `verif` de la dernière preuve jouée (`None` si elle n'a pas tourné, ou a dit la clé), et le sha de la
+    /// nouvelle tête ou le refus.
     // raccourci : une tâche en conflit (7007) ou à preuve rouge (7008) est refusée sans relance ; monter vers une
     // relance sur la tête de la vague, l'erreur en contexte, si le besoin s'en montre
     // raccourci : la main d'une tâche qui dépend d'une autre n'apprend pas la preuve de celle-ci, et le refus vient
@@ -553,9 +572,16 @@ impl Assemblage<'_> {
                 self.tenues.extend(neuves);
                 Ok(sha)
             }
-            Err(refus) => {
+            Err(mut refus) => {
+                // Ce que git en dit peut citer un nom de fichier, donc la clé.
+                refus.preuve = masquer(&refus.preuve, self.profil.cle_a_chercher());
                 let pourquoi = format!("after refusal {} of {id} ({})", refus.code, refus.preuve);
-                Err(self.revenir(&pourquoi).err().unwrap_or(refus))
+                match self.revenir(&pourquoi) {
+                    Ok(()) => Err(refus),
+                    // Une clé à révoquer passe avant un assemblage fermé, que la tâche d'après dira.
+                    Err(ferme) if refus.code == Code::CleTrouvee => Err(Refus { preuve: ferme.preuve, ..refus }),
+                    Err(ferme) => Err(ferme),
+                }
             }
         };
         (jouees, issue)
@@ -564,6 +590,29 @@ impl Assemblage<'_> {
     /// Les preuves de `propres` dont la commande n'est pas déjà dans `tenues`.
     fn neuves<'p>(&self, propres: &'p [(String, String)]) -> Vec<&'p (String, String)> {
         propres.iter().filter(|(_, commande)| !self.tenues.iter().any(|(_, deja)| deja == commande)).collect()
+    }
+
+    /// Le refus 7023 si `preuve`, rejouée après la fusion de `id`, a dit la clé du fournisseur ([`traces_de`]), dans sa
+    /// sortie ou son erreur : la main a pu la laisser en morceaux, où Lydite ne l'a pas vue, et la preuve la
+    /// rassembler. Seule la sorte `commande` a une clé à chercher.
+    fn cle_dite(
+        &self,
+        preuve: &str,
+        id: &str,
+        datee: Option<&(String, Heures)>,
+        rejeu: &Result<(), String>,
+    ) -> Option<Refus> {
+        let traces = traces_de(self.profil.cle_a_chercher());
+        let dits = datee.map(|(verif, _)| verif).into_iter().chain(rejeu.as_ref().err());
+        let porte = dits.into_iter().any(|dit| porte_une_trace(dit.as_bytes(), &traces));
+        porte.then(|| {
+            let variable = self.profil.variable_de_la_cle().unwrap_or_default();
+            let vu = format!(
+                "the provider's key, which {variable} holds, is in the output of {preuve}, replayed after the merge of \
+                 {id}, whole or masked"
+            );
+            Refus::new(Code::CleTrouvee, vu, CLE_A_LA_FUSION)
+        })
     }
 
     /// Les étapes 3 à 8 de `fusionner`, depuis le worktree de la vague revenu à sa tête.
@@ -648,6 +697,10 @@ impl Assemblage<'_> {
         let journal = self.dossier.join(format!("verif-{}-fusion-{k}.tmp", self.vague));
         let mut jouees = Jouees::default();
         let (datee, rejeu, _) = rejouer_a_l_heure(self.profil, &self.preuve, &self.worktree, &journal);
+        if let Some(refus) = self.cle_dite("the wave's proof", id, datee.as_ref(), &rejeu) {
+            jouees.taire(datee);
+            return (jouees, Err(refus));
+        }
         // La note de la fusion porte la sortie de la preuve de la vague, non celle de la dernière preuve jouée.
         let de_la_vague = datee.as_ref().map_or_else(String::new, |(verif, _)| verif.clone());
         jouees.noter(datee);
@@ -665,6 +718,10 @@ impl Assemblage<'_> {
                 return (jouees, Err(rate(vu)));
             }
             let (datee, rejeu, _) = rejouer_a_l_heure(self.profil, commande, &self.worktree, &journal);
+            if let Some(refus) = self.cle_dite(&format!("the proof of task {qui}"), id, datee.as_ref(), &rejeu) {
+                jouees.taire(datee);
+                return (jouees, Err(refus));
+            }
             jouees.noter(datee);
             if let Err(erreur) = rejeu {
                 let preuve = format!("the proof of task {qui}, replayed after the merge of {id}: {erreur}");
@@ -697,6 +754,7 @@ impl Assemblage<'_> {
             return Ok(());
         };
         let preuve = format!("the wave's worktree does not return to its head {}, {pourquoi}: {vu}", self.tete);
+        let preuve = masquer(&preuve, self.profil.cle_a_chercher());
         self.fermeture = Some(preuve.clone());
         Err(Refus::new(Code::AssemblageFerme, preuve, FERME))
     }

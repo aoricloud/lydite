@@ -53,8 +53,10 @@ use crate::coeur::profil::Profil;
 use crate::coeur::remarques;
 use crate::coeur::texte::en_ligne;
 use crate::conduite::lancer::epreuve::Epreuve;
-use crate::conduite::lancer::{Liens, Posee, base_du_depot};
-use crate::conduite::mener::{Lieu, decouper_cmd, exiger_le_mur_du_rapport, mener_sur, preparer, preparer_sans_main};
+use crate::conduite::lancer::{Liens, Posee, base_du_depot, refuser_d_avance};
+use crate::conduite::mener::{
+    Geste, Lieu, decouper_cmd, exiger_le_mur_du_rapport, mener_sur, preparer, preparer_sans_main,
+};
 use crate::conduite::publication;
 use crate::conduite::relecture;
 use crate::conduite::relecture::Origine;
@@ -100,23 +102,32 @@ fn avec_sa_fin(sortie: ExitCode) -> ExitCode {
 }
 
 /// Lit la ligne de commande et la joue. Tout refus sort par `Err` : `main` l'écrit sur stderr et sort en 2. Le plan
-/// d'un `--plan` se lit après `preparer` et avant tout bac ([`lire_plan`]) : un refus, et rien n'est parti.
+/// d'un `--plan` se lit dans `preparer`, une fois le mur éprouvé et avant tout bac ([`lire_plan`]) : un refus, et rien
+/// n'est parti.
 /// `--decouper` passe par `decouper_cmd` ; sinon `mener_sur` mène la vague, sa relecture et sa forge.
 fn executer() -> Result<ExitCode, Refus> {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
+    let geste = |decoupe: bool| Geste { ancien_mot: args.first().is_some_and(|mot| mot == "lancer"), decoupe };
     let (profil, depot, dossier, plan, pr, decoupe, empreinte, posees) = match options(&args)? {
         Commande::Lancer(o) => {
-            let (profil, depot, dossier) = preparer(&o.profil, o.depot.as_deref())?;
-            plafonner(&dossier, &profil, &o.profil, o.seuil, o.decouper && !o.observer)?;
-            let plan = Plan::copies(&o.objectif, o.verifier.as_deref(), o.n);
+            let gratuit = |profil: &Profil, dossier: &Path| {
+                plafonner(dossier, profil, &o.profil, o.seuil, o.decouper && !o.observer)?;
+                let plan = Plan::copies(&o.objectif, o.verifier.as_deref(), o.n);
+                refuser_d_avance(profil, dossier, &plan).map(|()| plan)
+            };
+            let (profil, depot, dossier, plan) = preparer(geste(o.decouper), &o.profil, o.depot.as_deref(), gratuit)?;
             (profil, depot, dossier, plan, None, o.decouper.then_some(o), None, Vec::new())
         }
         Commande::Plan { profil: nom, plan, depot, pr, seuil } => {
-            let (profil, depot, dossier) = preparer(&nom, depot.as_deref())?;
-            plafonner(&dossier, &profil, &nom, seuil, false)?;
-            let (plan, _, empreinte, posees) = lire_plan(&plan, mode_du_plan(&profil))?;
-            // Comme `--issue` (6029) : avant tout bac et tout fil, un plan de rapport veut le mur exigé.
-            exiger_le_mur_du_rapport(&plan, &profil, &nom)?;
+            let gratuit = |profil: &Profil, dossier: &Path| {
+                plafonner(dossier, profil, &nom, seuil, false)?;
+                let (plan, _, empreinte, posees) = lire_plan(&plan, mode_du_plan(profil))?;
+                // Comme `--issue` (6029) : avant tout bac et tout fil, un plan de rapport veut le mur exigé.
+                exiger_le_mur_du_rapport(&plan, profil, &nom)?;
+                refuser_d_avance(profil, dossier, &plan).map(|()| (plan, empreinte, posees))
+            };
+            let (profil, depot, dossier, (plan, empreinte, posees)) =
+                preparer(geste(false), &nom, depot.as_deref(), gratuit)?;
             (profil, depot, dossier, plan, pr, None, Some(empreinte), posees)
         }
         Commande::Epreuve { profil, plan, depot, reference } => {
@@ -219,8 +230,8 @@ fn mode_du_plan(profil: &crate::coeur::profil::Profil) -> plan::Mode<'static> {
 }
 
 /// `lydite rehearse` : les refus de `launch --plan`, sauf celui de la clé du fournisseur, ceux du conducteur (6011,
-/// 6012) et celui de la sorte `commande` (6042), qu'aucune main ne demande ; puis l'épreuve, dite sur stdout. Le code
-/// est 0 si chaque tâche passe et que la branche finit sur la référence, 1 sinon.
+/// 6012), celui du quota du jour (6030) et celui de la sorte `commande` (6042), qu'aucune main ne demande ; puis
+/// l'épreuve, dite sur stdout. Le code est 0 si chaque tâche passe et que la branche finit sur la référence, 1 sinon.
 fn epreuve_cmd(nom: &str, fichier: &Path, depot: Option<&Path>, reference: &str) -> Result<ExitCode, Refus> {
     let (profil, depot, dossier) = preparer_sans_main(nom, depot)?;
     let (plan, _, empreinte, poses) = lire_plan(fichier, mode_du_plan(&profil))?;

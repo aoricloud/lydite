@@ -1,6 +1,7 @@
 //! La porte de la sorte `commande`, constatée sur le binaire : dans cette version, aucune main d'un tel profil ne part
 //! (6042), et le refus ne laisse ni fil ni bac. Elle est la dernière chose que `lydite launch` regarde : tout ce qui
-//! garde un profil Claude Code garde aussi celui-ci, avant elle. L'épreuve d'un plan, qui ne lance aucune main, passe.
+//! garde un profil Claude Code garde aussi celui-ci, avant elle, et ce que cette sorte ne fait pas se refuse dès que le
+//! profil est accepté. L'épreuve d'un plan, qui ne lance aucune main, passe.
 //!
 //! Le mur natif est tenu par un faux `bwrap` qui rend 0 sans rien jouer. Le jour où cette porte s'ouvre, ce fichier
 //! s'efface.
@@ -177,12 +178,12 @@ fn aucune_main_de_cette_sorte_ne_part_et_rien_ne_reste() {
     let essai = Essai::neuf("fermee");
     essai.accepter("hermes", &essai.commande(""));
     let plan = essai.plan().display().to_string();
-    let gestes: [&[&str]; 5] = [
+    // Le plan nomme un modèle comme son fournisseur le donne : lu comme sous Claude Code, il serait refusé (6018).
+    let gestes: [&[&str]; 4] = [
         &["launch", "hermes", "objectif"],
         &["launch", "hermes", "objectif", "--n", "2", "--verify", "exit 0"],
         &["launch", "hermes", "--plan", &plan],
-        &["launch", "hermes", "objectif", "--split", "--verify", "exit 0", "--dry-run"],
-        &["launch", "hermes", "--issue", "5", "--split", "--verify", "exit 0"],
+        &["launch", "hermes", "--plan", &plan, "--pr", "main"],
     ];
     for geste in gestes {
         let (preuve, correction) = refuse(&mut essai.lydite(geste), 6042);
@@ -201,6 +202,131 @@ fn aucune_main_de_cette_sorte_ne_part_et_rien_ne_reste() {
         assert!(Command::new(essai.racine.join("programme")).status().unwrap().success());
         assert!(essai.racine.join("programme-lance").exists());
     }
+}
+
+/// Sans la clé, et sous un mur qui ne part pas.
+fn sans_cle_ni_mur<'c>(essai: &Essai, commande: &'c mut Command) -> &'c mut Command {
+    commande.env_remove(CLE).env("LYDITE_BWRAP", essai.racine.join("bwrap-absent"))
+}
+
+#[test]
+fn ce_que_cette_sorte_ne_fait_pas_se_refuse_avant_la_cle_et_avant_le_mur() {
+    let essai = Essai::neuf("gestes");
+    essai.accepter("hermes", &essai.commande(""));
+    let plan = essai.plan().display().to_string();
+    let fin = " This version still starts no hand of the kind `commande` (6042).";
+    // L'ancien mot, que tapent les greffons déjà installés : à tout lancement, même d'un plan que ce qui suit
+    // refuserait.
+    let anciens: [&[&str]; 3] = [
+        &["lancer", "hermes", "objectif"],
+        &["lancer", "hermes", "--plan", &plan, "--depot", "."],
+        &["lancer", "hermes", "--plan", "absent.plan"],
+    ];
+    for geste in anciens {
+        let (preuve, correction) = refuse(sans_cle_ni_mur(&essai, &mut essai.lydite(geste)), 6042);
+        let vu = "its hands start only by the word `launch`, where this line says `lancer`";
+        assert_eq!(preuve, format!("the profile hermes is of the kind `commande`, and {vu}"), "{geste:?}");
+        let tape = "Type it in a terminal: lydite launch hermes, then the rest of the same line.";
+        assert_eq!(correction, format!("{tape}{fin}"));
+    }
+    let decoupes: [&[&str]; 3] = [
+        &["launch", "hermes", "objectif", "--split", "--verify", "exit 0", "--dry-run"],
+        &["launch", "hermes", "--issue", "5", "--split", "--verify", "exit 0"],
+        // Sous l'ancien mot aussi : l'écrire autrement ne suffirait pas.
+        &["lancer", "hermes", "objectif", "--decouper", "--verifier", "exit 0"],
+    ];
+    for geste in decoupes {
+        let (preuve, correction) = refuse(sans_cle_ni_mur(&essai, &mut essai.lydite(geste)), 6042);
+        assert!(preuve.ends_with("and only a Claude Code hand splits an objective"), "{preuve}");
+        assert!(correction.starts_with("This kind of hand takes no --split") && correction.ends_with(fin));
+    }
+    // Un profil pas encore accepté se refuse d'abord ; et `launch`, avec les mêmes mots français, passe ce contrôle.
+    essai.ecrire("hermes", &essai.commande("\n"));
+    refuse(sans_cle_ni_mur(&essai, &mut essai.lydite(anciens[0])), 6012);
+    essai.accepter("hermes", &essai.commande(""));
+    let neuf = ["launch", "hermes", "--plan", &plan, "--depot", "."];
+    refuse(sans_cle_ni_mur(&essai, &mut essai.lydite(&neuf)), 6027);
+    essai.rien_n_est_parti();
+    // Sous Claude Code, l'ancien mot et le découpage vont aussi loin que `launch` : ici, jusqu'au mur.
+    essai.accepter("claude", "sorte = claude\nmur = natif\n");
+    for mot in ["lancer", "launch"] {
+        for suite in [&["objectif"][..], &["objectif", "--split", "--verify", "exit 0"]] {
+            let geste = [&[mot, "claude"], suite].concat();
+            refuse(sans_cle_ni_mur(&essai, &mut essai.lydite(&geste)), 6028);
+        }
+    }
+}
+
+#[test]
+fn ce_qui_se_juge_sans_rien_lancer_se_refuse_avant_la_porte_et_apres_le_mur() {
+    let essai = Essai::neuf("gratuits");
+    essai.accepter("hermes", &essai.commande(""));
+    let plan = essai.plan().display().to_string();
+    let lancer = ["launch", "hermes", "--plan", &plan, "--pr", "main"];
+    let sans_mur = |geste: &[&str]| {
+        refuse(essai.lydite(geste).env("LYDITE_BWRAP", essai.racine.join("bwrap-absent")), 6028);
+    };
+    // Le plan : un modèle qui ne s'écrit pas, un effort, un modèle sans prix.
+    for (cles, numero, vu) in [
+        ("modele : modele[1m]\n", 6018, "modele[1m]"),
+        ("effort : high\n", 6033, "whose hands have no effort"),
+        ("relance : cher\n", 6010, "has no price for it in `prix`"),
+    ] {
+        essai.ecrire_le_plan(cles);
+        let (preuve, correction) = refuse(&mut essai.lydite(&lancer), numero);
+        assert!(preuve.contains(vu), "{preuve}");
+        // Suivre la correction ne ferait pas partir une main : elle le dit.
+        assert!(
+            correction.ends_with(" This version still starts no hand of the kind `commande` (6042)."),
+            "{correction}"
+        );
+        sans_mur(&lancer);
+    }
+    // Un plan né d'un rapport, dont le texte vient d'un tiers.
+    let origine = "report : scan_0123456789abcdef01234567 hsf_0a0a0a0a0a0a0a0a0a0a0a0a\n";
+    let rapport = "critique : oui\nred : declared\nfichiers : a.txt\n    Change a.\n";
+    fs::write(essai.plan(), format!("plan 1\nobjectif : o\npreuve : exit 0\n{origine}\ntache a\n{rapport}")).unwrap();
+    assert!(refuse(&mut essai.lydite(&lancer), 6042).0.contains("this plan was written from a report"));
+    // Deux fautes à la fois : l'effort avant le prix, le prix avant le quota.
+    let quota = essai.dossier().join("profils").join("quota");
+    fs::write(&quota, "beaucoup").unwrap();
+    essai.ecrire_le_plan("effort : high\nmodele : cher\n");
+    refuse(&mut essai.lydite(&lancer), 6033);
+    essai.ecrire_le_plan("modele : cher\n");
+    refuse(&mut essai.lydite(&lancer), 6010);
+    // Et le plafond avant le plan, qui ne se lit pas.
+    let absent = ["launch", "hermes", "--plan", "absent.plan"];
+    refuse(&mut essai.lydite(&absent), 6006);
+    refuse(&mut essai.lydite(&[&absent[..], &["--ceiling", "0.90", "--review-reserve", "0.50"]].concat()), 6044);
+    essai.ecrire_le_plan("");
+    fs::remove_file(&quota).unwrap();
+    // Le plafond du lancement, trop bas pour une relecture et une main de 0,50 $.
+    let bas = ["launch", "hermes", "objectif", "--ceiling", "0.90", "--review-reserve", "0.50"];
+    refuse(&mut essai.lydite(&bas), 6044);
+    sans_mur(&bas);
+    // Le quota du jour, qui ne se lit pas ; lu et pas atteint, il laisse la porte répondre.
+    fs::write(&quota, "beaucoup").unwrap();
+    for geste in [&lancer[..], &["launch", "hermes", "objectif"]] {
+        refuse(&mut essai.lydite(geste), 6030);
+        sans_mur(geste);
+    }
+    fs::write(&quota, "0.01").unwrap();
+    refuse(&mut essai.lydite(&lancer), 6042);
+    essai.rien_n_est_parti();
+}
+
+#[test]
+fn une_cle_collee_a_la_place_de_sa_variable_ne_s_ecrit_pas() {
+    let essai = Essai::neuf("collee");
+    // Des majuscules et des chiffres : elle se lit comme un nom de variable.
+    let collee = "LEURRE_9Z8Y7X6W5V4U3T2S1R0Q";
+    essai.accepter("hermes", &essai.commande("").replace(&format!("cle = {CLE}"), &format!("cle = {collee}")));
+    let (preuve, correction) = refuse(&mut essai.lydite(&["launch", "hermes", "objectif"]), 6027);
+    assert!(preuve.contains("hermes.profil: the environment variable that `cle` names is not set"), "{preuve}");
+    assert!(preuve.contains("in case a key was pasted in its place"), "{preuve}");
+    assert!(!preuve.contains(collee) && !correction.contains(collee), "{preuve}\n{correction}");
+    let sortie = essai.lydite(&["doctor", "hermes"]).output().unwrap();
+    assert!(dit(&sortie).contains("refusal 6027") && !dit(&sortie).contains(collee), "{}", dit(&sortie));
 }
 
 #[test]
@@ -222,16 +348,14 @@ fn la_porte_vient_apres_tout_ce_que_le_lancement_garde() {
     let accepte = fs::read(&conducteur).unwrap();
     fs::write(&conducteur, "autre").unwrap();
     let (preuve, correction) = refuse(essai.lydite(&lancer).env_remove(CLE), 6027);
-    assert!(preuve.contains(CLE), "{preuve}");
+    assert!(preuve.contains("that `cle` names is not set"), "{preuve}");
     // Poser la clé ne suffirait pas : la correction le dit, et dit ce qui se joue sans elle.
     assert_eq!(
         correction,
-        format!(
-            "Launch under a profile of the kind `claude`. Setting {CLE} would not start a hand: this version starts \
-             none of the kind `commande` (6042). With it set, `lydite doctor hermes` tries the conductor, without \
-             giving it the key. `lydite rehearse hermes --plan <file> --reference <commit>` plays a plan without a \
-             hand, and without the key."
-        )
+        "Launch under a profile of the kind `claude`. Setting this variable would not start a hand: this version \
+         starts none of the kind `commande` (6042). With it set, `lydite doctor hermes` tries the conductor, without \
+         giving it the key. `lydite rehearse hermes --plan <file> --reference <commit>` plays a plan without a hand, \
+         and without the key."
     );
     // Posée mais blanche, de même.
     assert_eq!(refuse(essai.lydite(&lancer).env(CLE, " "), 6027).1, correction);

@@ -30,9 +30,11 @@
 //!    pour `userSettings`, ou le `settings.json` du dossier que nomme `CLAUDE_CONFIG_DIR` ; le nom seul pour une autre
 //!    source) et rappelle ce qui reste permis. Une seule exception : `Bash` et
 //!    `PowerShell` (nus ou avec un motif) sous un mur exigé (`sandbox.failIfUnavailable` vrai au déclaré), car ces
-//!    commandes y restent dans le bac à sable que le constat prouve actif (`allowUnsandboxedCommands` faux, une
-//!    `excludedCommands` de plus est déjà un écart) ; sous un mur seulement demandé, le bac peut manquer et la règle
-//!    reste un écart. Une règle `deny` ou `ask` d'une autre source n'est pas un écart : `deny` ferme davantage, et une
+//!    commandes y restent dans le bac à sable : les réglages effectifs, relus, disent à Claude Code de s'arrêter sans
+//!    lui et de n'en laisser sortir aucune commande (`allowUnsandboxedCommands` faux, une `excludedCommands` de plus
+//!    est déjà un écart), et Lydite s'en remet à lui, même si `get_sandbox_dialog` se tait ; sous un mur seulement
+//!    demandé, le bac peut manquer et la règle reste un écart. Une règle `deny` ou `ask` d'une autre source n'est pas
+//!    un écart : `deny` ferme davantage, et une
 //!    demande n'a pas de réponse ici. De même `effective.permissions.additionalDirectories` de `get_settings`, dossiers
 //!    où les outils de fichiers travaillent sans règle : Lydite n'en déclare aucun, chaque entrée est un écart, une clé
 //!    absente vaut une liste vide. `permissions.defaultMode` ne se juge pas ici : `--permission-mode acceptEdits`
@@ -448,35 +450,49 @@ pub(crate) fn plafond_atteint(ligne: &Json) -> bool {
     texte_de(ligne, "subtype") == Some("error_max_budget_usd")
 }
 
-/// Une ligne `result` dit le compte de la main : au total (`usage`), ses jetons d'entrée et de sortie sont des nombres,
-/// zéro compris, ceux de cache aussi s'ils sont écrits, et le détail (`modelUsage`), s'il y en a un, ne le contredit
-/// pas. [`usage_du_resultat`] rend zéro d'un compte à zéro comme d'un compte perdu, et [`Usage::est_vide`] ne regarde
-/// que ces zéros : ceci les sépare.
+/// Une ligne `result` dit le compte de la main : ses compteurs se lisent ([`compteurs_lus`]), zéro compris, et le
+/// détail (`modelUsage`), s'il y en a un, ne le contredit pas. [`usage_du_resultat`] rend zéro d'un compte à zéro comme
+/// d'un compte perdu, et [`Usage::est_vide`] ne regarde que ces zéros : ceci les sépare.
 pub(crate) fn compte_lisible(ligne: &Json) -> bool {
-    let lu = |chemin: &&str| flottant(ligne, chemin).is_some();
-    let tu = |chemin: &&str| matches!(champ(ligne, chemin), None | Some(Json::Nul));
     let Usage { jetons: mut total, modeles, .. } = usage_du_resultat(ligne);
     let mut detail = Jetons::default();
     modeles.iter().for_each(|modele| ajouter(&mut detail, &modele.jetons));
     // La réflexion est déjà dans la sortie, et le détail peut la taire.
     (total.reflexion, detail.reflexion) = (0, 0);
-    ["usage.input_tokens", "usage.output_tokens"].iter().all(lu)
-        && ["usage.cache_read_input_tokens", "usage.cache_creation_input_tokens"].iter().all(|c| tu(c) || lu(c))
-        && (modeles.is_empty() || detail == total)
+    compteurs_lus(ligne) && (modeles.is_empty() || detail == total)
 }
 
-/// Une ligne `result` de Claude Code dit toute la dépense de sa main. Son total (`usage`) ne compte que la main
-/// elle-même ; son détail (`modelUsage`), d'où vient la dépense, compte aussi ses sous-agents : il dit donc au moins
-/// autant, compteur par compteur, et un détail qui dit moins, ou qui manque sous un total non nul, a perdu quelque
-/// chose. Un résultat à zéro après un plantage (`error_during_execution`) ne dit rien : Claude Code peut y mettre
-/// chaque compte à zéro (sa page sur le suivi des coûts, lue le 30/12/2026).
+/// Les compteurs d'une ligne `result` se lisent : au total (`usage`), ses jetons d'entrée et de sortie sont des nombres
+/// ; ceux de cache, et les quatre mêmes de chaque modèle du détail (`modelUsage`), en sont aussi s'ils sont écrits. Un
+/// détail, ou un modèle, qui n'est pas un objet ne se lit pas.
+fn compteurs_lus(ligne: &Json) -> bool {
+    let lu = |json: &Json, chemin: &str| flottant(json, chemin).is_some();
+    let lu_ou_tu =
+        |json: &Json, chemin: &str| lu(json, chemin) || matches!(champ(json, chemin), None | Some(Json::Nul));
+    let du_detail = ["inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"];
+    let du_modele = |modele: &Json| matches!(modele, Json::Objet(_)) && du_detail.iter().all(|c| lu_ou_tu(modele, c));
+    let detail = match champ(ligne, "modelUsage") {
+        None | Some(Json::Nul) => true,
+        Some(Json::Objet(modeles)) => modeles.values().all(du_modele),
+        Some(_) => false,
+    };
+    let du_cache = ["usage.cache_read_input_tokens", "usage.cache_creation_input_tokens"];
+    detail
+        && ["usage.input_tokens", "usage.output_tokens"].iter().all(|c| lu(ligne, c))
+        && du_cache.iter().all(|c| lu_ou_tu(ligne, c))
+}
+
+/// Une ligne `result` de Claude Code dit toute la dépense de sa main. Ses compteurs se lisent ([`compteurs_lus`]). Son
+/// total (`usage`) ne compte que la main elle-même ; son détail (`modelUsage`), d'où vient la dépense, compte aussi ses
+/// sous-agents : il dit donc au moins autant, compteur par compteur, et un détail qui dit moins, ou qui manque sous un
+/// total non nul, a perdu quelque chose. Un résultat à zéro après un plantage (`error_during_execution`) ne dit rien :
+/// Claude Code peut y mettre chaque compte à zéro (sa page sur le suivi des coûts, lue le 30/12/2026).
 pub(crate) fn depense_dite(ligne: &Json) -> bool {
-    let lu = |chemin: &&str| flottant(ligne, chemin).is_some();
     let usage = usage_du_resultat(ligne);
     let mut detail = Jetons::default();
     usage.modeles.iter().for_each(|modele| ajouter(&mut detail, &modele.jetons));
     let total = usage.jetons;
-    ["usage.input_tokens", "usage.output_tokens"].iter().all(lu)
+    compteurs_lus(ligne)
         && detail.entree >= total.entree
         && detail.sortie >= total.sortie
         && detail.cache_ecrit >= total.cache_ecrit
@@ -530,8 +546,9 @@ pub(crate) fn usage_du_resultat(ligne: &Json) -> Usage {
 }
 
 /// Les messages de l'API déjà lus d'une main, par `message.id` : leur modèle et leurs jetons. Claude Code écrit un même
-/// message en plusieurs lignes `assistant`, une par bloc de contenu, qui portent le même id et le même usage.
-pub(crate) type Messages = BTreeMap<String, (Option<String>, Jetons)>;
+/// message en plusieurs lignes `assistant`, une par bloc de contenu, qui portent le même id et le même usage. Une ligne
+/// sans id a son rang pour clé.
+pub(crate) type Messages = BTreeMap<Result<String, usize>, (Option<String>, Jetons)>;
 
 /// Reprend dans `cumul` l'usage d'une ligne `assistant` : les quatre compteurs de `message.usage`, aux totaux et, sous
 /// le nom `message.model`, au détail (créé à sa place dans l'ordre des noms). Le dernier usage de chaque `message.id`
@@ -549,8 +566,7 @@ pub(crate) fn cumuler(cumul: &mut Usage, vus: &mut Messages, ligne: &Json) {
         reflexion: 0,
     };
     let modele = texte_de(ligne, "message.model").map(str::to_string);
-    // Sans id, une clé que nul id ne porte : un octet nul ne se lit pas dans un id.
-    let cle = texte_de(ligne, "message.id").map_or_else(|| format!("\0{}", vus.len()), str::to_string);
+    let cle = texte_de(ligne, "message.id").map(str::to_string).ok_or(vus.len());
     vus.insert(cle, (modele, jetons));
     cumul.jetons = Jetons::default();
     cumul.modeles.clear();
@@ -586,9 +602,14 @@ fn flottant(json: &Json, chemin: &str) -> Option<f64> {
     }
 }
 
-/// Un entier à ce chemin, arrondi au plus proche ; `None` s'il manque ou est mal typé.
+/// Un entier à ce chemin, tel qu'il s'écrit s'il tient dans un `u64` ; plus grand, avec un point ou un exposant,
+/// l'arrondi du flottant qui s'y lit ; `None` s'il manque ou est mal typé.
 fn entier_dit(json: &Json, chemin: &str) -> Option<u64> {
-    flottant(json, chemin).map(|n| n.round() as u64)
+    let exact = match champ(json, chemin) {
+        Some(Json::Nombre(nombre)) => nombre.parse().ok(),
+        _ => None,
+    };
+    exact.or_else(|| flottant(json, chemin).map(|n| n.round() as u64))
 }
 
 /// Un entier à ce chemin, comme [`entier_dit`] ; zéro s'il manque ou est mal typé.
@@ -833,8 +854,8 @@ fn a_retirer(provenance: Option<(String, String)>) -> String {
     }
 }
 
-/// Vrai si la règle vise `Bash` ou `PowerShell`, nus ou avec un motif entre parenthèses. Sous un mur exigé, ces
-/// commandes restent dans le bac à sable, dont le constat prouve qu'il est actif.
+/// Vrai si la règle vise `Bash` ou `PowerShell`, nus ou avec un motif entre parenthèses. Sous un mur exigé, Claude Code
+/// garde ces commandes dans son bac à sable, ou ne tourne pas : ses réglages effectifs, relus, le lui disent.
 fn commande_du_mur(regle: &str) -> bool {
     ["Bash", "PowerShell"]
         .iter()

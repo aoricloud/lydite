@@ -88,7 +88,7 @@ class Exemple(unittest.TestCase):
         )
         self.assertEqual((self.bac / "example.txt").read_text(encoding="utf-8"), "hello\n")
 
-    def test_a_blanc_il_dit_ses_versions_et_n_ecrit_rien(self):
+    def test_a_blanc_il_dit_que_l_agent_part_et_n_ecrit_rien(self):
         rendu = self.essayer()
         self.assertEqual((rendu.returncode, rendu.stderr), (0, b""))
         (ligne,) = rendu.stdout.splitlines()

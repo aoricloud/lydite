@@ -1,5 +1,5 @@
-//! Ce qu'un profil `sorte = commande` refuse derrière la porte de `preparer`, et que le binaire ne montre donc pas : le
-//! découpage d'un objectif, et celui d'une issue, qui passe par le même geste.
+//! Ce que le découpage refuse encore lui-même à un profil `sorte = commande`, que `preparer` a déjà refusé
+//! (`tests/porte.rs`) : un objectif, et une issue, qui passe par le même geste.
 
 use super::*;
 use crate::coeur::profil;
@@ -40,7 +40,8 @@ fn une_commande_ne_decoupe_ni_un_objectif_ni_une_issue() {
         assert_eq!(
             refus.correction,
             "This kind of hand takes no --split, hence no --issue. Describe the work in a plan file and launch it with \
-             --plan <file>, or use a profile whose hands are Claude Code."
+             --plan <file>, or use a profile whose hands are Claude Code. This version still starts no hand of the \
+             kind `commande` (6042)."
         );
         // Sous un profil Claude Code, le même geste va jusqu'au dépôt.
         assert_eq!(decouper("sorte = claude\nmur = natif\n", issue).code, ailleurs);

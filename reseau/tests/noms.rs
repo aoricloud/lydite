@@ -74,6 +74,26 @@ fn serveur(adresse: IpAddr, entete: bool) -> (u16, thread::JoinHandle<()>) {
 }
 
 #[test]
+fn un_nom_en_invalid_ne_se_cherche_pas_meme_permis() {
+    // Un résolveur qui répond à tout nom par une adresse publique, comme en ont certains fournisseurs d'accès.
+    let cherches = std::sync::Arc::new(AtomicUsize::new(0));
+    let compte = std::sync::Arc::clone(&cherches);
+    let resolveur = move |_: &str| {
+        compte.fetch_add(1, Ordering::SeqCst);
+        Ok(vec!["192.0.2.1".parse().unwrap()])
+    };
+    let permis = ["nobody.invalid", "invalid", "invalid.example.com"].map(String::from);
+    let decideur = Decideur::nouveau(permis.to_vec(), Box::new(resolveur)).unwrap();
+    for hote in ["nobody.invalid", "NOBODY.Invalid.", "invalid"] {
+        assert_eq!(decideur.decider(hote), Verdict::Refuse(Refus::ResolutionImpossible), "{hote}");
+    }
+    assert_eq!(cherches.load(Ordering::SeqCst), 0);
+    // Un nom qui en porte le mot ailleurs qu'à sa fin se cherche.
+    assert!(matches!(decideur.decider("invalid.example.com"), Verdict::Permis { .. }));
+    assert_eq!(cherches.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn un_resolveur_qui_ne_repond_pas_rend_un_502_et_la_place() {
     // Il dort bien plus que tout délai du filtre, comme un serveur de noms qui ne répond jamais.
     let resolveur = |_: &str| {

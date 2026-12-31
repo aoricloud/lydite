@@ -252,8 +252,8 @@ codes! {
     ConducteurNePartPas = 6045, "lancer.conducteur_ne_part_pas",
         "Under a profile of the kind `commande`, its conductor forms its agent once in the wall of the hand \
          (`--check`), with no task, no key and no host to reach. In this version, only `lydite doctor` plays this \
-         trial. When Lydite cannot prepare that wall, the refusal is 6028; when the wall is ready and does not start \
-         the conductor, it is this one.";
+         trial. When that wall cannot be set up, the refusal is 6028; when it is set up without the profile's \
+         `programme` in it, or when the trial takes too long, it is this one.";
     // --- 7000 : vague ---
     VagueBacImpossible = 7001, "vague.bac_impossible",
         "Each task has its own worktree, which git creates just before its hand; a task without a worktree is \
@@ -326,14 +326,15 @@ codes! {
         "A file that the plan pins by `sha256` has that SHA-256 in the commit Lydite freezes; otherwise the task is \
          refused without a retry, and nothing of it is merged.";
     CleTrouvee = 7023, "vague.cle_trouvee",
-        "A hand of the kind `commande` leaves its provider's key neither in what it says, nor in the end of the output \
-         of the proofs of its attempt, nor in the files that it changed and that git does not ignore, nor in their \
-         names. Lydite looks for the last sixteen characters of the key, and for its masked form (the first eight, \
-         `...`, the last four), before it notes or merges anything of this attempt; found, the task is refused \
-         without a retry, and the key is to be revoked. A sandbox whose head the hand moved is not taken, so no commit \
-         of its own enters the branch. This is a net for an accident, not a barrier: a key that is cut, encoded \
-         or written otherwise is not seen, and a value of fewer than twelve characters is not looked for. Only the \
-         wall is a barrier.";
+        "A hand of the kind `commande` leaves its provider's key neither in what it says, nor in the end of the \
+         output of the proofs of its attempt or of its merge, nor in the files that it changed and that git does not \
+         ignore, nor in their names. Lydite looks for the last sixteen characters of the key, and for its masked form \
+         (the first eight, `...`, the last four), before it notes or merges anything of this attempt, and before it \
+         notes the output of a proof replayed after the merge; found, the task is refused without a retry, a merge \
+         already made is undone, and the key is to be revoked. A sandbox whose head the hand moved is not taken, so \
+         no commit of its own enters the branch. This is a net for an accident, not a barrier: a key that is cut, \
+         encoded or written otherwise is not seen, and a value of fewer than twelve characters is not looked for. \
+         Only the wall is a barrier.";
     ArretDemande = 7024, "vague.arret_demande",
         "Once `lydite stop` has asked a launch to stop, no new task starts and no failed one is retried, except those \
          of a review or a correction; the hands at work finish.";
@@ -466,7 +467,7 @@ pub(crate) fn queue(texte: &str) -> String {
 }
 
 /// `entete`, une ligne, puis `sortie` coupée par [`queue`] : seule la sortie perd son début, jamais l'en-tête, qui dit
-/// la commande et ce qu'elle a rendu (son statut, « temps dépassé »).
+/// la commande et comment elle a fini (son statut, « temps dépassé »).
 pub(crate) fn entete_et_queue(entete: &str, sortie: &str) -> String {
     format!("{entete}\n{}", queue(sortie))
 }

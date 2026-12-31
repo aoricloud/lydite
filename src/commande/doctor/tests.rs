@@ -520,44 +520,34 @@ fn un_profil_natif_pas_encore_accepte_ne_demande_pas_srt() {
 }
 
 #[test]
-fn doctor_lit_le_mur_dans_le_fichier_du_profil_qu_il_soit_accepte_ou_non() {
-    let dir = racine("doctor-lit-natif");
+fn doctor_lit_le_mur_et_les_domaines_dans_le_fichier_du_profil_qu_il_soit_accepte_ou_non() {
+    let dir = racine("doctor-lit");
     let dossier = Ok(dir.join("kraken"));
     let profils = dir.join("kraken").join("profils");
     fs::create_dir_all(&profils).unwrap();
+    let lire = |nom: &str, dossier: &Result<PathBuf, Refus>| {
+        let (natif, domaines, commande) = lire_le_profil(nom, dossier);
+        assert!(commande.is_none());
+        (natif, domaines)
+    };
     // Aucun fichier `.empreinte` : aucun de ces profils n'est accepté.
-    fs::write(profils.join("natif.profil"), "sorte = claude\nmur = natif\n").unwrap();
-    fs::write(profils.join("exige.profil"), "sorte = claude\nmur = exige\n").unwrap();
-    fs::write(profils.join("demande.profil"), "sorte = claude\nmur = demande\n").unwrap();
-    assert!(lire_natif("natif", &dossier));
-    assert!(!lire_natif("exige", &dossier));
-    assert!(!lire_natif("demande", &dossier));
-    // Un profil qui n'existe pas, un dossier qui ne se donne pas : rien ne se lit, ce n'est pas un mur natif.
-    assert!(!lire_natif("absent", &dossier));
-    assert!(!lire_natif("natif", &Err(Refus::new(Code::ProfilNonAccepte, "x", "y"))));
-    effacer(&dir);
-}
-
-#[test]
-fn doctor_lit_les_domaines_dans_le_fichier_du_profil() {
-    let dir = racine("doctor-lit-domaines");
-    let dossier = Ok(dir.join("kraken"));
-    let profils = dir.join("kraken").join("profils");
-    fs::create_dir_all(&profils).unwrap();
-    let ecrire = |nom: &str, texte: &str| fs::write(profils.join(format!("{nom}.profil")), texte).unwrap();
-    ecrire("avec", "sorte = claude\nmur = natif\nreseau = docs.exemple.test, paquets.exemple.test\n");
-    ecrire("espaces", "sorte = claude\nmur = natif\n  reseau=docs.exemple.test\r\n");
-    ecrire("sans", "sorte = claude\nmur = natif\n");
-    // Un commentaire qui parle de `reseau`, ou une autre clé qui commence par lui, n'est pas une ligne `reseau`.
-    ecrire("commente", "sorte = claude\nmur = natif\n# reseau = docs.exemple.test\nlecture = /srv/reseau\n");
-    assert!(lire_domaines("avec", &dossier));
-    assert!(lire_domaines("espaces", &dossier));
-    assert!(!lire_domaines("sans", &dossier));
-    assert!(!lire_domaines("commente", &dossier));
-    // Le profil intégré n'a pas de domaine ; un profil qui n'existe pas, ou un dossier qui ne se donne pas, non plus.
-    assert!(!lire_domaines("claude", &dossier));
-    assert!(!lire_domaines("absent", &dossier));
-    assert!(!lire_domaines("avec", &Err(Refus::new(Code::ProfilNonAccepte, "x", "y"))));
+    for (nom, texte, lu) in [
+        ("natif", "mur = natif\n", (true, false)),
+        ("exige", "mur = exige\n", (false, false)),
+        ("demande", "mur = demande\n", (false, false)),
+        ("avec", "mur = natif\nreseau = docs.exemple.test, paquets.exemple.test\n", (true, true)),
+        ("espaces", "mur = natif\n  reseau=docs.exemple.test\r\n", (true, true)),
+        // Un commentaire qui parle de `reseau`, ou une autre clé qui commence par lui, n'est pas une ligne `reseau`.
+        ("commente", "mur = natif\n# reseau = docs.exemple.test\nlecture = ~/reseau\n", (true, false)),
+    ] {
+        fs::write(profils.join(format!("{nom}.profil")), format!("sorte = claude\n{texte}")).unwrap();
+        assert_eq!(lire(nom, &dossier), lu, "{nom}");
+    }
+    // Le profil intégré n'a ni mur natif ni domaine ; un profil qui n'existe pas, ou un dossier qui ne se donne pas,
+    // ne dit rien.
+    assert_eq!(lire("claude", &dossier), (false, false));
+    assert_eq!(lire("absent", &dossier), (false, false));
+    assert_eq!(lire("avec", &Err(Refus::new(Code::ProfilNonAccepte, "x", "y"))), (false, false));
     effacer(&dir);
 }
 
@@ -619,10 +609,10 @@ fn de_la_sorte_commande(dir: &Path) -> (SorteCommande, PathBuf) {
         conducteur.display()
     );
     fs::write(dossier.join("profils/p.profil"), texte).unwrap();
-    let sans_accord = lire_commande("p", &Ok(dossier.clone())).unwrap();
+    let sans_accord = lire_le_profil("p", &Ok(dossier.clone())).2.unwrap();
     assert_eq!(sans_accord.accepte.unwrap_err().code, Code::ProfilNonAccepte);
     dossier::accepter_le_conducteur("p", &dossier).unwrap();
-    (lire_commande("p", &Ok(dossier)).unwrap(), conducteur)
+    (lire_le_profil("p", &Ok(dossier)).2.unwrap(), conducteur)
 }
 
 #[test]

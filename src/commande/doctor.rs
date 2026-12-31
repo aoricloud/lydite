@@ -1,6 +1,7 @@
 //! `lydite doctor [<profil>]` : ce qui manque à quelqu'un qui installe Lydite pour lancer une vague, et pour chaque
-//! manque quoi faire. Elle ne lance aucune main et n'écrit rien, hors ce qu'écrivent, puis
-//! effacent, l'épreuve du mur de `preparer` et l'essai à blanc d'un conducteur.
+//! manque quoi faire. Elle ne lance aucune main et n'écrit rien elle-même. L'épreuve du mur de `preparer` et l'essai à
+//! blanc d'un conducteur effacent ce qu'ils écrivent, sauf le dossier `bacs`, et `reseau.journal`, le journal du filtre
+//! réseau, où l'épreuve d'un profil à domaines ajoute.
 //!
 //! Chaque contrôle écrit une ligne sur stdout, `<état> <contrôle>: <détail>`, l'état valant `ok`, `missing` ou
 //! `skipped` ; une ligne `missing` finit par ` Fix: <ce qu'il faut faire>`. La dernière ligne dit `ready`, ou
@@ -18,7 +19,7 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fmt::Display;
 use std::fs;
-use std::io::{self, Read};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc;
@@ -32,7 +33,7 @@ use crate::branchements::muree::Essai;
 use crate::branchements::natif;
 use crate::branchements::processus::{attendre, echeance, tuer_et_attendre};
 use crate::coeur::erreur::{Code, Refus};
-use crate::coeur::profil::{MurDuRejeu, PROFILS, Profil, integre};
+use crate::coeur::profil::{MurDuRejeu, Profil};
 use crate::coeur::texte::en_ligne;
 use crate::conduite::mener::preparer_pour_doctor;
 
@@ -269,42 +270,19 @@ fn dossier_de_lydite(rapport: &mut Rapport, dossier: &Result<PathBuf, Refus>, wi
     rapport.ok("state folder", format!("{}{neuf}", dossier.display()));
 }
 
-/// Le profil nommé dit-il `mur = natif`, d'après son fichier (ou le profil intégré), que `preparer` l'ait accepté ou
-/// non ? Un profil qui ne se lit pas ne dit rien du mur : `false`, et son refus se dit à la ligne du profil.
-fn lire_natif(nom: &str, dossier: &Result<PathBuf, Refus>) -> bool {
-    dossier
-        .as_ref()
-        .ok()
-        .and_then(|dossier| dossier::charger_dans(nom, dossier).ok())
-        .is_some_and(|profil| profil.mur_du_rejeu() == MurDuRejeu::Natif)
-}
-
-/// Le profil nommé permet-il des domaines (une ligne `reseau`, jamais vide) ? Lu dans son fichier, ou le profil
-/// intégré, comme [`lire_natif`] : `charger_dans` a déjà lu le profil sans refus, mais il n'en rend pas la liste. Un
-/// texte qui ne se relit pas compte comme des domaines : mieux vaut un contrôle de trop qu'un manque tu.
-fn lire_domaines(nom: &str, dossier: &Result<PathBuf, Refus>) -> bool {
-    let Ok(dossier) = dossier else { return false };
-    let fichier = dossier.join(PROFILS).join(format!("{nom}.profil"));
-    let texte = match fs::read_to_string(&fichier) {
-        Ok(texte) => texte,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => match integre(nom) {
-            Some(integre) => integre.to_string(),
-            None => return false,
-        },
-        Err(_) => return true,
-    };
-    let texte = texte.strip_prefix('\u{feff}').unwrap_or(&texte);
-    let ligne_utile = |ligne: &&str| !ligne.trim().is_empty() && !ligne.trim_start().starts_with('#');
-    texte.lines().filter(ligne_utile).any(|ligne| ligne.split_once('=').is_some_and(|(cle, _)| cle.trim() == "reseau"))
-}
-
-/// Le conducteur du profil nommé, lu dans son fichier comme [`lire_natif`] : `None` pour toute autre sorte, et pour un
-/// profil qui ne se lit pas. L'essai à blanc reste à dire.
-fn lire_commande(nom: &str, dossier: &Result<PathBuf, Refus>) -> Option<SorteCommande> {
-    let mut profil = dossier::charger_dans(nom, dossier.as_ref().ok()?).ok()?;
-    profil.commande()?;
+/// Ce que `doctor` lit lui-même du profil nommé, que `preparer` l'ait accepté ou non : dit-il `mur = natif`,
+/// permet-il des domaines (une ligne `reseau`), et sa main, si elle n'est pas Claude Code, dont l'essai à blanc reste à
+/// dire. Son fichier, ou le profil intégré, se lit une fois. Un profil qui ne se lit pas ne dit rien de tout cela, et
+/// son refus se dit à la ligne du profil.
+fn lire_le_profil(nom: &str, dossier: &Result<PathBuf, Refus>) -> (bool, bool, Option<SorteCommande>) {
+    let lu = dossier.as_ref().ok().and_then(|dossier| dossier::charger_dans(nom, dossier).ok());
+    let Some(mut profil) = lu else { return (false, false, None) };
+    let (natif, domaines) = (profil.mur_du_rejeu() == MurDuRejeu::Natif, profil.permet_des_domaines());
+    if profil.commande().is_none() {
+        return (natif, domaines, None);
+    }
     let accepte = profil.garder_le_conducteur(dossier::lire_empreinte, dossier::empreinte_du_fichier);
-    Some(SorteCommande { profil, accepte, essai: None })
+    (natif, domaines, Some(SorteCommande { profil, accepte, essai: None }))
 }
 
 /// Le conducteur d'un profil de la sorte `commande` : accepté ou non, puis ce que son essai à blanc a dit. Il ne s'est
@@ -495,9 +473,11 @@ pub(crate) fn doctor_cmd(nom: Option<&str>) -> Result<ExitCode, Refus> {
     };
     let dossier = dossier::dossier();
     let profil = nom.map(|nom| {
+        // Avant l'essai à blanc, qui lance le conducteur : ce que `doctor` en dit est ce qui était là.
+        let (natif, domaines, commande) = lire_le_profil(nom, &dossier);
         let (vu, essai) = preparer_pour_doctor(nom);
-        let commande = lire_commande(nom, &dossier).map(|commande| SorteCommande { essai, ..commande });
-        (nom, lire_natif(nom, &dossier), lire_domaines(nom, &dossier), commande, vu.map(|profil| ProfilVu::de(&profil)))
+        let commande = commande.map(|commande| SorteCommande { essai, ..commande });
+        (nom, natif, domaines, commande, vu.map(|profil| ProfilVu::de(&profil)))
     });
     let nomme = profil.as_ref().map(|(nom, natif, domaines, commande, vu)| ProfilNomme {
         nom,
