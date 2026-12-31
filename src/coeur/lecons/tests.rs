@@ -232,7 +232,7 @@ fn fichiers(chemins: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn les_lecons_visees_viennent_avant_les_generales_chaque_groupe_par_nom() {
+fn les_lecons_visees_viennent_avant_les_generales() {
     let toutes = [
         lecon("z-generale", &[]),
         lecon("b-visee", &["src/a.rs"]),
@@ -240,9 +240,11 @@ fn les_lecons_visees_viennent_avant_les_generales_chaque_groupe_par_nom() {
         lecon("c-ailleurs", &["docs/x.md"]),
         lecon("a-visee", &["src/"]),
     ];
+    // La leçon qui nomme le fichier passe devant celle de son dossier ; les générales restent par nom.
     let a_changer = fichiers(&["src/a.rs"]);
-    assert_eq!(noms(&donnees(&toutes, Some(&a_changer))), ["a-visee", "b-visee", "a-generale"]);
-    // Dans un sens comme dans l'autre : la tâche vise un dossier, la leçon un fichier.
+    assert_eq!(noms(&donnees(&toutes, Some(&a_changer))), ["b-visee", "a-visee", "a-generale"]);
+    // Dans un sens comme dans l'autre : la tâche vise un dossier, la leçon un fichier. Ce dossier les couvre toutes :
+    // à égalité, par nom.
     let dossier = fichiers(&["src/"]);
     assert_eq!(noms(&donnees(&toutes, Some(&dossier))), ["a-visee", "b-visee", "a-generale"]);
     // Rien ne va : les générales seules ; une tâche sans `fichiers` ne reçoit que les générales.
@@ -252,6 +254,78 @@ fn les_lecons_visees_viennent_avant_les_generales_chaque_groupe_par_nom() {
     let seules = [lecon("b-visee", &["src/a.rs"])];
     assert!(donnees(&seules, Some(&autre)).is_empty());
     assert!(donnees(&seules, None).is_empty());
+}
+
+/// Les quatre leçons de ce dépôt, par leur nom et leurs chemins.
+fn les_quatre_du_depot() -> Vec<Lecon> {
+    vec![
+        lecon("assertion-qui-peut-echouer", &["src/", "tests/"]),
+        lecon("tests-sans-course", &["src/", "tests/"]),
+        lecon("tests-windows", &["src/", "tests/"]),
+        lecon(
+            "verrou-lache-pas-libre",
+            &["src/essais.rs", "src/branchements/dossier/tests.rs", "src/commande/etat/tests.rs"],
+        ),
+    ]
+}
+
+#[test]
+fn la_lecon_qui_nomme_le_fichier_de_la_tache_est_donnee() {
+    let a_changer = fichiers(&["src/essais.rs"]);
+    assert_eq!(
+        noms(&donnees(&les_quatre_du_depot(), Some(&a_changer))),
+        ["verrou-lache-pas-libre", "assertion-qui-peut-echouer", "tests-sans-course"]
+    );
+}
+
+#[test]
+fn l_ordre_des_lecons_donnees_ne_depend_pas_de_l_ordre_de_lecture() {
+    let mut lues = les_quatre_du_depot();
+    lues.push(lecon("a-generale", &[]));
+    for a_changer in [&["src/essais.rs"][..], &["src/fil.rs"], &["src/"], &["docs/"]] {
+        let a_changer = fichiers(a_changer);
+        let attendues = noms(&donnees(&lues, Some(&a_changer)));
+        for _ in 0..lues.len() {
+            lues.rotate_left(1);
+            assert_eq!(noms(&donnees(&lues, Some(&a_changer))), attendues, "{a_changer:?}");
+            let a_rebours: Vec<Lecon> = lues.iter().rev().cloned().collect();
+            assert_eq!(noms(&donnees(&a_rebours, Some(&a_changer))), attendues, "{a_changer:?}");
+        }
+    }
+}
+
+#[test]
+fn la_plus_precise_des_lecons_visees_vient_d_abord() {
+    let ordre = |lecons: &[Lecon], a_changer: &[&str]| noms(&donnees(lecons, Some(&fichiers(a_changer))));
+    // Le dossier le plus profond d'abord ; la profondeur se compte en dossiers, pas en lettres.
+    let dossiers = [
+        lecon("a", &["src/"]),
+        lecon("b", &["un-dossier-au-nom-tres-long/"]),
+        lecon("c", &["src/x/"]),
+        lecon("d", &["src/x/y/"]),
+    ];
+    assert_eq!(ordre(&dossiers, &["src/x/y/z.rs", "un-dossier-au-nom-tres-long/z.rs"]), ["d", "c", "a"]);
+    // Un fichier nommé, même à la racine, passe devant tout dossier.
+    let racine = [lecon("a", &["src/x/"]), lecon("b", &["src/"]), lecon("c", &["src/"]), lecon("d", &["Cargo.toml"])];
+    assert_eq!(ordre(&racine, &["src/x/z.rs", "Cargo.toml"]), ["d", "a", "b"]);
+    // Le plus précis des chemins d'une leçon compte ; un chemin qui ne couvre rien de la tâche ne compte pas.
+    // L'ordre où ils sont écrits non plus.
+    let plusieurs =
+        [lecon("a", &["src/", "tests/x/y/z.rs"]), lecon("b", &["src/", "src/x/"]), lecon("c", &["src/x/", "src/"])];
+    assert_eq!(ordre(&plusieurs, &["src/x/z.rs"]), ["b", "c", "a"]);
+    // Trois chemins peu profonds ne valent pas un chemin plus profond : ils ne s'additionnent pas.
+    let nombreux = [lecon("a", &["src/", "tests/", "docs/"]), lecon("b", &["src/x/"])];
+    assert_eq!(ordre(&nombreux, &["src/x/z.rs", "tests/z.rs", "docs/z.md"]), ["b", "a"]);
+    // Quand c'est le dossier de la tâche qui couvre, sa profondeur compte, et le plus profond des siens.
+    let dedans = [lecon("a", &["src/"]), lecon("b", &["src/x/y/z.rs"])];
+    for a_changer in [&["src/x/y/"][..], &["src/", "src/x/y/"], &["src/x/y/", "src/"]] {
+        assert_eq!(ordre(&dedans, a_changer), ["b", "a"], "{a_changer:?}");
+    }
+    // Une tâche sur tout un dossier : la leçon d'un de ses fichiers n'est pas plus sûre de la viser que celle du
+    // dossier. Aucune ne passe devant l'autre : le nom tranche.
+    let etroites =
+        [lecon("a", &["src/z.rs"]), lecon("b", &["src/"]), lecon("c", &["src/x/y/z.rs"]), lecon("d", &["src/"])];
+    assert_eq!(ordre(&etroites, &["src/"]), ["a", "b", "c"]);
 }
 
 #[test]
