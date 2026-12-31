@@ -47,7 +47,9 @@ de goût dont dépend un gros travail, montre une esquisse ; sans réponse, choi
 - Ce qui a marché ou raté et resservira : une ligne dans `MEMOIRE.md`, avec la date et comment tu l'as vérifié ; ce qui
   devient faux s'enlève.
 - Une marche à suivre qui ressert : `.agents/skills/<nom>/SKILL.md`, le nom fait de minuscules sans accent, de
-  chiffres et de traits d'union. Le fichier commence par quatre lignes : `---`, `name: <nom>`,
-  `description: "<à quoi elle sert, et quand s'en servir>"`, `---`. Puis : quand, comment, signe de réussite. Regarde
-  dans ce dossier avant une tâche qui ressemble.
+  chiffres et de traits d'union. Le fichier, en UTF-8, commence par quatre lignes : `---`, `name: <nom>`,
+  `description: "<à quoi elle sert, et quand s'en servir>"`, `---` ; dans la description, aucun autre `"` et aucun `\`.
+  Puis : quand, comment, signe de réussite. Aucune ligne qui commence par `#`, même en retrait, ne doit dire
+  « What happened », « How it is checked » ou « Falls when » : Lydite prendrait le fichier pour une de ses leçons, et
+  pourrait refuser de lancer le travail. Regarde dans ce dossier avant une tâche qui ressemble.
 - Un résultat fini et vérifié, si git garde les versions du dossier : un commit de ses seuls fichiers, pour y revenir.

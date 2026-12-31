@@ -71,10 +71,11 @@ path before you plan, review or do any work in such a repository. Follow the les
 or say, cite it by its name. Call it again with `name` to read one lesson in full.
 
 The lessons are read-only for you: never create, edit, rename or delete one, and never copy a lesson into your own
-skills or memory as if you had written it: only a human changes a lesson. An ordinary skill of the same folder, whose
-`SKILL.md` starts with `---` and has none of the headings `What happened`, `How it is checked` and `Falls when`, is not
-a lesson: write or change one only when the user, or the instructions of the repository, ask for it. If Lydite refuses
-the lessons (one is malformed), give the refusal as written and go on without them.
+skills or memory as if you had written it: only a human changes a lesson. An ordinary skill of the same folder is not a
+lesson: the first line of its `SKILL.md` is `---`, and no line that starts with `#`, even indented, says
+`What happened`, `How it is checked` or `Falls when`. Write or change one only when the user, or the instructions of the
+repository, ask for it. If Lydite refuses the lessons (one is malformed), give the refusal as written and go on without
+them.
 
 ## Before you launch
 
