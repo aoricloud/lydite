@@ -1,6 +1,8 @@
 //! La main murée : une main qui n'est pas Claude Code (`sorte = commande`), que Lydite lance tout entière dans son mur
 //! natif ([`crate::branchements::natif`]), le même que celui de sa preuve, plus l'hôte de son modèle et la copie de son
-//! conducteur, par un chemin que rien n'y change.
+//! conducteur ; et, de ce que ses règles ouvrent, la main ne renomme ni n'ôte aucun dossier qui y mène
+//! ([`crate::coeur::natif::Regles::tenus`]). Restent hors de cette règle un lien recréé, et les dossiers qui mènent à
+//! `bwrap` et à `lydite-reseau`, que ce mur ajoute après elle.
 //!
 //! Lydite n'y lance qu'un script, le conducteur du profil, par `<programme> -I <conducteur>`, d'une copie des
 //! octets que l'humain a acceptés ([`conducteur_accepte`]) : `-I` garde Python de charger un fichier du bac. Il lui
@@ -8,10 +10,16 @@
 //! ni dans une variable, ni dans un argument, ni dans un fichier. Il lit ensuite la ligne `result` que Claude Code
 //! écrit aussi ([`Partie::rendre`]) : tout le reste de la sortie s'ignore. Rien de ce que la main dit n'est cru
 //! au-delà.
+//!
+//! Pour `lydite doctor`, et avant la première main le jour où il en partira, le conducteur se joue une fois à blanc
+//! dans ce même mur ([`a_blanc`]) : il forme son agent, sans tâche, sans clé et sans réseau.
 
+use std::fmt::{self, Display, Formatter};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::Duration;
 
 use crate::branchements::claude::{Borne, Echue, ErreurMain, Partie, ecouter, path_de_lydite, sans_ses_restes};
 use crate::branchements::dossier::octets_du_fichier;
@@ -19,8 +27,11 @@ use crate::branchements::natif::{DeLaMain, MurDeLaMain, murer};
 use crate::branchements::processus::{echeance, lancer};
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::erreur::entete_et_queue;
+use crate::coeur::fil::lot;
+use crate::coeur::json::Json;
 use crate::coeur::profil::Profil;
 use crate::coeur::protocole::{self, Constat, Ligne};
+use crate::coeur::texte::en_ligne;
 
 /// Ce que Lydite garde de la main : la marque de son départ, son résultat, et la fin de ses erreurs.
 const BORNE: Borne = Borne { octets: 4 << 20, utile, lignes: 2 };
@@ -34,6 +45,9 @@ fn utile(ligne: &[u8]) -> bool {
     let ligne = ligne.trim_ascii_end();
     ligne == PARTIE.as_bytes() || matches!(protocole::lire_ligne(ligne), Ok(Ligne::Resultat(_)))
 }
+
+/// Le temps d'un essai à blanc : former un agent prend des secondes, une minute sur une machine chargée.
+pub(crate) const ESSAI: Duration = Duration::from_secs(120);
 
 /// La place de la copie du conducteur : rien ne s'y écrit sans elle, et la copie s'efface quand elle tombe, une panique
 /// comprise.
@@ -78,15 +92,15 @@ fn mener(
     };
     let path = if kraken { Some(path_de_lydite()?) } else { None };
     let copie = Copie(journal.with_extension("conducteur"));
-    let (ligne, conducteur) = conducteur_accepte(profil, &copie)?;
-    let (mur, mut commande) =
-        murer(profil, &ligne, bac, DeLaMain { journal, conducteur }).map_err(|e| format!("hand: {e}"))?;
+    let (ligne, conducteur) = conducteur_accepte(profil, &copie, "")?;
+    let de_la_main = DeLaMain { journal, conducteur, a_blanc: false };
+    let (mur, mut commande) = murer(profil, &ligne, bac, de_la_main).map_err(|e| format!("hand: {e}"))?;
     if let Some(path) = path {
         commande.env("PATH", path);
     }
     commande.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // Elle porte la clé : formée au dernier moment, elle ne va que sur l'entrée du conducteur.
-    let demande = protocole::demande(consigne, modele, fournisseur, &prix, &profil.plafond());
+    let demande = protocole::demande(Some(consigne), modele, fournisseur, &prix, &profil.plafond());
     let jeu = match lancer(&mut commande) {
         Err(e) => Err(format!("hand: cannot start its wall: {e}").into()),
         Ok(enfant) => {
@@ -95,6 +109,137 @@ fn mener(
         }
     };
     finir(jeu, mur)
+}
+
+/// Ce qu'un essai à blanc a appris de la version de l'agent, tel que le conducteur le dit.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Essai {
+    pub(crate) trouvee: Option<String>,
+    pub(crate) essayee: Option<String>,
+    /// Les liens que `lecture` nomme sous un dossier fermé, leur nom puis leur chemin réel : recréés en mémoire dans le
+    /// mur, ils n'y sont pas tenus.
+    pub(crate) liens: Vec<(PathBuf, PathBuf)>,
+}
+
+/// Pourquoi un essai à blanc a échoué.
+#[derive(Debug)]
+pub(crate) enum Echec {
+    /// Lydite n'a pas pu préparer le mur de la main : rien n'a été lancé.
+    Mur(String),
+    /// Le conducteur n'a pas formé son agent, ou son mur, préparé, ne l'a pas lancé : ce qui a été dit, et ce que le
+    /// mur ferme.
+    Conducteur(String),
+}
+
+/// Joue à blanc le conducteur de `profil` (`--check`), dans le mur de sa main et nulle part ailleurs : il forme son
+/// agent, sans tâche ni clé, et dit la version qu'il a trouvée. Le filtre du réseau et son relais sont ceux d'une main,
+/// mais aucun hôte n'y passe : c'est le mur, et non le conducteur, qui garde l'essai de tout appel. Il a [`ESSAI`] pour
+/// finir. Son bac, un dossier neuf et vide du dossier de Lydite (`bacs/essai-<lot>`), et tout ce qui va avec
+/// s'effacent ensuite.
+pub(crate) fn a_blanc(profil: &Profil, dossier: &Path) -> Result<Essai, Echec> {
+    a_blanc_en(profil, dossier, ESSAI)
+}
+
+/// Le bac d'un essai à blanc, et le journal de son filtre : ils s'effacent quand il tombe, sur toute sortie. Un bac qui
+/// ne s'efface pas se dit sur stderr.
+// raccourci : un Lydite interrompu pendant l'essai (Ctrl+C) laisse tout ce que l'essai a posé, comme une main ; monter
+// avec un rangement des restes au lancement suivant s'ils s'accumulent
+struct LieuDEssai {
+    bac: PathBuf,
+    journal: PathBuf,
+}
+
+impl Drop for LieuDEssai {
+    fn drop(&mut self) {
+        if let Err(e) = fs::remove_dir_all(&self.bac)
+            && e.kind() != ErrorKind::NotFound
+        {
+            eprintln!("the folder {} of the conductor's check is not erased: {e}", self.bac.display());
+        }
+        let _ = fs::remove_file(&self.journal);
+    }
+}
+
+/// [`a_blanc`], dans ce `delai`.
+pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Result<Essai, Echec> {
+    let modele = profil.modele().unwrap_or_default();
+    let (Some(fournisseur), Some(prix)) = (profil.fournisseur(), profil.prix(modele)) else {
+        return Err(Echec::Conducteur(format!("no key, or no price for the model {modele}: it is not tried")));
+    };
+    let lot = lot();
+    let lieu = LieuDEssai {
+        bac: dossier.join("bacs").join(format!("essai-{lot}")),
+        journal: dossier.join(format!("verif-{lot}-essai.reseau")),
+    };
+    let LieuDEssai { bac, journal } = &lieu;
+    fs::create_dir_all(bac).map_err(|e| Echec::Mur(format!("cannot make the folder {}: {e}", bac.display())))?;
+    let copie = Copie(journal.with_extension("conducteur"));
+    let (ligne, conducteur) = conducteur_accepte(profil, &copie, " --check").map_err(Echec::Conducteur)?;
+    let de_la_main = DeLaMain { journal: journal.clone(), conducteur, a_blanc: true };
+    let (mur, mut commande) = murer(profil, &ligne, bac, de_la_main).map_err(Echec::Mur)?;
+    commande.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let demande = protocole::demande(None, modele, fournisseur, &prix, &profil.plafond());
+    let (ferme, liens) = (mur.ferme(), mur.liens());
+    // Il ne reçoit pas la clé ; s'il la tenait d'ailleurs, ce qu'il dit se montrerait sans elle.
+    let cle = fournisseur.cle.trim();
+    let mut essai = Essai::default();
+    let jeu = match lancer(&mut commande) {
+        Err(e) => Err(format!("cannot start its wall: {e}").into()),
+        Ok(enfant) => {
+            let mut partie = ecouter(enfant, echeance(delai), delai, Some(BORNE));
+            let mut constat = Constat::default();
+            partie.resultat(demande, &mut constat).and_then(|resultat| {
+                essai = Essai { liens, ..Essai::lu(&resultat, cle) };
+                partie.rendre(&resultat, &mut constat)
+            })
+        }
+    };
+    match sans_ses_restes(bac, finir(jeu, mur)) {
+        Ok(_) => Ok(essai),
+        Err(erreur) => {
+            let raison = erreur.texte().replace(cle, "[key]");
+            Err(Echec::Conducteur(format!("{raison}\n{ferme}")))
+        }
+    }
+}
+
+impl Essai {
+    /// Les versions que ce résultat dit, chacune sur une ligne et sans `cle` : le conducteur les écrit lui-même.
+    fn lu(resultat: &Json, cle: &str) -> Essai {
+        let sure = |version: &str| en_ligne(&version.replace(cle, "[key]"));
+        let [trouvee, essayee] = protocole::versions_de_l_agent(resultat).map(|version| version.map(sure));
+        Essai { trouvee, essayee, liens: Vec::new() }
+    }
+}
+
+impl Display for Essai {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        // Courte, une fois comparée en entier.
+        let courte = |version: &Option<String>| version.as_ref().map(|version| version.chars().take(60).collect());
+        let [trouvee, essayee]: [Option<String>; 2] = [&self.trouvee, &self.essayee].map(courte);
+        match (trouvee, essayee) {
+            (Some(trouvee), Some(_)) if self.trouvee == self.essayee => {
+                write!(f, "it finds version {trouvee} of its agent, the one it was tried with")
+            }
+            (Some(trouvee), Some(essayee)) => write!(
+                f,
+                "it finds version {trouvee} of its agent, which is not the one it was tried with ({essayee}): it may \
+                 break"
+            ),
+            (Some(trouvee), None) => write!(f, "it finds version {trouvee} of its agent"),
+            (None, _) => write!(f, "it does not say which version of its agent it finds"),
+        }?;
+        for (lien, reel) in &self.liens {
+            let (lien, reel) = (lien.display(), reel.display());
+            write!(
+                f,
+                ". `lecture` names {lien}, a link to {reel}: the hand can replace this link, so nothing is sure of \
+                 what goes through it once the agent has started. Name {reel} if the conductor finds its agent \
+                 there, or install the agent at a path without a link"
+            )?;
+        }
+        Ok(())
+    }
 }
 
 /// Ce que le mur avait à dire de la main, ajouté à son erreur ; une main verte le reste, et ce qui n'a pas marché se
@@ -123,12 +268,13 @@ fn finir(jeu: Result<String, ErreurMain>, mur: MurDeLaMain) -> Result<String, Er
     }
 }
 
-/// La ligne que la coquille du mur joue, et `copie`, le conducteur qu'elle lance. Le conducteur du profil est lu une
-/// fois, juste avant : il reçoit la clé, et doit être encore celui que l'humain a accepté. Ce sont les octets comparés
-/// qui vont dans `copie`, sous le dossier de Lydite, et elle seule qui tourne, à son propre chemin : le fichier du
-/// profil peut changer pendant que la main tourne, et un conducteur peut se relancer par son chemin. Monter la copie à
-/// la place du fichier ne suffirait pas : le noyau défait un montage dont la machine remplace le point.
-fn conducteur_accepte(profil: &Profil, Copie(copie): &Copie) -> Result<(String, PathBuf), String> {
+/// La ligne que la coquille du mur joue, et `copie`, le conducteur qu'elle lance, `options` après son chemin. Le
+/// conducteur du profil est lu une fois, juste avant : il reçoit la clé, et doit être encore celui que l'humain a
+/// accepté. Ce sont les octets comparés qui vont dans `copie`, sous le dossier de Lydite, et elle seule qui tourne, à
+/// son propre chemin : le fichier du profil peut changer pendant que la main tourne, et un conducteur peut se relancer
+/// par son chemin. Monter la copie à la place du fichier ne suffirait pas : le noyau défait un montage dont la machine
+/// remplace le point.
+fn conducteur_accepte(profil: &Profil, Copie(copie): &Copie, options: &str) -> Result<(String, PathBuf), String> {
     let Some((programme, conducteur, Some(accepte))) = profil.conducteur() else {
         return Err("hand: this profile has no accepted conductor".into());
     };
@@ -146,7 +292,7 @@ fn conducteur_accepte(profil: &Profil, Copie(copie): &Copie) -> Result<(String, 
     let programme = citer(programme);
     let ligne = format!(
         "command -v {programme} > /dev/null || {{ echo {programme}' is not in the wall' >&2; exit 127; }}; \
-         echo '{PARTIE}' && exec {programme} -I {}",
+         echo '{PARTIE}' && exec {programme} -I {}{options}",
         citer(chemin)
     );
     Ok((ligne, reel))
@@ -158,10 +304,16 @@ fn citer(texte: &str) -> String {
 }
 
 impl Partie {
+    /// Écrit la demande sur l'entrée du conducteur, et rend ce que dit son résultat ([`Partie::resultat`]).
+    fn repondre(&mut self, demande: String, constat: &mut Constat) -> Result<String, ErreurMain> {
+        let resultat = self.resultat(demande, constat)?;
+        self.rendre(&resultat, constat)
+    }
+
     /// Écrit la demande sur l'entrée du conducteur, la ferme, puis attend sa ligne `result`. Une sortie finie sans la
     /// marque [`PARTIE`] est celle d'un mur qui ne s'est pas formé, ou d'un programme qui n'y est pas : la main n'est
     /// jamais partie, et ne coûte rien.
-    fn repondre(&mut self, demande: String, constat: &mut Constat) -> Result<String, ErreurMain> {
+    fn resultat(&mut self, demande: String, constat: &mut Constat) -> Result<Json, ErreurMain> {
         if let Some(entree) = self.entree.take() {
             let _ = entree.send(demande);
         }
@@ -170,7 +322,7 @@ impl Partie {
             match self.ligne(self.fin) {
                 Ok(Some(ligne)) => match protocole::lire_ligne(ligne.trim_ascii_end()) {
                     // Même sans la marque : un résultat ne vient que de la main.
-                    Ok(Ligne::Resultat(resultat)) => return self.rendre(&resultat, constat),
+                    Ok(Ligne::Resultat(resultat)) => return Ok(resultat),
                     _ => partie |= ligne.trim_ascii_end() == PARTIE.as_bytes(),
                 },
                 Ok(None) => {

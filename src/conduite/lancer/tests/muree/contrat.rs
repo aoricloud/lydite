@@ -4,6 +4,7 @@
 //! rougit ici ; ses champs se gardent dans `conducteurs/tests/test_example.py`.
 
 use super::*;
+use crate::branchements::muree::{Echec, Essai, a_blanc};
 use crate::coeur::profil::{Fournisseur, Prix};
 use crate::coeur::protocole::{self, Ligne};
 
@@ -84,7 +85,7 @@ fn l_echange_d_exemple_est_ce_que_lydite_ecrit_et_ce_qu_il_compte() {
     let (demande, resultat) = (champ(&echange, "request"), champ(&echange, "result"));
     let prix = Prix { entree: 300_000, sortie: 1_200_000, cache_lu: 6_000, cache_ecrit: 300_000 };
     let chez = Fournisseur { api: texte(demande, "api"), cle: texte(demande, "cle"), variable: VARIABLE };
-    let ecrite = protocole::demande(texte(demande, "consigne"), texte(demande, "modele"), chez, &prix, "0.5");
+    let ecrite = protocole::demande(Some(texte(demande, "consigne")), texte(demande, "modele"), chez, &prix, "0.5");
     assert_eq!(ecrite.matches('\n').count(), 1);
     assert_eq!(feuilles(&json::document(ecrite.trim_end()).unwrap(), ""), feuilles(demande, ""));
 
@@ -164,6 +165,45 @@ fn le_conducteur_a_recopier_fait_prendre_son_travail_et_ne_coute_rien() {
         assert_eq!(usages(&notes), []);
         banc.cle_nulle_part();
     });
+}
+
+#[test]
+fn le_conducteur_a_recopier_repond_a_son_essai_comme_la_page_le_dit() {
+    let page = a_plat();
+    let (_, essai) = page.split_once("## The check ").unwrap();
+    let (essai, _) = essai.split_once(" ## ").unwrap();
+    dans_son_environnement(|banc| {
+        let vu = a_blanc(&banc.profil_de(&self::page("example.py"), ""), &banc.kraken).unwrap();
+        assert_eq!(vu, Essai::default(), "il n'invente aucune version");
+        // Un agent qui ne démarre pas : l'erreur de `check`, telle que le script à recopier la rend.
+        let rouge = self::page("example.py").replace(
+            "    return {\"subtype\": \"success\", \"result\": \"the agent",
+            "    raise OSError(\"no agent\")\n    return {\"subtype\": \"success\", \"result\": \"the agent",
+        );
+        let Err(Echec::Conducteur(raison)) = a_blanc(&banc.profil_de(&rouge, ""), &banc.kraken) else { panic!() };
+        assert!(raison.contains("OSError: no agent"), "{raison}");
+        // La demande de l'essai, d'après ce qu'il a reçu : ce qui y manque est ce que la page dit absent.
+        a_blanc(&banc.profil("rendre()", ""), &banc.kraken).unwrap();
+        assemblee("a", &banc.vague(&banc.profil("travailler()\nrendre()", "")).0);
+        let champs = banc.recus().iter().map(|recu| champs_de(texte(recu, "demande"))).collect::<Vec<_>>();
+        let absents: Vec<&String> = champs[1].iter().filter(|nom| !champs[0].contains(nom)).collect();
+        assert_eq!(absents, ["cle", "consigne"]);
+        assert!(essai.contains("neither `consigne` nor `cle`"), "{essai}");
+    });
+    // Son drapeau, son délai, ses deux champs et son refus.
+    let secondes = crate::branchements::muree::ESSAI.as_secs();
+    for dit in ["`--check`", "`found`", "`tried`", &format!("{secondes} seconds")] {
+        assert!(essai.contains(dit), "la page ne dit plus {dit} : {essai}");
+    }
+    assert!(essai.contains(&format!("refusal {}", Code::ConducteurNePartPas.numero())), "{essai}");
+}
+
+/// Les noms des champs de cette demande.
+fn champs_de(demande: &str) -> Vec<String> {
+    match json::document(demande.trim_end()).unwrap() {
+        Json::Objet(membres) => membres.keys().cloned().collect(),
+        autre => panic!("{autre:?}"),
+    }
 }
 
 #[test]

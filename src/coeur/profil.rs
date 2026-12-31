@@ -103,7 +103,8 @@
 //!     bride pas une main normale ; il arrête une main qui s'emballe, sous-agents compris, et rend la décision à
 //!     l'humain. Une valeur nulle, négative ou mal formée est un refus de profil.
 //! - La sorte `commande` décrit une main qui n'est pas Claude Code, chez le fournisseur de son choix. Dans cette
-//!   version, Lydite la lit, l'accepte, la montre et éprouve un plan sous elle : aucune main de cette sorte ne part
+//!   version, Lydite la lit, l'accepte, la montre, essaie son conducteur (`lydite doctor`) et éprouve un plan sous
+//!   elle : aucune main de cette sorte ne part
 //!   (6042, `mener::preparer`). Elle n'a aucun défaut de Claude Code : elle donne toujours `programme`, `conducteur`,
 //!   `api`, `cle`, `modele`, `prix`, `plafond` et `mur = natif`, sinon c'est le refus 6010, qui les dit tous d'un
 //!   coup. `relance` et `relecteur` valent `modele` quand ils se taisent, et le découpeur aussi. Un modèle s'y écrit
@@ -1180,8 +1181,9 @@ impl Profil {
         let correction = if claude.conducteur.is_some() {
             format!(
                 "Launch under a profile of the kind `claude`. Setting {nom} would not start a hand: this version \
-                 starts none of the kind `commande` (6042). `lydite rehearse {} --plan <file> --reference <commit>` \
-                 plays a plan without a hand, and without the key.",
+                 starts none of the kind `commande` (6042). With it set, `lydite doctor {0}` tries the conductor, \
+                 without giving it the key. `lydite rehearse {0} --plan <file> --reference <commit>` plays a plan \
+                 without a hand, and without the key.",
                 claude.nom
             )
         } else {

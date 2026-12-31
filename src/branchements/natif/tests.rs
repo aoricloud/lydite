@@ -380,7 +380,7 @@ fn un_filtre_absent_est_refuse_avant_tout_lancement() {
     let reglage = Reglage { filtre: Ok(absent.clone()), pret: ATTENTE, arret: ATTENTE };
     let (verif, rejeu) = d.rejouer_avec(programme.as_os_str(), &profil, "true", &reglage);
     let erreur = rejeu.unwrap_err();
-    let debut = "vérification « true » impossible : the profile allows domains, so the native wall needs lydite-reseau";
+    let debut = "vérification « true » impossible : the native wall needs lydite-reseau to reach the network";
     assert!(erreur.starts_with(debut), "{erreur}");
     assert!(erreur.contains(&absent.display().to_string()), "{erreur}");
     assert!(erreur.contains("LYDITE_RESEAU") && erreur.contains("next to the Lydite executable"), "{erreur}");
@@ -970,10 +970,10 @@ fn ce_qui_manque_au_mur_natif_se_lit_dans_l_erreur_de_son_rejeu() {
 fn bwrap_part_ne_juge_que_le_lancement() {
     let dir = dossier("natif-bwrap-part");
     let absent = dir.join("bwrap-absent");
-    let erreur = bwrap_part(absent.as_os_str()).unwrap_err();
+    let erreur = bwrap_part(Command::new(&absent)).unwrap_err();
     assert!(erreur.contains("os error"), "{erreur}");
     // Un dossier n'est pas un programme : il ne part pas non plus.
-    assert!(bwrap_part(dir.as_os_str()).is_err());
+    assert!(bwrap_part(Command::new(&dir)).is_err());
     #[cfg(unix)]
     {
         // Un programme qui part, quel que soit son code : sa sortie n'est pas jugée.
@@ -982,8 +982,8 @@ fn bwrap_part_ne_juge_que_le_lancement() {
         crate::essais::script(&rouge, "echo non >&2\nexit 7");
         crate::essais::chauffer(&vert);
         crate::essais::chauffer(&rouge);
-        assert_eq!(bwrap_part(vert.as_os_str()), Ok(()));
-        assert_eq!(bwrap_part(rouge.as_os_str()), Ok(()));
+        assert_eq!(bwrap_part(Command::new(&vert)), Ok(()));
+        assert_eq!(bwrap_part(Command::new(&rouge)), Ok(()));
     }
     let _ = fs::remove_dir_all(&dir);
 }

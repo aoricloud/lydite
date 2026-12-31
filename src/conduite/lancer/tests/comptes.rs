@@ -153,6 +153,8 @@ fn une_main_partie_sans_compte_lisible_vaut_son_plafond_entier() {
     let jetons = crate::coeur::protocole::Jetons { sortie: 3_000_000, ..Default::default() };
     let chere = Constat { usage: Usage { jetons, ..Usage::default() }, ..Constat::default() };
     assert_eq!(lignes(&demi, MODELE, &chere), [(MODELE.to_string(), [0, 3_000_000, 0], 3_600_000, Base::Estime)]);
+    let marque = |ligne: &Evenement| matches!(ligne, Evenement::Usage { au_plafond: true, .. });
+    assert!(usages_de("v", 1, 1, MODELE, &demi, &chere).iter().all(marque), "la ligne dit que le compte manque");
     // Une main sortie sans résultat, de même ; et c'est le plafond du profil, au centime.
     let muette = constat(None);
     assert_eq!(lignes(&demi, MODELE, &muette), au_plafond(500_000));
@@ -243,6 +245,12 @@ fn un_resultat_qui_se_contredit_n_a_pas_de_compte() {
     assert!(!compte_perdu(MODELE, &profil, &deux("0.0000015")));
     // Et deux lignes qui ne dépassent qu'ensemble.
     assert!(compte_perdu(MODELE, &profil, &deux("0.000003")));
+    // Des lignes qui n'annoncent rien n'ont rien arrondi : elles ne cachent pas ce qu'une autre annonce de trop.
+    let muettes: String =
+        (0..50).map(|n| format!(r#""m{n}":{{"inputTokens":0,"outputTokens":0,"costUSD":0}},"#)).collect();
+    let cachee = r#""m":{"inputTokens":10,"outputTokens":0,"costUSD":0.00002}"#;
+    let cachee = format!(r#"{},"modelUsage":{{{muettes}{cachee}}}"#, total([10, 0, 0]));
+    assert!(compte_perdu(MODELE, &profil, &constat(Some(&resultat(&cachee)))));
 }
 
 #[test]

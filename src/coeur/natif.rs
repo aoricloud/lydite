@@ -11,8 +11,7 @@
 //! --unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts
 //! --cap-drop ALL
 //! --ro-bind / /
-//! <--tmpfs <dossier fermé>>…
-//! <--tmpfs <dossier du chemin tenu, ou dossier fermé qu'il recouvre>>… ([`Regles::tenu`])
+//! <--tmpfs <dossier fermé, ou dossier caché qui mène à un chemin ouvert ([`Regles::tenus`])>>…
 //! <--ro-bind <chemin lu> <chemin lu>>…
 //! <--symlink <chemin réel> <lien nommé>>… ([`Regles::liens`])
 //! <--bind <chemin écrit> <chemin écrit>>…
@@ -32,6 +31,8 @@
 //!   refusé en écriture qui est absent est sauté sans bruit.
 //! - Un dossier fermé se couvre d'un `--tmpfs`, un fichier fermé de `/dev/null`. Le `--tmpfs` vient avant tout
 //!   montage : un chemin lu ou écrit sous un dossier fermé est rouvert par son propre montage, qui le suit.
+//! - Sous [`Regles::tenus`], ces `--tmpfs` se posent dans l'ordre des chemins, un dossier avant ce qu'il contient :
+//!   aucun n'en recouvre un autre. Sans elle, dans l'ordre des chemins fermés.
 //! - Un fichier fermé se couvre après tous les montages, juste avant `--dev` : `bwrap` garde le dernier montage, donc
 //!   il reste fermé sous un dossier lu qui le contient. Un fichier fermé qu'un dossier fermé cache déjà, sans chemin
 //!   rouvert entre les deux, n'est pas monté.
@@ -111,10 +112,14 @@ pub(crate) struct Regles<'a> {
     /// Recréer dans le mur un lien que [`Regles::lus`] nomme sous un dossier fermé, où il n'est plus : seul son chemin
     /// réel y est monté.
     pub(crate) liens: bool,
-    /// Un chemin de [`Regles::lus`] que rien, dans le mur, ne doit mener ailleurs : chaque dossier qui y mène sous
-    /// un dossier fermé est un montage à lui, qui ne se renomme ni ne s'ôte. Sans cela, il ne serait qu'un dossier que
-    /// `bwrap` crée en mémoire, et qui se renomme.
-    pub(crate) tenu: Option<&'a Path>,
+    /// Tenir le chemin réel de tout ce que le mur ouvre : chaque dossier qui y mène sous un dossier fermé, et que rien
+    /// ne rouvre, est un montage à lui, qui ne se renomme ni ne s'ôte. Sans cela, il ne serait qu'un dossier que
+    /// `bwrap` crée en mémoire, et qui se renomme. Un chemin écrit qui en contiendrait un autre d'ouvert est alors une
+    /// erreur : les dossiers entre les deux y seraient ceux du disque, à la portée de la main.
+    // raccourci : un lien que `lecture` nomme ([`Regles::liens`]) est recréé en mémoire, et la main peut le remplacer :
+    // les dossiers qui mènent à son nom sont tenus, son chemin réel aussi, pas lui ; ce qui passe par lui une fois
+    // l'agent parti n'est donc pas sûr, et `doctor` le dit ; monter si nommer son chemin réel ne suffit pas à quelqu'un
+    pub(crate) tenus: bool,
     /// Les noms, relatifs au bac, toujours refusés en écriture s'ils existent : [`TOUJOURS_REFUSES`].
     pub(crate) toujours: &'a [&'a str],
 }
@@ -136,6 +141,8 @@ pub(crate) struct Natif {
     pub(crate) sautes: Vec<PathBuf>,
     /// Les chemins fermés absents, dépliés : rien n'a été fermé à leur place.
     pub(crate) fermes_absents: Vec<PathBuf>,
+    /// Les liens recréés ([`Regles::liens`]) : leur nom, puis leur chemin réel.
+    pub(crate) liens: Vec<(PathBuf, PathBuf)>,
 }
 
 /// Un chemin que le disque connaît : son chemin réel, et s'il est un dossier.
@@ -209,6 +216,19 @@ pub(crate) fn arguments(regles: &Regles, disque: impl Fn(&Path) -> Disque) -> Re
         }
     }
 
+    if regles.tenus {
+        for ecrit in &ecrits {
+            let dedans = |ouvert: &&&Path| **ouvert != ecrit.reel && ouvert.starts_with(&ecrit.reel);
+            if let Some(ouvert) = rouverts.iter().find(dedans) {
+                let (ecrit, ouvert) = (ecrit.reel.display(), ouvert.display());
+                return Err(format!(
+                    "the hand writes {ecrit}, and {ouvert} is inside it: take {ouvert} out of `lecture`, or move it \
+                     out of that folder"
+                ));
+            }
+        }
+    }
+
     let mut args: Vec<OsString> = Vec::new();
     let fixes = [
         "--new-session",
@@ -225,28 +245,16 @@ pub(crate) fn arguments(regles: &Regles, disque: impl Fn(&Path) -> Disque) -> Re
         "/",
     ];
     args.extend(fixes.map(OsString::from));
-    for ferme in fermes.iter().filter(|ferme| ferme.dossier) {
-        args.extend(["--tmpfs".into(), ferme.reel.clone().into_os_string()]);
+    let mut en_memoire: Vec<&Path> =
+        fermes.iter().filter(|ferme| ferme.dossier).map(|ferme| ferme.reel.as_path()).collect();
+    if regles.tenus {
+        let noms = rouverts.iter().copied().chain(liens.iter().map(|(nomme, _)| nomme.as_path()));
+        en_memoire.extend(noms.flat_map(|ouvert| ouvert.ancestors().skip(1)).filter(|mene| cache(mene)));
+        en_memoire.sort();
+        en_memoire.dedup();
     }
-    if let Some(Disque::Fichier(tenu) | Disque::Dossier(tenu)) = regles.tenu.map(&disque) {
-        let mut menent: Vec<&Path> = tenu.ancestors().skip(1).filter(|dossier| cache(dossier)).collect();
-        menent.reverse();
-        // Un dossier fermé est déjà un montage, sauf si un autre, fermé après lui, le recouvre.
-        let monte = |dossier: &&&Path| {
-            let dernier = fermes.iter().rfind(|ferme| ferme.dossier && dossier.starts_with(&ferme.reel));
-            dernier.is_some_and(|ferme| ferme.reel == **dossier)
-        };
-        if let Some(premier) = menent.iter().find(|dossier| !monte(dossier)).copied() {
-            // Il recouvre tout ce qui est dessous : les dossiers fermés qui y vivent se posent de nouveau avec les
-            // siens, chacun après celui qui le contient. Un chemin ouvert se monte ensuite.
-            let fermes = fermes.iter().filter(|ferme| ferme.dossier).map(|ferme| ferme.reel.as_path());
-            let mut poses: Vec<&Path> = menent.into_iter().chain(fermes).filter(|d| d.starts_with(premier)).collect();
-            poses.sort();
-            poses.dedup();
-            for dossier in poses {
-                args.extend(["--tmpfs".into(), dossier.as_os_str().to_owned()]);
-            }
-        }
+    for dossier in en_memoire {
+        args.extend(["--tmpfs".into(), dossier.as_os_str().to_owned()]);
     }
     for lu in &lus {
         monter(&mut args, "--ro-bind", &lu.reel, &lu.reel);
@@ -268,7 +276,7 @@ pub(crate) fn arguments(regles: &Regles, disque: impl Fn(&Path) -> Disque) -> Re
         monter(&mut args, "--ro-bind", Path::new("/dev/null"), &ferme.reel);
     }
     args.extend(["--dev", "/dev", "--proc", "/proc"].map(OsString::from));
-    Ok(Natif { arguments: args, sautes, fermes_absents })
+    Ok(Natif { arguments: args, sautes, fermes_absents, liens })
 }
 
 /// Les `chemins` avec un `~` en tête déplié en `maison`. `Err` si l'un n'est pas absolu après cela : `maison` compris.

@@ -373,13 +373,16 @@ mkdir -p ~/.local/bin && install -m 755 target/release/lydite reseau/target/rele
 The two binaries land in two folders, `target/release/lydite` and `reseau/target/release/lydite-reseau`. The install line copies `lydite-reseau` every time; only the native wall (`mur = natif`) uses it.
 
 **Check your setup.** Run `lydite doctor`: it launches no hand, writes nothing, and says for `git`, `gh`, Claude Code,
-`srt` and the state folder whether they are in order, and when your Claude Code is not one of the
-three versions Lydite was checked on. Then, from your repository once the profile is accepted, run
-`lydite doctor <profile>`: it also reads the profile and plays the wall check (the only thing it writes). Every
-`missing` line says what to do. Without a profile, `ready` means the wall was not tried: only the run with your
-profile plays it. With a profile, its line ends with `wall checked` only under `mur = exige` or `natif`; under
-`mur = demande` (on Windows, say), `ready` says nothing of the wall. `LYDITE_GH`, `LYDITE_CLAUDE` and `LYDITE_SRT`
-name a `gh`, `claude` or `srt` that is not on your `PATH`.
+`srt` and the state folder whether they are in order, and when your Claude Code is not one of the three versions Lydite
+was checked on. Then, from your repository once the profile is accepted, run `lydite doctor <profile>`: it also reads
+the profile and plays the wall check, which writes in the state folder. For a profile of the kind `sorte = commande` (a
+hand that is not Claude Code), it looks for neither Claude Code nor `srt`, says whether the conductor is the one you
+accepted, and, once the key is set, tries it in the wall of the hand, with no task and no host to reach, and without
+giving it the key; what this trial writes there (a folder, a copy of the conductor, a log) is erased afterwards *(not in
+0.5.3)*. Every `missing` line says what to do. Without a profile, `ready` means the wall was not tried: only the run
+with your profile plays it. With a profile, its line ends with `wall checked` only under `mur = exige` or `natif`; under
+`mur = demande` (on Windows, say), `ready` says nothing of the wall. `LYDITE_GH`, `LYDITE_CLAUDE` and `LYDITE_SRT` name
+a `gh`, `claude` or `srt` that is not on your `PATH`.
 
 **No project yet?** `lydite new my-project --verify "cargo test"` writes the first files of one, and
 replaces no file: instructions for the coding agent you work with (`AGENTS.md`, and a `CLAUDE.md` that sends to it;
@@ -619,8 +622,9 @@ with its `.sha256` file), unzip it, and put `lydite.exe` on your `PATH`.
   command by its French name (`lydite accepter`, still read); and the instructions Lydite gives
   its hands, so a reviewer's lines in a pull request usually come out in French too.
 - The Hermes plugin: Linux only.
-- The native wall (`mur = natif`), Linux only: it holds the wall check and the replay of your proof, not yet the
-  hands' commands, which stay under Claude Code's sandbox. srt stays the default.
+- The native wall (`mur = natif`), Linux only: it holds the wall check, the replay of your proof and, for the kind
+  `commande`, the check of the conductor by `lydite doctor` *(not in 0.5.3)*, not yet the hands' commands, which stay
+  under Claude Code's sandbox. srt stays the default.
 - Providers: we run Claude and DeepSeek. The format allows others; we have not run them.
 - Anyone but us: Lydite has only run on our own four repositories.
 
@@ -884,9 +888,9 @@ lydite profile <name>         # read-only: loads the profile and checks its acce
 
 By default, the wall check before a wave and the replay of your proof go through srt. With `mur = natif`, Lydite runs bubblewrap itself and filters the network with `lydite-reseau`, instead of srt, for both: the wall is required exactly as with `mur = exige`, and srt is neither looked for nor run.
 
-To turn it on, write `mur = natif` in the profile, then accept it again (`lydite accept <name>`). It needs Linux, bubblewrap (`bwrap`, or the program `LYDITE_BWRAP` names), and, if the profile has a `reseau` line, `lydite-reseau` next to `lydite` or named by `LYDITE_RESEAU`; unprivileged user namespaces must be open on the system. Neither Node nor srt is needed to replay your proof. Write the proof in plain `sh`: srt plays it with bash, while the native wall, like a wall that is only requested, plays it with `sh`, so a proof that needs bash can be green under `mur = exige` and red here. `lydite doctor <name>` then checks bubblewrap instead of srt, and `lydite-reseau` when the profile has a `reseau` line. A wall that does not hold is refused with 6028 before any hand, and the refusal says why: bubblewrap or `lydite-reseau` missing, the user namespaces the system closes, a state folder too long for the filter's socket, a filter that never says it is ready, or else the error itself. `mur = exige` goes back to srt.
+To turn it on, write `mur = natif` in the profile, then accept it again (`lydite accept <name>`). It needs Linux, bubblewrap (`bwrap`, or the program `LYDITE_BWRAP` names), and, if the profile has a `reseau` line, or is of the kind `commande` *(not in 0.5.3)*, `lydite-reseau` next to `lydite` or named by `LYDITE_RESEAU`; unprivileged user namespaces must be open on the system. Neither Node nor srt is needed to replay your proof. Write the proof in plain `sh`: srt plays it with bash, while the native wall, like a wall that is only requested, plays it with `sh`, so a proof that needs bash can be green under `mur = exige` and red here. `lydite doctor <name>` then checks bubblewrap instead of srt, and `lydite-reseau` in the same two cases. A wall that does not hold is refused with 6028 before any hand, and the refusal says why: bubblewrap or `lydite-reseau` missing, the user namespaces the system closes, a state folder too long for the filter's socket, a filter that never says it is ready, or else the error itself. `mur = exige` goes back to srt.
 
-Its limits: it covers the wall check and the replay of your proof only. The commands of a Claude Code hand still run under Claude Code's own sandbox, which needs bubblewrap and socat according to Claude Code's sandboxing page, as with `mur = exige`: neither the 6028 check nor `lydite doctor` tries it, and a hand that Claude Code reports outside it is stopped before its task. Its network filter decides by name: a domain in `reseau` is allowed on all its ports, even when it resolves to this machine's own public address, and an IPv4 address written in `reseau` is joined as written, private ones included. It carries at most 64 connections at once and closes any further one; when a proof ends by itself, its last line then says how many *(not in 0.5.3, which says nothing)*. It also closes a connection when no byte has passed either way for 15 minutes, which a shorter proof never meets *(not in 0.5.3)*. Its log, `reseau.journal` in the state folder, has no dates and no size bound. srt stays the default.
+Its limits: it covers the wall check and the replay of your proof only, and, for the kind `commande`, the check of the conductor by `lydite doctor` *(not in 0.5.3)*. The commands of a Claude Code hand still run under Claude Code's own sandbox, which needs bubblewrap and socat according to Claude Code's sandboxing page, as with `mur = exige`: neither the 6028 check nor `lydite doctor` tries it, and a hand that Claude Code reports outside it is stopped before its task. Its network filter decides by name: a domain in `reseau` is allowed on all its ports, even when it resolves to this machine's own public address, and an IPv4 address written in `reseau` is joined as written, private ones included. It carries at most 64 connections at once and closes any further one; when a proof ends by itself, its last line then says how many *(not in 0.5.3, which says nothing)*. It also closes a connection when no byte has passed either way for 15 minutes, which a shorter proof never meets *(not in 0.5.3)*. Its log, `reseau.journal` in the state folder, has no dates and no size bound. srt stays the default.
 
 ### Plans
 

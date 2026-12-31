@@ -228,8 +228,9 @@ fn la_porte_vient_apres_tout_ce_que_le_lancement_garde() {
         correction,
         format!(
             "Launch under a profile of the kind `claude`. Setting {CLE} would not start a hand: this version starts \
-             none of the kind `commande` (6042). `lydite rehearse hermes --plan <file> --reference <commit>` plays a \
-             plan without a hand, and without the key."
+             none of the kind `commande` (6042). With it set, `lydite doctor hermes` tries the conductor, without \
+             giving it the key. `lydite rehearse hermes --plan <file> --reference <commit>` plays a plan without a \
+             hand, and without the key."
         )
     );
     // Posée mais blanche, de même.
@@ -279,6 +280,12 @@ fn l_epreuve_d_un_plan_passe_sous_cette_sorte_sans_sa_cle() {
         assert_eq!(sortie.status.code(), Some(0), "{}", dit(&sortie));
         assert!(String::from_utf8_lossy(&sortie.stdout).contains("\n1 of 1 tasks pass"), "{}", dit(&sortie));
     }
+    // Il ne lance aucune main, et ne regarde pas son conducteur : changé, puis absent, il passe encore.
+    let conducteur = essai.racine.join("conducteur");
+    fs::write(&conducteur, "autre").unwrap();
+    assert_eq!(eprouver("hermes").output().unwrap().status.code(), Some(0));
+    fs::remove_file(&conducteur).unwrap();
+    assert_eq!(eprouver("hermes").output().unwrap().status.code(), Some(0));
     essai.rien_n_est_parti();
     // Sous un profil Claude Code, même chez un autre fournisseur, et pour `lydite plan`, qui n'a pas de profil, le
     // refus d'aujourd'hui ne bouge pas.

@@ -243,8 +243,9 @@ pub(crate) fn demandes() -> String {
 
 /// Ce que le conducteur d'une main de la sorte `commande` lit sur son entrée, sur une ligne finie par `\n` : sa
 /// consigne, son modèle, l'URL de l'API, la clé elle-même (sans ses blancs, celle que Lydite cherche ensuite), le prix
-/// du modèle en dollars par million de jetons, et le plafond en dollars. `conducteurs/exchange.json` en donne un.
-pub(crate) fn demande(consigne: &str, modele: &str, chez: Fournisseur, prix: &Prix, plafond: &str) -> String {
+/// du modèle en dollars par million de jetons, et le plafond en dollars. `conducteurs/exchange.json` en donne un. Sans
+/// consigne, c'est la demande d'un essai à blanc : elle ne porte pas la clé non plus.
+pub(crate) fn demande(consigne: Option<&str>, modele: &str, chez: Fournisseur, prix: &Prix, plafond: &str) -> String {
     let dollars = |micro: u64| format!("{}.{:06}", micro / 1_000_000, micro % 1_000_000);
     let prix = json::objet(&[
         ("entree", dollars(prix.entree)),
@@ -252,14 +253,22 @@ pub(crate) fn demande(consigne: &str, modele: &str, chez: Fournisseur, prix: &Pr
         ("cache_lu", dollars(prix.cache_lu)),
         ("cache_ecrit", dollars(prix.cache_ecrit)),
     ]);
-    json::objet(&[
-        ("consigne", json::chaine(consigne)),
+    let mut champs = vec![
         ("modele", json::chaine(modele)),
         ("api", json::chaine(chez.api)),
-        ("cle", json::chaine(chez.cle.trim())),
         ("prix", prix),
         ("plafond", plafond.into()),
-    ]) + "\n"
+    ];
+    if let Some(consigne) = consigne {
+        champs.extend([("consigne", json::chaine(consigne)), ("cle", json::chaine(chez.cle.trim()))]);
+    }
+    json::objet(&champs) + "\n"
+}
+
+/// Ce que dit de la version de son agent le résultat d'un essai à blanc : celle qu'il a trouvée (`found`), et celle
+/// avec laquelle il a été essayé (`tried`). `None` pour ce qu'il ne dit pas.
+pub(crate) fn versions_de_l_agent(resultat: &Json) -> [Option<&str>; 2] {
+    ["found", "tried"].map(|cle| texte_de(resultat, cle).map(str::trim).filter(|version| !version.is_empty()))
 }
 
 /// La consigne en message de l'humain, sur une ligne finie par `\n`, la consigne écrite par [`json::chaine`].

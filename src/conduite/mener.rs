@@ -11,6 +11,7 @@ use std::time::Duration;
 use crate::branchements::dossier;
 use crate::branchements::git;
 use crate::branchements::github;
+use crate::branchements::muree::{self, Echec, Essai};
 use crate::branchements::srt;
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{Evenement, SceauVague};
@@ -87,8 +88,11 @@ pub(crate) struct Lieu<'a> {
 ///    recevra, est celui que l'humain a accepté (6011, 6012 : `Profil::garder_le_conducteur`) ;
 /// 9. sous un mur exigé, avant toute main et avant l'épreuve de la base (6028, voir `srt::eprouver_le_mur`) :
 ///    srt (`LYDITE_SRT` s'il est posé, lu ici) joue `true` sous des réglages de rejeu ;
-/// 10. un profil de la sorte `commande` (`Profil::commande`) est le refus 6042, en tout dernier : tout ce qui garde un
-///     profil Claude Code l'a gardé avant, et aucune main de cette sorte ne part dans cette version.
+/// 10. un profil de la sorte `commande` (`Profil::commande`) est le refus 6042 : tout ce qui garde un profil Claude
+///     Code l'a gardé avant, et aucune main de cette sorte ne part dans cette version ;
+/// 11. son conducteur forme son agent à blanc, dans le mur de sa main (6045, ou 6028 si Lydite ne peut pas préparer ce
+///     mur-là, voir `muree::a_blanc`) : pour `lydite doctor` seulement, tant que l'étape 10 arrête tout lancement
+///     avant.
 ///
 /// Le profil se lit après le dépôt : il vit dans le dossier de Kraken, qu'on sait alors hors du dépôt visé.
 ///
@@ -98,18 +102,41 @@ pub(crate) struct Lieu<'a> {
 /// preuves prêtées qui l'appellent par son nom échoueraient. S'il ne se résout pas, rien n'est prêté de plus, et ce
 /// n'est pas un refus.
 pub(crate) fn preparer(profil: &str, depot: Option<&Path>) -> Result<(Profil, PathBuf, PathBuf), Refus> {
-    preparer_pour(true, profil, depot)
+    preparer_pour(Usage::Lancer, profil, depot, &mut None)
 }
 
-/// [`preparer`] pour l'épreuve d'un plan, qui ne lance aucune main : les étapes 8 et 10 en moins, la clé du
+/// [`preparer`] pour l'épreuve d'un plan, qui ne lance aucune main : les étapes 8, 10 et 11 en moins, la clé du
 /// fournisseur ne se lit pas, son absence n'est pas un refus, le conducteur ne se regarde pas, et un profil de la sorte
 /// `commande` reste ouvert.
 pub(crate) fn preparer_sans_main(profil: &str, depot: Option<&Path>) -> Result<(Profil, PathBuf, PathBuf), Refus> {
-    preparer_pour(false, profil, depot)
+    preparer_pour(Usage::Eprouver, profil, depot, &mut None)
 }
 
-/// Les étapes de [`preparer`], la huitième et la dixième pour des `mains` seulement.
-fn preparer_pour(mains: bool, profil: &str, depot: Option<&Path>) -> Result<(Profil, PathBuf, PathBuf), Refus> {
+/// [`preparer`] pour `lydite doctor`, depuis le dossier courant, avec ce que l'essai à blanc du conducteur a dit s'il
+/// s'est bien joué, même quand un refus suit.
+pub(crate) fn preparer_pour_doctor(profil: &str) -> (Result<Profil, Refus>, Option<Essai>) {
+    let mut essai = None;
+    let prepare = preparer_pour(Usage::Doctor, profil, None, &mut essai);
+    (prepare.map(|(profil, ..)| profil), essai)
+}
+
+/// Pour qui [`preparer_pour`] prépare.
+#[derive(Clone, Copy, PartialEq)]
+enum Usage {
+    Lancer,
+    Eprouver,
+    Doctor,
+}
+
+/// Les étapes de [`preparer`], la huitième et les deux dernières pour des mains, ou `doctor`, seulement. `essai` reçoit
+/// ce que dit la onzième.
+fn preparer_pour(
+    usage: Usage,
+    profil: &str,
+    depot: Option<&Path>,
+    essai: &mut Option<Essai>,
+) -> Result<(Profil, PathBuf, PathBuf), Refus> {
+    let mains = usage != Usage::Eprouver;
     let config = env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
     let gh = dossier_de_gh(|nom| env::var_os(nom));
     let lydite = env::current_exe().and_then(fs::canonicalize).ok();
@@ -134,7 +161,8 @@ fn preparer_pour(mains: bool, profil: &str, depot: Option<&Path>) -> Result<(Pro
     }
     srt::eprouver_le_mur(&profil, &dossier)?;
     // raccourci : aucune main d'un profil de la sorte `commande` ne part dans cette version ; la porte s'ouvrira quand
-    // le mur, la clé et les comptes de Lydite tiendront aussi cette sorte, et `tests/porte.rs` s'effacera alors.
+    // le mur, la clé et les comptes de Lydite tiendront aussi cette sorte, et `tests/porte.rs` s'effacera alors : de ce
+    // bloc, il ne restera que l'essai à blanc, pour un lancement comme pour `doctor`, avant toute main.
     // L'accord du conducteur ne se lit qu'ici, une fois par lancement : `muree` doit le recomparer avant chaque main,
     // et lancer les octets comparés, jamais le fichier, qui peut changer pendant qu'elle tourne
     if let Some(nom) = profil.commande().filter(|_| mains) {
@@ -144,9 +172,35 @@ fn preparer_pour(mains: bool, profil: &str, depot: Option<&Path>) -> Result<(Pro
             "Launch under a profile of the kind `claude`. With this one, `lydite profile {nom}` shows its main \
              settings, and `lydite rehearse {nom} --plan <file> --reference <commit>` plays a plan without a hand."
         );
-        return Err(Refus::new(Code::SorteRefusee, preuve, correction));
+        let porte = Refus::new(Code::SorteRefusee, preuve, correction);
+        if usage == Usage::Lancer {
+            return Err(porte);
+        }
+        *essai = Some(essayer_le_conducteur(&profil, &dossier)?);
+        return Err(porte);
     }
     Ok((profil, depot, dossier))
+}
+
+/// Joue à blanc le conducteur de `profil` ([`muree::a_blanc`]). Un mur que Lydite ne peut pas préparer est le refus
+/// 6028 ; un conducteur qui ne forme pas son agent, ou que ce mur ne lance pas, le refus 6045.
+fn essayer_le_conducteur(profil: &Profil, dossier: &Path) -> Result<Essai, Refus> {
+    muree::a_blanc(profil, dossier).map_err(|echec| match echec {
+        Echec::Mur(erreur) => srt::refus_du_mur_de_la_main(erreur),
+        Echec::Conducteur(erreur) => {
+            let nom = profil.commande().unwrap_or_default();
+            let conducteur = profil.conducteur().map_or(Path::new(""), |(_, conducteur, _)| conducteur).display();
+            let preuve =
+                format!("the conductor {conducteur} does not form its agent in the wall of the hand: {erreur}");
+            let correction = format!(
+                "Read what it says. A folder that the agent needs and that this wall closes is opened by `lecture`: \
+                 name it there, then accept the profile again: lydite accept {nom}. A conductor answers `--check` \
+                 with one `result` line, as conducteurs/hermes.py does, from a request with neither `cle` nor \
+                 `consigne`. Then: lydite doctor {nom}"
+            );
+            Refus::new(Code::ConducteurNePartPas, preuve, correction)
+        }
+    })
 }
 
 /// Le dossier de configuration de gh tel que gh le résout sous Linux, `lire` cherchant une variable d'environnement par

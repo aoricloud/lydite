@@ -656,13 +656,15 @@ class Conducteur(unittest.TestCase):
 
     def test_une_version_inconnue_se_dit_et_n_arrete_rien(self):
         self.scenario(casse="version")
-        self.assertEqual(self.lancer(self.demande(), "--check", code=0)["found"], "unknown")
+        ligne = self.lancer(self.demande(), "--check", code=0)
+        self.assertNotIn("found", ligne)
+        self.assertIn("(no version)", ligne["result"])
         # Le module d'une autre version de Hermes : vide, ou fait autrement.
         module = self.code / "hermes_cli" / "version_info.py"
         for contenu in ("", "def get_version_info():\n    return None\n"):
             with self.subTest(contenu=contenu):
                 module.write_text(contenu, encoding="utf-8")
-                self.assertEqual(self.lancer(self.demande(), "--check", code=0)["found"], "unknown")
+                self.assertNotIn("found", self.lancer(self.demande(), "--check", code=0))
 
     def test_le_mode_a_blanc_rate_quand_l_agent_ne_se_forme_pas(self):
         for panne in ({"casse": "import"}, {"casse": "formation"}, {"casse": "sortie"}, {"sans": "cache_read"}):
