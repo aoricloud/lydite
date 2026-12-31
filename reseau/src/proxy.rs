@@ -58,7 +58,7 @@ impl Decideur {
         }
         // Aucun hôte ne porte un nom en `.invalid` (RFC 2606). Il ne se cherche pas : un résolveur qui répond à tout
         // nom le mènerait quelque part.
-        if hote.rsplit('.').next() == Some("") {
+        if hote.rsplit('.').next() == Some("invalid") {
             return Verdict::Refuse(Refus::ResolutionImpossible);
         }
         match self.resoudre_a_temps(&hote) {

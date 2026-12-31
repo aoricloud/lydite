@@ -1200,7 +1200,7 @@ impl Profil {
         let refus = |motif: &str, motif_anglais: &str| {
             let preuve = if commande {
                 format!(
-                    "{lieu}: the variable {nom} that `cle` names {motif_anglais} (its name is not repeated \
+                    "{lieu}: the environment variable that `cle` names {motif_anglais} (its name is not repeated \
                      here, in case a key was pasted in its place)"
                 )
             } else {
@@ -1878,12 +1878,7 @@ pub(crate) fn lire(
             }
             "efforts_permis" => claude.efforts_permis = Some(liste()),
             "api" => match hote_de(valeur) {
-                Some(hote)
-                    if commande
-                        && [|hote: &str| adresse_ecrite(hote).is_some(), mene_a_la_machine]
-                            .iter()
-                            .any(|vu| vu(nom_d_hote(hote))) =>
-                {
+                Some(hote) if commande && [adresse, mene_a_la_machine].iter().any(|vu| vu(nom_d_hote(hote))) => {
                     let regle = "under `sorte = commande`, the provider is a host name, neither an IP address nor \
                                  `localhost`";
                     return Err(fournisseur_refuse(&lieu, nom, n, "api", regle));
@@ -2044,7 +2039,7 @@ pub(crate) fn lire(
                 ));
             }
         }
-        if claude.reseau.iter().any(|hote| adresse_ecrite(nom_d_hote(hote)).is_some()) {
+        if claude.reseau.iter().any(|hote| adresse(nom_d_hote(hote))) {
             return Err(refusee(
                 ligne_reseau,
                 Some("reseau"),

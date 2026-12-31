@@ -115,7 +115,7 @@ fn executer() -> Result<ExitCode, Refus> {
                 let plan = Plan::copies(&o.objectif, o.verifier.as_deref(), o.n);
                 refuser_d_avance(profil, dossier, &plan).map(|()| plan)
             };
-            let (profil, depot, dossier, plan) = preparer(geste(false), &o.profil, o.depot.as_deref(), gratuit)?;
+            let (profil, depot, dossier, plan) = preparer(geste(o.decouper), &o.profil, o.depot.as_deref(), gratuit)?;
             (profil, depot, dossier, plan, None, o.decouper.then_some(o), None, Vec::new())
         }
         Commande::Plan { profil: nom, plan, depot, pr, seuil } => {

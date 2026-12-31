@@ -553,8 +553,9 @@ pub(crate) fn refuser_d_avance(profil: &Profil, kraken: &Path, plan: &Plan) -> R
     if profil.commande().is_none() {
         return Ok(());
     }
-    let _ = plan;
-    lire_quota(kraken)?.map_or(Ok(()), |_| Ok(()))
+    efforts_permis(profil, plan)?;
+    modeles_a_prix(profil, plan)?;
+    lire_quota(kraken)?.map_or(Ok(()), |quota| jour_sous_le_quota(kraken, quota))
 }
 
 /// Les notes qui ouvrent la vague : `vague.ouverte`, puis, pour un plan, `vague.assemblage`, son `vague.joue` s'il joue

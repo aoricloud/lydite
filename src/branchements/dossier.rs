@@ -643,7 +643,7 @@ const FICHIERS_DE_CLES: [&str; 2] = [".env", "auth.json"];
 // (suivre les liens, chercher plus bas) si une main de la sorte `commande` doit s'en voir fermer d'autres
 pub(crate) fn fichier_de_cles(chemin: &Path) -> Option<PathBuf> {
     let absent = |e: &io::Error| matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory);
-    let present = |fichier: &Path| fichier.is_file() && absent(&io::ErrorKind::NotFound.into());
+    let present = |fichier: &Path| !fichier.is_dir() && !matches!(fs::symlink_metadata(fichier), Err(e) if absent(&e));
     let nomme = chemin.file_name().is_some_and(|nom| FICHIERS_DE_CLES.iter().any(|cles| nom == *cles));
     if nomme && present(chemin) {
         return Some(chemin.to_path_buf());

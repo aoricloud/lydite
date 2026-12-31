@@ -470,7 +470,7 @@ pub(crate) fn queue(texte: &str) -> String {
 pub(crate) fn queue_sans_couper(texte: &str, entier: &str) -> String {
     let coupe = texte.len() - queue(texte).len();
     let a_cheval = texte.match_indices(entier).find(|(debut, _)| (*debut..debut + entier.len()).contains(&coupe));
-    texte[a_cheval.map_or(coupe, |_| coupe)..].to_string()
+    texte[a_cheval.map_or(coupe, |(debut, _)| debut)..].to_string()
 }
 
 /// `entete`, une ligne, puis `sortie` coupée par [`queue`] : seule la sortie perd son début, jamais l'en-tête, qui dit

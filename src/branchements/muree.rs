@@ -213,10 +213,11 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
     match sans_ses_restes(bac, finir(jeu, mur)) {
         Ok(_) => Ok(essai),
         Err(erreur) => {
-            let raison = erreur.texte().replace(cle, "[key]");
+            let raison = erreur.texte();
             // Rien du conducteur n'a tourné : le mur est en cause, sauf d'un programme qui n'y est pas.
             let mur = constat.jamais_partie && !raison.contains(HORS_DU_MUR);
-            if mur && raison.is_empty() {
+            let raison = raison.replace(cle, "[key]");
+            if mur {
                 return Err(Echec::Mur(raison));
             }
             Err(Echec::Conducteur(format!("{raison}\n{ferme}")))
@@ -254,7 +255,7 @@ impl Display for Essai {
             let (lien, reel) = (lien.display(), reel.display());
             write!(
                 f,
-                ". `lecture` names {lien}, a link to {reel}: the hand can replace this link, \
+                ". `lecture` names {lien}, a path that goes through a link, to {reel}: the hand can replace this link, \
                  so nothing is sure of what goes through it once the agent has started. Name {reel} if the conductor \
                  finds its agent there, or install the agent at a path without a link"
             )?;
@@ -307,7 +308,7 @@ fn conducteur_accepte(profil: &Profil, Copie(copie): &Copie, options: &str) -> R
     }
     // La copie est à Lydite, dans son dossier : ce qui l'empêche n'est pas du conducteur.
     let reel = fs::write(copie, &octets).and_then(|()| fs::canonicalize(copie));
-    let reel = reel.map_err(|e| Echec::Conducteur(nomme(format!("is not copied to {}: {e}", copie.display()))))?;
+    let reel = reel.map_err(|e| Echec::Mur(nomme(format!("is not copied to {}: {e}", copie.display()))))?;
     let Some(chemin) = reel.to_str() else {
         return Err(Echec::Mur(nomme(format!("is copied to a path that is not UTF-8: {}", reel.display()))));
     };

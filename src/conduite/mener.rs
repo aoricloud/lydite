@@ -152,7 +152,7 @@ impl Geste {
                               and launch it with --plan <file>, or use a profile whose hands are Claude Code.";
             return refus("only a Claude Code hand splits an objective", correction.into());
         }
-        if false {
+        if self.ancien_mot {
             let vu = "its hands start only by the word `launch`, where this line says `lancer`";
             return refus(vu, format!("Type it in a terminal: lydite launch {nom}, then the rest of the same line."));
         }
@@ -212,7 +212,7 @@ fn preparer_pour<T>(
     }
     srt::eprouver_le_mur(&profil, &dossier)?;
     let lu = gratuit(&profil, &dossier).map_err(|refus| match profil.commande() {
-        Some(_) => refus,
+        Some(_) => porte_fermee(refus),
         None => refus,
     })?;
     // raccourci : aucune main d'un profil de la sorte `commande` ne part dans cette version ; la porte s'ouvrira quand

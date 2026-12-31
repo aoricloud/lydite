@@ -474,8 +474,8 @@ pub(crate) fn doctor_cmd(nom: Option<&str>) -> Result<ExitCode, Refus> {
     let dossier = dossier::dossier();
     let profil = nom.map(|nom| {
         // Avant l'essai à blanc, qui lance le conducteur : ce que `doctor` en dit est ce qui était là.
-        let (vu, essai) = preparer_pour_doctor(nom);
         let (natif, domaines, commande) = lire_le_profil(nom, &dossier);
+        let (vu, essai) = preparer_pour_doctor(nom);
         let commande = commande.map(|commande| SorteCommande { essai, ..commande });
         (nom, natif, domaines, commande, vu.map(|profil| ProfilVu::de(&profil)))
     });
