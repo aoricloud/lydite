@@ -217,8 +217,8 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
             // Rien du conducteur n'a tourné : le mur est en cause, sauf d'un programme qui n'y est pas, dont la
             // coquille du mur dit une ligne à elle.
             let absent = hors_du_mur(profil.conducteur().map_or("", |(programme, ..)| programme));
-            let mur = constat.jamais_partie && !raison.contains(" is not in the wall") && !absent.is_empty();
-            let raison = raison.replace(cle, "[key]");
+            let mur = constat.jamais_partie && !raison.lines().any(|ligne| ligne == absent);
+            let raison = masquer(&raison, cle);
             if mur {
                 return Err(Echec::Mur(raison));
             }
@@ -318,7 +318,7 @@ fn conducteur_accepte(profil: &Profil, Copie(copie): &Copie, options: &str) -> R
     // `printf`, car l'`echo` de `dash` lit les barres inverses de ce qu'on lui donne.
     let (programme, absent) = (citer(programme), citer(&hors_du_mur(programme)));
     let ligne = format!(
-        "command -v {programme} > /dev/null || {{ echo {absent} >&2; exit 127; }}; \
+        "command -v {programme} > /dev/null || {{ printf '%s\\n' {absent} >&2; exit 127; }}; \
          echo '{PARTIE}' && exec {programme} -I {}{options}",
         citer(chemin)
     );

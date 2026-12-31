@@ -381,7 +381,7 @@ fn eprouver(
     let (datee, rejeu, _) = rejouer_a_l_heure(profil, preuve, worktree, journal);
     rejeu.map_err(|erreur| {
         // Aucune tâche n'est à refuser ici : une clé que la base porte se masque.
-        let erreur = masquer(&erreur, "");
+        let erreur = masquer(&erreur, profil.cle_a_chercher());
         Refus::new(Code::BaseRouge, format!("the wave's proof, played on the base {base}: {erreur}"), BASE_ROUGE)
     })?;
     if reste == Reste::Refuse {
@@ -688,7 +688,7 @@ impl Assemblage<'_> {
         let journal = self.dossier.join(format!("verif-{}-fusion-{k}.tmp", self.vague));
         let mut jouees = Jouees::default();
         let (datee, rejeu, _) = rejouer_a_l_heure(self.profil, &self.preuve, &self.worktree, &journal);
-        if let Some(refus) = self.cle_dite("the wave's proof", id, None, &Ok(())) {
+        if let Some(refus) = self.cle_dite("the wave's proof", id, datee.as_ref(), &rejeu) {
             jouees.taire(datee);
             return (jouees, Err(refus));
         }
@@ -709,7 +709,7 @@ impl Assemblage<'_> {
                 return (jouees, Err(rate(vu)));
             }
             let (datee, rejeu, _) = rejouer_a_l_heure(self.profil, commande, &self.worktree, &journal);
-            if let Some(refus) = self.cle_dite(&format!("the proof of task {qui}"), id, None, &Ok(())) {
+            if let Some(refus) = self.cle_dite(&format!("the proof of task {qui}"), id, datee.as_ref(), &rejeu) {
                 jouees.taire(datee);
                 return (jouees, Err(refus));
             }

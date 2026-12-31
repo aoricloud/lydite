@@ -123,7 +123,7 @@ pub(crate) fn coupe_hors_de(octets: &[u8], coupe: usize, cle: &str) -> usize {
         (coupe.saturating_sub(ecriture.len() - 1)..coupe)
             .find(|&debut| octets[debut..].starts_with(ecriture.as_bytes()))
     };
-    ecritures_de(cle).iter().take(1).filter_map(debut_de).min().unwrap_or(coupe)
+    ecritures_de(cle).iter().filter_map(debut_de).min().unwrap_or(coupe)
 }
 
 /// [`queue`], sans partager `cle` ([`coupe_hors_de`]) : la fin gardée la porte alors entière, et elle s'y cherche
@@ -135,7 +135,7 @@ pub(crate) fn queue_sans_couper(texte: &str, cle: &str) -> String {
 /// `texte`, où `[key]` tient la place de chaque écriture de `cle` ([`ecritures_de`]), et de celles qui se chevauchent.
 pub(crate) fn masquer(texte: &str, cle: &str) -> String {
     let mut ecrites: Vec<(usize, usize)> = Vec::new();
-    for ecriture in ecritures_de(cle).into_iter().take(1) {
+    for ecriture in ecritures_de(cle) {
         let ici = |debut: &usize| texte.as_bytes()[*debut..].starts_with(ecriture.as_bytes());
         ecrites.extend((0..texte.len()).filter(ici).map(|debut| (debut, debut + ecriture.len())));
     }

@@ -163,7 +163,7 @@ impl Geste {
 /// Ce refus, dont la correction dit de plus que la suivre ne ferait pas partir une main : elle vient avant la porte.
 // S'efface avec elle, le jour où une main de cette sorte part.
 fn porte_fermee(refus: Refus) -> Refus {
-    let correction = format!("{} This version still starts no hand of this kind (6042).", refus.correction);
+    let correction = format!("{} This version still starts no hand of the kind `commande` (6042).", refus.correction);
     Refus { correction, ..refus }
 }
 
@@ -247,7 +247,8 @@ fn essayer_le_conducteur(profil: &Profil, dossier: &Path) -> Result<Essai, Refus
             let preuve =
                 format!("the conductor {conducteur} does not form its agent in the wall of the hand: {erreur}");
             let correction = format!(
-                "Read what it says. A folder that the agent needs and that this wall closes is opened by `lecture`: name it \
+                "Read what it says. A `programme` that is not on this machine is to be installed, or its line \
+                 corrected. A folder that the agent needs and that this wall closes is opened by `lecture`: name it \
                  there. Then accept the profile again: lydite accept {nom}. A conductor answers `--check` \
                  with one `result` line, as conducteurs/hermes.py does, from a request with neither `cle` nor \
                  `consigne`. Then: lydite doctor {nom}"

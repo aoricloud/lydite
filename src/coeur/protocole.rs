@@ -470,11 +470,11 @@ fn compteurs_lus(ligne: &Json) -> bool {
     let lu_ou_tu =
         |json: &Json, chemin: &str| lu(json, chemin) || matches!(champ(json, chemin), None | Some(Json::Nul));
     let du_detail = ["inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"];
-    let du_modele = |modele: &Json| du_detail.iter().all(|c| lu_ou_tu(modele, c));
+    let du_modele = |modele: &Json| matches!(modele, Json::Objet(_)) && du_detail.iter().all(|c| lu_ou_tu(modele, c));
     let detail = match champ(ligne, "modelUsage") {
         None | Some(Json::Nul) => true,
         Some(Json::Objet(modeles)) => modeles.values().all(du_modele),
-        Some(_) => true,
+        Some(_) => false,
     };
     let du_cache = ["usage.cache_read_input_tokens", "usage.cache_creation_input_tokens"];
     detail

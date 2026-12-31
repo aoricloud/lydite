@@ -2330,7 +2330,7 @@ fn lecture_permise(chemin: &str) -> bool {
 fn chemin_de_lecture(entree: &str, personnel: Option<&Path>) -> Option<PathBuf> {
     match entree.strip_prefix("~/") {
         // Une barre de plus (`~//x`) ne mène pas à la racine du disque : le mur natif ouvre `x` sous ce dossier.
-        Some(reste) => personnel.map(|personnel| personnel.join(reste)),
+        Some(reste) => personnel.map(|personnel| personnel.join(reste.trim_start_matches(std::path::is_separator))),
         None => Some(PathBuf::from(entree)),
     }
 }

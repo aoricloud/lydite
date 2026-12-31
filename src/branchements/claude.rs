@@ -310,7 +310,7 @@ fn lire_en_fond(flux: impl Read + Send + 'static, voie: Voie, envoi: Sender<Lu>,
                     fin.extend(ligne);
                     // Au double seulement : couper à chaque ligne déplacerait tout le reste à chaque fois.
                     if fin.len() >= 2 * octets {
-                        fin.drain(..fin.len() - octets);
+                        fin.drain(..coupe_hors_de(&fin, fin.len() - octets, &cle));
                     }
                     continue;
                 }
@@ -322,7 +322,7 @@ fn lire_en_fond(flux: impl Read + Send + 'static, voie: Voie, envoi: Sender<Lu>,
             }
         }
         if !fin.is_empty() {
-            fin.drain(..fin.len().saturating_sub(octets));
+            fin.drain(..coupe_hors_de(&fin, fin.len().saturating_sub(octets), &cle));
             let _ = envoi.send((voie, Some(fin)));
         }
         let _ = envoi.send((voie, None));
