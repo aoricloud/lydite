@@ -11,15 +11,17 @@ the provider: no real model has worked through it.
 - [`example.py`](example.py) is a conductor to copy. As it is, it calls no model. Put your agent in its `work`.
 - [`exchange.json`](exchange.json) is one whole exchange: a request, and a result.
 
-Try your copy without Lydite, from the root of this repository. It works in the folder where you run it:
+Try your copy without Lydite, from the root of this repository, in a new empty folder:
 
 ```bash
-python3 -c 'import json; print(json.dumps(json.load(open("conducteurs/exchange.json"))["request"]))' > request.json
-python3 -I conducteurs/example.py < request.json
+lydite=$PWD
+cd "$(mktemp -d)"
+python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["request"]))' \
+  "$lydite/conducteurs/exchange.json" | python3 -I "$lydite/conducteurs/example.py"
 ```
 
-No wall holds the agent there. Once it is a real one, run it in an empty folder, outside this repository. The key of
-this request is a fake: pass a real one through a pipe, never in `request.json`, which git does not ignore.
+The key of this request is a fake one. Do not put a real one there: no wall holds the agent in this trial, so it can
+read and change all that your account can.
 
 ## How Lydite starts it
 
@@ -32,15 +34,22 @@ this request is a fake: pass a real one through a pipe, never in `request.json`,
   it. The agent works there, and what git sees there at the end is its work: keep the agent's own files (state, logs)
   in `TMPDIR`, or the try fails (7013), or Lydite commits them. `HEAD` stays where it is: Lydite commits the work
   itself, and does not take a folder where someone else committed.
-- **The wall** holds the script, the agent and all that they start. They write in that folder and in `TMPDIR`, which is
-  erased at the end. They read the system and what the profile's `lecture` opens: name the agent's own installation
-  there. They reach the host of `api`, and those of `reseau`.
-- **The environment** is a short list: `PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`, `TZ`, `CARGO_HOME`, `RUSTUP_HOME`,
-  `TMPDIR`, and the proxy of the wall: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and the same four in small
-  letters (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy`). An agent that does not go through that proxy reaches
-  nothing. `HOME` is a path that the wall closes, but for what `lecture` opens.
-- **To start again** with another Python, as `hermes.py` does, run your own path (`__file__`) again before you read the
-  input and before the agent starts.
+- **The wall** holds the script, the agent and all that they start.
+  - They write in that folder and in `TMPDIR`, which is erased at the end. A write elsewhere is refused, or is lost with
+    the wall.
+  - They read the system (`/usr`, `/etc` and the like), what the profile's `lecture` opens, Lydite's own programs, and
+    the whole `.git` folder of your repository, with its history and its settings: keep no token in `.git/config`. The
+    rest of your home folder is closed.
+  - In `lecture`, name the folders of the agent's code, never the one where it keeps its keys. Lydite refuses a file
+    called `.env` or `auth.json` named there, or at the root of a folder named there (6009). It looks no deeper.
+  - They reach the host of `api`, and those of `reseau`.
+- **The environment** is a short list: `PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`, `TZ`, `CARGO_HOME` and `RUSTUP_HOME`,
+  each only if Lydite has it; `TMPDIR`; and the proxy of the wall: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`
+  and the same four in small letters (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy`). An agent that does not go
+  through that proxy reaches nothing.
+- **To start again** with another Python, run it with `-I`, your own path (`__file__`) and an argument that says that it
+  is done, as `hermes.py` does with `--in-hermes`. Without that argument, the script starts itself again until its time
+  is up, and costs the whole `plafond`. Do it before you read the input, and before the agent starts.
 
 ## What it receives
 
@@ -89,7 +98,7 @@ success, another code turns the hand red. When a hand fails, Lydite can show the
 |---|---|
 | `usage` with its input and output tokens | these tokens, at the prices of the profile |
 | `usage` with zeros, when no model was called | nothing |
-| no `result` line, or no count that can be read | the whole `plafond`, or the tokens already read if they cost more |
+| no `result` line, or no count that can be read | the whole `plafond`, or the line's tokens if they cost more |
 | a count that contradicts itself | the whole `plafond`, or its tokens if they cost more |
 | the hand never started | nothing |
 
@@ -100,13 +109,16 @@ A count contradicts itself in three cases:
 - it says `error_max_budget_usd`, and its tokens are worth less than `plafond`;
 - the tokens of `modelUsage` do not add up to those of `usage`.
 
+Against the ceiling of a launch (`--ceiling`), a hand whose count is lost costs the dollars that its line announces, if
+they are more.
+
 So, in your script:
 
 - Add up **every** call to the provider, those of a failed hand too, and give `usage` with an error as with a success.
 - When you do not know, leave `usage` out. Never write zeros in its place: a hand that spent money could then count for
   nothing.
-- Read the tokens once, and compute the dollars from what you read: an agent that still counts between two readings
-  makes the line contradict itself.
+- Read the tokens once, after the agent has stopped, and compute the dollars from what you read: an agent that still
+  counts between two readings makes the line contradict itself.
 - Stop the agent at `plafond` yourself: Lydite cannot stop a call to a model. This is a brake, not a guarantee. The
   limit that holds is the one you set at your provider.
 - Lydite kills the hand at its `delai_main`. It has given no count then, costs the whole `plafond`, and is not tried
@@ -115,9 +127,11 @@ So, in your script:
 ## What it never does
 
 - **Write the key**: not in a file, an argument, the answer or the error output. Lydite looks for it in what the hand
-  leaves, and refuses the task if it is there (7023). It is a net for an accident: the agent holds the key, so use one
-  made for this, with a limit. If your agent is a program that reads its key from a variable, set it for that program
-  only (`env=`), not in `os.environ`.
+  says, in the end of the output of its proofs, and in the files that it changed, with their names. Found, the task is
+  refused (7023). It does not see a key that is cut or encoded, nor one in a file that git ignores or in `TMPDIR`. It is
+  a net for an accident: the agent holds the key, so use one made for this, with a limit.
+- **Put the key in its own environment**. If your agent is a program that reads its key from a variable, set it for that
+  program only, and keep the rest: `env={**os.environ, "NAME": key}`.
 - **Leave its output to the agent**, or write a second `result` line.
 - **Exit before it has given its count**, even when the agent fails.
 - **Commit**, or move `HEAD`.

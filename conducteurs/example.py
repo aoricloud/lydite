@@ -19,6 +19,13 @@ def work(request):
     return {"subtype": "success", "result": "I wrote example.txt.", "usage": {"input_tokens": 0, "output_tokens": 0}}
 
 
+def formed(line, key, start):
+    """The line as Lydite can read it, without the key: no `NaN`, and no half character."""
+    line["duration_ms"] = round((time.monotonic() - start) * 1000)
+    text = json.dumps(line, default=str, ensure_ascii=False, allow_nan=False)
+    return text.replace(json.dumps(key, ensure_ascii=False)[1:-1], "[key]").encode(errors="replace").decode()
+
+
 def main():
     start = time.monotonic()
     request = json.loads(sys.stdin.buffer.readline())
@@ -28,15 +35,13 @@ def main():
     sys.stdout = sys.stderr
     try:
         line = {**work(request), "type": "result"}
-        line["is_error"] = line["subtype"] != "success"
+        line |= {"is_error": line["subtype"] != "success", "result": str(line.get("result"))}
+        text = formed(line, request["cle"], start)
     except BaseException as error:  # noqa: BLE001 (Lydite needs a line, even when the agent calls sys.exit)
         # Without `usage`: what the agent spent before this error is not known, and zero would be a lie.
-        text = f"{type(error).__name__}: {error}"
-        line = {"type": "result", "subtype": "error_during_execution", "is_error": True, "result": text}
-    # The error of a provider can repeat the key, and Lydite cannot read half a character.
-    line["result"] = str(line.get("result")).replace(request["cle"], "[key]").encode(errors="replace").decode()
-    line["duration_ms"] = round((time.monotonic() - start) * 1000)
-    output.write(json.dumps(line, default=str) + "\n")
+        line = {"type": "result", "subtype": "error_during_execution", "is_error": True}
+        text = formed(line | {"result": f"{type(error).__name__}: {error}"}, request["cle"], start)
+    output.write(text + "\n")
     output.flush()
     return 1 if line["is_error"] else 0
 
