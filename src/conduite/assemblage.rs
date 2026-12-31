@@ -361,6 +361,12 @@ fn ouvrir_selon<'a>(
             if let Err(echec) = assemblage.retirer() {
                 refus.preuve = format!("{}\nthen {echec}", refus.preuve);
             }
+            // Aucune tâche n'est à refuser ici : une clé que la base porte, dans un fichier ou dans son nom, se masque.
+            refus.preuve = if refus.preuve.contains("it leaves changed or new files") {
+                refus.preuve
+            } else {
+                masquer(&refus.preuve, profil.cle_a_chercher())
+            };
             Err(refus)
         }
     }
@@ -380,8 +386,6 @@ fn eprouver(
 ) -> Result<Option<Heures>, Refus> {
     let (datee, rejeu, _) = rejouer_a_l_heure(profil, preuve, worktree, journal);
     rejeu.map_err(|erreur| {
-        // Aucune tâche n'est à refuser ici : une clé que la base porte se masque.
-        let erreur = masquer(&erreur, profil.cle_a_chercher());
         Refus::new(Code::BaseRouge, format!("the wave's proof, played on the base {base}: {erreur}"), BASE_ROUGE)
     })?;
     if reste == Reste::Refuse {
@@ -499,13 +503,15 @@ impl Assemblage<'_> {
     ///    puis, verte, chaque preuve propre des tâches déjà entrées (`tenues`), puis celles que la prise apporte
     ///    (`propres`) dont la commande n'y est pas déjà, la première rouge arrêtant : 7008, qui nomme la tâche qui la
     ///    porte et celle qui entre. Avant chacune, et après la dernière, le worktree revient à la fusion. Verte ou
-    ///    rouge, une preuve qui dit la clé du fournisseur est d'abord le refus 7023 ([`Assemblage::cle_dite`]) ;
+    ///    rouge, une preuve qui dit la clé du fournisseur, dans la fin de sa sortie que Lydite garde, est d'abord le
+    ///    refus 7023 ([`Assemblage::cle_dite`]) ;
     /// 8. `noter(sha, verif)`, qui note la fusion au fil, avec la sortie de la preuve de la vague ; ratée, 7012 ; puis
     ///    la branche avance par `update-ref` sur son ancienne tête ; raté après la note, 7009, dont le `vague.refus`
     ///    suit la note. Les preuves propres neuves rejoignent alors `tenues`.
     ///
     /// Sur un refus, le worktree revient à la tête, et la branche n'a pas bougé ; si ce retour rate, l'assemblage se
-    /// ferme, et c'est le refus 7010. Fermé, il refuse toute prise en 7010. Un autre échec de git est le refus 7009.
+    /// ferme, et c'est le refus 7010, sauf d'un 7023, qui reste le sien. Fermé, il refuse toute prise en 7010. Un autre
+    /// échec de git est le refus 7009.
     /// Rend le `verif` de la dernière preuve jouée (`None` si elle n'a pas tourné, ou a dit la clé), et le sha de la
     /// nouvelle tête ou le refus.
     // raccourci : une tâche en conflit (7007) ou à preuve rouge (7008) est refusée sans relance ; monter vers une
@@ -570,9 +576,16 @@ impl Assemblage<'_> {
                 self.tenues.extend(neuves);
                 Ok(sha)
             }
-            Err(refus) => {
+            Err(mut refus) => {
+                // Ce que git en dit peut citer un nom de fichier, donc la clé.
+                refus.preuve = masquer(&refus.preuve, "");
                 let pourquoi = format!("after refusal {} of {id} ({})", refus.code, refus.preuve);
-                Err(self.revenir(&pourquoi).err().unwrap_or(refus))
+                match self.revenir(&pourquoi) {
+                    Ok(()) => Err(refus),
+                    // Une clé à révoquer passe avant un assemblage fermé, que la tâche d'après dira.
+                    Err(ferme) if refus.code == Code::FilInjoignable => Err(Refus { preuve: ferme.preuve, ..refus }),
+                    Err(ferme) => Err(ferme),
+                }
             }
         };
         (jouees, issue)
@@ -745,6 +758,7 @@ impl Assemblage<'_> {
             return Ok(());
         };
         let preuve = format!("the wave's worktree does not return to its head {}, {pourquoi}: {vu}", self.tete);
+        let preuve = masquer(&preuve, "");
         self.fermeture = Some(preuve.clone());
         Err(Refus::new(Code::AssemblageFerme, preuve, FERME))
     }

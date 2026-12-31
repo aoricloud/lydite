@@ -398,7 +398,8 @@ fn le_mur_de_la_main_est_celui_de_sa_preuve_plus_l_hote_de_son_modele() {
         assert_eq!(
             main.last().unwrap(),
             &format!(
-                "command -v 'python3' > /dev/null || {{ printf '%s\\n' 'python3 is not in the wall' >&2; exit 127; }}; \
+                "command -v 'python3' > /dev/null || {{ echo 'lydite: no program in the wall'; \
+                 printf '%s\\n' 'python3 is not in the wall' >&2; exit 127; }}; \
                  echo 'lydite: the hand starts' && exec 'python3' -I '{}'",
                 copie[1].replace('\'', r"'\''")
             )
@@ -618,6 +619,85 @@ fn la_cle_que_dit_une_preuve_rejouee_a_la_fusion_defait_la_fusion_et_n_entre_pas
 }
 
 #[test]
+fn un_retour_rate_apres_la_cle_garde_son_refus_et_ne_dit_pas_la_cle() {
+    dans_son_environnement(|banc| {
+        // Un dossier au nom de la clé, que `git clean` ne peut pas vider : ce que git en dit porte la clé.
+        let suite = "cle = json.loads(ligne)['cle']\nopen('p1.txt', 'w').write(cle[:28])\n\
+                     open('p2.txt', 'w').write(cle[28:])\nrendre()";
+        let plan = [
+            "plan 1",
+            "objectif : o",
+            "preuve : test ! -e p1.txt || { d=$(cat p1.txt p2.txt); echo $d; mkdir $d; touch $d/f; chmod 555 $d; }",
+            "tache a",
+            "fichiers : p1.txt p2.txt",
+            "preuve : exit 0",
+            "    Change.",
+        ];
+        let profil = banc.profil(suite, "");
+        let (_, issues) = lancer(&banc.depot, &banc.kraken, &profil, &super::plan(&plan), BAIL).unwrap();
+        for ferme in trouves(&banc.kraken.join("bacs"), &|nom| nom == "f") {
+            fs::set_permissions(ferme.parent().unwrap(), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // Sous root, rien n'arrête `git clean` : le refus est le même, et ne parle pas du retour.
+        let texte = refusee("a", &issues[0].1, 7023);
+        assert!(texte.contains("Revoke this key at your provider") && !texte.contains(CLE), "{texte}");
+        assert!(!fs::read_to_string(banc.kraken.join("fil.jsonl")).unwrap().contains(CLE), "la clé est au fil");
+    });
+}
+
+#[test]
+fn un_assemblage_ferme_ne_redit_pas_la_cle() {
+    dans_son_environnement(|banc| {
+        fs::write(banc.depot.join("p.txt"), CLE).unwrap();
+        git(&banc.depot, &["add", "p.txt"]);
+        git(&banc.depot, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "la base porte la clé"]);
+        let profil = banc.profil("rendre()", "");
+        let base = git(&banc.depot, &["rev-parse", "HEAD"]);
+        // La preuve, muette ou non, laisse à la fusion un dossier au nom de la clé, que git ne peut pas retirer, puis
+        // rougit.
+        let cas = [
+            ("v", "", Code::PreuveRouge, Code::AssemblageFerme),
+            ("w", "echo $d; ", Code::CleTrouvee, Code::CleTrouvee),
+        ];
+        for (vague, dit, retour, ferme) in cas {
+            let preuve =
+                format!("test ! -e neuf.txt || {{ d=$(cat p.txt); {dit}mkdir $d; touch $d/f; chmod 555 $d; exit 1; }}");
+            let mut assemblage = assemblage::ouvrir(&banc.depot, &banc.kraken, &profil, vague, &base, &preuve).unwrap();
+            let bac = bac(&banc.depot, &banc.kraken, &format!("main-{vague}-1"), &base).unwrap();
+            fs::write(bac.join("neuf.txt"), "x\n").unwrap();
+            let refus =
+                ["a", "b"].map(|id| assemblage.fusionner(&bac, &base, id, None, 1, |_, _| Ok(())).1.unwrap_err());
+            for laisse in trouves(&banc.kraken.join("bacs"), &|nom| nom == "f") {
+                fs::set_permissions(laisse.parent().unwrap(), fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            assert!(refus.iter().all(|refus| !refus.to_string().contains(CLE)), "{refus:?}");
+            // Sous root, `git clean` retire tout, et l'assemblage ne se ferme pas.
+            if refus[1].code == Code::AssemblageFerme {
+                assert_eq!(refus[0].code, ferme);
+                assert!(refus.iter().all(|refus| refus.preuve.contains("[key]")), "{refus:?}");
+            } else {
+                assert_eq!(refus[0].code, retour);
+            }
+        }
+    });
+}
+
+#[test]
+fn un_refus_de_la_fusion_ne_dit_pas_la_cle_quand_le_retour_reussit() {
+    dans_son_environnement(|banc| {
+        let profil = banc.profil("rendre()", "");
+        let base = git(&banc.depot, &["rev-parse", "HEAD"]);
+        let mut assemblage = assemblage::ouvrir(&banc.depot, &banc.kraken, &profil, "v", &base, "exit 0").unwrap();
+        let bac = bac(&banc.depot, &banc.kraken, "main-v-1", &base).unwrap();
+        fs::write(bac.join("neuf.txt"), "x\n").unwrap();
+        let rate = |_: &str, _: &str| Err(std::io::Error::other(CLE));
+        let refus = assemblage.fusionner(&bac, &base, "a", None, 1, rate).1.unwrap_err();
+        assert!(refus.code == Code::FilInjoignable && refus.preuve.contains("[key]"), "{refus}");
+        assert!(!refus.to_string().contains(CLE), "{refus}");
+    });
+}
+
+#[test]
 fn une_cle_que_la_base_porte_se_masque_dans_le_refus_de_sa_preuve() {
     dans_son_environnement(|banc| {
         fs::write(banc.depot.join("a.txt"), format!("{CLE}{}", "y".repeat(3990))).unwrap();
@@ -628,6 +708,10 @@ fn une_cle_que_la_base_porte_se_masque_dans_le_refus_de_sa_preuve() {
         let refus = lancer(&banc.depot, &banc.kraken, &profil, &super::plan(&plan), BAIL).err().unwrap();
         assert!(refus.code == Code::BaseRouge && refus.preuve.contains("[key]yyy"), "{refus}");
         assert!(!refus.preuve.contains("1234y"), "{refus}");
+        // Verte, elle laisse un fichier qui porte ce nom.
+        let plan = [&["plan 1", "objectif : o", "preuve : touch \"reste-$(head -c 36 a.txt)\""], &plan[3..]].concat();
+        let refus = lancer(&banc.depot, &banc.kraken, &profil, &super::plan(&plan), BAIL).err().unwrap();
+        assert!(refus.code == Code::BaseRouge && refus.preuve.contains("reste-[key]"), "{refus}");
     });
 }
 

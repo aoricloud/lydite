@@ -132,6 +132,8 @@ pub(super) struct Partie {
     delai: Duration,
     /// La clé d'une main murée, vide pour toute autre : aucune erreur ne la coupe en deux ([`Partie::queue`]).
     cle: String,
+    /// Le mur d'une main murée s'est formé sans le programme de son conducteur ([`Partie::resultat`]).
+    pub(super) sans_programme: bool,
 }
 
 /// Lance la main dans le bac, sous `delai` : sa sortie et ses erreurs lues ligne à ligne dans des fils d'exécution, son
@@ -213,7 +215,18 @@ pub(super) fn ecouter(mut enfant: Child, fin: Instant, delai: Duration, borne: O
     lire_en_fond(enfant.stderr.take().expect("stderr en tuyau"), Voie::Erreur, envoi, borne, cle);
     let entree = Some(ecrivain(enfant.stdin.take().expect("stdin en tuyau")));
     let (erreurs, cle) = (Vec::new(), cle.to_string());
-    Partie { enfant, entree, lu, erreurs, sortie_finie: false, erreurs_finies: false, fin, delai, cle }
+    Partie {
+        enfant,
+        entree,
+        lu,
+        erreurs,
+        sortie_finie: false,
+        erreurs_finies: false,
+        fin,
+        delai,
+        cle,
+        sans_programme: false,
+    }
 }
 
 /// Le dossier temporaire de la main ([`temporaire_de`]), créé par un `create_dir` qui ne crée jamais de parent, une

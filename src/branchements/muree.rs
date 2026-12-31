@@ -33,22 +33,22 @@ use crate::coeur::profil::Profil;
 use crate::coeur::protocole::{self, Constat, Ligne};
 use crate::coeur::texte::en_ligne;
 
-/// Ce que Lydite garde de la main : la marque de son départ, son résultat, et la fin de ses erreurs.
+/// Ce que Lydite garde de la main : la marque de la coquille du mur, son résultat, et la fin de ses erreurs.
 const BORNE: Borne = Borne { octets: 4 << 20, utile, lignes: 2 };
 
 /// La ligne que la coquille du mur écrit sur la sortie de la main, juste avant de lui céder la place : sans elle, rien
 /// de la main n'a tourné.
 const PARTIE: &str = "lydite: the hand starts";
 
-/// La ligne que cette coquille dit du `programme` du profil, quand le mur s'est formé sans lui.
-fn hors_du_mur(programme: &str) -> String {
-    format!("{programme} is not in the wall")
-}
+/// La ligne qu'elle écrit à la place, quand le mur s'est formé sans le `programme` du profil : rien de la main n'a
+/// tourné, et le mur n'y est pour rien.
+const SANS_PROGRAMME: &str = "lydite: no program in the wall";
 
-/// Une ligne que Lydite lit : la marque du départ, ou le résultat.
+/// Une ligne que Lydite lit : la marque du départ, celle du programme absent, ou le résultat.
 fn utile(ligne: &[u8]) -> bool {
     let ligne = ligne.trim_ascii_end();
-    ligne == PARTIE.as_bytes() || matches!(protocole::lire_ligne(ligne), Ok(Ligne::Resultat(_)))
+    [PARTIE, SANS_PROGRAMME].iter().any(|marque| ligne == marque.as_bytes())
+        || matches!(protocole::lire_ligne(ligne), Ok(Ligne::Resultat(_)))
 }
 
 /// Le temps d'un essai à blanc : former un agent prend des secondes, une minute sur une machine chargée.
@@ -195,31 +195,32 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
     commande.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let demande = protocole::demande(None, modele, fournisseur, &prix, &profil.plafond());
     let (ferme, liens) = (mur.ferme(), mur.liens());
-    // Il ne reçoit pas la clé ; s'il la tenait d'ailleurs, ce qu'il dit se montrerait sans elle.
+    // Il ne reçoit pas la clé ; s'il la tenait d'ailleurs, ce qu'il dit se montrerait sans elle, pourvu qu'elle ait au
+    // moins douze signes ([`cles::traces_de`]).
     let cle = profil.cle_a_chercher();
-    let mut essai = Essai::default();
+    let (mut essai, mut sans_programme) = (Essai::default(), false);
     let mut constat = Constat { jamais_partie: true, ..Constat::default() };
     let jeu = match lancer(&mut commande) {
         Err(e) => Err(format!("cannot start its wall: {e}").into()),
         Ok(enfant) => {
             constat.jamais_partie = false;
             let mut partie = ecouter(enfant, echeance(delai), delai, Some(BORNE), cle);
-            partie.resultat(demande, &mut constat).and_then(|resultat| {
+            let jeu = partie.resultat(demande, &mut constat).and_then(|resultat| {
                 essai = Essai { liens, ..Essai::lu(&resultat, cle) };
                 partie.rendre(&resultat, &mut constat)
-            })
+            });
+            sans_programme = jeu.as_ref().err().is_some_and(|e| {
+                format!("{e:?}").contains(&format!("{} is not in the wall", profil.conducteur().unwrap().0))
+            });
+            jeu
         }
     };
     match sans_ses_restes(bac, finir(jeu, mur)) {
         Ok(_) => Ok(essai),
         Err(erreur) => {
-            let raison = erreur.texte();
-            // Rien du conducteur n'a tourné : le mur est en cause, sauf d'un programme qui n'y est pas, dont la
-            // coquille du mur dit une ligne à elle.
-            let absent = hors_du_mur(profil.conducteur().map_or("", |(programme, ..)| programme));
-            let mur = constat.jamais_partie && !raison.lines().any(|ligne| ligne == absent);
-            let raison = masquer(&raison, cle);
-            if mur {
+            let raison = masquer(&erreur.texte(), cle);
+            // Rien du conducteur n'a tourné : le mur est en cause, sauf d'un programme qui n'y est pas.
+            if constat.jamais_partie && !sans_programme {
                 return Err(Echec::Mur(raison));
             }
             Err(Echec::Conducteur(format!("{raison}\n{ferme}")))
@@ -316,9 +317,10 @@ fn conducteur_accepte(profil: &Profil, Copie(copie): &Copie, options: &str) -> R
     };
     // Le programme se cherche avant la marque : absent du mur, la main n'est pas partie.
     // `printf`, car l'`echo` de `dash` lit les barres inverses de ce qu'on lui donne.
-    let (programme, absent) = (citer(programme), citer(&hors_du_mur(programme)));
+    let (programme, absent) = (citer(programme), citer(&format!("{programme} is not in the wall")));
     let ligne = format!(
-        "command -v {programme} > /dev/null || {{ printf '%s\\n' {absent} >&2; exit 127; }}; \
+        "command -v {programme} > /dev/null || \
+         {{ echo '{SANS_PROGRAMME}'; printf '%s\\n' {absent} >&2; exit 127; }}; \
          echo '{PARTIE}' && exec {programme} -I {}{options}",
         citer(chemin)
     );
@@ -350,7 +352,10 @@ impl Partie {
                 Ok(Some(ligne)) => match protocole::lire_ligne(ligne.trim_ascii_end()) {
                     // Même sans la marque : un résultat ne vient que de la main.
                     Ok(Ligne::Resultat(resultat)) => return Ok(resultat),
-                    _ => partie |= ligne.trim_ascii_end() == PARTIE.as_bytes(),
+                    _ => {
+                        partie |= ligne.trim_ascii_end() == PARTIE.as_bytes();
+                        self.sans_programme |= ligne.trim_ascii_end() == SANS_PROGRAMME.as_bytes();
+                    }
                 },
                 Ok(None) => {
                     let statut = self.statut()?;

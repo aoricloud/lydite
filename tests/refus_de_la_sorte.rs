@@ -199,8 +199,11 @@ fn une_lecture_qui_montre_un_fichier_de_cles_est_refusee_sur_sa_ligne() {
         (lecture(&[&auth]), &auth),
         (lecture(&[dossier_propre, dossier_env]), &env),
         ("lecture = ~/agent".to_string(), &personnel),
-        // Une barre de plus ne mène pas ailleurs : le mur ouvrirait ce même dossier.
-        ("lecture = ~//agent".to_string(), &personnel),
+        // Une barre ou un point à la fin ne cachent pas le fichier : sous `~/`, le mur l'ouvrirait.
+        ("lecture = ~/agent/auth.json/".to_string(), &personnel),
+        ("lecture = ~/agent/auth.json/.".to_string(), &personnel),
+        (format!("{}/", lecture(&[&env])), &env),
+        (format!("{}/.", lecture(&[&auth])), &auth),
     ];
     for (ligne, fichier) in &cas {
         let (preuve, _) = refuse(&essai.eprouver("commande", ligne, &plan("", "")), 6009);
@@ -233,7 +236,7 @@ fn un_fichier_de_cles_qui_n_est_pas_ordinaire_ou_qu_on_ne_voit_pas_est_refuse() 
     // Un lien qui mène à lui-même : le système ne dit pas « absent », il refuse de suivre.
     std::os::unix::fs::symlink(".env", &boucle).unwrap();
     for chemin in [&tube, &casse, &boucle] {
-        for lue in [chemin, chemin.parent().unwrap()] {
+        for lue in [chemin, chemin.parent().unwrap(), &chemin.join("")] {
             let (preuve, _) = refuse(&essai.eprouver("commande", &lecture(&[lue]), &plan("", "")), 6009);
             let vu = format!("shows {}, or Lydite cannot tell that it is absent", chemin.display());
             assert!(preuve.contains(&vu), "{preuve}");
@@ -270,14 +273,17 @@ fn une_lecture_sans_fichier_de_cles_a_sa_racine_passe() {
     passe(&essai.eprouver("commande", &ligne, &plan("", "")));
 }
 
+/// Le mur natif lirait `~//x` sous le dossier personnel ; un autre lecteur, peut-être à la racine du disque.
 #[test]
-fn une_barre_de_plus_ne_cache_pas_un_dossier_de_connexion() {
-    let essai = Essai::neuf("connexions");
-    essai.poser("personnel/.claude/x");
+fn une_barre_de_plus_apres_le_dossier_personnel_est_refusee_sous_les_deux_sortes() {
+    let essai = Essai::neuf("barres");
     for sorte in ["claude", "commande"] {
-        for ligne in ["lecture = ~/.claude", "lecture = ~//.claude", "lecture = ~///.config/gh"] {
-            let (preuve, _) = refuse(&essai.eprouver(sorte, ligne, &plan("", "")), 6009);
-            assert!(preuve.contains("une lecture ne recouvre pas"), "{ligne} : {preuve}");
+        for chemin in ["~//.claude", "~//srv/x", "~///x", "~//"] {
+            let profils = essai.racine.join("lydite").join("profils");
+            let texte = format!("sorte = {sorte}\nlecture = {chemin}\n");
+            fs::write(profils.join("p.profil"), texte).unwrap();
+            let (preuve, _) = refuse(&essai.lydite(&["accept", "p"]), 6009);
+            assert!(preuve.ends_with("write `~/x`, not `~//x`"), "{chemin} : {preuve}");
         }
     }
 }

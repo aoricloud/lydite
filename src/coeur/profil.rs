@@ -1880,7 +1880,8 @@ pub(crate) fn lire(
             "api" => match hote_de(valeur) {
                 Some(hote) if commande && [adresse, mene_a_la_machine].iter().any(|vu| vu(nom_d_hote(hote))) => {
                     let regle = "under `sorte = commande`, the provider is a host name, neither an IP address nor \
-                                 `localhost`, and its last part is not a number";
+                                 `localhost` or a name that ends in `.localhost`, and its last part is neither empty \
+                                 nor a number";
                     return Err(fournisseur_refuse(&lieu, nom, n, "api", regle));
                 }
                 Some(hote) => api = Some((n, valeur, hote)),
@@ -1958,6 +1959,10 @@ pub(crate) fn lire(
                 );
             }
             "reseau" => claude.reseau = liste(),
+            // Lydite la lirait sous le dossier personnel, un autre lecteur peut-être à la racine du disque.
+            "lecture" if elements.iter().any(|chemin| double_barre(chemin)) => {
+                return refus("after `~/`, `lecture` gives a name, not another slash: write `~/x`, not `~//x`");
+            }
             "lecture" if elements.iter().all(|chemin| lecture_permise(chemin)) => {
                 (claude.lecture, claude.ligne_lecture) = (liste(), n);
             }
@@ -2325,14 +2330,20 @@ fn lecture_permise(chemin: &str) -> bool {
         && !chemin.contains(JOKERS)
 }
 
-/// Le chemin qu'une entrée de `lecture` nomme : `~/…` déplié sous `personnel`, ou l'entrée telle quelle. `None` si elle
-/// mène par `~/` à un dossier personnel qu'on ne connaît pas.
+/// Une entrée de `lecture` qui, après `~/`, commence par une barre de plus.
+fn double_barre(chemin: &str) -> bool {
+    chemin.strip_prefix("~/").is_some_and(|reste| reste.starts_with('?'))
+}
+
+/// Le chemin qu'une entrée de `lecture` nomme : `~/…` déplié sous `personnel`, ou l'entrée telle quelle, dans les deux
+/// cas sans barre ni `/.` à sa fin : le système ne trouverait pas de fichier à `auth.json/`, et le mur natif, qui ôte
+/// cette fin sous `~/`, l'ouvrirait. `None` si elle mène par `~/` à un dossier personnel qu'on ne connaît pas.
 fn chemin_de_lecture(entree: &str, personnel: Option<&Path>) -> Option<PathBuf> {
-    match entree.strip_prefix("~/") {
-        // Une barre de plus (`~//x`) ne mène pas à la racine du disque : le mur natif ouvre `x` sous ce dossier.
-        Some(reste) => personnel.map(|personnel| personnel.join(reste.trim_start_matches(std::path::is_separator))),
-        None => Some(PathBuf::from(entree)),
-    }
+    let chemin = match entree.strip_prefix("~/") {
+        Some(reste) => personnel?.join(reste),
+        None => PathBuf::from(entree),
+    };
+    Some(chemin)
 }
 
 /// Les morceaux de la preuve que Kraken prête à la main : la commande coupée sur ` && `. Chaque morceau donne

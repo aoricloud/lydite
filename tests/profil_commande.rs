@@ -327,11 +327,12 @@ fn une_adresse_ip_est_refusee_dans_api_comme_dans_reseau() {
     // Les autres formes qu'un résolveur lit comme une adresse : courte, en un nombre, en octal, en hexadécimal.
     let formes = ["192.7", "3221225991", "0300.0.2.7", "0xc0000207", "0XC0.0x0.0x2.0x7"];
     let entieres = ["192.0.2.7", "192.0.2.7:8443", "192.0.2.7.:8443", "localhost", "LocalHost:8443", "x.localhost"];
-    for hote in entieres.into_iter().chain(formes).chain(["3221225991.:8443"]) {
+    for hote in entieres.into_iter().chain(formes).chain(["3221225991.:8443", "exemple.test.."]) {
         let (texte, ligne) = avec("api", &format!("api = https://{hote}/v1"));
         let (preuve, _) = essai.refuse(&texte, "6027 lancer.fournisseur");
         assert!(preuve.contains(&format!("faux.profil:{ligne} : « api » : ")), "{preuve}");
         assert!(preuve.contains("neither an IP address nor `localhost`") && !preuve.contains("https://"), "{preuve}");
+        assert!(preuve.contains("that ends in `.localhost`") && preuve.contains("neither empty nor a number"));
     }
     for adresse in ["192.0.2.7", "192.0.2.7."].into_iter().chain(formes) {
         let faute = format!("reseau = docs.exemple.test, {adresse}");

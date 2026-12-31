@@ -121,6 +121,8 @@ fn un_conducteur_qui_ne_forme_pas_son_agent_dit_pourquoi_et_ne_laisse_rien() {
         // Même si son chemin porte une barre inverse, que l'`echo` de `dash` lirait.
         let inverse = r"/pas/la\custom/python3";
         assert!(jouer(inverse, "rendre()").contains(&format!("{inverse} is not in the wall")));
+        // Même si son chemin est plus long que la fin des erreurs que Lydite garde.
+        assert!(jouer(&format!("/{}", "p".repeat(4094)), "rendre()").contains("ppp is not in the wall"));
         // Même si ce chemin est aussi la clé, que Lydite masque ensuite.
         let mut profil = banc.profil_par("pas-de-python", &format!("{DEBUT}rendre()\n"), "");
         profil.fournir(|_| Some("pas-de-python".into())).unwrap();

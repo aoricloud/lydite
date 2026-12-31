@@ -65,3 +65,15 @@ fn aucun_modele_ni_effort_de_claude_code_ne_revient_a_un_role() {
     let profil = commande("relance = autre\n");
     assert_eq!([profil.modele(), profil.relance(), profil.relecteur()], [Some(MODELE), Some("autre"), Some(MODELE)]);
 }
+
+/// Un fichier de clés à la racine du disque, que rien ne pose ici : la règle cherche `/.env`, sans barre ni `/.`. Avec
+/// l'une d'elles, le système le dirait absent, et le mur, qui ne ferme pas ce que `lecture` nomme, le laisserait voir.
+#[cfg(unix)]
+#[test]
+fn un_fichier_de_cles_a_la_racine_se_cherche_sans_ce_qui_suit_son_nom() {
+    for entree in ["/.env", "/.env/", "/.env/."] {
+        let montre = |chemin: &Path| (chemin.as_os_str() == "/.env").then(|| chemin.to_path_buf());
+        let refus = commande(&format!("lecture = {entree}")).sans_fichier_de_cles(None, montre).unwrap_err();
+        assert!(refus.code == Code::ProfilLigneRefusee && refus.preuve.contains("shows /.env,"), "{entree} : {refus}");
+    }
+}

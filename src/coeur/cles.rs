@@ -95,11 +95,13 @@ pub(crate) fn traces_de(cle: &str) -> Vec<Vec<u8>> {
     if signes.len() > 12 {
         traces.push(format!("{}...{}", bout(&signes[..8]), bout(&signes[signes.len() - 4..])));
     }
-    let seize = |trace: &str, octets: fn(u16) -> [u8; 2]| trace.encode_utf16().flat_map(octets).collect();
-    traces
-        .into_iter()
-        .flat_map(|trace| [seize(&trace, u16::to_le_bytes), seize(&trace, u16::to_be_bytes), trace.into_bytes()])
-        .collect()
+    traces.iter().flat_map(|trace| encodages_de(trace)).collect()
+}
+
+/// `texte` en UTF-16, dans les deux ordres d'octets, puis en UTF-8.
+fn encodages_de(texte: &str) -> [Vec<u8>; 3] {
+    let seize = |octets: fn(u16) -> [u8; 2]| texte.encode_utf16().flat_map(octets).collect();
+    [seize(u16::to_le_bytes), seize(u16::to_be_bytes), texte.as_bytes().to_vec()]
 }
 
 /// `octets` porte une de ces `traces`, telle quelle ; aucune n'est vide.
@@ -108,12 +110,13 @@ pub(crate) fn porte_une_trace(octets: &[u8], traces: &[Vec<u8>]) -> bool {
     traces.iter().any(|trace| octets.windows(trace.len()).any(|fenetre| fenetre[0] == trace[0] && fenetre == trace))
 }
 
-/// Ce qui, dans un texte, ne se coupe pas en deux et ne se montre pas : `cle` entière, sans les blancs de ses bords, et
-/// chacune de ses traces ([`traces_de`]) qui s'y écrit. Rien d'une valeur trop courte pour en avoir.
+/// Ce qui, dans un texte, ne se coupe pas en deux et ne se montre pas : `cle` entière, sans les blancs de ses bords,
+/// dans chacun de ses encodages, et chacune de ses traces ([`traces_de`]), quand ils s'y écrivent. Rien d'une valeur
+/// trop courte pour avoir des traces.
 fn ecritures_de(cle: &str) -> Vec<String> {
     let traces = traces_de(cle);
-    let entiere = (!traces.is_empty()).then(|| cle.trim().to_string());
-    entiere.into_iter().chain(traces.into_iter().filter_map(|trace| String::from_utf8(trace).ok())).collect()
+    let entiere = (!traces.is_empty()).then(|| [cle.trim().as_bytes().to_vec()]);
+    entiere.into_iter().flatten().chain(traces).filter_map(|ecriture| String::from_utf8(ecriture).ok()).collect()
 }
 
 /// Où couper `octets`, à `coupe` ou avant : si une écriture de `cle` ([`ecritures_de`]) est à cheval dessus, la coupe

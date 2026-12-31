@@ -384,6 +384,16 @@ fn aucune_coupe_de_lydite_ne_partage_une_ecriture_de_la_cle() {
         }
         assert!(queue_sans_couper(&texte(3), "") == queue(&texte(3)));
     }
+    // En UTF-16, entière ou par sa fin : la coupe, sur le second de ses octets, recule au premier.
+    let cle = "leurre-de-la-cle-du-fournisseur-1234";
+    for octets in [u16::to_le_bytes, u16::to_be_bytes] {
+        for ecriture in [cle, &cle[cle.len() - 16..]] {
+            let large = String::from_utf8(ecriture.encode_utf16().flat_map(octets).collect()).unwrap();
+            let texte = format!("avant {large}{}", "x".repeat(4001 - large.len()));
+            let fin = queue_sans_couper(&texte, cle);
+            assert!(fin.starts_with(&large) && fin.len() == 4001, "{ecriture}");
+        }
+    }
     // Deux copies qui se chevauchent : la coupe tombe dans les deux, puis dans la seconde seule.
     let (cle, deux) = ("ab-0123456789-ab", "ab-0123456789-ab-0123456789-ab");
     for (suite, debut) in [(3985, deux), (3990, cle)] {
@@ -399,6 +409,12 @@ fn le_masque_tient_la_place_de_chaque_ecriture_de_la_cle() {
     for ecriture in [cle, &bout, "leurre-d...1234"] {
         assert_eq!(masquer(&format!("à {ecriture}é"), cle), "à [key]é");
         assert_eq!(masquer(&format!("{ecriture}{ecriture}"), &format!(" {cle}\n")), "[key][key]");
+    }
+    // En UTF-16, entière : pas seulement par sa fin.
+    let ascii = "leurre-de-la-cle-du-fournisseur-1234";
+    for octets in [u16::to_le_bytes, u16::to_be_bytes] {
+        let large = String::from_utf8(ascii.encode_utf16().flat_map(octets).collect()).unwrap();
+        assert_eq!(masquer(&format!("<{large}>"), ascii), "<[key]>");
     }
     // Deux copies qui se chevauchent ne laissent rien de la seconde.
     assert_eq!(masquer("<ab-0123456789-ab-0123456789-ab>", "ab-0123456789-ab"), "<[key]>");

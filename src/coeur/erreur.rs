@@ -330,9 +330,9 @@ codes! {
          output of the proofs of its attempt or of its merge, nor in the files that it changed and that git does not \
          ignore, nor in their names. Lydite looks for the last sixteen characters of the key, and for its masked form \
          (the first eight, `...`, the last four), before it notes or merges anything of this attempt, and before it \
-         notes the output of a proof replayed after the merge, which is then undone; found, the task is refused \
-         without a retry, and the key is to be revoked. A sandbox whose head the hand moved is not taken, so no \
-         commit of its own enters the branch. This is a net for an accident, not a barrier: a key that is cut, \
+         notes the output of a proof replayed after the merge; found, the task is refused without a retry, a merge \
+         already made is undone, and the key is to be revoked. A sandbox whose head the hand moved is not taken, so \
+         no commit of its own enters the branch. This is a net for an accident, not a barrier: a key that is cut, \
          encoded or written otherwise is not seen, and a value of fewer than twelve characters is not looked for. \
          Only the wall is a barrier.";
     ArretDemande = 7024, "vague.arret_demande",
