@@ -34,6 +34,16 @@ what Lydite's wall lets through is set in the profile. At the top of `STATE.md`,
 question at most, with what it blocks, its advice and where to answer; the form is at the bottom of that page.
 *(Neither is in 0.5.3.)*
 
+`AGENTS.md` also asks your agent to write a procedure that is used again in `.agents/skills/<name>/SKILL.md`, in the
+open skills format *(in 0.5.3, in a folder of the kit's own, `skills/` or `savoir-faire/`)*. Write such a file with the
+agent you work with: Lydite refuses a change under `.agents/skills/` by an agent that does a task (7018), and gives
+these files to none of the agents it launches. [Lessons](../README.md#lessons) live in `.agents/skills/` too. Lydite
+reads a `SKILL.md` as a lesson when its first line is not `---`, or when one of its lines, even indented or in a code
+block, is one to six `#` and then only `What happened`, `How it is checked` or `Falls when`, in capitals or not, with a
+final colon or not. If that file is not a well-formed lesson, the wave is refused (6031). Before you launch, run
+`lydite lessons .` at the root of the repository: it checks the lessons on your disk, and a wave reads those of the
+commit it starts from.
+
 ## If one of these files is already there
 
 Lydite then writes nothing, and names the files it found (6041). `ETAT.md` counts as `STATE.md`, `preuve.yml` as
@@ -46,7 +56,10 @@ in 0.5.3)*. In `AGENTS.md` and in the GitHub file, it recognizes the check only 
 at the end of a line after a colon; in the card, only on a `preuve =` line.
 
 Files from an older version stay as they are too, and Lydite does not say which newer parts they lack. To take only a
-part of the texts, copy it from [kit/en](../kit/en) or [kit/fr](../kit/fr). If GitHub already runs your
+part of the texts, copy it from [kit/en](../kit/en) or [kit/fr](../kit/fr). If your `AGENTS.md` sends
+procedures to `skills/` or `savoir-faire/`, you can leave it so. To move a procedure, make it
+`.agents/skills/<name>/SKILL.md`, written as the kit's `AGENTS.md` now says, and change the line of your
+`AGENTS.md` that names the old folder. If GitHub already runs your
 tests on every pull request, leave `--verify` out, and write your check in `AGENTS.md` yourself.
 
 ## The check
