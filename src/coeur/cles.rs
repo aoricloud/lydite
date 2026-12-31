@@ -115,7 +115,7 @@ pub(crate) fn porte_une_trace(octets: &[u8], traces: &[Vec<u8>]) -> bool {
 /// trop courte pour avoir des traces.
 fn ecritures_de(cle: &str) -> Vec<String> {
     let traces = traces_de(cle);
-    let entiere = (!traces.is_empty()).then(|| [cle.trim().as_bytes().to_vec()]);
+    let entiere = (!traces.is_empty()).then(|| encodages_de(cle.trim()));
     entiere.into_iter().flatten().chain(traces).filter_map(|ecriture| String::from_utf8(ecriture).ok()).collect()
 }
 

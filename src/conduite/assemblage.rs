@@ -362,11 +362,7 @@ fn ouvrir_selon<'a>(
                 refus.preuve = format!("{}\nthen {echec}", refus.preuve);
             }
             // Aucune tâche n'est à refuser ici : une clé que la base porte, dans un fichier ou dans son nom, se masque.
-            refus.preuve = if refus.preuve.contains("it leaves changed or new files") {
-                refus.preuve
-            } else {
-                masquer(&refus.preuve, profil.cle_a_chercher())
-            };
+            refus.preuve = masquer(&refus.preuve, profil.cle_a_chercher());
             Err(refus)
         }
     }
@@ -578,12 +574,12 @@ impl Assemblage<'_> {
             }
             Err(mut refus) => {
                 // Ce que git en dit peut citer un nom de fichier, donc la clé.
-                refus.preuve = masquer(&refus.preuve, "");
+                refus.preuve = masquer(&refus.preuve, self.profil.cle_a_chercher());
                 let pourquoi = format!("after refusal {} of {id} ({})", refus.code, refus.preuve);
                 match self.revenir(&pourquoi) {
                     Ok(()) => Err(refus),
                     // Une clé à révoquer passe avant un assemblage fermé, que la tâche d'après dira.
-                    Err(ferme) if refus.code == Code::FilInjoignable => Err(Refus { preuve: ferme.preuve, ..refus }),
+                    Err(ferme) if refus.code == Code::CleTrouvee => Err(Refus { preuve: ferme.preuve, ..refus }),
                     Err(ferme) => Err(ferme),
                 }
             }
@@ -758,7 +754,7 @@ impl Assemblage<'_> {
             return Ok(());
         };
         let preuve = format!("the wave's worktree does not return to its head {}, {pourquoi}: {vu}", self.tete);
-        let preuve = masquer(&preuve, "");
+        let preuve = masquer(&preuve, self.profil.cle_a_chercher());
         self.fermeture = Some(preuve.clone());
         Err(Refus::new(Code::AssemblageFerme, preuve, FERME))
     }

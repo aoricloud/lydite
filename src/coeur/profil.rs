@@ -2332,7 +2332,7 @@ fn lecture_permise(chemin: &str) -> bool {
 
 /// Une entrée de `lecture` qui, après `~/`, commence par une barre de plus.
 fn double_barre(chemin: &str) -> bool {
-    chemin.strip_prefix("~/").is_some_and(|reste| reste.starts_with('?'))
+    chemin.strip_prefix("~/").is_some_and(|reste| reste.starts_with(std::path::is_separator))
 }
 
 /// Le chemin qu'une entrée de `lecture` nomme : `~/…` déplié sous `personnel`, ou l'entrée telle quelle, dans les deux
@@ -2343,7 +2343,7 @@ fn chemin_de_lecture(entree: &str, personnel: Option<&Path>) -> Option<PathBuf> 
         Some(reste) => personnel?.join(reste),
         None => PathBuf::from(entree),
     };
-    Some(chemin)
+    Some(chemin.components().collect())
 }
 
 /// Les morceaux de la preuve que Kraken prête à la main : la commande coupée sur ` && `. Chaque morceau donne

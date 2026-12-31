@@ -209,9 +209,7 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
                 essai = Essai { liens, ..Essai::lu(&resultat, cle) };
                 partie.rendre(&resultat, &mut constat)
             });
-            sans_programme = jeu.as_ref().err().is_some_and(|e| {
-                format!("{e:?}").contains(&format!("{} is not in the wall", profil.conducteur().unwrap().0))
-            });
+            sans_programme = partie.sans_programme;
             jeu
         }
     };
