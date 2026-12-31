@@ -249,7 +249,7 @@ fn essayer_le_conducteur(profil: &Profil, dossier: &Path) -> Result<Essai, Refus
             let correction = format!(
                 "Read what it says. A `programme` that is not on this machine is to be installed, or its line \
                  corrected. A folder that the agent needs and that this wall closes is opened by `lecture`: name it \
-                 there. A profile that changed is accepted again: lydite accept {nom}. A conductor \
+                 there. A profile or a conductor that changed is accepted again: lydite accept {nom}. A conductor \
                  answers `--check` with one `result` line, as conducteurs/hermes.py does, from a request with \
                  neither `cle` nor `consigne`. Then: lydite doctor {nom}"
             );

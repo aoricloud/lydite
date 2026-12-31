@@ -99,7 +99,7 @@ fn textes_de(cle: &str) -> Vec<String> {
     let bout = |signes: &[char]| signes.iter().collect::<String>();
     let fin = bout(&signes[signes.len().saturating_sub(16)..]);
     // Cherchée sans ce blanc, elle se trouve aussi avec lui.
-    let nue = fin.as_str();
+    let nue = fin.trim_start();
     let mut textes = vec![if nue.chars().count() < 12 { fin.clone() } else { nue.to_string() }];
     if signes.len() > 12 {
         textes.push(format!("{}...{}", bout(&signes[..8]), bout(&signes[signes.len() - 4..])));
@@ -120,9 +120,9 @@ fn citations_de(texte: &str) -> [String; 2] {
     let de_git = |octet: u8| match octet {
         b'"' | b'\\' => format!("\\{}", char::from(octet)),
         b' '..=b'~' => char::from(octet).to_string(),
-        _ => String::new(),
+        _ => format!("\\{octet:03o}"),
     };
-    [texte.to_string(), texte.bytes().map(de_git).collect()]
+    [rust[1..rust.len() - 1].to_string(), texte.bytes().map(de_git).collect()]
 }
 
 /// `octets` porte une de ces `traces`, telle quelle ; aucune n'est vide.

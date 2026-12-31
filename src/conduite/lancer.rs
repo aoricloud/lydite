@@ -2077,6 +2077,7 @@ impl<'a> Vague<'a> {
     /// Plus aucune main de la vague ne part, et rien d'elle ne se poussera. Rend `refus`, dont la correction le dit.
     fn condamner_la_cle(&mut self, refus: Refus) -> Refus {
         let refus = Refus { correction: format!("{} {RIEN_NE_PART}", refus.correction), ..refus };
+        self.cle_refusee.get_or_init(|| refus.clone());
         self.cle_dite.get_or_insert_with(|| refus.clone());
         refus
     }
@@ -2086,6 +2087,7 @@ impl<'a> Vague<'a> {
     /// il s'en est rejoué après elle), et l'issue est ce refus en clair. Si la note ne s'écrit pas, l'issue garde ce
     /// refus après celui qui a arrêté la vague.
     fn refuser(&mut self, k: usize, refus: Refus, verif: Option<String>) {
+        let refus = masquer_le_refus(refus, self.profil.cle_a_chercher());
         let clair = en_clair(&refus);
         let Refus { code, preuve, correction } = refus;
         let regle = code.regle().into();

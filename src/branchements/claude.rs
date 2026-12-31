@@ -327,7 +327,7 @@ fn lire_en_fond(flux: impl Read + Send + 'static, voie: Voie, envoi: Sender<Lu>,
                     continue;
                 }
                 (Some(borne), Voie::Sortie) => match (borne.sorte)(&ligne) {
-                    Some(sorte) if gardees.len() < 2 => gardees.push(sorte),
+                    Some(sorte) if !gardees.contains(&sorte) => gardees.push(sorte),
                     _ => continue,
                 },
                 _ => {}

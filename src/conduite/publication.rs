@@ -840,7 +840,7 @@ impl Proposition<'_> {
             return Err(Arret::Net("the wave has no assembly, and nothing is pushed".into()));
         };
         // Une preuve a dit la clé : un de ses morceaux peut être dans ce qui est assemblé.
-        if let Some(refus) = menee.cle_refusee.as_ref().filter(|refus| refus.code == Code::FilInjoignable) {
+        if let Some(refus) = menee.cle_refusee.as_ref().filter(|refus| refus.code == Code::CleTrouvee) {
             return Err(Arret::Refus(refus.clone()));
         }
         // Rien d'assemblé après une clé refusée : c'est elle que la forge dit, non une vague à refaire telle quelle.

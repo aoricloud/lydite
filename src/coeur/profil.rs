@@ -1070,7 +1070,11 @@ impl Profil {
         for entree in &claude.lecture {
             let faute = match chemin_de_lecture(entree, personnel) {
                 Some(chemin) => {
-                    let recouvre = |garde: &Path| garde.starts_with(&chemin) || chemin.starts_with(garde);
+                    let lue = sans_casse(&chemin);
+                    let recouvre = |garde: &Path| {
+                        let garde = sans_casse(garde);
+                        garde.starts_with(&lue) || lue.starts_with(&garde)
+                    };
                     let Some((garde, quoi)) = gardes.iter().find(|(garde, _)| recouvre(garde)) else { continue };
                     let tel_quel = garde.starts_with(&chemin) || chemin.starts_with(garde);
                     let casse = if tel_quel { "" } else { ", dans une autre casse" };
@@ -1131,7 +1135,7 @@ impl Profil {
             let lue = sans_casse(&chemin);
             let rouvert = |jeton: &&PathBuf| {
                 let sans = sans_casse(jeton);
-                **jeton == chemin
+                sans == lue || (sans.starts_with(&lue) && !jeton.starts_with(&chemin))
             };
             let Some(jeton) = jetons.iter().find(rouvert) else { continue };
             let vu = if sans_casse(jeton) == lue { "le nomme" } else { "nomme son dossier dans une autre casse" };
@@ -2343,7 +2347,7 @@ fn lecture_permise(chemin: &str) -> bool {
 /// Une entrée de `lecture` qui, après `~/`, a une barre de plus avant tout nom : `~//x`, et `~/.//x` ou `~/ /x`, qu'un
 /// lecteur qui en ôterait le point ou le blanc lirait de même.
 fn double_barre(chemin: &str) -> bool {
-    let sans_nom = |c: char| c == '\0';
+    let sans_nom = |c: char| c == '.' || c.is_whitespace();
     chemin
         .strip_prefix("~/")
         .is_some_and(|reste| reste.trim_start_matches(sans_nom).starts_with(std::path::is_separator))

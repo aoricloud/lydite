@@ -84,7 +84,7 @@ pub(crate) fn jouer(
 ) -> (Constat, Result<String, ErreurMain>) {
     let mut constat = Constat { jamais_partie: true, ..Constat::default() };
     let jeu = mener(profil, bac, consigne, modele, kraken, &reseau, &mut constat);
-    let _ = verser(&journal_du_filtre(&reseau), &reseau, profil.cle_a_chercher());
+    constat.cle_demandee = verser(&journal_du_filtre(&reseau), &reseau, profil.cle_a_chercher());
     (constat, sans_ses_restes(bac, jeu))
 }
 

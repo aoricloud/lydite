@@ -410,6 +410,7 @@ fn jouer_sous_le_mur(
     // Le filtre d'une preuve de la sorte `commande` a son journal, à elle seule, le temps d'y chercher la clé.
     let commun = entier.as_ref().and(mur.reseau.as_mut()).map(|reseau| {
         let commun = reseau.journal.clone();
+        reseau.journal = journal_du_filtre(journal);
         commun
     });
     let jouee = executer(programme, commande, bac, delai, journal, profil.variable_de_la_cle(), &mur);

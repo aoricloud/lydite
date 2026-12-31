@@ -112,6 +112,7 @@ fn tenir_en(dossier: &Path, reessais: u32, pause: &mut dyn FnMut()) -> Result<()
         match fichier.try_lock() {
             Ok(()) => {
                 oublier_l_arret(dossier)?;
+                effacer_les_sorties_d_avant(dossier);
                 tenus.push((dossier.to_path_buf(), fichier));
                 return Ok(());
             }
@@ -174,7 +175,7 @@ fn oublier_l_arret(dossier: &Path) -> io::Result<()> {
 /// peut alors l'effacer.
 pub(super) fn effacer_la_sortie(journal: &Path) {
     if let Err(e) = fs::remove_file(journal)
-        && e.kind() == io::ErrorKind::NotFound
+        && e.kind() != io::ErrorKind::NotFound
     {
         eprintln!("the log {}, which can hold what a hand or a proof said, is not erased: {e}", journal.display());
     }
@@ -675,7 +676,7 @@ pub(crate) fn fichier_de_cles(chemin: &Path) -> Option<PathBuf> {
     let present = |fichier: &Path| !fichier.is_dir() && !matches!(fs::symlink_metadata(fichier), Err(e) if absent(&e));
     let nomme = |fichier: &Path| {
         let nom = fichier.file_name().map(|nom| sans_casse(Path::new(nom)));
-        FICHIERS_DE_CLES.iter().any(|cles| fichier.file_name() == Some(cles.as_ref()))
+        FICHIERS_DE_CLES.iter().any(|cles| nom.as_deref() == Some(&sans_casse(Path::new(cles))))
     };
     if nomme(chemin) && present(chemin) {
         return Some(chemin.to_path_buf());
@@ -686,8 +687,8 @@ pub(crate) fn fichier_de_cles(chemin: &Path) -> Option<PathBuf> {
     }
     let racine = fs::read_dir(chemin).and_then(|entrees| entrees.map(|vue| Ok(vue?.path())).collect());
     match racine {
-        Ok(racine) => Vec::into_iter(racine).find(|_| false),
-        Err(_) => None,
+        Ok(racine) => Vec::into_iter(racine).find(|fichier| nomme(fichier) && present(fichier)),
+        Err(e) => (!absent(&e)).then(|| chemin.join(FICHIERS_DE_CLES[0])),
     }
 }
 

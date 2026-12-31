@@ -352,7 +352,7 @@ fn ouvrir_selon<'a>(
             assemblage.branche,
             assemblage.worktree.display()
         );
-        Refus::new(Code::EntreeSortie, vu, correction)
+        masquer_le_refus(Refus::new(Code::EntreeSortie, vu, correction), cle)
     };
     // La branche d'abord : si elle existe déjà, rien n'est posé, et rien de ce qui n'est pas à cette vague ne se
     // retire.
@@ -388,7 +388,7 @@ fn eprouver(
     reste: Reste,
 ) -> Result<Option<Heures>, Refus> {
     let (datee, rejeu, _) = rejouer_a_l_heure(profil, preuve, worktree, journal);
-    if false && dit_la_cle(profil, datee.as_ref(), &rejeu) {
+    if dit_la_cle(profil, datee.as_ref(), &rejeu) {
         let variable = profil.variable_de_la_cle().unwrap_or_default();
         // Un client met en minuscules l'hôte qu'il demande, et sa preuve peut le redire ainsi.
         let basse = profil.cle_a_chercher().to_lowercase();
@@ -472,7 +472,7 @@ pub(crate) fn eprouver_la_base(
             "Check that git runs in the target repository, and that the folder {} does not exist, then run again.",
             worktree.display()
         );
-        Refus::new(Code::EntreeSortie, vu, correction)
+        masquer_le_refus(Refus::new(Code::EntreeSortie, vu, correction), profil.cle_a_chercher())
     };
     poser(depot, &worktree, &["--detach"], base).map_err(rate)?;
     let journal = dossier.join(format!("verif-{lot}-base.tmp"));
@@ -485,7 +485,7 @@ pub(crate) fn eprouver_la_base(
     match (epreuve, retrait) {
         (Ok(heures), Ok(())) => Ok(heures),
         (Ok(_), Err(echec)) => Err(rate(echec)),
-        (Err(refus), Ok(())) => Err(refus),
+        (Err(refus), Ok(())) => Err(masquer_le_refus(refus, profil.cle_a_chercher())),
         (Err(mut refus), Err(echec)) => {
             refus.preuve = format!("{}\nthen {echec}", refus.preuve);
             Err(masquer_le_refus(refus, profil.cle_a_chercher()))
@@ -595,7 +595,7 @@ impl Assemblage<'_> {
         }
         let bac_juge = sans_claude(bac, depart).and_then(|()| rien_de_cache(bac, CACHE_GEL));
         if let Err(refus) = bac_juge.and_then(|()| self.revenir(&format!("before the merge of {id}"))) {
-            return (Jouees::default(), Err(refus));
+            return (Jouees::default(), Err(masquer_le_refus(refus, self.profil.cle_a_chercher())));
         }
         let (jouees, issue) =
             self.assembler(bac, depart, id, fichiers, k, epingles, propres, noter_gel, noter_empreintes, noter);
