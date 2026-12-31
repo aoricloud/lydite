@@ -31,6 +31,7 @@
 //! le dit faux, Lydite ne le lit pas comme une leçon (elle en lit les octets, pour le classer), ne le juge pas et ne le
 //! donne à aucune main ; [`ordinaires_dits`] le nomme.
 
+use std::cmp::Reverse;
 use std::str;
 
 use crate::coeur::erreur::{Code, Refus};
@@ -222,25 +223,27 @@ pub(crate) fn ordinaires_dits(noms: &[String]) -> Option<String> {
 }
 
 /// Les leçons que reçoit une main de tâche dont les `fichiers` sont ceux-ci : d'abord celles dont un chemin et un des
-/// `fichiers` se couvrent (`plan::couvre`, dans un sens ou dans l'autre), puis les générales, chaque groupe par nom ;
-/// trois au plus. Une main sans `fichiers` ne reçoit que les générales.
+/// `fichiers` se couvrent (`plan::couvre`, dans un sens ou dans l'autre), la plus précise ([`precision`]) devant et par
+/// nom à égalité, puis les générales, par nom ; trois au plus. Une main sans `fichiers` ne reçoit que les générales.
 pub(crate) fn donnees<'l>(lecons: &'l [Lecon], fichiers: Option<&[String]>) -> Vec<&'l Lecon> {
-    let mut visees: Vec<&Lecon> = lecons
-        .iter()
-        .filter(|lecon| {
-            fichiers.is_some_and(|fichiers| {
-                lecon.fichiers.iter().any(|chemin| {
-                    fichiers.iter().any(|fichier| plan::couvre(chemin, fichier) || plan::couvre(fichier, chemin))
-                })
-            })
-        })
-        .collect();
+    let mut visees: Vec<(usize, &Lecon)> =
+        lecons.iter().filter_map(|lecon| Some((precision(lecon, fichiers?)?, lecon))).collect();
     let mut generales: Vec<&Lecon> = lecons.iter().filter(|lecon| lecon.fichiers.is_empty()).collect();
-    visees.sort_by(|a, b| a.nom.cmp(&b.nom));
+    visees.sort_by_key(|&(precision, lecon)| (Reverse(precision), &lecon.nom));
     generales.sort_by(|a, b| a.nom.cmp(&b.nom));
-    visees.extend(generales);
-    visees.truncate(DONNEES_MAX);
-    visees
+    visees.into_iter().map(|(_, lecon)| lecon).chain(generales).take(DONNEES_MAX).collect()
+}
+
+/// Ce que `lecon` a de précis pour une tâche sur ces `fichiers`, `None` si rien ne se couvre : la profondeur du dossier
+/// qui couvre, celui de la leçon ou celui de la tâche, et plus que tout dossier si les deux nomment le même fichier. De
+/// plusieurs chemins, le plus précis compte.
+fn precision(lecon: &Lecon, fichiers: &[String]) -> Option<usize> {
+    let couvrants = lecon.fichiers.iter().flat_map(|chemin| {
+        fichiers.iter().filter_map(move |fichier| {
+            if plan::couvre(chemin, fichier) { Some(chemin) } else { plan::couvre(fichier, chemin).then_some(fichier) }
+        })
+    });
+    couvrants.map(|chemin| if chemin.ends_with('/') { chemin.matches('/').count() } else { usize::MAX }).max()
 }
 
 /// Le texte du fichier des leçons données : la consigne de lecture, `LESSONS BEGIN`, le texte entier de chaque leçon
