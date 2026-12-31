@@ -46,5 +46,8 @@ taste that a big piece of work depends on, show a sketch; with no answer, choose
 - A decision by the person that lasts: `DECISIONS.md`, right away, in their own words. Don't reopen it without a new fact.
 - What worked or failed and will matter again: one line in `MEMORY.md`, with the date and how you verified it; what is no
   longer true is removed.
-- A procedure that is used again: a file in `skills/` (when, how, sign of success). Look there before a similar task.
+- A procedure that is used again: `.agents/skills/<name>/SKILL.md`, the name made of lowercase letters (no accents),
+  digits and hyphens. The file starts with four lines: `---`, `name: <name>`,
+  `description: "<what it is for, and when to use it>"`, `---`. Then: when, how, sign of success. Look in that folder
+  before a similar task.
 - A finished, verified result, if git keeps this folder's versions: a commit of its files only, to come back to.

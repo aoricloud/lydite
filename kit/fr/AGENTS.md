@@ -46,6 +46,8 @@ de goût dont dépend un gros travail, montre une esquisse ; sans réponse, choi
 - Une décision de la personne qui dure : `DECISIONS.md`, aussitôt, avec ses mots. Ne la rouvre que sur un fait nouveau.
 - Ce qui a marché ou raté et resservira : une ligne dans `MEMOIRE.md`, avec la date et comment tu l'as vérifié ; ce qui
   devient faux s'enlève.
-- Une marche à suivre qui ressert : un fichier de `savoir-faire/` (quand, comment, signe de réussite). Regardes-y avant
-  une tâche qui ressemble.
+- Une marche à suivre qui ressert : `.agents/skills/<nom>/SKILL.md`, le nom fait de minuscules sans accent, de
+  chiffres et de traits d'union. Le fichier commence par quatre lignes : `---`, `name: <nom>`,
+  `description: "<à quoi elle sert, et quand s'en servir>"`, `---`. Puis : quand, comment, signe de réussite. Regarde
+  dans ce dossier avant une tâche qui ressemble.
 - Un résultat fini et vérifié, si git garde les versions du dossier : un commit de ses seuls fichiers, pour y revenir.
