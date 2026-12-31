@@ -355,12 +355,12 @@ fn un_profil_dont_le_relecteur_parle_chez_anthropic_demande_la_connexion_claude(
 
 /// Le profil `nom`, dit au mur natif ou non, avec ce que `preparer` en a dit. Un profil natif permet des domaines.
 fn nomme<'a>(nom: &'a str, natif: bool, vu: &'a Result<ProfilVu, Refus>) -> ProfilNomme<'a> {
-    ProfilNomme { nom, natif, domaines: natif, vu }
+    ProfilNomme { nom, natif, domaines: natif, commande: None, vu }
 }
 
 /// Le profil natif `nom` qui ne permet aucun domaine (aucune ligne `reseau`).
 fn nomme_sans_domaine<'a>(nom: &'a str, vu: &'a Result<ProfilVu, Refus>) -> ProfilNomme<'a> {
-    ProfilNomme { nom, natif: true, domaines: false, vu }
+    ProfilNomme { nom, natif: true, domaines: false, commande: None, vu }
 }
 
 const SANS_FILTRE: &str =
@@ -605,4 +605,114 @@ fn la_ligne_de_commande_lit_doctor_avec_ou_sans_profil() {
         assert!(refus.preuve.contains("doctor"), "{refus}");
         assert!(refus.correction.ends_with(" usage shows: lydite doctor [<profile>]."), "{refus}");
     }
+}
+
+/// Un profil de la sorte `commande`, sans ligne `reseau`, son conducteur accepté, lu comme `doctor` le lit, et le
+/// chemin de ce conducteur.
+fn de_la_sorte_commande(dir: &Path) -> (SorteCommande, PathBuf) {
+    let (dossier, conducteur) = (dir.join("lydite"), dir.join("conducteur.py"));
+    fs::create_dir_all(dossier.join("profils")).unwrap();
+    fs::write(&conducteur, "exit()\n").unwrap();
+    let texte = format!(
+        "sorte = commande\nprogramme = python3\nconducteur = {}\napi = https://api.exemple.test/v1\n\
+         cle = LYDITE_ESSAI_CLE\nmodele = m\nprix = m 1 1\nplafond = 1\nmur = natif\n",
+        conducteur.display()
+    );
+    fs::write(dossier.join("profils/p.profil"), texte).unwrap();
+    let sans_accord = lire_commande("p", &Ok(dossier.clone())).unwrap();
+    assert_eq!(sans_accord.accepte.unwrap_err().code, Code::ProfilNonAccepte);
+    dossier::accepter_le_conducteur("p", &dossier).unwrap();
+    (lire_commande("p", &Ok(dossier)).unwrap(), conducteur)
+}
+
+#[test]
+fn une_main_qui_n_est_pas_claude_code_ne_demande_ni_claude_ni_sa_connexion() {
+    let dir = racine("doctor-commande");
+    let (mut commande, conducteur) = de_la_sorte_commande(&dir);
+    let programmes = Programmes { claude: absent(&dir), srt: absent(&dir), ..tout_present(&dir) };
+    let ferme = Err(Refus::new(Code::SorteRefusee, "no hand of this kind", "Launch under another."));
+    let jouer = |commande: &SorteCommande, vu: &Result<ProfilVu, Refus>, programmes: &Programmes| {
+        let profil = ProfilNomme { nom: "p", natif: true, domaines: false, commande: Some(commande), vu };
+        verifier(programmes, &dossier_court(), Some(profil), false)
+    };
+    commande.essai = Some(Essai { trouvee: Some("1.2".into()), essayee: Some("1.2".into()), liens: Vec::new() });
+    let (lignes, code) = jouer(&commande, &ferme, &programmes);
+    let conducteur = conducteur.display();
+    let attendues = [
+        "ok git: git version 9.9".to_string(),
+        "ok gh: logged in".into(),
+        "skipped claude: the hands of the kind `commande` are not Claude Code.".into(),
+        "skipped claude login: the profile names another provider, whose hands need no Claude account.".into(),
+        "ok bwrap: bubblewrap 9.9".into(),
+        // Sans ligne `reseau` : le filtre la mène à son modèle.
+        format!("ok lydite-reseau: {}", faux_reseau(&dir).display()),
+        "skipped srt: the profile uses the native wall (`mur = natif`), which runs bubblewrap itself: it needs no srt."
+            .into(),
+        format!("ok state folder: {} (created at the first launch)", dossier_court().unwrap().display()),
+        format!(
+            "ok conductor: {conducteur} accepted; tried in the wall of a hand, without a key: it finds version 1.2 of \
+             its agent, the one it was tried with."
+        ),
+        "missing profile: p, refusal 6042".into(),
+    ];
+    assert_eq!(lignes[..attendues.len()], attendues);
+    assert_eq!((lignes.last().map(String::as_str), code), (Some("not ready: 1 missing"), 1));
+    // Pas essayé : un refus d'avant l'essai se lit plus bas.
+    commande.essai = None;
+    let (lignes, _) = jouer(&commande, &ferme, &programmes);
+    let attendue = format!("ok conductor: {conducteur} accepted; not tried: see the refusal below.");
+    assert_eq!(ligne_de(&lignes, "conductor"), Some(&attendue));
+    // Essayé, et rouge.
+    let rouge = Err(Refus::new(Code::ConducteurNePartPas, "x", "y"));
+    let (lignes, _) = jouer(&commande, &rouge, &programmes);
+    let attendue = format!(
+        "missing conductor: {conducteur} is accepted, and does not form its agent in the wall of a hand. Fix: see the \
+         refusal 6045 below."
+    );
+    assert_eq!(ligne_de(&lignes, "conductor"), Some(&attendue));
+    assert_eq!(lignes.last().map(String::as_str), Some("not ready: 2 missing"));
+    // Changé depuis son accord : il se dit, même quand le profil est refusé pour une autre cause.
+    commande.accepte = Err(Refus::new(Code::ProfilChange, "the conductor has changed", "Read it."));
+    let (lignes, _) = jouer(&commande, &ferme, &programmes);
+    let attendue = "missing conductor: the conductor has changed Fix: Read it.".to_string();
+    assert_eq!(ligne_de(&lignes, "conductor"), Some(&attendue));
+    // `lydite-reseau` lui manque toujours.
+    let sans = Programmes { reseau: Err("inconnu".into()), ..programmes };
+    let (lignes, _) = jouer(&commande, &ferme, &sans);
+    assert!(ligne_de(&lignes, "lydite-reseau").unwrap().starts_with("missing lydite-reseau: "), "{lignes:?}");
+    effacer(&dir);
+}
+
+#[test]
+fn le_dossier_d_une_main_qui_n_est_pas_claude_code_se_mesure_au_socket_de_son_filtre() {
+    let dir = racine("doctor-commande-socket");
+    let (commande, _) = de_la_sorte_commande(&dir);
+    let vu = Err(Refus::new(Code::SorteRefusee, "x", "y"));
+    // `/bacs/<dix chiffres>.net/s` : 22 octets de plus que le dossier.
+    let mesurer = |octets: usize, windows| {
+        let profil = ProfilNomme { nom: "p", natif: true, domaines: false, commande: Some(&commande), vu: &vu };
+        let dossier = Ok(PathBuf::from(format!("/{}", "a".repeat(octets - 1))));
+        verifier(&tout_present(&dir), &dossier, Some(profil), windows).0
+    };
+    let lignes = mesurer(85, false);
+    assert!(ligne_de(&lignes, "state folder").unwrap().starts_with("ok "), "{lignes:?}");
+    let attendue = format!(
+        "missing state folder: /{} is 86 bytes long and may not exceed 85: the socket of the network filter of a hand \
+         below it would be 108 bytes, over the 107 a socket path holds. Fix: set LYDITE_DOSSIER to a shorter absolute \
+         path.",
+        "a".repeat(85)
+    );
+    assert_eq!(ligne_de(&mesurer(86, false), "state folder"), Some(&attendue));
+    assert!(ligne_de(&mesurer(86, true), "state folder").unwrap().starts_with("ok "));
+    // Un lien court vers un long dossier : le mur prend le chemin réel, et `doctor` aussi.
+    #[cfg(unix)]
+    {
+        let (long, court) = (dir.join("l".repeat(100)), dir.join("c"));
+        fs::create_dir(&long).unwrap();
+        std::os::unix::fs::symlink(&long, &court).unwrap();
+        let profil = ProfilNomme { nom: "p", natif: true, domaines: false, commande: Some(&commande), vu: &vu };
+        let (lignes, _) = verifier(&tout_present(&dir), &Ok(court), Some(profil), false);
+        assert!(ligne_de(&lignes, "state folder").unwrap().starts_with("missing "), "{lignes:?}");
+    }
+    effacer(&dir);
 }

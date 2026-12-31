@@ -46,6 +46,18 @@ class Exemple(unittest.TestCase):
         self.addCleanup(racine.cleanup)
         self.bac = Path(racine.name)
 
+    def essayer(self, script=EXEMPLE):
+        """`--check`, avec la demande de Lydite : ni tâche, ni clé."""
+        demande = {nom: v for nom, v in echange()["request"].items() if nom not in ("consigne", "cle")}
+        return subprocess.run(
+            [sys.executable, "-I", str(script), "--check"],
+            input=json.dumps(demande).encode() + b"\n",
+            capture_output=True,
+            cwd=self.bac,
+            timeout=30,
+            check=False,
+        )
+
     def lancer(self, script=EXEMPLE, **demande):
         # Une consigne plus longue qu'un tuyau.
         demande = json.dumps(echange()["request"] | {"consigne": "é" * 100_000} | demande, ensure_ascii=False) + "\n"
@@ -75,6 +87,23 @@ class Exemple(unittest.TestCase):
             },
         )
         self.assertEqual((self.bac / "example.txt").read_text(encoding="utf-8"), "hello\n")
+
+    def test_a_blanc_il_dit_ses_versions_et_n_ecrit_rien(self):
+        rendu = self.essayer()
+        self.assertEqual((rendu.returncode, rendu.stderr), (0, b""))
+        (ligne,) = rendu.stdout.splitlines()
+        ligne = json.loads(ligne)
+        self.assertGreaterEqual(ligne.pop("duration_ms"), 0)
+        self.assertEqual(
+            ligne,
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "result": "the agent starts",
+            },
+        )
+        self.assertEqual(list(self.bac.iterdir()), [])
 
     def test_quoi_que_fasse_l_agent_une_seule_ligne_se_lit_et_ses_mots_vont_sur_les_erreurs(self):
         erreur = "error_during_execution"

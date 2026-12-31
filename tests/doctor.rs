@@ -333,3 +333,116 @@ fn doctor_d_un_profil_natif_verifie_bwrap_et_lydite_reseau_a_la_place_de_srt() {
         fs::remove_dir_all(dir).unwrap();
     }
 }
+
+/// Un script exécutable, prêt à partir.
+#[cfg(target_os = "linux")]
+fn script(chemin: &Path, texte: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(chemin, format!("#!/bin/sh\n[ \"$1\" = --chauffe ] && exit 0\n{texte}")).unwrap();
+    fs::set_permissions(chemin, fs::Permissions::from_mode(0o755)).unwrap();
+    chauffer(chemin);
+}
+
+// Le mur est un faux `bwrap`, qui ne monte rien et joue la suite ; le conducteur, un petit script d'essai.
+#[cfg(target_os = "linux")]
+#[test]
+fn doctor_d_une_main_qui_n_est_pas_claude_code_essaie_son_conducteur_et_dit_la_porte_fermee() {
+    const CLE: &str = "LYDITE_ESSAI_CLE";
+    const LEURRE: &str = "leurre-de-la-cle";
+    let (dir, (dossier, _)) = (neuf("commande"), dossier_de_lydite("commande"));
+    let (dir, depot) = (fs::canonicalize(&dir).unwrap(), dir.join("depot"));
+    fs::create_dir_all(&depot).unwrap();
+    git(&depot, &["init", "-q"]);
+    git(&depot, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    fs::create_dir_all(dossier.join("profils")).unwrap();
+    let (bwrap, reseau, conducteur) = (dir.join("bwrap"), dir.join("lydite-reseau"), dir.join("conducteur.py"));
+    let suite = "while [ $# -gt 0 ] && [ \"$1\" != -- ]; do shift; done; shift; exec \"$@\"\n";
+    let versions = dir.join("versions.txt");
+    let version =
+        format!("if [ \"$1\" = --version ]; then env >> '{}'; echo 'bwrap 9.9'; exit 0; fi", versions.display());
+    script(&bwrap, &format!("{version}\n{suite}"));
+    script(&reseau, &format!("if [ \"$1\" = filtre ]; then echo ready; exec cat > /dev/null; fi\n{suite}"));
+    let lance = dir.join("lance.txt");
+    let ecrire = |resultat: &str| {
+        let texte = format!(
+            "import sys\nopen('{}', 'a').write(sys.argv[1] + sys.stdin.read())\nprint('{resultat}')\n",
+            lance.display()
+        );
+        fs::write(&conducteur, texte).unwrap();
+    };
+    let vert = r#"{"type":"result","subtype":"success","is_error":false,"result":"x","found":"1.2","tried":"1.1"}"#;
+    ecrire(vert);
+    let profil = format!(
+        "sorte = commande\nprogramme = python3\nconducteur = {}\napi = https://api.exemple.test/v1\ncle = {CLE}\n\
+         modele = m\nprix = m 1 1\nplafond = 1\nmur = natif\n",
+        conducteur.display()
+    );
+    fs::write(dossier.join("profils/p.profil"), profil).unwrap();
+    let doctor = || {
+        let mut commande = kraken();
+        avec_les_faux(commande.current_dir(&depot).env("LYDITE_DOSSIER", &dossier), &dir);
+        commande.env("LYDITE_CLAUDE", dir.join("absent")).env("LYDITE_SRT", dir.join("absent"));
+        commande.env("LYDITE_BWRAP", &bwrap).env("LYDITE_RESEAU", &reseau).env(CLE, LEURRE);
+        commande
+    };
+    let accepter = || {
+        let sortie = doctor().args(["accept", "p"]).output().unwrap();
+        assert!(sortie.status.success(), "{}", String::from_utf8_lossy(&sortie.stderr));
+    };
+    let ligne = |lignes: &[String], nom: &str| {
+        let ligne = lignes.iter().find(|ligne| ligne.split(' ').skip(1).collect::<Vec<_>>().join(" ").starts_with(nom));
+        ligne.unwrap_or_else(|| panic!("{nom} : {lignes:?}")).clone()
+    };
+    accepter();
+    let (lignes, code) = jouer(doctor().args(["doctor", "p"]));
+    let attendue = format!(
+        "ok conductor: {} accepted; tried in the wall of a hand, without a key: it finds version 1.2 of its agent, \
+         which is not the one it was tried with (1.1): it may break.",
+        conducteur.display()
+    );
+    assert_eq!(ligne(&lignes, "conductor:"), attendue);
+    // Tout le reste est là, sans `claude` ; la porte seule est fermée.
+    assert_eq!(ligne(&lignes, "bwrap:"), "ok bwrap: bwrap 9.9");
+    assert_eq!(ligne(&lignes, "lydite-reseau:"), format!("ok lydite-reseau: {}", reseau.display()));
+    assert_eq!(ligne(&lignes, "profile:"), "missing profile: p, refusal 6042");
+    assert_eq!((code, lignes.last().map(String::as_str)), (1, Some("not ready: 1 missing")), "{lignes:?}");
+    // Un essai, sans la clé : ni sur son entrée, ni dans ce que `bwrap --version` reçoit, ici comme à l'épreuve du mur.
+    let demande = fs::read_to_string(&lance).unwrap();
+    assert!(demande.starts_with("--check{") && demande.matches("--check").count() == 1, "{demande}");
+    assert!(!demande.contains(LEURRE) && !demande.contains("consigne"), "{demande}");
+    let versions = fs::read_to_string(&versions).unwrap();
+    assert_eq!(versions.lines().filter(|ligne| ligne.starts_with("HOME=")).count(), 2, "{versions}");
+    assert!(!versions.contains(LEURRE) && !versions.contains("LYDITE_"), "{versions}");
+    // Rien n'est resté, ni noté au fil, et un lancement, que la porte refuse avant, n'essaie rien.
+    assert_eq!(fs::read_dir(dossier.join("bacs")).unwrap().count(), 0);
+    let mut restes: Vec<_> = fs::read_dir(&dossier).unwrap().map(|entree| entree.unwrap().file_name()).collect();
+    restes.sort();
+    assert_eq!(restes, ["bacs", "profils"]);
+    let sortie = doctor().args(["launch", "p", "objectif"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&sortie.stderr).starts_with("lydite : 6042 "), "{sortie:?}");
+    assert_eq!(fs::read_to_string(&lance).unwrap(), demande);
+    // Un conducteur qui ne forme pas son agent.
+    ecrire(r#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"no agent here"}"#);
+    let (lignes, _) = jouer(doctor().args(["doctor", "p"]));
+    assert!(ligne(&lignes, "conductor:").contains("has changed: accepted fingerprint "), "{lignes:?}");
+    assert_eq!(ligne(&lignes, "profile:"), "missing profile: p, refusal 6012");
+    // Pas encore accepté de nouveau : il n'a pas été lancé, même à blanc.
+    assert_eq!(fs::read_to_string(&lance).unwrap(), demande);
+    accepter();
+    let (lignes, _) = jouer(doctor().args(["doctor", "p"]));
+    assert!(ligne(&lignes, "conductor:").ends_with("Fix: see the refusal 6045 below."), "{lignes:?}");
+    assert_eq!(ligne(&lignes, "profile:"), "missing profile: p, refusal 6045");
+    let dit = lignes.join("\n");
+    assert!(dit.contains("no agent here") && dit.contains("this wall closes /"), "{dit}");
+    // Le filtre absent, sans ligne `reseau` au profil : le mur de la main ne se pose pas.
+    let (lignes, _) = jouer(doctor().env("LYDITE_RESEAU", dir.join("absent")).args(["doctor", "p"]));
+    assert!(ligne(&lignes, "lydite-reseau:").starts_with("missing "), "{lignes:?}");
+    assert_eq!(ligne(&lignes, "profile:"), "missing profile: p, refusal 6028");
+    // Sans la clé, le profil est refusé avant l'essai ; l'accord se dit quand même.
+    let (lignes, _) = jouer(doctor().env_remove(CLE).args(["doctor", "p"]));
+    assert!(ligne(&lignes, "conductor:").ends_with("accepted; not tried: see the refusal below."), "{lignes:?}");
+    assert_eq!(ligne(&lignes, "profile:"), "missing profile: p, refusal 6027");
+    for dir in [&dir, &dossier] {
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

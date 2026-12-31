@@ -231,7 +231,7 @@ const REPLI_DEMANDE: &str = "To run here anyway, knowingly, with no wall that ho
 /// La suite de toute correction 6028 d'un profil de la sorte `commande` : aucun autre mur ne lui est permis, et un mur
 /// qui tient ne ferait pas partir sa main.
 const SANS_MAIN: &str = "This version starts no hand of the kind `commande` (6042): with this profile, the wall serves \
-                         only `lydite rehearse`.";
+                         only `lydite rehearse` and `lydite doctor`.";
 
 /// Ce qui montre que Lydite tourne sous WSL, vu depuis `proc` (`/proc`), `None` ailleurs. Le nom du noyau, dans
 /// `sys/kernel/osrelease`, qui contient `microsoft` sans égard à la casse, passe d'abord : `its kernel is <nom>`. Un
@@ -328,18 +328,27 @@ enum Cause {
 
 /// [`refus_natif_suivi`] d'un profil Claude Code, que `mur = exige` rejouerait par srt.
 fn refus_du_mur_natif(programme: &OsStr, cause: &Cause) -> Refus {
-    refus_natif_suivi(programme, cause, REPLI_SRT)
+    refus_natif_suivi(programme, cause, "`true`", REPLI_SRT)
 }
 
 /// [`refus_natif_suivi`] d'un profil de la sorte `commande`.
 fn refus_sous_commande(programme: &OsStr, cause: &Cause) -> Refus {
-    refus_natif_suivi(programme, cause, SANS_MAIN)
+    refus_natif_suivi(programme, cause, "`true`", SANS_MAIN)
+}
+
+/// Le refus 6028 du mur d'une main entière, qui n'a pas pu se poser pour l'essai à blanc de son conducteur, alors que
+/// `true` s'est joué dans celui de sa preuve : `erreur` est ce qu'il a dit. Le filtre réseau, que ce mur-là a toujours,
+/// en est la première cause.
+pub(crate) fn refus_du_mur_de_la_main(erreur: String) -> Refus {
+    let cause = Cause::Rejeu(natif::manque_du_mur(&erreur), erreur);
+    refus_natif_suivi(&natif::programme(), &cause, "the check of the conductor", SANS_MAIN)
 }
 
 /// Le refus 6028 d'un mur natif qui ne tient pas, `programme` étant son `bwrap`. Sa preuve commence par
 /// [`PREUVE_DU_MUR_NATIF`] et nomme ce qui manque : bubblewrap (`LYDITE_BWRAP`), `lydite-reseau` (`LYDITE_RESEAU`), ou
-/// les espaces d'utilisateur que le système ferme. Sa correction dit quoi installer ou poser, puis `suite`.
-fn refus_natif_suivi(programme: &OsStr, cause: &Cause, suite: &str) -> Refus {
+/// les espaces d'utilisateur que le système ferme ; `joue` est ce qui ne s'y joue pas. Sa correction dit quoi installer
+/// ou poser, puis `suite`.
+fn refus_natif_suivi(programme: &OsStr, cause: &Cause, joue: &str, suite: &str) -> Refus {
     let programme = programme.to_string_lossy();
     let (preuve, correction) = match cause {
         Cause::Bwrap(e) => (
@@ -349,7 +358,7 @@ fn refus_natif_suivi(programme: &OsStr, cause: &Cause, suite: &str) -> Refus {
                 .to_string(),
         ),
         Cause::Rejeu(Manque::Reseau, erreur) => (
-            format!("needs lydite-reseau (LYDITE_RESEAU), its network filter, and does not play `true`: {erreur}"),
+            format!("needs lydite-reseau (LYDITE_RESEAU), its network filter, and does not play {joue}: {erreur}"),
             "Build lydite-reseau (`cargo build --release --manifest-path reseau/Cargo.toml`) and put it next to the \
              `lydite` executable, or set LYDITE_RESEAU to the path of a built lydite-reseau that runs."
                 .to_string(),
@@ -372,7 +381,7 @@ fn refus_natif_suivi(programme: &OsStr, cause: &Cause, suite: &str) -> Refus {
         Cause::Rejeu(Manque::Espaces, erreur) => (
             format!(
                 "needs the user namespaces that bubblewrap sets its sandbox up with, and this system closes them, so \
-                 `true` does not play: {erreur}"
+                 {joue} does not play: {erreur}"
             ),
             "Open unprivileged user namespaces on this system (on Debian, `sysctl kernel.unprivileged_userns_clone=1`; \
              on Ubuntu 24.04 and later, `sysctl kernel.apparmor_restrict_unprivileged_userns=0`; in a container, \
@@ -380,7 +389,7 @@ fn refus_natif_suivi(programme: &OsStr, cause: &Cause, suite: &str) -> Refus {
                 .to_string(),
         ),
         Cause::Rejeu(Manque::Autre, erreur) => (
-            format!("does not play `true`: {erreur}"),
+            format!("does not play {joue}: {erreur}"),
             format!(
                 "Read what the proof says, and fix what it names. LYDITE_BWRAP names the bubblewrap that runs (here \
                  `{programme}`) and LYDITE_RESEAU the lydite-reseau."

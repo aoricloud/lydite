@@ -14,6 +14,7 @@ use std::env;
 use std::os::unix::fs::PermissionsExt;
 
 mod contrat;
+mod essai;
 
 /// La fausse clé, telle que sa variable la porte : ses blancs n'en font pas partie.
 const CLE: &str = "leurre-de-la-cle-du-fournisseur-1234";
@@ -59,7 +60,7 @@ const FAUX_RESEAU: &str = r#"#!/bin/sh
 ici=$(dirname "$0")
 if [ "$1" = filtre ]; then
   if [ -f "$ici/muet" ]; then echo 'le filtre ne part pas' >&2; exit 4; fi
-  echo "$*" >> "$ici/filtres.txt"; echo ready
+  echo "$*" >> "$ici/filtres.txt"; echo un hôte >> "$7"; echo ready
   if [ -f "$ici/mort" ]; then echo 'le filtre tombe' >&2; exit 3; fi
   exec cat > /dev/null
 fi
@@ -340,7 +341,15 @@ fn la_note_de_lancement_dit_la_sorte_les_regles_du_mur_et_le_conducteur() {
 #[test]
 fn le_mur_de_la_main_est_celui_de_sa_preuve_plus_l_hote_de_son_modele() {
     dans_son_environnement(|banc| {
-        let profil = banc.profil("travailler()\nrendre()", "reseau = paquets.exemple.test\n");
+        let agent = banc.racine.join("agent/code/v1");
+        fs::create_dir_all(&agent).unwrap();
+        let ouvert = format!("reseau = paquets.exemple.test\nlecture = {}\n", agent.display());
+        let mut profil = banc.profil("travailler()\nrendre()", &ouvert);
+        // L'exécutable de Lydite, que `preparer` prête à toute main murée.
+        let lydite = banc.racine.join("outils/bin/lydite");
+        fs::create_dir_all(lydite.parent().unwrap()).unwrap();
+        fs::write(&lydite, "x").unwrap();
+        profil.avec_lydite(lydite.clone());
         assemblee("a", &banc.vague(&profil).0);
         // Un nom tiré au sort (le socket, le verrou) se remplace par sa forme.
         let sans_lot = |ligne: &String| {
@@ -362,18 +371,24 @@ fn le_mur_de_la_main_est_celui_de_sa_preuve_plus_l_hote_de_son_modele() {
         assert!(copie[0].ends_with("--ro-bind") && copie[1] == copie[2], "{copie:?}");
         let verif = format!("{}/verif-", banc.kraken.display());
         assert!(copie[1].starts_with(&verif) && copie[1].ends_with("-1-1.conducteur"), "{copie:?}");
-        // Et les dossiers qui y mènent, chacun un montage, sans la racine ni son entrée, que le mur ferme déjà ; avec
-        // eux, les dossiers fermés que le premier recouvre.
-        let menent: Vec<&Path> = banc.kraken.ancestors().collect();
-        let menent = &menent[..menent.len() - 2];
-        let fermes = (0..preuve.len()).filter(|&i| preuve[i] == "--tmpfs").map(|i| Path::new(&preuve[i + 1]));
-        let recouverts = fermes.filter(|ferme| ferme.starts_with(menent.last().unwrap()));
-        let tenus: std::collections::BTreeSet<&Path> = menent.iter().copied().chain(recouverts).collect();
-        let tenus = tenus.iter().flat_map(|dossier| ["--tmpfs".to_string(), dossier.display().to_string()]);
-        let tenus: Vec<String> = tenus.map(|argument| sans_lot(&argument)).collect();
-        let rang = main_seule.windows(tenus.len()).position(|vus| vus == tenus).unwrap();
-        main_seule.drain(rang..rang + tenus.len());
-        assert_eq!(main_seule, forme(preuve));
+        // Et chaque dossier fermé qui mène à ce qu'elle ouvre, un montage : ceux de la copie, du bac, de l'agent. Tous
+        // dans l'ordre des chemins, avec ceux que le mur de sa preuve ferme ; rien d'autre ne change.
+        let en_memoire = |mur: &[String]| -> (Vec<PathBuf>, Vec<String>) {
+            let pose = |i: usize| mur[i].ends_with("--tmpfs");
+            let dossiers = (0..mur.len()).filter(|&i| pose(i)).map(|i| PathBuf::from(&mur[i + 1])).collect();
+            let reste = (0..mur.len()).filter(|&i| !pose(i) && !(i > 0 && pose(i - 1)));
+            (dossiers, reste.map(|i| mur[i].clone()).collect())
+        };
+        let (preuve_formee, (tenus, main_seule)) = (forme(preuve), en_memoire(&main_seule));
+        let (fermes, preuve_seule) = en_memoire(&preuve_formee);
+        assert_eq!(main_seule, preuve_seule);
+        assert!(!fermes.contains(&banc.racine.join("agent/code")), "sa preuve ne tient rien de plus : {fermes:?}");
+        // La copie est à côté de `bacs`, dont le dossier mène aussi au bac et à son temporaire.
+        let ouverts = [banc.kraken.join("bacs/x"), agent, banc.depot.join(".git"), lydite];
+        let menent = ouverts.iter().flat_map(|ouvert| ouvert.ancestors().skip(1)).map(Path::to_path_buf);
+        let menent = menent.filter(|dossier| dossier != Path::new("/"));
+        let attendus: std::collections::BTreeSet<PathBuf> = menent.chain(fermes).collect();
+        assert_eq!(tenus, attendus.into_iter().collect::<Vec<_>>());
         assert!(!preuve.iter().any(|argument| argument.contains("conducteur")), "{preuve:?}");
         assert_eq!(ses_variables, les_siennes);
         assert_eq!(preuve.last().unwrap(), "grep -q neuf a.txt");
@@ -585,7 +600,10 @@ fn un_mur_refuse_avant_de_se_former_ne_laisse_pas_son_temporaire() {
         let journal = banc.kraken.join("verif-v-1-1.tmp");
         let (constat, _, verdict, _) =
             tenter(&profil, &bac, "Faire", None, None, &journal, None, None, None, None, &|| {});
-        assert!(constat.unwrap().jamais_partie && verdict.is_err());
+        assert!(constat.unwrap().jamais_partie);
+        // C'est bien ce lien qui l'arrête, et non un refus d'avant la création du temporaire.
+        let lien = boucle.display().to_string();
+        assert!(verdict.is_err_and(|echec| echec.texte().contains(&lien)), "{lien}");
         assert_eq!((banc.murs().len(), temporaire_de(&bac).unwrap().exists()), (0, false));
     });
 }
@@ -664,50 +682,69 @@ fn un_bac_dont_la_tete_a_bouge_n_est_pas_pris() {
     });
 }
 
-/// M10 de la grille, le seul essai d'ici sous le vrai mur : un script d'essai tient la place de la main, sans modèle,
-/// une fausse clé en main. Pendant qu'il tourne, l'essai remplace le fichier d'origine, dans un dossier que
-/// `lecture` ouvre. Le script se relance par son chemin : il y retrouve ce qui a été accepté, ne peut ni l'écrire ni
-/// l'ôter, ni renommer un dossier qui y mène.
-#[test]
-#[ignore = "demande bwrap et LYDITE_RESEAU : LYDITE_GRILLE=natif cargo test muree::natif_ -- --ignored"]
-fn natif_m10_le_script_accepte_tourne_meme_change_et_ne_s_ecrit_pas() {
-    let murs = |_: &Path| {
-        assert_eq!(env::var("LYDITE_GRILLE").as_deref(), Ok("natif"), "la grille est éteinte");
-        [PathBuf::from("bwrap"), env::var_os("LYDITE_RESEAU").expect("LYDITE_RESEAU nomme le vrai filtre").into()]
-    };
-    dans_l_environnement(murs, &["--ignored"], |banc| {
-        const AUTRE: &str = "raise SystemExit(9)\n";
-        // Tout ce qu'il a à dire, il l'écrit dans le bac : le mur lui ferme le reste.
-        let script = r#"
+/// Le vrai `bwrap` et le vrai `lydite-reseau`, pour les cas de la grille.
+fn les_vrais(_: &Path) -> [PathBuf; 2] {
+    assert_eq!(env::var("LYDITE_GRILLE").as_deref(), Ok("natif"), "la grille est éteinte");
+    [PathBuf::from("bwrap"), env::var_os("LYDITE_RESEAU").expect("LYDITE_RESEAU nomme le vrai filtre").into()]
+}
+
+/// Un script d'essai qui essaie un geste, et dit l'erreur du système.
+const ESSAYER: &str = r#"
 import errno, hashlib, os, sys, time, json
-relu = lambda: hashlib.sha256(open(__file__, "rb").read()).hexdigest()
-if len(sys.argv) == 1:
-    ligne = sys.stdin.readline()
-    open("parti", "w").close()
-    fin = time.monotonic() + 20
-    while not os.path.exists("change") and time.monotonic() < fin:
-        time.sleep(0.05)
-    os.execv(sys.executable, [sys.executable, "-I", os.path.abspath(__file__), relu()])
 def essayer(geste):
     try:
         geste()
         return "FAIT"
     except OSError as erreur:
         return errno.errorcode[erreur.errno]
+def renommer_ce_qui_mene_a(chemin):
+    dits, dossier = [], os.path.dirname(chemin)
+    while dossier != "/":
+        dits.append("renommer : " + essayer(lambda: os.rename(dossier, dossier + "-autre")))
+        dossier = os.path.dirname(dossier)
+    return dits
+def finir(dits):
+    open("a.txt", "w").write("\n".join(dits) + "\n")
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "fait", "duration_ms": 5,
+                      "num_turns": 1, "usage": {"input_tokens": 1, "output_tokens": 1}}), flush=True)
+"#;
+
+/// Chaque dossier qui mène à `chemin` a refusé de se renommer : c'est un montage, et le dernier, une entrée de la
+/// racine, est en lecture seule.
+fn tous_tenus(renommes: &[&str], chemin: &Path) {
+    assert_eq!(renommes.len(), chemin.ancestors().count() - 2, "{renommes:?}");
+    let (entree, montages) = renommes.split_last().unwrap();
+    assert!(*entree == "renommer : EROFS" && montages.iter().all(|dit| *dit == "renommer : EBUSY"), "{renommes:?}");
+}
+
+/// M10 de la grille : un script d'essai tient la place de la main, sans modèle,
+/// une fausse clé en main. Pendant qu'il tourne, l'essai remplace le fichier d'origine, dans un dossier que
+/// `lecture` ouvre. Le script se relance par son chemin : il y retrouve ce qui a été accepté, ne peut ni l'écrire ni
+/// l'ôter, ni renommer un dossier qui y mène.
+#[test]
+#[ignore = "demande bwrap et LYDITE_RESEAU : LYDITE_GRILLE=natif cargo test natif_m1 -- --ignored"]
+fn natif_m10_le_script_accepte_tourne_meme_change_et_ne_s_ecrit_pas() {
+    dans_l_environnement(les_vrais, &["--ignored"], |banc| {
+        const AUTRE: &str = "raise SystemExit(9)\n";
+        // Tout ce qu'il a à dire, il l'écrit dans le bac : le mur lui ferme le reste.
+        let script = r#"
+if len(sys.argv) == 1:
+    ligne = sys.stdin.readline()
+    open("parti", "w").close()
+    fin = time.monotonic() + 20
+    while not os.path.exists("change") and time.monotonic() < fin:
+        time.sleep(0.05)
+    os.execv(sys.executable, [sys.executable, "-I", os.path.abspath(__file__), "encore"])
 dits = ["neuf", "change vu : " + str(os.path.exists("change")),
         "ecrire : " + essayer(lambda: open(__file__, "a").close()), "oter : " + essayer(lambda: os.remove(__file__))]
-dossier = os.path.dirname(__file__)
-while dossier != "/":
-    dits.append("renommer : " + essayer(lambda: os.rename(dossier, dossier + "-autre")))
-    dossier = os.path.dirname(dossier)
-dits.append("relu : " + str(relu() == sys.argv[1]))
+dits += renommer_ce_qui_mene_a(__file__)
+dits.append("relu : " + hashlib.sha256(open(__file__, "rb").read()).hexdigest())
 os.remove("parti")
 os.remove("change")
-open("a.txt", "w").write("\n".join(dits) + "\n")
-print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "fait", "duration_ms": 5,
-                  "num_turns": 1, "usage": {"input_tokens": 1, "output_tokens": 1}}), flush=True)
+finir(dits)
 "#;
-        let profil = banc.profil_de(script, &format!("lecture = {}\n", banc.racine.join("agent").display()));
+        let script = format!("{ESSAYER}{script}");
+        let profil = banc.profil_de(&script, &format!("lecture = {}\n", banc.racine.join("agent").display()));
         let (issue, notes) = thread::scope(|s| {
             s.spawn(|| {
                 let depart = Instant::now();
@@ -729,14 +766,43 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "re
         let rendu = git(&banc.depot, &["show", &format!("{}:a.txt", sha_de_la_main(&notes))]);
         let rendu: Vec<&str> = rendu.lines().collect();
         assert_eq!(rendu[..4], ["neuf", "change vu : True", "ecrire : EROFS", "oter : EBUSY"]);
-        // Chaque dossier qui mène à sa copie est un montage, et le dernier, une entrée de la racine, en lecture seule.
-        // Puis son chemin montre toujours ce qui a été accepté.
+        // Aucun dossier qui mène à sa copie ne se renomme, et son chemin montre toujours ce qui a été accepté : les
+        // octets du profil, avant le changement de l'essai.
         let (relu, renommes) = rendu[4..].split_last().unwrap();
-        assert_eq!((*relu, renommes.len()), ("relu : True", banc.kraken.ancestors().count() - 1), "{rendu:?}");
-        let (entree, montages) = renommes.split_last().unwrap();
-        assert!(*entree == "renommer : EROFS" && montages.iter().all(|dit| *dit == "renommer : EBUSY"), "{rendu:?}");
+        tous_tenus(renommes, &banc.kraken.join("copie"));
+        assert_eq!(*relu, format!("relu : {}", hex(&sha256(script.as_bytes()))));
         // L'original n'a que le changement de l'essai, et la copie s'est effacée.
         assert_eq!(banc.lire("agent/conducteur.py"), AUTRE);
         assert!(trouves(&banc.kraken, &|nom| nom.ends_with(".conducteur")).is_empty());
+    });
+}
+
+/// M11 : aucun dossier qui mène à ce que `lecture` ouvre, ni au bac, ne se renomme ; et tous deux servent encore.
+#[test]
+#[ignore = "demande bwrap et LYDITE_RESEAU : LYDITE_GRILLE=natif cargo test natif_m1 -- --ignored"]
+fn natif_m11_aucun_dossier_qui_mene_a_l_agent_ni_au_bac_ne_se_renomme() {
+    dans_l_environnement(les_vrais, &["--ignored"], |banc| {
+        let agent = banc.racine.join("agent/code/v1");
+        fs::create_dir_all(&agent).unwrap();
+        fs::write(agent.join("outil.txt"), "le code de l'agent").unwrap();
+        let script = format!(
+            "{ESSAYER}\nagent = '{}'\nsys.stdin.readline()\ndits = ['neuf'] + renommer_ce_qui_mene_a(agent)\n\
+             dits += ['puis'] + renommer_ce_qui_mene_a(os.getcwd())\n\
+             finir(dits + [open(agent + '/outil.txt').read(), os.getcwd()])",
+            agent.display()
+        );
+        let profil = banc.profil_de(&script, &format!("lecture = {}\n", agent.display()));
+        let (issue, notes) = banc.vague(&profil);
+        assert!(issue.is_ok(), "{issue:?} : {:?}", fins(&notes));
+        let rendu = git(&banc.depot, &["show", &format!("{}:a.txt", sha_de_la_main(&notes))]);
+        let rendu: Vec<&str> = rendu.lines().collect();
+        // Son dossier de travail s'écrit encore : ce compte rendu y est. Et l'agent se relit.
+        let [_, dits @ .., lu, bac] = &rendu[..] else { panic!("{rendu:?}") };
+        let mut listes = dits.split(|dit| *dit == "puis");
+        tous_tenus(listes.next().unwrap(), &agent);
+        assert!(bac.starts_with(&banc.kraken.join("bacs").display().to_string()), "{rendu:?}");
+        tous_tenus(listes.next().unwrap(), Path::new(bac));
+        assert_eq!(*lu, "le code de l'agent");
+        assert!(agent.is_dir() && banc.kraken.join("bacs").is_dir());
     });
 }

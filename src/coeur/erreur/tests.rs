@@ -79,6 +79,7 @@ const TABLE: &[(u16, &str)] = &[
     (6042, "lancer.sorte_refusee"),
     (6043, "lancer.arret_demande"),
     (6044, "lancer.plafond_trop_bas"),
+    (6045, "lancer.conducteur_ne_part_pas"),
     // --- 7000 : vague ---
     (7001, "vague.bac_impossible"),
     (7002, "vague.main_active"),

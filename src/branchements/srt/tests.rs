@@ -542,7 +542,7 @@ fn sous_la_sorte_commande_le_refus_6028_ne_conseille_aucun_autre_mur() {
     // Sous WSL, puis sans `bwrap` : ce qu'il faut faire reste ; à la place du conseil d'écrire un mur que cette sorte
     // refuse, ce à quoi le mur sert sous elle.
     let suite = " This version starts no hand of the kind `commande` (6042): with this profile, the wall serves only \
-                 `lydite rehearse`.";
+                 `lydite rehearse` and `lydite doctor`.";
     for (proc, reste) in
         [(wsl.as_path(), "Run Lydite on a Linux that is not WSL"), (proc_ordinaire(), "set LYDITE_BWRAP")]
     {
@@ -689,8 +689,8 @@ const CONSTRUIRE: &str = "Build lydite-reseau";
 
 #[test]
 fn un_lydite_reseau_introuvable_se_corrige_en_le_construisant() {
-    let erreur = "vérification « true » impossible : the profile allows domains, so the native wall needs \
-                  lydite-reseau, and /srv/outils/lydite-reseau cannot be read (No such file or directory (os error \
+    let erreur = "vérification « true » impossible : the native wall needs lydite-reseau to reach \
+                  the network, and /srv/outils/lydite-reseau cannot be read (No such file or directory (os error \
                   2)): set LYDITE_RESEAU to the path of a built lydite-reseau, or put lydite-reseau next to the \
                   Lydite executable";
     let refus = refus_pour(erreur);
@@ -735,7 +735,7 @@ fn la_sortie_de_la_commande_ne_choisit_pas_la_correction_du_filtre() {
 #[test]
 fn toute_correction_du_mur_natif_dit_lydite_accept_et_jamais_accepter() {
     let erreurs = [
-        "vérification « true » impossible : the profile allows domains, so the native wall needs lydite-reseau, and x",
+        "vérification « true » impossible : the native wall needs lydite-reseau to reach the network, and x",
         "vérification « true » impossible : the network filter socket path /s is 130 bytes long",
         "vérification « true » impossible : the network filter /srv/l exited before it said ready",
         "vérification « true » rouge (exit status: 1) :\nbwrap: setting up uid map: Permission denied",

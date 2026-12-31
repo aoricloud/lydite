@@ -2263,9 +2263,10 @@ impl<'a> Vague<'a> {
 /// de modèle que le fil ne lirait pas (vide, ou avec un blanc ou un caractère hors de l'ASCII) s'écrit `?`.
 ///
 /// Une main de la sorte `commande` n'a qu'une ligne, son total sous `modele` : son conducteur n'appelle que lui, et les
-/// noms qu'elle écrit n'entrent pas au fil. Partie, et sans compte lisible, elle vaut au moins son plafond entier
-/// ([`Profil::plancher`]), quels que soient les jetons déjà lus, et la ligne le dit (`au_plafond`). Un compte lisible à
-/// zéro ne coûte rien s'il ne se contredit pas ([`compte_perdu`]), ni une main que son constat dit jamais partie.
+/// noms qu'elle écrit n'entrent pas au fil. Partie, et sans compte lisible ou avec un compte qui se contredit
+/// ([`compte_perdu`]), elle vaut au moins son plafond entier ([`Profil::plancher`]), quels que soient les jetons déjà
+/// lus, et la ligne le dit (`au_plafond`). Un compte lisible à zéro, qui ne se contredit pas, ne coûte rien, ni une
+/// main que son constat dit jamais partie.
 fn usages_de(
     vague: &str,
     main: usize,
@@ -2323,10 +2324,12 @@ fn usages_de(
 
 /// Les dollars qu'annonce une main de la sorte `commande`, en micro-dollars : son total, ou la somme de son détail si
 /// elle en dit plus. Chaque ligne du détail est arrondie au plus proche : ce que l'arrondi a pu ajouter s'ôte de la
-/// somme.
+/// somme, une demi-unité pour chacune qui en annonce.
 fn dollars_annonces(usage: &Usage) -> u64 {
-    let du_detail = usage.modeles.iter().fold(0u64, |somme, modele| somme.saturating_add(modele.micro_dollars));
-    usage.micro_dollars.max(du_detail.saturating_sub(usage.modeles.len() as u64 / 2))
+    let annoncent = usage.modeles.iter().map(|modele| modele.micro_dollars);
+    let (lignes, du_detail) =
+        annoncent.fold((0u64, 0u64), |(lignes, somme), dollars| (lignes + 1, somme.saturating_add(dollars)));
+    usage.micro_dollars.max(du_detail.saturating_sub(lignes / 2))
 }
 
 /// Le compte d'une main de la sorte `commande`, partie, manque : son résultat ne le dit pas ([`Constat::compte`]), ou

@@ -118,6 +118,9 @@ const PRET: &str = "ready";
 /// Ce qu'un chemin de socket Unix tient d'octets au plus (`sun_path` de 108, moins l'octet nul).
 const SOCKET_MAX: usize = 107;
 
+/// Le seul nom que permet le filtre d'un essai à blanc : aucun hôte ne le porte (RFC 2606), et tout autre est refusé.
+const PERSONNE: &str = "nobody.invalid";
+
 /// Le temps que le filtre a pour dire `ready`, et pour sortir une fois son entrée fermée, avant que son arbre soit tué.
 const ATTENTE_DU_FILTRE: Duration = Duration::from_secs(10);
 
@@ -160,26 +163,26 @@ fn chemin_entier(programme: &OsStr, path: Option<OsString>) -> Result<PathBuf, S
         .ok_or_else(|| format!("{} is in no absolute folder of PATH", Path::new(programme).display()))
 }
 
-/// Le `bwrap` de ce profil part-il ([`bwrap_part`]) ? Celui d'une main entière est celui que son mur lancera, cherché
-/// et lancé de même : par son chemin entier, avec les seules variables nommées.
-pub(crate) fn bwrap_du_profil_part(profil: &Profil, programme: &OsStr) -> Result<(), String> {
+/// Le `bwrap` de ce profil, `programme`, à lancer hors de tout mur. Celui d'une main entière est celui que son mur
+/// lancera, cherché et lancé de même : par son chemin entier, avec les seules variables nommées.
+pub(crate) fn bwrap_du_profil(profil: &Profil, programme: &OsStr) -> Result<Command, String> {
     if !est_entier(profil) {
-        return bwrap_part(programme);
+        return Ok(Command::new(programme));
     }
     let mut commande = Command::new(bwrap_entier(programme)?);
     variables_nommees(&mut commande, profil.variable_de_la_cle());
-    part(commande)
+    Ok(commande)
 }
 
-/// Le programme `bwrap` part-il ? Il se lance en `--version`, hors de tout mur, sans rien créer : seul compte qu'il
-/// parte, son code de sortie n'est pas jugé. Le texte de l'erreur dit pourquoi il ne part pas. Un `bwrap` qui ne se
-/// termine pas avant l'échéance est tué : il est parti.
-fn bwrap_part(programme: &OsStr) -> Result<(), String> {
-    part(Command::new(programme))
+/// Le `bwrap` de ce profil ([`bwrap_du_profil`]) part-il ([`bwrap_part`]) ?
+pub(crate) fn bwrap_du_profil_part(profil: &Profil, programme: &OsStr) -> Result<(), String> {
+    bwrap_part(bwrap_du_profil(profil, programme)?)
 }
 
-/// [`bwrap_part`], pour cette commande déjà préparée.
-fn part(mut commande: Command) -> Result<(), String> {
+/// Le `bwrap` de cette commande part-il ? Il se lance en `--version`, hors de tout mur, sans rien créer : seul compte
+/// qu'il parte, son code de sortie n'est pas jugé. Le texte de l'erreur dit pourquoi il ne part pas. Un `bwrap` qui ne
+/// se termine pas avant l'échéance est tué : il est parti.
+fn bwrap_part(mut commande: Command) -> Result<(), String> {
     let mut enfant = commande
         .arg("--version")
         .stdin(Stdio::null())
@@ -219,6 +222,16 @@ pub(crate) enum Manque {
 pub(crate) fn manque(erreur: &str) -> Manque {
     let du_mur = erreur.lines().next().is_some_and(|ligne| ligne.contains("» impossible : "));
     let (mur, sortie) = if du_mur { (erreur, "") } else { ("", erreur) };
+    manque_selon(mur, sortie)
+}
+
+/// [`manque`], d'une erreur que le mur d'une main a écrite lui-même avant de la lancer ([`murer`]).
+pub(crate) fn manque_du_mur(erreur: &str) -> Manque {
+    manque_selon(erreur, "")
+}
+
+/// [`manque`], d'après ce que le `mur` a écrit lui-même et la `sortie` de ce qu'il a lancé.
+fn manque_selon(mur: &str, sortie: &str) -> Manque {
     let (mur, sortie) = (mur.to_lowercase(), sortie.to_lowercase());
     let dit = |texte: &str, mots: &[&str]| mots.iter().any(|mot| texte.contains(mot));
     if dit(&mur, &["network filter socket path"]) {
@@ -407,7 +420,15 @@ fn jouer_sous_le_mur(
     let rejeu = match issue {
         Err(erreur) => Err(erreur),
         Ok(Some(statut)) if statut.success() => Ok(()),
-        Ok(Some(statut)) => Err(entete_et_queue(&format!("vérification « {commande} » rouge ({statut}) :"), &sortie)),
+        Ok(Some(statut)) => {
+            let mut entete = format!("vérification « {commande} » rouge ({statut}) :");
+            // Un programme introuvable, ou qui ne se lance pas : ce mur ferme plus de dossiers qu'on n'y pense. Sous
+            // l'en-tête : `lydite status` ne montre que la dernière ligne.
+            if let Some(ferme) = mur.ferme.as_ref().filter(|ferme| ferme.is_empty()) {
+                entete = format!("{entete}\n{ferme}");
+            }
+            Err(entete_et_queue(&entete, &sortie))
+        }
         Ok(None) => {
             let entete = format!("vérification « {commande} » : temps dépassé ({} s) :", delai.as_secs_f32());
             Err(entete_et_queue(&entete, &sortie))
@@ -429,6 +450,8 @@ pub(super) struct DeLaMain {
     /// La copie de son conducteur, que Lydite tient dans son dossier : le mur ferme ce dossier, et n'y ouvre qu'elle et
     /// le bac.
     pub(super) conducteur: PathBuf,
+    /// Elle se joue à blanc : son filtre réseau tourne, et ne laisse passer aucun hôte ([`PERSONNE`]).
+    pub(super) a_blanc: bool,
 }
 
 /// Le mur d'une main entière, posé, son filtre réseau lancé : il tombe quand elle est finie ([`MurDeLaMain::finir`]).
@@ -465,6 +488,16 @@ impl MurDeLaMain {
     /// Les chemins que le mur a sautés parce qu'ils manquent, une ligne chacun.
     pub(super) fn notes(&self) -> Vec<String> {
         self.mur.notes.clone()
+    }
+
+    /// Ce que le mur ferme, en une ligne pour qui cherche un programme ou un fichier qui y manque.
+    pub(super) fn ferme(&self) -> String {
+        self.mur.ferme.clone().unwrap_or_default()
+    }
+
+    /// Les liens que `lecture` nomme et que le mur recrée en mémoire : leur nom, puis leur chemin réel.
+    pub(super) fn liens(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.mur.liens.clone()
     }
 
     /// Range le mur d'une main finie : son filtre réseau s'arrête, et son dossier temporaire s'efface. Rend ce qui n'a
@@ -510,6 +543,10 @@ struct Mur {
     reseau: Option<Reseau>,
     /// Le mur d'une main entière (`sorte = commande`) : ses variables se nomment, sa racine se ferme.
     entier: bool,
+    /// Ce que ce mur-là ferme de la racine, en une ligne ; `None` pour tout autre.
+    ferme: Option<String>,
+    /// Les liens que ce mur-là recrée en mémoire : leur nom, puis leur chemin réel.
+    liens: Vec<(PathBuf, PathBuf)>,
 }
 
 /// Le filtre réseau d'un rejeu, prévu par [`preparer`] et pas encore lancé : rien de lui n'existe sur le disque.
@@ -543,11 +580,23 @@ fn prevoir_le_reseau(
     };
     // Un nom court (dix hexadécimaux du lot, comme le temporaire du bac en a douze) : le chemin du socket tient dans
     // 107 octets, et le dossier du bac en prend déjà une bonne part.
-    let dossier = temporaire.with_file_name(format!("{}.net", &hex(&sha256(lot().as_bytes()))[..10]));
+    let dossier = dossier_du_socket(temporaire, &hex(&sha256(lot().as_bytes()))[..10]);
     let socket = dossier.join("s");
     socket_assez_court(&socket)?;
     let journal = lydite.join("reseau.journal");
     Ok(Reseau { domaines, programme, dossier, socket, journal, pret: reglage.pret, arret: reglage.arret })
+}
+
+/// Le dossier du socket du filtre réseau, de ce `nom`, à côté du dossier `temporaire` d'un bac.
+fn dossier_du_socket(temporaire: &Path, nom: &str) -> PathBuf {
+    temporaire.with_file_name(format!("{nom}.net"))
+}
+
+/// La longueur du chemin de ce socket, en octets, pour un bac du dossier de Lydite `dossier`. Elle ne dépend pas du
+/// bac : tous ces noms ont la même.
+pub(crate) fn longueur_du_socket(dossier: &Path) -> usize {
+    let socket = dossier_du_socket(&dossier.join("bacs").join("x"), "0123456789");
+    socket.as_os_str().len()
 }
 
 /// Le chemin réel de `lydite-reseau` : un fichier que le disque tient. Le refus nomme les deux façons de le donner.
@@ -625,8 +674,9 @@ fn preparer(maison: &Path, profil: &Profil, bac: &Path, reglage: &Reglage) -> Re
 }
 
 /// [`preparer`]. Avec `de_la_main`, le mur est celui de la main elle-même : l'hôte de son modèle s'ajoute aux domaines
-/// permis, son filtre réseau a son journal, et la copie de son conducteur s'y lit, par un chemin tenu
-/// ([`Regles::tenu`]). Rien d'autre ne le distingue de celui de sa preuve, qui n'a rien à lire du conducteur.
+/// permis, son filtre réseau a son journal, la copie de son conducteur s'y lit, et le chemin de tout ce que ses
+/// règles ouvrent est tenu ([`Regles::tenus`]). Jouée à blanc, elle a ce même mur et ce même filtre, qui ne permet
+/// alors aucun hôte. Rien d'autre ne le distingue de celui de sa preuve, qui n'a rien à lire du conducteur.
 fn preparer_pour(
     maison: &Path,
     profil: &Profil,
@@ -645,7 +695,11 @@ fn preparer_pour(
         return Err("le profil n'exige pas le mur : le mur natif ne se joue que sous un mur exigé".into());
     };
     let mut domaines = listes.domaines.clone();
-    domaines.extend(de_la_main.as_ref().and(profil.hote_du_modele()).map(String::from));
+    match &de_la_main {
+        Some(main) if main.a_blanc => domaines = vec![PERSONNE.into()],
+        Some(_) => domaines.extend(profil.hote_du_modele().map(String::from)),
+        None => {}
+    }
     let mut reseau =
         if domaines.is_empty() { None } else { Some(prevoir_le_reseau(profil, &dossier, domaines, reglage)?) };
     let (journal, conducteur) = de_la_main.map(|main| (main.journal, main.conducteur)).unzip();
@@ -661,12 +715,16 @@ fn preparer_pour(
     let (mut fermes, mut lus, ecrits, refuses) =
         (chemins(&listes.fermes), chemins(&listes.lus), chemins(&listes.ecrits), chemins(&listes.refuses));
     lus.extend(conducteur.clone());
+    let mut ferme = None;
     if entier {
         let racine =
             entrees_de_la_racine(Path::new("/")).map_err(|e| format!("the root folder cannot be read: {e}"))?;
         let ouverts = chemins_reels(deplier(&lus, maison)?);
         // La racine d'abord : fermer `/home` après `~/` recouvrirait le dossier personnel lui-même.
-        fermes.splice(0..0, racine_fermee(&racine, &ouverts));
+        let racine = racine_fermee(&racine, &ouverts);
+        let dites = racine.iter().map(|entree| entree.display().to_string()).collect::<Vec<_>>().join(", ");
+        ferme = Some(format!("this wall closes {dites}, except what `lecture` opens there"));
+        fermes.splice(0..0, racine);
     }
     let regles = Regles {
         maison,
@@ -676,7 +734,7 @@ fn preparer_pour(
         refuses: &refuses,
         bac: &absolu,
         liens: entier,
-        tenu: conducteur.as_deref(),
+        tenus: conducteur.is_some(),
         toujours: &TOUJOURS_REFUSES,
     };
     let echec = RefCell::new(None);
@@ -695,7 +753,16 @@ fn preparer_pour(
         let _ = fs::remove_file(&fichier);
         return Err(nommee(e, format!("filtre {}", fichier.display())).to_string());
     }
-    Ok(Mur { arguments: natif.arguments, filtre: fichier, temporaire: dossier, notes, reseau, entier })
+    Ok(Mur {
+        arguments: natif.arguments,
+        filtre: fichier,
+        temporaire: dossier,
+        notes,
+        reseau,
+        entier,
+        ferme,
+        liens: natif.liens,
+    })
 }
 
 /// Le filtre réseau lancé : le processus, son entrée que Lydite tient ouverte, et le dossier de son socket. Il s'arrête
@@ -948,8 +1015,10 @@ fn sous_le_mur(programme: &OsStr, commande: &str, bac: &Path, cle: Option<&str>,
     let mut verification = Command::new(programme);
     verification.args(&mur.arguments);
     if let Some(reseau) = &mur.reseau {
-        // Après tous les montages du mur : ni la fermeture d'un dossier ni la racine ne les recouvrent.
-        // Le dossier du socket est en lecture seule : rien ne s'y crée, ne s'y retire ni ne s'y renomme.
+        // Après tous les montages du mur : ni la fermeture d'un dossier ni la racine ne les recouvrent. Les dossiers
+        // qui y mènent, ceux du `bwrap` compris, ne se tiennent pas ([`Regles::tenus`]) : le relais et le second
+        // `bwrap` sont partis avant la commande, et plus rien ne passe ensuite par ces chemins. Le dossier du socket
+        // est en lecture seule : rien ne s'y crée, ne s'y retire ni ne s'y renomme.
         verification.arg("--ro-bind").arg(&reseau.dossier).arg(&reseau.dossier);
         verification.arg("--ro-bind").arg(&reseau.programme).arg(&reseau.programme);
     }

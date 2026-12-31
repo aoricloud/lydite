@@ -22,7 +22,7 @@
 //! donc pas.
 //!
 //! L'énumération ne tient que les codes que le programme construit : 1001, 1002, 1005, 1006, 1009 et 1010 du bloc
-//! 1000, 6001 à 6044 du bloc 6000, 7001 à 7027 du bloc 7000, 8001 à 8013 du bloc 8000.
+//! 1000, 6001 à 6045 du bloc 6000, 7001 à 7027 du bloc 7000, 8001 à 8013 du bloc 8000.
 //! Les autres lignes du bloc 1000 de passerelle (1003, 1004, 1007, 1008 et 1011) n'y sont pas ;
 //! `tests::copie_du_bloc_1000` en garde la copie entière, sous `#[cfg(test)]` comme `Code::TOUS` : chaque code de 1000
 //! à 5999 et de 9000 à 9999 en est une ligne, et ceux de ce dépôt vivent dans 6000 à 8999.
@@ -239,9 +239,9 @@ codes! {
         "`lydite new` replaces no file: when one of those it would write is already there, in either language, it \
          writes none; with `--keep`, it writes only the missing ones.";
     SorteRefusee = 6042, "lancer.sorte_refusee",
-        "In this version, a profile of the kind `commande` is only read, accepted and shown, and a plan is rehearsed \
-         under it unless it was written from a report: no hand of this kind starts, and none splits an objective or \
-         works from an issue or a report.";
+        "In this version, a profile of the kind `commande` is only read, accepted, shown and checked (`lydite \
+         doctor`), and a plan is rehearsed under it unless it was written from a report: no hand of this kind starts, \
+         and none splits an objective or works from an issue or a report.";
     ArretAvantLaVague = 6043, "lancer.arret_demande",
         "Once `lydite stop` has asked a launch to stop, it opens no new wave, except to review or correct what its \
          hands have already done.";
@@ -249,6 +249,10 @@ codes! {
         "The review reserve of a launch (`--review-reserve`) holds one hand, and its ceiling (`--ceiling`) holds the \
          reserve and one more hand, or two when a hand first splits the work into a plan that is then played, each \
          counted at the profile's `plafond`; otherwise nothing is launched.";
+    ConducteurNePartPas = 6045, "lancer.conducteur_ne_part_pas",
+        "Under a profile of the kind `commande`, before any hand, its conductor forms its agent once in the wall of \
+         the hand (`--check`), with no task, no key and no host to reach; otherwise nothing is launched. When Lydite \
+         cannot set up that wall, the refusal is 6028.";
     // --- 7000 : vague ---
     VagueBacImpossible = 7001, "vague.bac_impossible",
         "Each task has its own worktree, which git creates just before its hand; a task without a worktree is \

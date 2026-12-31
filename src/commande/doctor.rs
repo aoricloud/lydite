@@ -1,5 +1,6 @@
 //! `lydite doctor [<profil>]` : ce qui manque à quelqu'un qui installe Lydite pour lancer une vague, et pour chaque
-//! manque quoi faire. Elle ne lance aucune main et n'écrit rien, hors ce qu'écrit déjà l'épreuve du mur de `preparer`.
+//! manque quoi faire. Elle ne lance aucune main et n'écrit rien, hors ce qu'écrivent, puis
+//! effacent, l'épreuve du mur de `preparer` et l'essai à blanc d'un conducteur.
 //!
 //! Chaque contrôle écrit une ligne sur stdout, `<état> <contrôle>: <détail>`, l'état valant `ok`, `missing` ou
 //! `skipped` ; une ligne `missing` finit par ` Fix: <ce qu'il faut faire>`. La dernière ligne dit `ready`, ou
@@ -8,13 +9,17 @@
 //! Un programme qu'on lance ne montre rien de ce qu'il écrit, hors la première ligne de ses `--version` : `claude auth
 //! status` écrit le courriel et l'organisation du compte, `gh auth status` son nom, et seul leur code de sortie
 //! compte. Chaque appel est borné à [`DELAI`] : un programme qui ne se termine pas est un manque.
+//!
+//! Un profil de la sorte `commande`, dont la main n'est pas Claude Code, n'a besoin ni de `claude` ni de sa connexion.
+//! `doctor` y dit de plus si son conducteur est accepté, et ce que son essai à blanc a trouvé
+//! ([`crate::branchements::muree::a_blanc`]) : `preparer` le joue, dans le mur de la main et nulle part ailleurs.
 
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fmt::Display;
 use std::fs;
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -23,12 +28,13 @@ use std::time::{Duration, Instant};
 use crate::branchements::bac::temporaire_de;
 use crate::branchements::dossier;
 use crate::branchements::github::programme_gh;
+use crate::branchements::muree::Essai;
 use crate::branchements::natif;
 use crate::branchements::processus::{attendre, echeance, tuer_et_attendre};
-use crate::coeur::erreur::Refus;
+use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::profil::{MurDuRejeu, PROFILS, Profil, integre};
 use crate::coeur::texte::en_ligne;
-use crate::conduite::mener::preparer;
+use crate::conduite::mener::preparer_pour_doctor;
 
 /// Le temps qu'a chaque programme pour répondre.
 const DELAI: Duration = Duration::from_secs(30);
@@ -54,7 +60,7 @@ pub(crate) struct Programmes {
     /// Le `bwrap` du mur natif (`LYDITE_BWRAP`), que `doctor` ne lance que pour un profil `mur = natif`.
     pub(crate) bwrap: OsString,
     /// Le chemin de `lydite-reseau` (`LYDITE_RESEAU`, sinon à côté de `lydite`), ou pourquoi il n'y en a pas : `doctor`
-    /// ne le regarde que pour un profil `mur = natif` qui permet des domaines.
+    /// ne le regarde que pour un profil `mur = natif` qui permet des domaines, ou de la sorte `commande`.
     pub(crate) reseau: Result<PathBuf, String>,
     pub(crate) delai_git: Duration,
     pub(crate) delai_gh: Duration,
@@ -95,8 +101,21 @@ pub(crate) struct ProfilNomme<'a> {
     pub(crate) natif: bool,
     /// Le profil permet des domaines (une ligne `reseau`) : seul un mur natif qui en a besoin cherche `lydite-reseau`.
     pub(crate) domaines: bool,
+    /// Ce que `doctor` sait de sa main si elle n'est pas Claude Code (`sorte = commande`) ; `None` pour toute autre.
+    pub(crate) commande: Option<&'a SorteCommande>,
     /// Ce que `preparer` en a dit.
     pub(crate) vu: &'a Result<ProfilVu, Refus>,
+}
+
+/// Un profil de la sorte `commande`, tel que `doctor` le regarde.
+pub(crate) struct SorteCommande {
+    /// Le profil lu, pas borné : son `bwrap` part comme son mur le lancera.
+    pub(crate) profil: Profil,
+    /// Son conducteur est-il celui que l'humain a accepté ? Lu comme le mur, que `preparer` ait accepté le profil ou
+    /// non.
+    pub(crate) accepte: Result<(), Refus>,
+    /// Ce que son essai à blanc a dit, s'il s'est joué jusqu'au bout.
+    pub(crate) essai: Option<Essai>,
 }
 
 /// Comment un programme a fini.
@@ -109,10 +128,9 @@ enum Appel {
     Fini { code: Option<i32>, ligne: String },
 }
 
-/// Lance le programme sans coquille, entrée et erreurs vers `Stdio::null()`, et sa sortie aussi sauf si `lire` : sa
+/// Lance la commande sans coquille, entrée et erreurs vers `Stdio::null()`, et sa sortie aussi sauf si `lire` : sa
 /// première ligne, 4096 octets au plus, se lit alors.
-fn jouer(programme: &OsStr, args: &[&str], delai: Duration, lire: bool) -> Appel {
-    let mut commande = Command::new(programme);
+fn jouer(mut commande: Command, args: &[&str], delai: Duration, lire: bool) -> Appel {
     commande.args(args).stdin(Stdio::null()).stderr(Stdio::null());
     commande.stdout(if lire { Stdio::piped() } else { Stdio::null() });
     let mut enfant = match commande.spawn() {
@@ -190,8 +208,14 @@ struct Controle<'a> {
 
 impl Controle<'_> {
     fn jouer(&self, delai: Duration, rapport: &mut Rapport) {
+        self.jouer_par(Ok(Command::new(self.programme)), delai, rapport);
+    }
+
+    /// [`Controle::jouer`], le programme lancé par cette commande, ou pourquoi elle ne se forme pas.
+    fn jouer_par(&self, par: Result<Command, String>, delai: Duration, rapport: &mut Rapport) {
         let commande = format!("{} {}", self.programme.to_string_lossy(), self.args.join(" "));
-        match jouer(self.programme, self.args, delai, self.ok.is_none()) {
+        let appel = par.map_or_else(Appel::NonParti, |par| jouer(par, self.args, delai, self.ok.is_none()));
+        match appel {
             Appel::Fini { code: Some(0), ligne } => {
                 let detail = self
                     .ok
@@ -214,25 +238,32 @@ impl Controle<'_> {
     }
 }
 
-/// Le dossier de Lydite, et, hors de Windows, que le socket de pont que Claude Code ouvrirait dans un bac y tienne.
-fn dossier_de_lydite(rapport: &mut Rapport, dossier: &Result<PathBuf, Refus>, windows: bool) {
+/// Le dossier de Lydite, et, hors de Windows, que le socket de pont que Claude Code ouvrirait dans un bac y tienne ;
+/// ou, pour une main de la sorte `commande`, celui de son filtre réseau.
+fn dossier_de_lydite(rapport: &mut Rapport, dossier: &Result<PathBuf, Refus>, windows: bool, commande: bool) {
     let dossier = match dossier {
         Ok(dossier) => dossier,
         Err(refus) => return rapport.manque("state folder", en_ligne(&refus.preuve), en_ligne(&refus.correction)),
     };
+    // Le mur d'une main de la sorte `commande` prend le chemin réel de son bac : c'est lui qui se mesure.
+    let reel = if commande && !windows { fs::canonicalize(dossier).ok() } else { None };
+    let dossier = reel.as_ref().unwrap_or(dossier);
     let longueur = dossier.as_os_str().as_encoded_bytes().len();
-    let socket = temporaire_de(&dossier.join("bacs").join("x")).map(|temporaire| temporaire.join(SOCKET));
-    if let Some(socket) = socket.filter(|_| !windows) {
-        let total = socket.as_os_str().as_encoded_bytes().len();
-        if total > SOCKET_MAX {
-            let permis = SOCKET_MAX.saturating_sub(total - longueur);
-            let detail = format!(
-                "{} is {longueur} bytes long and may not exceed {permis}: the bridge socket Claude Code opens in a \
-                 sandbox below it would be {total} bytes, over the {SOCKET_MAX} a socket path holds.",
-                dossier.display()
-            );
-            return rapport.manque("state folder", detail, "set LYDITE_DOSSIER to a shorter absolute path.");
-        }
+    let (socket, total) = if commande {
+        ("socket of the network filter of a hand", Some(natif::longueur_du_socket(dossier)))
+    } else {
+        let socket = temporaire_de(&dossier.join("bacs").join("x")).map(|temporaire| temporaire.join(SOCKET));
+        let total = socket.map(|socket| socket.as_os_str().as_encoded_bytes().len());
+        ("bridge socket Claude Code opens in a sandbox", total)
+    };
+    if let Some(total) = total.filter(|total| !windows && *total > SOCKET_MAX) {
+        let permis = SOCKET_MAX.saturating_sub(total - longueur);
+        let detail = format!(
+            "{} is {longueur} bytes long and may not exceed {permis}: the {socket} below it would be {total} bytes, \
+             over the {SOCKET_MAX} a socket path holds.",
+            dossier.display()
+        );
+        return rapport.manque("state folder", detail, "set LYDITE_DOSSIER to a shorter absolute path.");
     }
     let neuf = if dossier.exists() { "" } else { " (created at the first launch)" };
     rapport.ok("state folder", format!("{}{neuf}", dossier.display()));
@@ -267,11 +298,49 @@ fn lire_domaines(nom: &str, dossier: &Result<PathBuf, Refus>) -> bool {
     texte.lines().filter(ligne_utile).any(|ligne| ligne.split_once('=').is_some_and(|(cle, _)| cle.trim() == "reseau"))
 }
 
+/// Le conducteur du profil nommé, lu dans son fichier comme [`lire_natif`] : `None` pour toute autre sorte, et pour un
+/// profil qui ne se lit pas. L'essai à blanc reste à dire.
+fn lire_commande(nom: &str, dossier: &Result<PathBuf, Refus>) -> Option<SorteCommande> {
+    let mut profil = dossier::charger_dans(nom, dossier.as_ref().ok()?).ok()?;
+    profil.commande()?;
+    let accepte = profil.garder_le_conducteur(dossier::lire_empreinte, dossier::empreinte_du_fichier);
+    Some(SorteCommande { profil, accepte, essai: None })
+}
+
+fn commande_vide(_: Option<&SorteCommande>) -> Option<&SorteCommande> {
+    None
+}
+
+/// Le conducteur d'un profil de la sorte `commande` : accepté ou non, puis ce que son essai à blanc a dit. Il ne s'est
+/// pas joué si `preparer` a refusé le profil avant ; s'il a échoué, `vu` est son refus.
+fn conducteur(commande: &SorteCommande, vu: &Result<ProfilVu, Refus>, rapport: &mut Rapport) {
+    if let Err(refus) = &commande.accepte {
+        return rapport.manque("conductor", en_ligne(&refus.preuve), en_ligne(&refus.correction));
+    }
+    let fichier = commande.profil.conducteur().map_or(Path::new(""), |(_, fichier, _)| fichier).display();
+    match (&commande.essai, vu) {
+        (Some(essai), _) => {
+            rapport
+                .ok("conductor", format!("{fichier} accepted; tried in the wall of a hand, without a key: {essai}."));
+        }
+        (None, Err(refus)) if refus.code == Code::ConducteurNePartPas => {
+            let detail = format!("{fichier} is accepted, and does not form its agent in the wall of a hand.");
+            rapport.manque("conductor", detail, "see the refusal 6045 below.");
+        }
+        (None, _) => rapport.ok("conductor", format!("{fichier} accepted; not tried: see the refusal below.")),
+    }
+}
+
 /// Les contrôles du mur natif, à la place de srt : `bwrap` part, et, si le profil permet des domaines (`domaines`),
-/// `lydite-reseau` est un fichier là où Lydite le cherche. Chaque manque dit quoi faire.
-fn mur_natif_present(programmes: &Programmes, domaines: bool, rapport: &mut Rapport) {
+/// `lydite-reseau` est un fichier là où Lydite le cherche. Une main de la sorte `commande` y vit elle-même : son
+/// `bwrap` part comme ce mur le lancera, et le filtre la mène toujours à son modèle. Chaque manque dit quoi faire.
+fn mur_natif_present(programmes: &Programmes, profil: &ProfilNomme, rapport: &mut Rapport) {
     let installer = "install bubblewrap (Linux only; on Debian and Ubuntu, `apt install bubblewrap`) or name its path \
                      in LYDITE_BWRAP.";
+    let bwrap = match commande_vide(profil.commande) {
+        Some(commande) => natif::bwrap_du_profil(&commande.profil, &programmes.bwrap),
+        None => Ok(Command::new(&programmes.bwrap)),
+    };
     Controle {
         nom: "bwrap",
         programme: &programmes.bwrap,
@@ -280,9 +349,9 @@ fn mur_natif_present(programmes: &Programmes, domaines: bool, rapport: &mut Rapp
         absent: installer,
         rouge: (None, installer),
     }
-    .jouer(programmes.delai_bwrap, rapport);
+    .jouer_par(bwrap, programmes.delai_bwrap, rapport);
     // Le rejeu ne cherche `lydite-reseau` qu'avec des domaines (`natif::preparer`) : sans eux, il ne manque pas.
-    if !domaines {
+    if !profil.domaines {
         let detail = "the profile allows no domain, so the native wall needs no network filter.";
         return rapport.saute("lydite-reseau", detail);
     }
@@ -301,7 +370,8 @@ fn mur_natif_present(programmes: &Programmes, domaines: bool, rapport: &mut Rapp
 
 /// Joue les contrôles dans l'ordre et rend leurs lignes, dont la dernière est le verdict, avec le code de sortie : 0 si
 /// rien ne manque, 1 sinon. `dossier` est ce que rend `dossier::dossier()`, `profil` le profil nommé et ce que
-/// `preparer` en a dit. Rien ne lit l'environnement : `doctor_cmd` le lit.
+/// `preparer` en a dit. Rien ne lit l'environnement, que `doctor_cmd` lit, hors le `bwrap` d'une main de la sorte
+/// `commande`, qui se lance avec les variables de son mur.
 pub(crate) fn verifier(
     programmes: &Programmes,
     dossier: &Result<PathBuf, Refus>,
@@ -328,16 +398,21 @@ pub(crate) fn verifier(
         rouge: (Some("not logged in."), "run `gh auth login`."),
     }
     .jouer(programmes.delai_gh, &mut rapport);
+    let commande: Option<&SorteCommande> = None;
     let installer_claude = "install Claude Code (https://claude.com/claude-code) or name its path in LYDITE_CLAUDE.";
-    Controle {
-        nom: "claude",
-        programme: &programmes.claude,
-        args: &["--version"],
-        ok: None,
-        absent: installer_claude,
-        rouge: (None, installer_claude),
+    if commande.is_some() {
+        rapport.saute("claude", "the hands of the kind `commande` are not Claude Code.");
+    } else {
+        Controle {
+            nom: "claude",
+            programme: &programmes.claude,
+            args: &["--version"],
+            ok: None,
+            absent: installer_claude,
+            rouge: (None, installer_claude),
+        }
+        .jouer(programmes.delai_claude, &mut rapport);
     }
-    .jouer(programmes.delai_claude, &mut rapport);
     // Une autre version que les essayées n'est pas un manque, car elle peut marcher : la ligne reste `ok`, et le dit.
     if let Some(ligne) = rapport.lignes.last_mut().filter(|ligne| ligne.starts_with("ok claude: "))
         && !CLAUDE_ESSAYES.iter().any(|essayee| ligne.split(' ').nth(2) == Some(essayee))
@@ -347,7 +422,7 @@ pub(crate) fn verifier(
     }
     let connexion = "run `claude auth login`. A profile whose hands all talk to another provider (`api`, without \
                      `api_relecteur`) needs no Claude account.";
-    if profil.as_ref().is_some_and(|p| p.vu.as_ref().is_ok_and(|vu| vu.fournisseur)) {
+    if commande.is_some() || profil.as_ref().is_some_and(|p| p.vu.as_ref().is_ok_and(|vu| vu.fournisseur)) {
         rapport.saute("claude login", "the profile names another provider, whose hands need no Claude account.");
     } else {
         Controle {
@@ -361,7 +436,7 @@ pub(crate) fn verifier(
         .jouer(programmes.delai_claude, &mut rapport);
     }
     if let Some(natif) = profil.as_ref().filter(|p| p.natif) {
-        mur_natif_present(programmes, natif.domaines, &mut rapport);
+        mur_natif_present(programmes, natif, &mut rapport);
         let detail = "the profile uses the native wall (`mur = natif`), which runs bubblewrap itself: it needs no srt.";
         rapport.saute("srt", detail);
     } else if windows {
@@ -380,7 +455,10 @@ pub(crate) fn verifier(
         }
         .jouer(programmes.delai_srt, &mut rapport);
     }
-    dossier_de_lydite(&mut rapport, dossier, windows);
+    dossier_de_lydite(&mut rapport, dossier, windows, commande.is_some());
+    if let Some(ProfilNomme { commande: Some(commande), vu, .. }) = &profil {
+        let _ = (conducteur, commande, vu);
+    }
     match profil {
         None => rapport.saute(
             "profile",
@@ -421,11 +499,17 @@ pub(crate) fn doctor_cmd(nom: Option<&str>) -> Result<ExitCode, Refus> {
     };
     let dossier = dossier::dossier();
     let profil = nom.map(|nom| {
-        let vu = preparer(nom, None).map(|(profil, ..)| ProfilVu::de(&profil));
-        (nom, lire_natif(nom, &dossier), lire_domaines(nom, &dossier), vu)
+        let (vu, essai) = preparer_pour_doctor(nom);
+        let commande = lire_commande(nom, &dossier).map(|commande| SorteCommande { essai, ..commande });
+        (nom, lire_natif(nom, &dossier), lire_domaines(nom, &dossier), commande, vu.map(|profil| ProfilVu::de(&profil)))
     });
-    let nomme =
-        profil.as_ref().map(|(nom, natif, domaines, vu)| ProfilNomme { nom, natif: *natif, domaines: *domaines, vu });
+    let nomme = profil.as_ref().map(|(nom, natif, domaines, commande, vu)| ProfilNomme {
+        nom,
+        natif: *natif,
+        domaines: *domaines,
+        commande: commande.as_ref(),
+        vu,
+    });
     let (lignes, code) = verifier(&programmes, &dossier, nomme, cfg!(windows));
     super::ecrire(&(lignes.join("\n") + "\n"))?;
     Ok(ExitCode::from(code))

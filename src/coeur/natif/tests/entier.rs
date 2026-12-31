@@ -40,7 +40,7 @@ fn un_lien_que_le_profil_nomme_sous_un_dossier_ferme_est_recree_dans_le_mur() {
             refuses: &[],
             bac: Path::new("/bac"),
             liens,
-            tenu: None,
+            tenus: false,
             toujours: &[],
         };
         lignes(&arguments(&regles, |chemin| disque.sonder(chemin)).unwrap())
@@ -77,7 +77,7 @@ fn un_lien_vers_un_chemin_que_rien_n_ouvre_n_est_pas_recree() {
         refuses: &[],
         bac: Path::new("/bac"),
         liens: true,
-        tenu: None,
+        tenus: false,
         toujours: &[],
     };
     let mur = lignes(&arguments(&regles, |chemin| disque.sonder(chemin)).unwrap());
@@ -103,7 +103,7 @@ fn un_lien_se_recree_une_fois_quelle_que_soit_sa_forme_et_porte_ce_qui_est_desso
             refuses: &[],
             bac: Path::new("/bac"),
             liens: true,
-            tenu: None,
+            tenus: false,
             toujours: &[],
         };
         let mur = lignes(&arguments(&regles, |chemin| disque.sonder(chemin)).unwrap());
@@ -113,10 +113,10 @@ fn un_lien_se_recree_une_fois_quelle_que_soit_sa_forme_et_porte_ce_qui_est_desso
     }
 }
 
-/// Le mur d'un disque de papier où `/home/x` est le dossier personnel, sous ces règles, `tenu` compris.
-fn mur_tenu(fermes: &[&str], lus: &[&str], tenu: Option<&str>) -> Vec<String> {
+/// Le mur d'un disque de papier où `/home/x` est le dossier personnel, sous ces règles, `tenus` compris.
+fn mur_tenu(fermes: &[&str], lus: &[&str], ecrits: &[&str], tenus: bool) -> Result<Vec<String>, String> {
     let fichier = |chemin: &str| chemin.ends_with(".conducteur") || chemin.ends_with(".jeton");
-    let connus = fermes.iter().chain(lus).map(|chemin| chemin.replace('~', "/home/x"));
+    let connus = fermes.iter().chain(lus).chain(ecrits).map(|chemin| chemin.replace('~', "/home/x"));
     // `/lien` mène au dossier où vit celui de Lydite.
     let reel = |chemin: &str| chemin.replace("/lien", "/home/x/.local/state");
     let disque = Faux(connus.map(|chemin| (chemin.clone(), reel(&chemin), !fichier(&chemin))).collect());
@@ -124,67 +124,120 @@ fn mur_tenu(fermes: &[&str], lus: &[&str], tenu: Option<&str>) -> Vec<String> {
         maison: Path::new("/home/x"),
         fermes: &chemins(fermes),
         lus: &chemins(lus),
-        ecrits: &[],
+        ecrits: &chemins(ecrits),
         refuses: &[],
         bac: Path::new("/bac"),
         liens: true,
-        tenu: tenu.map(Path::new),
+        tenus,
         toujours: &[],
     };
-    lignes(&arguments(&regles, |chemin| disque.sonder(chemin)).unwrap())
+    arguments(&regles, |chemin| disque.sonder(chemin)).map(|natif| lignes(&natif))
 }
 
-/// Les dossiers en mémoire de ce mur, dans l'ordre où ils se posent.
-fn en_memoire(mur: &[String]) -> Vec<&str> {
-    (0..mur.len()).filter(|&i| mur[i] == "--tmpfs").map(|i| mur[i + 1].as_str()).collect()
+/// Les dossiers en mémoire de ce mur, dans l'ordre où ils se posent, et tout le reste de ses arguments.
+fn en_memoire(mur: &[String]) -> (Vec<&str>, Vec<&str>) {
+    let pose = |i: usize| mur[i] == "--tmpfs";
+    let dossiers = (0..mur.len()).filter(|&i| pose(i)).map(|i| mur[i + 1].as_str()).collect();
+    let reste = (0..mur.len()).filter(|&i| !pose(i) && !(i > 0 && pose(i - 1))).map(|i| mur[i].as_str()).collect();
+    (dossiers, reste)
 }
 
 #[test]
-fn chaque_dossier_qui_mene_a_un_chemin_tenu_est_un_montage() {
-    let copie = "/home/x/.local/state/lydite/verif.conducteur";
-    let (fermes, lus) = (["/home", "~", "~/.local/state/lydite"], ["~/.local/outil", copie]);
-    let (sans, avec) = (mur_tenu(&fermes, &lus, None), mur_tenu(&fermes, &lus, Some(copie)));
-    let fermes = ["/home", "/home/x", "/home/x/.local/state/lydite"];
-    assert_eq!(en_memoire(&sans), fermes);
-    // Le dossier de Lydite se repose : `.local`, posé après lui, le recouvrirait.
-    let tenus = ["/home/x/.local", "/home/x/.local/state", "/home/x/.local/state/lydite"];
-    assert_eq!(en_memoire(&avec), [&fermes[..], &tenus].concat());
+fn chaque_dossier_qui_mene_a_un_chemin_ouvert_est_un_montage() {
+    // Un conducteur et un bac dans le dossier de Lydite, un agent dans deux dossiers du sien, et un dossier qui ne
+    // s'ouvre qu'en écriture.
+    let (copie, bac) = ("~/.local/state/lydite/verif.conducteur", "~/.local/state/lydite/bacs/a");
+    let fermes = ["/home", "~", "~/.local/state/lydite"];
+    let lus = [bac, "~/.agent/code/v1", "~/.local/outil", copie];
+    let mur = |fermes: &[&str], lus: &[&str], tenus| mur_tenu(fermes, lus, &[bac, "~/.sortie/a"], tenus).unwrap();
+    let (sans, avec) = (mur(&fermes, &lus, false), mur(&fermes, &lus, true));
+    // Sans la règle, les dossiers fermés seuls, dans leur ordre.
+    assert_eq!(en_memoire(&sans).0, ["/home", "/home/x", "/home/x/.local/state/lydite"]);
+    let tenus = [
+        "/home",
+        "/home/x",
+        "/home/x/.agent",
+        "/home/x/.agent/code",
+        "/home/x/.local",
+        "/home/x/.local/state",
+        "/home/x/.local/state/lydite",
+        "/home/x/.local/state/lydite/bacs",
+        "/home/x/.sortie",
+    ];
+    assert_eq!(en_memoire(&avec).0, tenus);
+    // Rien d'autre ne change, et tout ce qui s'ouvre se monte après eux.
+    assert_eq!(en_memoire(&avec).1, en_memoire(&sans).1);
+    let dernier = place(&avec, &["--tmpfs", tenus[8]]).unwrap();
+    assert!(dernier < (13..avec.len()).find(|&i| avec[i] == "--ro-bind").unwrap(), "{avec:?}");
     // Nommé par un lien, c'est son chemin réel qui se tient.
-    let lien = "/lien/lydite/verif.conducteur";
-    assert_eq!(en_memoire(&mur_tenu(&fermes, &[lien], Some(lien))), en_memoire(&avec));
+    let par_un_lien = [bac, "~/.agent/code/v1", "~/.local/outil", "/lien/lydite/verif.conducteur"];
+    assert_eq!(en_memoire(&mur(&fermes, &par_un_lien, true)).0, tenus);
     // Un fichier fermé dessous n'est pas un dossier : il reste caché, et rien ne le pose.
     let jeton = [&fermes[..], &["/home/x/.local/share/a.jeton"]].concat();
-    assert_eq!(en_memoire(&mur_tenu(&jeton, &lus, Some(copie))), en_memoire(&avec));
-    // Une lecture voisine, sous un dossier ainsi tenu, se monte après lui : elle reste lue. Et rien d'autre ne change.
-    let outil = "/home/x/.local/outil";
-    assert!(place(&avec, &["--tmpfs", tenus[0]]).unwrap() < place(&avec, &["--ro-bind", outil, outil]).unwrap());
-    let debut = place(&avec, &["--tmpfs", tenus[0]]).unwrap();
-    assert_eq!([&avec[..debut], &avec[debut + 2 * tenus.len()..]].concat(), sans);
+    assert_eq!(en_memoire(&mur(&jeton, &lus, true)).0, tenus);
 }
 
 #[test]
-fn un_dossier_ouvert_sur_le_chemin_tenu_ne_recoit_rien_de_plus() {
+fn les_dossiers_qui_menent_au_nom_d_un_lien_recree_sont_tenus_aussi() {
+    let entrees = [("/opt", "/opt"), ("/opt/a/b/node", "/opt/v/node-22"), ("/bac", "/bac")];
+    let disque = Faux(entrees.map(|(nomme, reel)| (nomme.into(), reel.into(), true)).to_vec());
+    let regles = Regles {
+        maison: Path::new("/home/x"),
+        fermes: &chemins(&["/opt"]),
+        lus: &chemins(&["/opt/a/b/node", "/bac"]),
+        ecrits: &chemins(&["/bac"]),
+        refuses: &[],
+        bac: Path::new("/bac"),
+        liens: true,
+        tenus: true,
+        toujours: &[],
+    };
+    let natif = arguments(&regles, |chemin| disque.sonder(chemin)).unwrap();
+    let mur = lignes(&natif);
+    assert_eq!(en_memoire(&mur).0, ["/opt", "/opt/a", "/opt/a/b", "/opt/v"]);
+    // Le lien se recrée dans le dernier, qui l'effacerait s'il venait après ; il se rend, pour qu'on le dise.
+    let lien = place(&mur, &["--symlink", "/opt/v/node-22", "/opt/a/b/node"]).unwrap();
+    assert!(place(&mur, &["--tmpfs", "/opt/a/b"]).unwrap() < lien);
+    assert_eq!(natif.liens, [("/opt/a/b/node".into(), "/opt/v/node-22".into())]);
+}
+
+#[test]
+fn un_dossier_ouvert_sur_le_chemin_d_un_autre_ne_recoit_rien_de_plus() {
     // `b` est ouvert, donc déjà un montage ; `c`, dessous, est le sien. Seul `a`, en mémoire, se tient.
-    let copie = "/home/x/.a/b/c/verif.conducteur";
-    let mur = mur_tenu(&["~"], &["~/.a/b", copie], Some(copie));
-    assert_eq!(en_memoire(&mur), ["/home/x", "/home/x/.a"]);
-    assert!(place(&mur, &["--tmpfs", "/home/x/.a"]) < place(&mur, &["--ro-bind", "/home/x/.a/b", "/home/x/.a/b"]));
+    let mur = |lus: &[&str]| mur_tenu(&["~"], lus, &[], true).unwrap();
+    assert_eq!(en_memoire(&mur(&["~/.a/b", "~/.a/b/c/verif.conducteur"])).0, ["/home/x", "/home/x/.a"]);
     // Hors de tout dossier fermé, rien : la racine est en lecture seule.
-    let ailleurs = "/srv/x/verif.conducteur";
-    assert_eq!(en_memoire(&mur_tenu(&["~"], &[ailleurs], Some(ailleurs))), ["/home/x"]);
+    assert_eq!(en_memoire(&mur(&["/srv/x/verif.conducteur"])).0, ["/home/x"]);
 }
 
 #[test]
-fn les_dossiers_fermes_gardent_leur_place_autour_d_un_chemin_tenu() {
-    // Un dossier de connexion fermé après celui de Lydite, qu'il contient : ce dernier n'est plus un montage.
-    let copie = "/home/x/.claude/lydite/verif.conducteur";
-    let mur = mur_tenu(&["~", "~/.claude/lydite", "~/.claude"], &[copie], Some(copie));
-    let fermes = ["/home/x", "/home/x/.claude/lydite", "/home/x/.claude"];
-    assert_eq!(en_memoire(&mur), [&fermes[..], &["/home/x/.claude/lydite"]].concat());
-    // Le dossier personnel à côté de celui de Lydite, sous un même dossier que rien ne ferme : il se pose de nouveau,
-    // et la main le voit comme sa preuve.
-    let copie = "/data/u/lydite/verif.conducteur";
-    let mur = mur_tenu(&["/data", "/data/u/x", "/data/u/lydite"], &[copie], Some(copie));
-    let fermes = ["/data", "/data/u/x", "/data/u/lydite"];
-    assert_eq!(en_memoire(&mur), [&fermes[..], &["/data/u", "/data/u/lydite", "/data/u/x"]].concat());
+fn un_dossier_ferme_n_en_recouvre_pas_un_autre_quand_les_chemins_sont_tenus() {
+    // Un dossier de connexion fermé après celui de Lydite, qu'il contient : dans cet ordre, celui du mur d'une preuve,
+    // il recouvre celui-ci, qu'on n'y voit pas. Tenus, les deux se voient, vides.
+    let (fermes, lus) = (["~", "~/.claude/lydite", "~/.claude"], ["~/.claude/lydite/verif.conducteur"]);
+    let mur = |tenus| mur_tenu(&fermes, &lus, &[], tenus).unwrap();
+    assert_eq!(en_memoire(&mur(false)).0, ["/home/x", "/home/x/.claude/lydite", "/home/x/.claude"]);
+    assert_eq!(en_memoire(&mur(true)).0, ["/home/x", "/home/x/.claude", "/home/x/.claude/lydite"]);
+    // Le dossier personnel à côté de celui de Lydite, sous un même dossier que rien ne ferme : chacun a le sien.
+    let mur = mur_tenu(&["/data", "/data/u/x", "/data/u/lydite"], &["/data/u/lydite/verif.conducteur"], &[], true);
+    assert_eq!(en_memoire(&mur.unwrap()).0, ["/data", "/data/u", "/data/u/lydite", "/data/u/x"]);
+}
+
+#[test]
+fn un_chemin_ecrit_n_en_contient_pas_un_autre_quand_les_chemins_sont_tenus() {
+    // Entre les deux, les dossiers seraient ceux du disque, que la main écrit.
+    for (lus, ecrits) in [
+        (&["/bac", "/bac/outil/agent"][..], &["/bac"][..]),
+        (&["/bac"], &["/bac", "/bac/temporaire"]),
+        (&["/ailleurs"], &["/ailleurs/x/bac", "/ailleurs/x"]),
+    ] {
+        let erreur = mur_tenu(&["~"], lus, ecrits, true).unwrap_err();
+        assert!(erreur.starts_with("the hand writes /") && erreur.contains(" out of `lecture`"), "{erreur}");
+        // Le mur d'une preuve et celui de Claude Code se forment comme avant.
+        assert!(mur_tenu(&["~"], lus, ecrits, false).is_ok(), "{lus:?}");
+    }
+    // Le bac, lu et écrit, ne se contient pas ; ni un voisin dont le nom commence comme le sien.
+    assert!(mur_tenu(&["~"], &["/bac", "/bac-voisin"], &["/bac"], true).is_ok());
+    // Un chemin lu qui contient un chemin écrit reste permis : la main n'y renomme rien.
+    assert!(mur_tenu(&["~"], &["/srv", "/srv/x/bac"], &["/srv/x/bac"], true).is_ok());
 }
