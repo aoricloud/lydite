@@ -252,8 +252,8 @@ codes! {
     ConducteurNePartPas = 6045, "lancer.conducteur_ne_part_pas",
         "Under a profile of the kind `commande`, its conductor forms its agent once in the wall of the hand \
          (`--check`), with no task, no key and no host to reach. In this version, only `lydite doctor` plays this \
-         trial. When Lydite cannot prepare that wall, the refusal is 6028; when the wall is ready and does not start \
-         the conductor, it is this one.";
+         trial. When that wall cannot be set up, the refusal is 6028; when it is set up without the profile's \
+         `programme` in it, or when the trial takes too long, it is this one.";
     // --- 7000 : vague ---
     VagueBacImpossible = 7001, "vague.bac_impossible",
         "Each task has its own worktree, which git creates just before its hand; a task without a worktree is \
@@ -465,8 +465,16 @@ pub(crate) fn queue(texte: &str) -> String {
     texte.chars().skip(n.saturating_sub(4000)).collect()
 }
 
+/// [`queue`], sans couper `entier` en deux : ce qui en resterait ne se reconnaîtrait plus. S'il est à cheval sur la
+/// coupe, elle recule jusqu'à son début.
+pub(crate) fn queue_sans_couper(texte: &str, entier: &str) -> String {
+    let coupe = texte.len() - queue(texte).len();
+    let a_cheval = texte.match_indices(entier).find(|(debut, _)| (*debut..debut + entier.len()).contains(&coupe));
+    texte[a_cheval.map_or(coupe, |_| coupe)..].to_string()
+}
+
 /// `entete`, une ligne, puis `sortie` coupée par [`queue`] : seule la sortie perd son début, jamais l'en-tête, qui dit
-/// la commande et ce qu'elle a rendu (son statut, « temps dépassé »).
+/// la commande et comment elle a fini (son statut, « temps dépassé »).
 pub(crate) fn entete_et_queue(entete: &str, sortie: &str) -> String {
     format!("{entete}\n{}", queue(sortie))
 }

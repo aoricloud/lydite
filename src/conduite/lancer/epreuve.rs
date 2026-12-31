@@ -54,7 +54,8 @@ impl<'a> Epreuve<'a> {
     /// Joue l'épreuve et la dit ligne à ligne. Rend vrai si chaque tâche est prise et que la branche finit sur les
     /// fichiers de la référence. Un refus vient avant toute preuve, sauf celui d'une base rouge (6022).
     pub(crate) fn jouer(&self, dire: &mut dyn FnMut(&str)) -> Result<bool, Refus> {
-        // Les refus de `launch --plan` avant sa première main, dans son ordre, puis celui de la référence.
+        // Les refus de `launch --plan` avant sa première main, puis celui de la référence. Dans son ordre pour Claude
+        // Code ; sous la sorte `commande`, un lancement juge l'effort et le prix d'abord.
         poses_posables(self.depot, self.base, self.poses)?;
         dossiers_ecrits_en_entier(self.depot, self.base, self.plan)?;
         efforts_permis(self.profil, self.plan)?;

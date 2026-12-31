@@ -4815,6 +4815,26 @@ mod quota {
     }
 
     #[test]
+    fn sous_la_sorte_commande_un_quota_deja_atteint_refuse_le_lancement_avant_la_vague() {
+        let racine = racine("quota-d-avance");
+        let kraken = racine.join("lydite");
+        poser_le_quota(&kraken, "1.00\n");
+        let conducteur = if cfg!(windows) { r"C:\conducteur.py" } else { "/conducteur.py" };
+        let commande = profil_lu(&format!(
+            "sorte = commande\nprogramme = python\nconducteur = {conducteur}\napi = https://api.exemple.test/v1\n\
+             cle = CLE_ESSAI\nmodele = m\nprix = m 1 2\nplafond = 1\nmur = natif\n"
+        ));
+        let plan = Plan::copies("objectif", None, 1);
+        refuser_d_avance(&commande, &kraken, &plan).unwrap();
+        depense(&kraken, 1_000_000, Base::Estime);
+        let refus = refuser_d_avance(&commande, &kraken, &plan).unwrap_err();
+        assert!(refus.code == Code::Quota && refus.preuve.contains("reaches the day's quota"), "{refus}");
+        // Sous Claude Code, c'est encore la vague qui le refuse, au départ de chaque main.
+        refuser_d_avance(&profil_lu("sorte = claude\n"), &kraken, &plan).unwrap();
+        let _ = fs::remove_dir_all(&racine);
+    }
+
+    #[test]
     fn le_forfait_et_l_inconnu_ne_comptent_pas_pour_le_quota() {
         // 5 $ au forfait, 0 en inconnu, et 0,999999 $ estimés : sous un quota de 1 $, la main part et prend.
         let (issue, histoire, _) = lancer_une_main("quota-forfait", |kraken| {

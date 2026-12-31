@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::branchements::claude::{ErreurMain, jouer, temporaire};
 use crate::branchements::muree;
 use crate::branchements::srt::rejouer;
-use crate::coeur::erreur::queue;
+use crate::coeur::erreur::queue_sans_couper;
 use crate::coeur::fil::Heures;
 use crate::coeur::plan::Rouge;
 use crate::coeur::profil::{Demande, Profil};
@@ -440,9 +440,10 @@ pub(crate) fn tenter(
         false => echec_de(erreur, coupure, plafond),
     };
     let verdict = jeu.map_err(echec).and_then(|sortie| {
-        // Une main de tâche qui déclare l'impossible, avec sa raison (coupée par `queue`).
+        // Une main de tâche qui déclare l'impossible, avec sa raison, coupée hors de la clé que la vague y cherche.
+        let cle = profil.cle_a_chercher();
         let declaree = declare_impossible(&sortie).filter(|_| juge.is_none());
-        let declaree = declaree.map(|raison| (raison, queue(raison)));
+        let declaree = declaree.map(|raison| (raison, queue_sans_couper(raison, cle)));
         // Sans preuve à rejouer, à une relance, sans contrôle du changement, ou sous `not proved:`, elle est crue sur
         // parole : rien n'est rejoué, et l'échec le dit pour que la vague classe.
         if let Some((brute, raison)) = &declaree
@@ -478,7 +479,9 @@ pub(crate) fn tenter(
                     (None, rejeu, _) => rejeu.map(|()| Pris { sortie, prouve: true }).map_err(Echec::Erreur),
                 }
             }
-            (None, None) => annonce_vert(sortie).map(|sortie| Pris { sortie, prouve: false }).map_err(Echec::Erreur),
+            (None, None) => {
+                annonce_vert(sortie, cle).map(|sortie| Pris { sortie, prouve: false }).map_err(Echec::Erreur)
+            }
         }
     });
     (constat, verif, verdict, heures)
@@ -531,12 +534,14 @@ fn echec_de(erreur: ErreurMain, statut: Option<u16>, plafond: bool) -> Echec {
     }
 }
 
-fn annonce_vert(texte: String) -> Result<String, String> {
+/// La sortie d'une main sans preuve à rejouer, si sa dernière ligne l'annonce verte ; sinon une erreur, qui n'en garde
+/// que la fin, `cle` jamais coupée en deux.
+fn annonce_vert(texte: String, cle: &str) -> Result<String, String> {
     let derniere = texte.lines().rev().find(|ligne| !ligne.trim().is_empty());
     if derniere.map(str::trim) == Some("PREUVE: vert") {
         Ok(texte)
     } else {
-        Err(queue(&format!("pas de « PREUVE: vert » en dernière ligne :\n{texte}")))
+        Err(queue_sans_couper(&format!("pas de « PREUVE: vert » en dernière ligne :\n{texte}"), cle))
     }
 }
 

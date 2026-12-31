@@ -324,13 +324,16 @@ fn une_adresse_ip_est_refusee_dans_api_comme_dans_reseau() {
     let essai = Essai::neuf("adresse");
     // Dans `api`, avec ou sans port, avec ou sans le point de la racine, et la machine elle-même avec elles. Le refus
     // ne reprend pas sa valeur.
-    for hote in ["192.0.2.7", "192.0.2.7:8443", "192.0.2.7.:8443", "localhost", "LocalHost:8443", "x.localhost"] {
+    // Les autres formes qu'un résolveur lit comme une adresse : courte, en un nombre, en octal, en hexadécimal.
+    let formes = ["192.7", "3221225991", "0300.0.2.7", "0xc0000207", "0XC0.0x0.0x2.0x7"];
+    let entieres = ["192.0.2.7", "192.0.2.7:8443", "192.0.2.7.:8443", "localhost", "LocalHost:8443", "x.localhost"];
+    for hote in entieres.into_iter().chain(formes).chain(["3221225991.:8443"]) {
         let (texte, ligne) = avec("api", &format!("api = https://{hote}/v1"));
         let (preuve, _) = essai.refuse(&texte, "6027 lancer.fournisseur");
         assert!(preuve.contains(&format!("faux.profil:{ligne} : « api » : ")), "{preuve}");
         assert!(preuve.contains("neither an IP address nor `localhost`") && !preuve.contains("https://"), "{preuve}");
     }
-    for adresse in ["192.0.2.7", "192.0.2.7."] {
+    for adresse in ["192.0.2.7", "192.0.2.7."].into_iter().chain(formes) {
         let faute = format!("reseau = docs.exemple.test, {adresse}");
         let (preuve, _) = essai.refuse(&format!("{}{faute}\n", juste()), "6009 lancer.profil_ligne_refusee");
         assert!(preuve.contains("faux.profil:10 : « reseau » : "), "{preuve}");
@@ -338,7 +341,7 @@ fn une_adresse_ip_est_refusee_dans_api_comme_dans_reseau() {
     }
     // Un nom qui porte des nombres n'en est pas une.
     let (texte, _) = avec("api", "api = https://7.2.0.192.exemple.test/v1");
-    essai.relire("nom", &format!("{texte}reseau = 192.exemple.test\n"));
+    essai.relire("nom", &format!("{texte}reseau = 192.exemple.test, 0x7f.exemple.test, exemple.t0, exemple.0xt\n"));
 }
 
 #[test]
@@ -367,7 +370,8 @@ fn sous_sorte_claude_les_memes_lignes_gardent_leur_reponse() {
     // Ce que l'autre sorte refuse passe toujours : un prix nul, une adresse, l'hôte de `api` redit dans `reseau`, aucun
     // prix.
     essai.relire("gratuit", &format!("{fournisseur}prix = sonnet 0 0\n"));
-    let adresse = "sorte = claude\napi = https://192.0.2.7/v1\ncle = LYDITE_ESSAI_CLE\nreseau = 192.0.2.7\n";
+    let adresse =
+        "sorte = claude\napi = https://192.0.2.7/v1\ncle = LYDITE_ESSAI_CLE\nreseau = 192.0.2.7, 192.7, 0xc0000207\n";
     essai.relire("adresse", adresse);
     let rangees = essai.relire("redit", &format!("{fournisseur}reseau = api.exemple.test\n"));
     // Et ses défauts sont ceux d'avant : `sonnet` à la relance, l'effort de Claude Code, 20 dollars.

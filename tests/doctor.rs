@@ -438,6 +438,14 @@ fn doctor_d_une_main_qui_n_est_pas_claude_code_essaie_son_conducteur_et_dit_la_p
     let (lignes, _) = jouer(doctor().env("LYDITE_RESEAU", dir.join("absent")).args(["doctor", "p"]));
     assert!(ligne(&lignes, "lydite-reseau:").starts_with("missing "), "{lignes:?}");
     assert_eq!(ligne(&lignes, "profile:"), "missing profile: p, refusal 6028");
+    // Un conducteur qui change son profil pendant l'essai : `doctor` dit ce qui était là avant de le lancer.
+    let accord = dossier.join("profils/p.conducteur.empreinte");
+    fs::write(&conducteur, format!("import os\nos.remove('{}')\nprint('{vert}')\n", accord.display())).unwrap();
+    accepter();
+    let (lignes, _) = jouer(doctor().args(["doctor", "p"]));
+    assert!(ligne(&lignes, "conductor:").contains("accepted; tried in the wall of a hand"), "{lignes:?}");
+    assert!(!accord.exists());
+    accepter();
     // Sans la clé, le profil est refusé avant l'essai ; l'accord se dit quand même.
     let (lignes, _) = jouer(doctor().env_remove(CLE).args(["doctor", "p"]));
     assert!(ligne(&lignes, "conductor:").ends_with("accepted; not tried: see the refusal below."), "{lignes:?}");

@@ -217,6 +217,31 @@ fn une_lecture_qui_montre_un_fichier_de_cles_est_refusee_sur_sa_ligne() {
     passe(&essai.eprouver("claude", &tous, &plan("", "")));
 }
 
+/// Un fichier de clés servi par un tube nommé, un lien cassé, et une entrée qu'on ne peut pas dire absente.
+#[cfg(unix)]
+#[test]
+fn un_fichier_de_cles_qui_n_est_pas_ordinaire_ou_qu_on_ne_voit_pas_est_refuse() {
+    let essai = Essai::neuf("cles-autres");
+    let [tube, casse, boucle] = ["tube/auth.json", "casse/.env", "boucle/.env"].map(|nom| essai.racine.join(nom));
+    for chemin in [&tube, &casse, &boucle] {
+        fs::create_dir(chemin.parent().unwrap()).unwrap();
+    }
+    assert!(Command::new("mkfifo").arg(&tube).status().unwrap().success());
+    std::os::unix::fs::symlink("pas-encore-la", &casse).unwrap();
+    // Un lien qui mène à lui-même : le système ne dit pas « absent », il refuse de suivre.
+    std::os::unix::fs::symlink(".env", &boucle).unwrap();
+    for chemin in [&tube, &casse, &boucle] {
+        for lue in [chemin, chemin.parent().unwrap()] {
+            let (preuve, _) = refuse(&essai.eprouver("commande", &lecture(&[lue]), &plan("", "")), 6009);
+            let vu = format!("shows {}, or Lydite cannot tell that it is absent", chemin.display());
+            assert!(preuve.contains(&vu), "{preuve}");
+        }
+    }
+    // Un chemin absent, ou un fichier ordinaire d'un autre nom, n'en montre aucun.
+    let autre = essai.poser("autre/agent.py");
+    passe(&essai.eprouver("commande", &lecture(&[&essai.racine.join("absent"), &autre]), &plan("", "")));
+}
+
 #[test]
 fn une_lecture_sans_fichier_de_cles_a_sa_racine_passe() {
     let essai = Essai::neuf("sans-cles");

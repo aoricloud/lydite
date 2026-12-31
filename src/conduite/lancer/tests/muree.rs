@@ -28,7 +28,8 @@ import json, os, sys, time
 ici = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 ligne = sys.stdin.readline()
 note = {"demande": ligne, "suite": sys.stdin.read(), "argv": sys.argv, "isole": sys.flags.isolated,
-        "env": dict(os.environ), "dossier": os.getcwd(), "ouverts": sorted(os.listdir("/proc/self/fd"))}
+        "env": dict(os.environ), "dossier": os.getcwd(), "contenu": os.listdir("."),
+        "ouverts": sorted(os.listdir("/proc/self/fd"))}
 with open(ici + "/recu.txt", "a") as recu:
     recu.write(json.dumps(note) + "\n")
 def rendre(**plus):
@@ -47,15 +48,16 @@ ici=$(dirname "$0")
 case "$1" in
   --version) exit 0 ;;
   --new-session)
-    # Un mur qui ne se forme pas, pour la main seulement.
-    if [ -f "$ici/casse" ]; then case "$*" in *.conducteur*) echo "bwrap: rien ne se monte" >&2; exit 1 ;; esac; fi
+    # Un mur qui ne se forme pas, pour la main seulement, et ce que `bwrap` en dit.
+    if [ -f "$ici/casse" ]; then case "$*" in *.conducteur*) cat "$ici/casse" >&2; exit 1 ;; esac; fi
     { for a in "$@"; do printf '%s\n' "$a"; done; echo '== env'; env | sort; echo '== fin'; } >> "$ici/murs.txt" ;;
 esac
 while [ $# -gt 0 ] && [ "$1" != "--" ]; do shift; done; shift; exec "$@"
 "#;
 
 /// Le faux `lydite-reseau` : en filtre, il note ses arguments, dit `ready`, puis vit jusqu'à la fin de son entrée, ou
-/// meurt aussitôt si `mort` est là, et sans rien dire si `muet` y est ; en relais, il joue la suite.
+/// meurt aussitôt si `mort` est là, et sans rien dire si `muet` y est ; en relais, il joue la suite, sauf si `tombe`
+/// est là.
 const FAUX_RESEAU: &str = r#"#!/bin/sh
 ici=$(dirname "$0")
 if [ "$1" = filtre ]; then
@@ -64,6 +66,7 @@ if [ "$1" = filtre ]; then
   if [ -f "$ici/mort" ]; then echo 'le filtre tombe' >&2; exit 3; fi
   exec cat > /dev/null
 fi
+if [ -f "$ici/tombe" ]; then echo 'lydite-reseau: le relais tombe' >&2; exit 1; fi
 while [ $# -gt 0 ] && [ "$1" != "--" ]; do shift; done; shift; exec "$@"
 "#;
 
@@ -509,6 +512,58 @@ fn ce_que_dit_son_resultat_decide_comme_pour_claude_code() {
 }
 
 #[test]
+fn une_erreur_coupee_au_milieu_de_la_cle_refuse_encore_la_tache() {
+    dans_son_environnement(|banc| {
+        let echec = "is_error=True, subtype='error_during_execution'";
+        // De ce que dit la main, Lydite garde 4000 signes : la coupe tombe dans la clé, dont il ne resterait que les
+        // `reste` derniers signes, trop peu pour la reconnaître.
+        for (reste, suite) in [
+            (1, "sys.stderr.write(dit)\nsys.exit(4)".to_string()),
+            (15, "sys.stderr.write(dit)\nsys.exit(4)".into()),
+            (10, format!("rendre({echec}, result=dit)")),
+            (10, "travailler()\nrendre()\nsys.stderr.write(dit)\nsys.exit(3)".into()),
+            (10, "travailler()\nrendre(result='IMPOSSIBLE: ' + dit)".into()),
+        ] {
+            let dit = format!("dit = 'x' * 50 + json.loads(ligne)['cle'] + 'y' * (4000 - {reste})\n");
+            let (issue, _) = banc.vague(&banc.profil(&format!("{dit}{suite}"), ""));
+            let texte = refusee("a", &issue, 7023);
+            assert!(texte.contains("is in its answer or its error"), "{suite} : {texte}");
+        }
+        // Tuée à son délai.
+        let suite = "sys.stderr.write(json.loads(ligne)['cle'] + 'y' * 3990)\nsys.stderr.flush()\ntime.sleep(300)";
+        let (issue, _) = banc.vague(&banc.profil(suite, "delai_main = 10\n"));
+        assert!(refusee("a", &issue, 7023).contains("is in its answer or its error"));
+        // Une main sans preuve à rejouer, qui n'annonce pas la sienne.
+        let suite = "rendre(result=json.loads(ligne)['cle'] + 'y' * 3990)";
+        let copies = Plan::copies("objectif", None, 1);
+        let (_, issues) = lancer(&banc.depot, &banc.kraken, &banc.profil(suite, ""), &copies, BAIL).unwrap();
+        assert!(refusee("la copie", &issues[0].1, 7023).contains("is in its answer or its error"));
+        // Rien n'en reste au fil, pas même un bout.
+        let fil = fs::read_to_string(banc.kraken.join("fil.jsonl")).unwrap();
+        assert!(!fil.contains("4yyy"), "un bout de la clé est au fil");
+        banc.cle_nulle_part();
+    });
+}
+
+#[test]
+fn une_preuve_coupee_au_milieu_de_la_cle_refuse_encore_la_tache() {
+    dans_son_environnement(|banc| {
+        // La main laisse la clé dans un fichier que git ignore, où Lydite ne la cherche pas, et sa preuve l'affiche.
+        fs::write(banc.depot.join(".git/info/exclude"), "cache.txt\n").unwrap();
+        let suite = "travailler()\nopen('cache.txt', 'w').write(json.loads(ligne)['cle'] + 'y' * 3990)\nrendre()";
+        let profil = banc.profil(suite, "delai_preuve = 10\n");
+        for fin in ["exit 0", "exit 1", "sleep 60"] {
+            let preuve = format!("preuve : cat cache.txt && {fin}");
+            let plan =
+                ["plan 1", "objectif : o", "preuve : exit 0", "tache a", "fichiers : a.txt", &preuve, "    Change."];
+            let (_, issues) = lancer(&banc.depot, &banc.kraken, &profil, &super::plan(&plan), BAIL).unwrap();
+            assert!(refusee("a", &issues[0].1, 7023).contains("is in the output of its proof"), "{fin}");
+        }
+        assert!(!fs::read_to_string(banc.kraken.join("fil.jsonl")).unwrap().contains("4yyy"));
+    });
+}
+
+#[test]
 fn une_sortie_sans_fin_ne_remplit_pas_la_memoire_et_le_resultat_se_lit_encore() {
     dans_son_environnement(|banc| {
         // 128 Mo sur une seule ligne, puis des lignes que Lydite ignore, puis le résultat.
@@ -556,7 +611,7 @@ fn une_main_dont_le_mur_ne_se_forme_pas_n_est_jamais_partie_et_ne_laisse_rien() 
         ] {
             let profil = banc.profil_par(programme, &script, "");
             let marque = marque.map(|marque| banc.racine.join("faux").join(marque));
-            marque.iter().for_each(|marque| fs::write(marque, "").unwrap());
+            marque.iter().for_each(|marque| fs::write(marque, "bwrap: rien ne se monte\n").unwrap());
             let (issue, notes) = banc.vague(&profil);
             marque.iter().for_each(|marque| fs::remove_file(marque).unwrap());
             assert!(issue.is_err());

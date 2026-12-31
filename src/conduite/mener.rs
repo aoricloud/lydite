@@ -83,15 +83,18 @@ pub(crate) struct Lieu<'a> {
 ///    sous la sorte `commande`, une `lecture` qui montre un fichier où un agent range ses clés (`.env`, `auth.json`,
 ///    à la racine de ce qu'elle nomme : `dossier::fichier_de_cles`) est de même le refus 6009
 ///    (`Profil::sans_fichier_de_cles`), pour un lancement comme pour une épreuve ;
-/// 8. si le profil nomme un fournisseur, la variable d'environnement que `cle` nomme est posée et non vide (6027) : sa
+/// 8. sous la sorte `commande`, ce que le lancement demande et que cette sorte ne fait pas est le refus 6042, avant sa
+///    clé et avant tout mur ([`Geste`]) ;
+/// 9. si le profil nomme un fournisseur, la variable d'environnement que `cle` nomme est posée et non vide (6027) : sa
 ///    valeur est la clé de ses mains, et n'est lue qu'ici ; puis, sous la sorte `commande`, le conducteur, qui la
 ///    recevra, est celui que l'humain a accepté (6011, 6012 : `Profil::garder_le_conducteur`) ;
-/// 9. sous un mur exigé, avant toute main et avant l'épreuve de la base (6028, voir `srt::eprouver_le_mur`) :
-///    srt (`LYDITE_SRT` s'il est posé, lu ici) joue `true` sous des réglages de rejeu ;
-/// 10. un profil de la sorte `commande` (`Profil::commande`) est le refus 6042 : tout ce qui garde un profil Claude
+/// 10. sous un mur exigé, avant toute main et avant l'épreuve de la base (6028, voir `srt::eprouver_le_mur`) :
+///     srt (`LYDITE_SRT` s'il est posé, lu ici) joue `true` sous des réglages de rejeu ;
+/// 11. les refus du plan et de sa dépense que `gratuit` juge, qui ne lancent rien ;
+/// 12. un profil de la sorte `commande` (`Profil::commande`) est le refus 6042 : tout ce qui garde un profil Claude
 ///     Code l'a gardé avant, et aucune main de cette sorte ne part dans cette version ;
-/// 11. son conducteur forme son agent à blanc, dans le mur de sa main (6045, ou 6028 si Lydite ne peut pas préparer ce
-///     mur-là, voir `muree::a_blanc`) : pour `lydite doctor` seulement, tant que l'étape 10 arrête tout lancement
+/// 13. son conducteur forme son agent à blanc, dans le mur de sa main (6045, ou 6028 si ce mur-là ne se forme pas,
+///     voir `muree::a_blanc`) : pour `lydite doctor` seulement, tant que l'étape 12 arrête tout lancement
 ///     avant.
 ///
 /// Le profil se lit après le dépôt : il vit dans le dossier de Kraken, qu'on sait alors hors du dépôt visé.
@@ -101,41 +104,86 @@ pub(crate) struct Lieu<'a> {
 /// `Profil::avec_lydite`) : un `lydite` installé sous le dossier personnel, fermé, se lancerait sinon pas, et les
 /// preuves prêtées qui l'appellent par son nom échoueraient. S'il ne se résout pas, rien n'est prêté de plus, et ce
 /// n'est pas un refus.
-pub(crate) fn preparer(profil: &str, depot: Option<&Path>) -> Result<(Profil, PathBuf, PathBuf), Refus> {
-    preparer_pour(Usage::Lancer, profil, depot, &mut None)
+pub(crate) fn preparer<T>(
+    geste: Geste,
+    profil: &str,
+    depot: Option<&Path>,
+    gratuit: impl FnOnce(&Profil, &Path) -> Result<T, Refus>,
+) -> Result<(Profil, PathBuf, PathBuf, T), Refus> {
+    preparer_pour(Usage::Lancer(geste), profil, depot, &mut None, gratuit)
 }
 
-/// [`preparer`] pour l'épreuve d'un plan, qui ne lance aucune main : les étapes 8, 10 et 11 en moins, la clé du
+/// [`preparer`] pour l'épreuve d'un plan, qui ne lance aucune main : les étapes 8, 9 et 11 à 13 en moins, la clé du
 /// fournisseur ne se lit pas, son absence n'est pas un refus, le conducteur ne se regarde pas, et un profil de la sorte
 /// `commande` reste ouvert.
 pub(crate) fn preparer_sans_main(profil: &str, depot: Option<&Path>) -> Result<(Profil, PathBuf, PathBuf), Refus> {
-    preparer_pour(Usage::Eprouver, profil, depot, &mut None)
+    let (profil, depot, dossier, ()) = preparer_pour(Usage::Eprouver, profil, depot, &mut None, |_, _| Ok(()))?;
+    Ok((profil, depot, dossier))
 }
 
 /// [`preparer`] pour `lydite doctor`, depuis le dossier courant, avec ce que l'essai à blanc du conducteur a dit s'il
 /// s'est bien joué, même quand un refus suit.
 pub(crate) fn preparer_pour_doctor(profil: &str) -> (Result<Profil, Refus>, Option<Essai>) {
     let mut essai = None;
-    let prepare = preparer_pour(Usage::Doctor, profil, None, &mut essai);
+    let prepare = preparer_pour(Usage::Doctor, profil, None, &mut essai, |_, _| Ok(()));
     (prepare.map(|(profil, ..)| profil), essai)
+}
+
+/// Ce qu'un lancement demande, et qu'une main de la sorte `commande` ne fait pas.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Geste {
+    /// La ligne dit `lancer`, et non `launch` : c'est ce que tapent les greffons déjà installés, écrits quand toute
+    /// main était Claude Code. Cette sorte ne part que par le mot neuf, que tape la personne.
+    pub(crate) ancien_mot: bool,
+    /// `--split`, donc `--issue` aussi : la main tient la clé de son fournisseur et parle au réseau, et le texte d'un
+    /// tiers n'a rien à y faire.
+    pub(crate) decoupe: bool,
+}
+
+impl Geste {
+    /// Le refus 6042 de ce geste sous le profil `nom`, de la sorte `commande`.
+    fn permis_a_la_commande(self, nom: &str) -> Result<(), Refus> {
+        let refus = |vu: &str, correction: String| {
+            let preuve = format!("the profile {nom} is of the kind `commande`, and {vu}");
+            Err(porte_fermee(Refus::new(Code::SorteRefusee, preuve, correction)))
+        };
+        if self.decoupe {
+            let correction = "This kind of hand takes no --split, hence no --issue. Describe the work in a plan file \
+                              and launch it with --plan <file>, or use a profile whose hands are Claude Code.";
+            return refus("only a Claude Code hand splits an objective", correction.into());
+        }
+        if false {
+            let vu = "its hands start only by the word `launch`, where this line says `lancer`";
+            return refus(vu, format!("Type it in a terminal: lydite launch {nom}, then the rest of the same line."));
+        }
+        Ok(())
+    }
+}
+
+/// Ce refus, dont la correction dit de plus que la suivre ne ferait pas partir une main : elle vient avant la porte.
+// S'efface avec elle, le jour où une main de cette sorte part.
+fn porte_fermee(refus: Refus) -> Refus {
+    let correction = format!("{} This version still starts no hand of this kind (6042).", refus.correction);
+    Refus { correction, ..refus }
 }
 
 /// Pour qui [`preparer_pour`] prépare.
 #[derive(Clone, Copy, PartialEq)]
 enum Usage {
-    Lancer,
+    Lancer(Geste),
     Eprouver,
     Doctor,
 }
 
-/// Les étapes de [`preparer`], la huitième et les deux dernières pour des mains, ou `doctor`, seulement. `essai` reçoit
-/// ce que dit la onzième.
-fn preparer_pour(
+/// Les étapes de [`preparer`] : la huitième pour un lancement seulement, la neuvième et les deux dernières pour lui et
+/// pour `doctor`. `gratuit` est la onzième, dont il rend ce qu'elle a lu ; `essai` reçoit ce que dit la treizième.
+fn preparer_pour<T>(
     usage: Usage,
     profil: &str,
     depot: Option<&Path>,
     essai: &mut Option<Essai>,
-) -> Result<(Profil, PathBuf, PathBuf), Refus> {
+    gratuit: impl FnOnce(&Profil, &Path) -> Result<T, Refus>,
+) -> Result<(Profil, PathBuf, PathBuf, T), Refus> {
     let mains = usage != Usage::Eprouver;
     let config = env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
     let gh = dossier_de_gh(|nom| env::var_os(nom));
@@ -152,6 +200,9 @@ fn preparer_pour(
     )?;
     profil.fermer_les_jetons(jetons_de_cargo(env::var_os("CARGO_HOME"), personnel.as_deref()), personnel.as_deref())?;
     profil.sans_fichier_de_cles(personnel.as_deref(), dossier::fichier_de_cles)?;
+    if let (Usage::Lancer(geste), Some(nom)) = (usage, profil.commande()) {
+        geste.permis_a_la_commande(nom)?;
+    }
     if mains {
         profil.fournir(|variable| env::var_os(variable))?;
         profil.garder_le_conducteur(dossier::lire_empreinte, dossier::empreinte_du_fichier)?;
@@ -160,6 +211,10 @@ fn preparer_pour(
         profil.avec_srt(srt);
     }
     srt::eprouver_le_mur(&profil, &dossier)?;
+    let lu = gratuit(&profil, &dossier).map_err(|refus| match profil.commande() {
+        Some(_) => refus,
+        None => refus,
+    })?;
     // raccourci : aucune main d'un profil de la sorte `commande` ne part dans cette version ; la porte s'ouvrira quand
     // le mur, la clé et les comptes de Lydite tiendront aussi cette sorte, et `tests/porte.rs` s'effacera alors : de ce
     // bloc, il ne restera que l'essai à blanc, pour un lancement comme pour `doctor`, avant toute main.
@@ -173,17 +228,16 @@ fn preparer_pour(
              settings, and `lydite rehearse {nom} --plan <file> --reference <commit>` plays a plan without a hand."
         );
         let porte = Refus::new(Code::SorteRefusee, preuve, correction);
-        if usage == Usage::Lancer {
-            return Err(porte);
+        if usage == Usage::Doctor {
+            *essai = Some(essayer_le_conducteur(&profil, &dossier)?);
         }
-        *essai = Some(essayer_le_conducteur(&profil, &dossier)?);
         return Err(porte);
     }
-    Ok((profil, depot, dossier))
+    Ok((profil, depot, dossier, lu))
 }
 
-/// Joue à blanc le conducteur de `profil` ([`muree::a_blanc`]). Un mur que Lydite ne peut pas préparer est le refus
-/// 6028 ; un conducteur qui ne forme pas son agent, ou que ce mur ne lance pas, le refus 6045.
+/// Joue à blanc le conducteur de `profil` ([`muree::a_blanc`]). Un mur qui ne se forme pas est le refus 6028 ; un
+/// conducteur qui ne forme pas son agent, ou dont le programme n'est pas dans ce mur, le refus 6045.
 fn essayer_le_conducteur(profil: &Profil, dossier: &Path) -> Result<Essai, Refus> {
     muree::a_blanc(profil, dossier).map_err(|echec| match echec {
         Echec::Mur(erreur) => srt::refus_du_mur_de_la_main(erreur),
@@ -402,7 +456,8 @@ pub(crate) fn mener_sur(
 
 /// `lancer --decouper`, après `preparer` : sous un profil de la sorte `commande`, dont la main tient la clé de son
 /// fournisseur et parle au réseau, le texte d'un tiers n'a rien à y faire : un objectif (`--split`) comme une issue
-/// (`--issue`), qui passe par ce geste, est le refus 6042, tout premier, avant tout dépôt et tout bac. Sinon, avec
+/// (`--issue`), qui passe par ce geste, est le refus 6042, tout premier, avant tout dépôt et tout bac, bien que
+/// `preparer` l'ait déjà refusé ([`Geste`]). Sinon, avec
 /// `--issue`, avant tout bac, un profil dont le mur n'est pas exigé est le
 /// refus 6029, puis l'issue se lit sur le distant `origin` du dépôt visé (`github::lire_issue`). Avec `--pr`, la forge
 /// lit ensuite ce qu'il lui faut et la base est la tête distante, sinon le `HEAD` du dépôt visé ; avec `--pr` encore,
@@ -418,12 +473,7 @@ pub(crate) fn mener_sur(
 /// l'issue (`Closes #<n>`, ou `Part of #<n>` si une tâche est dehors).
 pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Refus> {
     if let Some(nom) = lieu.profil.commande() {
-        return Err(Refus::new(
-            Code::SorteRefusee,
-            format!("the profile {nom} is of the kind `commande`, and only a Claude Code hand splits an objective"),
-            "This kind of hand takes no --split, hence no --issue. Describe the work in a plan file and launch it with \
-             --plan <file>, or use a profile whose hands are Claude Code.",
-        ));
+        Geste { ancien_mot: false, decoupe: true }.permis_a_la_commande(nom)?;
     }
     let issue = match o.issue {
         Some(numero) => Some(lire_l_issue(lieu, &o.profil, numero)?),

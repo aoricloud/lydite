@@ -26,7 +26,6 @@ use crate::branchements::dossier::octets_du_fichier;
 use crate::branchements::natif::{DeLaMain, MurDeLaMain, murer};
 use crate::branchements::processus::{echeance, lancer};
 use crate::coeur::empreinte::{hex, sha256};
-use crate::coeur::erreur::entete_et_queue;
 use crate::coeur::fil::lot;
 use crate::coeur::json::Json;
 use crate::coeur::profil::Profil;
@@ -39,6 +38,9 @@ const BORNE: Borne = Borne { octets: 4 << 20, utile, lignes: 2 };
 /// La ligne que la coquille du mur écrit sur la sortie de la main, juste avant de lui céder la place : sans elle, rien
 /// de la main n'a tourné.
 const PARTIE: &str = "lydite: the hand starts";
+
+/// Ce que cette coquille dit du programme du profil, quand le mur s'est formé sans lui : c'est `lecture` qui l'y ouvre.
+const HORS_DU_MUR: &str = " is not in the wall";
 
 /// Une ligne que Lydite lit : la marque du départ, ou le résultat.
 fn utile(ligne: &[u8]) -> bool {
@@ -92,7 +94,7 @@ fn mener(
     };
     let path = if kraken { Some(path_de_lydite()?) } else { None };
     let copie = Copie(journal.with_extension("conducteur"));
-    let (ligne, conducteur) = conducteur_accepte(profil, &copie, "")?;
+    let (ligne, conducteur) = conducteur_accepte(profil, &copie, "").map_err(Echec::texte)?;
     let de_la_main = DeLaMain { journal, conducteur, a_blanc: false };
     let (mur, mut commande) = murer(profil, &ligne, bac, de_la_main).map_err(|e| format!("hand: {e}"))?;
     if let Some(path) = path {
@@ -105,7 +107,9 @@ fn mener(
         Err(e) => Err(format!("hand: cannot start its wall: {e}").into()),
         Ok(enfant) => {
             constat.jamais_partie = false;
-            ecouter(enfant, fin, delai, Some(BORNE)).repondre(demande, constat)
+            let mut partie = ecouter(enfant, fin, delai, Some(BORNE));
+            partie.cle = fournisseur.cle.trim().into();
+            partie.repondre(demande, constat)
         }
     };
     finir(jeu, mur)
@@ -124,11 +128,21 @@ pub(crate) struct Essai {
 /// Pourquoi un essai à blanc a échoué.
 #[derive(Debug)]
 pub(crate) enum Echec {
-    /// Lydite n'a pas pu préparer le mur de la main : rien n'a été lancé.
+    /// Le mur de la main ne s'est pas formé, préparé par Lydite ou monté par `bwrap`, et le conducteur n'a pas été
+    /// lancé : ce qui a été dit.
     Mur(String),
-    /// Le conducteur n'a pas formé son agent, ou son mur, préparé, ne l'a pas lancé : ce qui a été dit, et ce que le
+    /// Le conducteur n'a pas formé son agent, ou son programme n'est pas dans le mur : ce qui a été dit, et ce que le
     /// mur ferme.
     Conducteur(String),
+}
+
+impl Echec {
+    /// Ce qui a été dit.
+    fn texte(self) -> String {
+        match self {
+            Echec::Mur(erreur) | Echec::Conducteur(erreur) => erreur,
+        }
+    }
 }
 
 /// Joue à blanc le conducteur de `profil` (`--check`), dans le mur de sa main et nulle part ailleurs : il forme son
@@ -174,7 +188,7 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
     let LieuDEssai { bac, journal } = &lieu;
     fs::create_dir_all(bac).map_err(|e| Echec::Mur(format!("cannot make the folder {}: {e}", bac.display())))?;
     let copie = Copie(journal.with_extension("conducteur"));
-    let (ligne, conducteur) = conducteur_accepte(profil, &copie, " --check").map_err(Echec::Conducteur)?;
+    let (ligne, conducteur) = conducteur_accepte(profil, &copie, " --check")?;
     let de_la_main = DeLaMain { journal: journal.clone(), conducteur, a_blanc: true };
     let (mur, mut commande) = murer(profil, &ligne, bac, de_la_main).map_err(Echec::Mur)?;
     commande.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -183,11 +197,13 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
     // Il ne reçoit pas la clé ; s'il la tenait d'ailleurs, ce qu'il dit se montrerait sans elle.
     let cle = fournisseur.cle.trim();
     let mut essai = Essai::default();
+    let mut constat = Constat { jamais_partie: true, ..Constat::default() };
     let jeu = match lancer(&mut commande) {
         Err(e) => Err(format!("cannot start its wall: {e}").into()),
         Ok(enfant) => {
+            constat.jamais_partie = false;
             let mut partie = ecouter(enfant, echeance(delai), delai, Some(BORNE));
-            let mut constat = Constat::default();
+            partie.cle = cle.into();
             partie.resultat(demande, &mut constat).and_then(|resultat| {
                 essai = Essai { liens, ..Essai::lu(&resultat, cle) };
                 partie.rendre(&resultat, &mut constat)
@@ -198,6 +214,11 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
         Ok(_) => Ok(essai),
         Err(erreur) => {
             let raison = erreur.texte().replace(cle, "[key]");
+            // Rien du conducteur n'a tourné : le mur est en cause, sauf d'un programme qui n'y est pas.
+            let mur = constat.jamais_partie && !raison.contains(HORS_DU_MUR);
+            if mur && raison.is_empty() {
+                return Err(Echec::Mur(raison));
+            }
             Err(Echec::Conducteur(format!("{raison}\n{ferme}")))
         }
     }
@@ -233,9 +254,9 @@ impl Display for Essai {
             let (lien, reel) = (lien.display(), reel.display());
             write!(
                 f,
-                ". `lecture` names {lien}, a link to {reel}: the hand can replace this link, so nothing is sure of \
-                 what goes through it once the agent has started. Name {reel} if the conductor finds its agent \
-                 there, or install the agent at a path without a link"
+                ". `lecture` names {lien}, a link to {reel}: the hand can replace this link, \
+                 so nothing is sure of what goes through it once the agent has started. Name {reel} if the conductor \
+                 finds its agent there, or install the agent at a path without a link"
             )?;
         }
         Ok(())
@@ -274,24 +295,26 @@ fn finir(jeu: Result<String, ErreurMain>, mur: MurDeLaMain) -> Result<String, Er
 /// son propre chemin : le fichier du profil peut changer pendant que la main tourne, et un conducteur peut se relancer
 /// par son chemin. Monter la copie à la place du fichier ne suffirait pas : le noyau défait un montage dont la machine
 /// remplace le point.
-fn conducteur_accepte(profil: &Profil, Copie(copie): &Copie, options: &str) -> Result<(String, PathBuf), String> {
+fn conducteur_accepte(profil: &Profil, Copie(copie): &Copie, options: &str) -> Result<(String, PathBuf), Echec> {
     let Some((programme, conducteur, Some(accepte))) = profil.conducteur() else {
-        return Err("hand: this profile has no accepted conductor".into());
+        return Err(Echec::Conducteur("hand: this profile has no accepted conductor".into()));
     };
     let nomme = |e: String| format!("hand: the conductor {} {e}", conducteur.display());
-    let octets = octets_du_fichier(conducteur).map_err(|e| nomme(format!("cannot be read: {e}")))?;
+    let octets = octets_du_fichier(conducteur).map_err(|e| Echec::Conducteur(nomme(format!("cannot be read: {e}"))))?;
     if hex(&sha256(&octets)) != accepte {
-        return Err(nomme("has changed since it was accepted: read it, then accept the profile again".into()));
+        let change = "has changed since it was accepted: read it, then accept the profile again";
+        return Err(Echec::Conducteur(nomme(change.into())));
     }
+    // La copie est à Lydite, dans son dossier : ce qui l'empêche n'est pas du conducteur.
     let reel = fs::write(copie, &octets).and_then(|()| fs::canonicalize(copie));
-    let reel = reel.map_err(|e| nomme(format!("is not copied to {}: {e}", copie.display())))?;
+    let reel = reel.map_err(|e| Echec::Conducteur(nomme(format!("is not copied to {}: {e}", copie.display()))))?;
     let Some(chemin) = reel.to_str() else {
-        return Err(nomme(format!("is copied to a path that is not UTF-8: {}", reel.display())));
+        return Err(Echec::Mur(nomme(format!("is copied to a path that is not UTF-8: {}", reel.display()))));
     };
     // Le programme se cherche avant la marque : absent du mur, la main n'est pas partie.
     let programme = citer(programme);
     let ligne = format!(
-        "command -v {programme} > /dev/null || {{ echo {programme}' is not in the wall' >&2; exit 127; }}; \
+        "command -v {programme} > /dev/null || {{ echo {programme}'{HORS_DU_MUR}' >&2; exit 127; }}; \
          echo '{PARTIE}' && exec {programme} -I {}{options}",
         citer(chemin)
     );
@@ -329,7 +352,7 @@ impl Partie {
                     let statut = self.statut()?;
                     constat.jamais_partie = !partie;
                     let quoi = if partie { "no result" } else { "its wall did not start it" };
-                    return Err(entete_et_queue(&format!("hand: {quoi} ({statut})"), &self.erreurs()).into());
+                    return Err(format!("hand: {quoi} ({statut})\n{}", self.queue(&self.erreurs())).into());
                 }
                 Err(Echue) => return Err(self.temps_depasse()),
             }

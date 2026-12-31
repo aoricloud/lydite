@@ -46,8 +46,9 @@ and spend with it: turn off every other provider of your agent first.
   - They read the system (`/usr`, `/etc` and the like), what the profile's `lecture` opens, Lydite's own programs, and
     the whole `.git` folder of your repository, with its history and its settings: keep no token in `.git/config`. All
     the rest is closed: your home folder, `/opt`, `/srv`, `/mnt` and the like.
-  - `.git` is read-only: `git add`, `git stash` and `git commit` fail. No program opens a Unix socket: `tmux`, or a
-    process pool of Python 3.14, does not start.
+  - `.git` is read-only: `git add`, `git stash` and `git commit` fail. The wall refuses to open a Unix socket: `tmux`, or
+    a process pool of Python 3.14, does not start. It does not refuse a pair of sockets that a program makes for its own
+    processes (`socketpair`).
   - In `lecture`, name the folders of the agent's code, never the one where it keeps its keys. Lydite refuses a file
     called `.env` or `auth.json` named there, or at the root of a folder named there (6009). It looks no deeper.
   - They reach the host of `api`, and those of `reseau`.

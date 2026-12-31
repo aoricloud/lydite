@@ -71,8 +71,8 @@ pub(crate) fn forme_de_cle(texte: &str) -> Option<&'static str> {
 }
 
 /// Ce qui trahit la clé `cle` dans un texte : ses seize derniers signes, ou elle entière si elle est plus courte, sans
-/// les blancs de ses bords (une sortie que Lydite coupe garde sa fin : une clé dont la coupe laisse ces seize signes se
-/// voit encore) ; et, à plus de douze signes, la forme masquée que Hermes Agent en écrit dans la copie d'une demande
+/// les blancs de ses bords (d'une sortie coupée ailleurs, la fin reste : une clé dont la coupe laisse ces seize signes
+/// se voit encore) ; et, à plus de douze signes, la forme masquée que Hermes Agent en écrit dans la copie d'une demande
 /// ratée (1.0.8, `agent/api_error_summary.py`), ses huit premiers signes, `...`, ses quatre derniers. Les huit premiers
 /// seuls n'en sont pas une : un fournisseur ouvre souvent toutes ses clés de même (`sk-or-v1-`), et un travail honnête
 /// peut parler de ce préfixe. D'une clé de douze signes, Hermes ne montre rien. Rien ne se cherche d'une valeur plus

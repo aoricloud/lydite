@@ -358,6 +358,23 @@ fn la_queue_garde_les_4000_derniers_caracteres() {
 }
 
 #[test]
+fn la_coupe_ne_partage_pas_ce_qui_doit_rester_entier() {
+    let entier = "clé-secrète";
+    let n = entier.chars().count();
+    // Autant de signes après lui qu'il en faut pour que `reste` de ses signes tombent dans les 4000 derniers.
+    let texte = |reste: usize| format!("avant {entier}{}", "é".repeat(4000 - reste));
+    for reste in 1..=n {
+        assert!(queue_sans_couper(&texte(reste), entier) == format!("{entier}{}", "é".repeat(4000 - reste)), "{reste}");
+    }
+    // Hors de la coupe, d'un côté ou de l'autre, ou sans rien à garder entier, c'est `queue`.
+    for texte in [texte(0), texte(n + 1), "court".into(), String::new()] {
+        assert!(queue_sans_couper(&texte, entier) == queue(&texte));
+        assert!(queue_sans_couper(&texte, "") == queue(&texte));
+    }
+    assert!(queue_sans_couper(&texte(3), "") == queue(&texte(3)));
+}
+
+#[test]
 fn une_sortie_longue_perd_son_debut_et_jamais_son_entete() {
     let entete = "vérification « c » : temps dépassé (3 s) :";
     // Une sortie de 5003 caractères, dont les 3 derniers sont `fin` : seule elle se coupe, aux 4000 derniers.

@@ -1,5 +1,6 @@
 //! La lecture de la ligne de commande : `Commande`, `Options`, l'usage et les drapeaux. Chaque mot a un double
 //! anglais, lu exactement comme lui ; le mot français reste lu, et tout ce que Lydite écrit d'ici nomme le mot anglais.
+//! Une seule différence, jugée plus loin (`mener::Geste`) : `lancer` ne lance pas une main de la sorte `commande`.
 
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;

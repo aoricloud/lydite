@@ -527,6 +527,36 @@ fn modeles_a_prix(profil: &Profil, plan: &Plan) -> Result<(), Refus> {
     Ok(())
 }
 
+/// Le quota du jour n'est pas atteint : la dépense estimée du jour UTC ([`depense_du_jour`]) reste sous `quota`. Sinon,
+/// ou si le fil ne se lit pas, le refus 6030, ou celui du fil.
+fn jour_sous_le_quota(kraken: &Path, quota: u64) -> Result<(), Refus> {
+    let jour = &instant(maintenant())[..10];
+    let depense = depense_du_jour(kraken, jour)?;
+    if depense < quota {
+        return Ok(());
+    }
+    let dollars = |micro_dollars: u64| format!("{}.{:06}", micro_dollars / 1_000_000, micro_dollars % 1_000_000);
+    let preuve = format!(
+        "the estimated spend of {jour} (UTC), {} $, reaches the day's quota, {} $",
+        dollars(depense),
+        dollars(quota)
+    );
+    let correction = "No hand starts before tomorrow (UTC): the running hands finish. Raise the quota in \
+                      profils/quota, or remove the file, if the human decides to spend more.";
+    Err(Refus::new(Code::Quota, preuve, correction))
+}
+
+/// Ce que la vague de `plan` refuserait sous la sorte `commande` avant sa première main, et qui se juge sans rien
+/// lancer : un effort (6033), un modèle sans prix (6010), un quota du jour illisible ou déjà atteint (6030). `mener` le
+/// demande avant toute forge. Un profil Claude Code n'est pas jugé ici : [`lancer_avec`] le juge à sa place.
+pub(crate) fn refuser_d_avance(profil: &Profil, kraken: &Path, plan: &Plan) -> Result<(), Refus> {
+    if profil.commande().is_none() {
+        return Ok(());
+    }
+    let _ = plan;
+    lire_quota(kraken)?.map_or(Ok(()), |_| Ok(()))
+}
+
 /// Les notes qui ouvrent la vague : `vague.ouverte`, puis, pour un plan, `vague.assemblage`, son `vague.joue` s'il joue
 /// le plan d'un découpage, son `vague.correction` s'il corrige une vague, et, par tâche, un `vague.tache` suivi de son
 /// `vague.fiche`, avant tout départ. Son `vague.relecteur`, si son relecteur relit une vague, suit l'assemblage d'un
@@ -2144,21 +2174,7 @@ impl<'a> Vague<'a> {
                               (lydite accept <profile>); or remove the quota file.";
             return Err(Refus::new(Code::Quota, preuve, correction));
         }
-        let jour = &instant(maintenant())[..10];
-        let depense = depense_du_jour(kraken, jour)?;
-        if depense >= quota {
-            let dollars =
-                |micro_dollars: u64| format!("{}.{:06}", micro_dollars / 1_000_000, micro_dollars % 1_000_000);
-            let preuve = format!(
-                "the estimated spend of {jour} (UTC), {} $, reaches the day's quota, {} $",
-                dollars(depense),
-                dollars(quota)
-            );
-            let correction = "No hand starts before tomorrow (UTC): the running hands finish. Raise the quota in \
-                              profils/quota, or remove the file, if the human decides to spend more.";
-            return Err(Refus::new(Code::Quota, preuve, correction));
-        }
-        Ok(())
+        jour_sous_le_quota(kraken, quota)
     }
 
     /// Les `main.usage` de la tentative `tentative` de la tâche `k` : voir [`usages_de`], sous le modèle et le profil
