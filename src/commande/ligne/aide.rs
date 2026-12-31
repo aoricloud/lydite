@@ -45,7 +45,11 @@ folder and, except on Windows, the sandbox program (srt by default). It says
 With a profile, it also makes the first checks of a launch: the profile is
 accepted and, if it requires the sandbox, a trial command runs in the one that
 replays your test command. It never tries the one that Claude Code starts for
-each agent. Without a profile, it tries no sandbox.",
+each agent. Without a profile, it tries no sandbox.
+With a profile whose agent is not Claude Code (sorte = commande), it skips
+Claude Code and, once the key is set, runs that agent's script once in the
+agent's sandbox, to see if the agent is ready: no task, no network, and the
+script never gets the key.",
         exige: "nothing. With a profile, run it from your repository.",
         exemple: "lydite doctor claude",
     },

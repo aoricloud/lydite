@@ -161,9 +161,6 @@ impl Drop for LieuDEssai {
 
 /// [`a_blanc`], dans ce `delai`.
 pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Result<Essai, Echec> {
-    if !dossier.as_os_str().is_empty() {
-        return Err(Echec::Conducteur("not tried yet".into()));
-    }
     let modele = profil.modele().unwrap_or_default();
     let (Some(fournisseur), Some(prix)) = (profil.fournisseur(), profil.prix(modele)) else {
         return Err(Echec::Conducteur(format!("no key, or no price for the model {modele}: it is not tried")));
@@ -221,7 +218,7 @@ impl Display for Essai {
         let [trouvee, essayee]: [Option<String>; 2] = [&self.trouvee, &self.essayee].map(courte);
         match (trouvee, essayee) {
             (Some(trouvee), Some(_)) if self.trouvee == self.essayee => {
-                write!(f, "{trouvee}")
+                write!(f, "it finds version {trouvee} of its agent, the one it was tried with")
             }
             (Some(trouvee), Some(essayee)) => write!(
                 f,

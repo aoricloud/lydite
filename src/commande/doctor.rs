@@ -307,10 +307,6 @@ fn lire_commande(nom: &str, dossier: &Result<PathBuf, Refus>) -> Option<SorteCom
     Some(SorteCommande { profil, accepte, essai: None })
 }
 
-fn commande_vide(_: Option<&SorteCommande>) -> Option<&SorteCommande> {
-    None
-}
-
 /// Le conducteur d'un profil de la sorte `commande` : accepté ou non, puis ce que son essai à blanc a dit. Il ne s'est
 /// pas joué si `preparer` a refusé le profil avant ; s'il a échoué, `vu` est son refus.
 fn conducteur(commande: &SorteCommande, vu: &Result<ProfilVu, Refus>, rapport: &mut Rapport) {
@@ -337,7 +333,7 @@ fn conducteur(commande: &SorteCommande, vu: &Result<ProfilVu, Refus>, rapport: &
 fn mur_natif_present(programmes: &Programmes, profil: &ProfilNomme, rapport: &mut Rapport) {
     let installer = "install bubblewrap (Linux only; on Debian and Ubuntu, `apt install bubblewrap`) or name its path \
                      in LYDITE_BWRAP.";
-    let bwrap = match commande_vide(profil.commande) {
+    let bwrap = match profil.commande {
         Some(commande) => natif::bwrap_du_profil(&commande.profil, &programmes.bwrap),
         None => Ok(Command::new(&programmes.bwrap)),
     };
@@ -351,7 +347,7 @@ fn mur_natif_present(programmes: &Programmes, profil: &ProfilNomme, rapport: &mu
     }
     .jouer_par(bwrap, programmes.delai_bwrap, rapport);
     // Le rejeu ne cherche `lydite-reseau` qu'avec des domaines (`natif::preparer`) : sans eux, il ne manque pas.
-    if !profil.domaines {
+    if !profil.domaines && profil.commande.is_none() {
         let detail = "the profile allows no domain, so the native wall needs no network filter.";
         return rapport.saute("lydite-reseau", detail);
     }
@@ -398,7 +394,7 @@ pub(crate) fn verifier(
         rouge: (Some("not logged in."), "run `gh auth login`."),
     }
     .jouer(programmes.delai_gh, &mut rapport);
-    let commande: Option<&SorteCommande> = None;
+    let commande = profil.as_ref().and_then(|p| p.commande);
     let installer_claude = "install Claude Code (https://claude.com/claude-code) or name its path in LYDITE_CLAUDE.";
     if commande.is_some() {
         rapport.saute("claude", "the hands of the kind `commande` are not Claude Code.");
@@ -457,7 +453,7 @@ pub(crate) fn verifier(
     }
     dossier_de_lydite(&mut rapport, dossier, windows, commande.is_some());
     if let Some(ProfilNomme { commande: Some(commande), vu, .. }) = &profil {
-        let _ = (conducteur, commande, vu);
+        conducteur(commande, vu, &mut rapport);
     }
     match profil {
         None => rapport.saute(

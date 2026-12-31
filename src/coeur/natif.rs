@@ -216,6 +216,19 @@ pub(crate) fn arguments(regles: &Regles, disque: impl Fn(&Path) -> Disque) -> Re
         }
     }
 
+    if regles.tenus {
+        for ecrit in &ecrits {
+            let dedans = |ouvert: &&&Path| **ouvert != ecrit.reel && ouvert.starts_with(&ecrit.reel);
+            if let Some(ouvert) = rouverts.iter().find(dedans) {
+                let (ecrit, ouvert) = (ecrit.reel.display(), ouvert.display());
+                return Err(format!(
+                    "the hand writes {ecrit}, and {ouvert} is inside it: take {ouvert} out of `lecture`, or move it \
+                     out of that folder"
+                ));
+            }
+        }
+    }
+
     let mut args: Vec<OsString> = Vec::new();
     let fixes = [
         "--new-session",
@@ -232,7 +245,14 @@ pub(crate) fn arguments(regles: &Regles, disque: impl Fn(&Path) -> Disque) -> Re
         "/",
     ];
     args.extend(fixes.map(OsString::from));
-    let en_memoire = fermes.iter().filter(|ferme| ferme.dossier).map(|ferme| ferme.reel.as_path());
+    let mut en_memoire: Vec<&Path> =
+        fermes.iter().filter(|ferme| ferme.dossier).map(|ferme| ferme.reel.as_path()).collect();
+    if regles.tenus {
+        let noms = rouverts.iter().copied().chain(liens.iter().map(|(nomme, _)| nomme.as_path()));
+        en_memoire.extend(noms.flat_map(|ouvert| ouvert.ancestors().skip(1)).filter(|mene| cache(mene)));
+        en_memoire.sort();
+        en_memoire.dedup();
+    }
     for dossier in en_memoire {
         args.extend(["--tmpfs".into(), dossier.as_os_str().to_owned()]);
     }

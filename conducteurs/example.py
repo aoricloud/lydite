@@ -1,4 +1,4 @@
-"""A conductor to copy: put your agent in `work`. As it is, it calls no model and writes one small file.
+"""A conductor to copy: put your agent in `check` and `work`. As it is, it calls no model and writes one small file.
 
 README.md, next to this file, is the contract: what Lydite sends, what it reads, how it counts, and what a conductor
 never does.
@@ -19,6 +19,12 @@ def work(request):
     return {"subtype": "success", "result": "I wrote example.txt.", "usage": {"input_tokens": 0, "output_tokens": 0}}
 
 
+def check(request):
+    """Replace this body too: form your agent, without a task, a key or a call. An error says that it does not start.
+    Add the version of the agent that you find, `found`, and the one that you tried this script with, `tried`."""
+    return {"subtype": "success", "result": "the agent starts"}
+
+
 def formed(line, key, start):
     """The line as Lydite can read it, without the key: no `NaN`, no half character, and less than 4 MiB."""
     line |= {"result": str(line.get("result"))[-500_000:], "duration_ms": round((time.monotonic() - start) * 1000)}
@@ -31,13 +37,13 @@ def formed(line, key, start):
 def main():
     start = time.monotonic()
     request = json.loads(sys.stdin.buffer.readline())
-    key = request["cle"]  # now: `work` may take it out of the request
+    key = request.get("cle", "")  # now: `work` may take it out of the request; `check` has none
     # Lydite believes the first `result` line. Keep the output for it: what the agent prints goes to the error output.
     output = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)
     sys.stdout = sys.stderr
     try:
-        line = {**work(request), "type": "result"}
+        line = {**(check if "--check" in sys.argv else work)(request), "type": "result"}
         line["is_error"] = bool(line.get("is_error")) or line["subtype"] != "success"
         text = formed(line, key, start)
     except BaseException as error:  # noqa: BLE001 (Lydite needs a line, even when the agent calls sys.exit)

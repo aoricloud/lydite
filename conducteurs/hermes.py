@@ -1,7 +1,7 @@
 """The conductor for Hermes Agent: it runs one hand for Lydite, through the Python library of Hermes.
 
-Nothing in Lydite starts this script yet. It was tried with Hermes Agent 1.0.8 (TRIED, below) and a stand-in for the
-provider: no real model has worked through it, and no other agent was tried.
+Lydite starts no hand with this script yet: only `lydite doctor` runs it, with `--check`. It was tried with Hermes Agent
+1.0.8 (TRIED, below) and a stand-in for the provider: no real model has worked through it, and no other agent was tried.
 
 It is made to run behind Lydite's wall, in the folder of the task. Start it with `python3 -I`: otherwise, a `PYTHONPATH`
 that leads to that folder would load its files instead of Python's own. It reads one line of JSON on its input:
@@ -265,13 +265,13 @@ class Hand:
 
 
 def version():
-    """The version of the Hermes found, as Hermes says it; `pyproject.toml` can say another one."""
+    """The version of the Hermes found, as Hermes says it, or None; `pyproject.toml` can say another one."""
     try:
         from hermes_cli.version_info import get_version_info
 
         return str(get_version_info().display_version)
     except Exception:  # noqa: BLE001 (a version that cannot be read is said, and stops nothing)
-        return "unknown"
+        return None
 
 
 def drive(hand, check):
@@ -291,8 +291,9 @@ def drive(hand, check):
             step = "Hermes does not start"
             hand.form(Path(state))
             if check:
-                more = {"found": version(), "tried": TRIED}
-                end = "success", f"Hermes Agent {more['found']} starts; tried with {TRIED}", None
+                found = version()
+                more = {"tried": TRIED} | ({"found": found} if found else {})
+                end = "success", f"Hermes Agent {found or '(no version)'} starts; tried with {TRIED}", None
             else:
                 step = "Hermes stopped"
                 end = hand.run()

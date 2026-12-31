@@ -176,7 +176,7 @@ fn preparer_pour(
         if usage == Usage::Lancer {
             return Err(porte);
         }
-        let _ = (essayer_le_conducteur, essai);
+        *essai = Some(essayer_le_conducteur(&profil, &dossier)?);
         return Err(porte);
     }
     Ok((profil, depot, dossier))

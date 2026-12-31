@@ -2326,7 +2326,7 @@ fn usages_de(
 /// elle en dit plus. Chaque ligne du détail est arrondie au plus proche : ce que l'arrondi a pu ajouter s'ôte de la
 /// somme, une demi-unité pour chacune qui en annonce.
 fn dollars_annonces(usage: &Usage) -> u64 {
-    let annoncent = usage.modeles.iter().map(|modele| modele.micro_dollars);
+    let annoncent = usage.modeles.iter().map(|modele| modele.micro_dollars).filter(|dollars| *dollars > 0);
     let (lignes, du_detail) =
         annoncent.fold((0u64, 0u64), |(lignes, somme), dollars| (lignes + 1, somme.saturating_add(dollars)));
     usage.micro_dollars.max(du_detail.saturating_sub(lignes / 2))

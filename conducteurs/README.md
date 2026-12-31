@@ -4,11 +4,13 @@ A conductor is one Python script that runs an agent for Lydite, in place of Clau
 input, runs the agent, and writes one line that says how it ended and what it used. A profile of the kind
 `sorte = commande` names it.
 
-**Where this stands.** In this version, Lydite starts no hand of this kind yet (refusal 6042). Such a hand needs Linux:
-its wall is held there only. Hermes Agent is the only agent tried, through [`hermes.py`](hermes.py), with a stand-in for
-the provider: no real model has worked through it.
+**Where this stands.** In this version, Lydite starts no hand of this kind yet (refusal 6042): only `lydite doctor
+<profile>` runs your script, for [the check](#the-check). Such a hand needs Linux: its wall is held there only. Hermes
+Agent is the only agent tried, through [`hermes.py`](hermes.py), with a stand-in for the provider: no real model has
+worked through it.
 
-- [`example.py`](example.py) is a conductor to copy. As it is, it calls no model. Put your agent in its `work`.
+- [`example.py`](example.py) is a conductor to copy. As it is, it calls no model. Put your agent in its
+  `check` and its `work`.
 - [`exchange.json`](exchange.json) is one whole exchange: a request, and a result.
 
 Try your copy without Lydite, from the root of this repository, with its path in `copy`. It works in a new empty folder:
@@ -29,8 +31,8 @@ and spend with it: turn off every other provider of your agent first.
 
 ## How Lydite starts it
 
-- **The command** is `<programme> -I <copy>`, with no other argument. `programme` is a Python that your profile names.
-  `-I` keeps Python from loading files of the task's folder.
+- **The command** is `<programme> -I <copy>`, with no other argument, or with `--check` for [the check](#the-check).
+  `programme` is a Python that your profile names. `-I` keeps Python from loading files of the task's folder.
 - **One file.** You accept the bytes of your script with the profile, and Lydite runs a copy of those bytes. Nothing
   stands next to the copy: a second file of yours is not there to import. Change the script, and you accept the profile
   again.
@@ -53,9 +55,22 @@ and spend with it: turn off every other provider of your agent first.
   each only if Lydite has it; `TMPDIR`; and the proxy of the wall: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`
   and the same four in small letters (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy`). An agent that does not go
   through that proxy reaches nothing.
-- **To start again** with another Python, run it with `-I`, your own path (`__file__`) and an argument that says that it
-  is done, as `hermes.py` does with `--in-hermes`. Without that argument, the script starts itself again until its time
+- **To start again** with another Python, run it with `-I`, your own path (`__file__`), the arguments you got, and one
+  that says that it is done, as `hermes.py` does with `--in-hermes`. Without that argument, the script starts itself again until its time
   is up, and costs the whole `plafond`. Do it before you read the input, and before the agent starts.
+
+## The check
+
+`lydite doctor <profile>` runs your script once with `--check` after its path, in the wall of a hand and in an empty
+folder that is erased afterwards. Form your agent there, and stop.
+
+- The request has neither `consigne` nor `cle`, and no host can be reached: call no model.
+- Give back one `result` line, as below: `success` if the agent starts, else an error that says why. No count is read.
+- Two more fields say the version of the agent, as short texts: `found`, the one that the script finds, and `tried`, the
+  one that you tried it with. `lydite doctor` shows both. Leave out what you do not know.
+- The script has 120 seconds. An error, or no `result` line, is the refusal 6045.
+
+A script that does not know `--check` fails there: it must not take the check for a task.
 
 ## What it receives
 

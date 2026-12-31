@@ -424,7 +424,7 @@ fn jouer_sous_le_mur(
             let mut entete = format!("vérification « {commande} » rouge ({statut}) :");
             // Un programme introuvable, ou qui ne se lance pas : ce mur ferme plus de dossiers qu'on n'y pense. Sous
             // l'en-tête : `lydite status` ne montre que la dernière ligne.
-            if let Some(ferme) = mur.ferme.as_ref().filter(|ferme| ferme.is_empty()) {
+            if let Some(ferme) = mur.ferme.as_ref().filter(|_| matches!(statut.code(), Some(126 | 127))) {
                 entete = format!("{entete}\n{ferme}");
             }
             Err(entete_et_queue(&entete, &sortie))
@@ -595,7 +595,7 @@ fn dossier_du_socket(temporaire: &Path, nom: &str) -> PathBuf {
 /// La longueur du chemin de ce socket, en octets, pour un bac du dossier de Lydite `dossier`. Elle ne dépend pas du
 /// bac : tous ces noms ont la même.
 pub(crate) fn longueur_du_socket(dossier: &Path) -> usize {
-    let socket = dossier_du_socket(&dossier.join("bacs").join("x"), "0123456789");
+    let socket = dossier_du_socket(&dossier.join("bacs").join("x"), "0123456789").join("s");
     socket.as_os_str().len()
 }
 
@@ -603,9 +603,7 @@ pub(crate) fn longueur_du_socket(dossier: &Path) -> usize {
 fn programme_reel(filtre: &Result<PathBuf, String>) -> Result<PathBuf, String> {
     let chemin = filtre.as_ref().map_err(String::clone)?;
     let manque = |pourquoi: String| {
-        format!(
-            "the profile allows domains, so the native wall needs lydite-reseau, and {pourquoi}: {DONNER_LE_FILTRE}"
-        )
+        format!("the native wall needs lydite-reseau to reach the network, and {pourquoi}: {DONNER_LE_FILTRE}")
     };
     match fs::canonicalize(chemin) {
         Ok(reel) if reel.is_file() => Ok(reel),
