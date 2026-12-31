@@ -63,7 +63,8 @@
 //!   `bwrap` s'y retrouve, même rangé sous un dossier que le mur ferme ;
 //! - toute la racine se ferme, sauf le système et ce que le profil nomme ([`racine_fermee`]) ; un lien que `lecture`
 //!   nomme sous un dossier fermé s'y recrée, vers ce que `lecture` ouvre déjà ;
-//! - le verrou refuse de plus le trousseau de clés du noyau ([`filtre_de_la_main`]).
+//! - le verrou refuse de plus le trousseau de clés du noyau et les paires de sockets en datagrammes
+//!   ([`filtre_de_la_main`]).
 //!
 //! Sous Windows, où aucun mur natif ne tient, rien de cela ne se prépare ([`est_entier`]).
 

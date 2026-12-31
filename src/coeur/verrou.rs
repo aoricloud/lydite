@@ -3,7 +3,7 @@
 //!
 //! Le format est celui du noyau : des instructions de 8 octets (`struct sock_filter` : code sur 16 bits, deux sauts
 //! sur 8 bits, constante sur 32 bits), dans l'ordre des octets de la machine. Il ne lit que `struct seccomp_data` :
-//! le numéro d'appel (offset 0), l'architecture (offset 4) et le premier argument (offset 16).
+//! le numéro d'appel (offset 0), l'architecture (offset 4) et les deux premiers arguments (offsets 16 et 24).
 //!
 //! Ce que le filtre décide, dans cet ordre :
 //!
@@ -18,8 +18,10 @@
 //! - tout le reste passe.
 //!
 //! Le verrou d'une main entière ([`filtre_de_la_main`]) refuse de plus, par `EPERM`, les trois appels du trousseau de
-//! clés du noyau, `add_key`, `request_key` et `keyctl`, dont un processus hérite de la session qui le lance. Le reste
-//! est le même, à l'instruction près.
+//! clés du noyau, `add_key`, `request_key` et `keyctl`, dont un processus hérite de la session qui le lance ; et
+//! `socketpair`, sauf en flux ou en paquets (`SOCK_STREAM`, `SOCK_SEQPACKET`) : ces deux-là restent liés l'un à
+//! l'autre, quand un datagramme pourrait s'envoyer ailleurs, à un socket `AF_UNIX` que `socket` ne laisse pas ouvrir.
+//! Le reste est le même, à l'instruction près.
 
 /// L'architecture que le filtre garde : celle du processus de la main.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,11 +54,21 @@ impl Architecture {
             Architecture::Aarch64 => 198,
         }
     }
+
+    /// Le numéro de `socketpair`.
+    fn socketpair(self) -> u32 {
+        match self {
+            Architecture::X86_64 => 53,
+            Architecture::Aarch64 => 199,
+        }
+    }
 }
 
 // Les instructions de BPF classique que le filtre emploie (`linux/filter.h`).
 /// `BPF_LD | BPF_W | BPF_ABS` : charge un mot de 32 bits de `seccomp_data`.
 const LD_W_ABS: u16 = 0x20;
+/// `BPF_ALU | BPF_AND | BPF_K` : ne garde du mot que les bits de la constante.
+const AND_K: u16 = 0x54;
 /// `BPF_JMP | BPF_JEQ | BPF_K` : saute selon que le mot est égal à la constante.
 const JEQ_K: u16 = 0x15;
 /// `BPF_JMP | BPF_JGE | BPF_K` : saute selon que le mot est au moins la constante, sans signe.
@@ -70,6 +82,8 @@ const OFFSET_ARCHITECTURE: u32 = 4;
 /// La moitié basse de `args[0]` : au début de l'argument sur une machine petit-boutiste, à la fin sur une
 /// grand-boutiste.
 const OFFSET_ARGUMENT_BAS: u32 = if cfg!(target_endian = "big") { 20 } else { 16 };
+/// La moitié basse de `args[1]`, de même.
+const OFFSET_SECOND_ARGUMENT_BAS: u32 = OFFSET_ARGUMENT_BAS + 8;
 
 // Les verdicts (`linux/seccomp.h`).
 const TUE_LE_PROCESSUS: u32 = 0x8000_0000;
@@ -85,11 +99,19 @@ const IO_URING: [u32; 3] = [425, 426, 427];
 const AF_UNIX: u32 = 1;
 /// `AF_VSOCK`, valeur de la famille de `socket`.
 const AF_VSOCK: u32 = 40;
+/// Les bits d'un type de socket qui disent son genre ; les autres sont des drapeaux (`SOCK_TYPE_MASK`).
+const GENRE: u32 = 0xF;
+/// `SOCK_STREAM`, un genre de socket.
+const SOCK_STREAM: u32 = 1;
+/// `SOCK_SEQPACKET`, un genre de socket.
+const SOCK_SEQPACKET: u32 = 5;
 
-/// Où mène un saut : à l'étape suivante, ou à l'un des trois verdicts que le programme porte à sa fin.
+/// Où mène un saut : à l'étape suivante, au-delà de quelques étapes, ou à l'un des trois verdicts que le programme
+/// porte à sa fin.
 #[derive(Clone, Copy)]
 enum Cible {
     Suite,
+    Passe(usize),
     Tue,
     Refuse,
     Permet,
@@ -99,6 +121,8 @@ enum Cible {
 enum Etape {
     /// Charge le mot de `seccomp_data` à cet offset.
     Charge(u32),
+    /// Ne garde du mot chargé que ces bits.
+    Masque(u32),
     /// Si le mot est égal à la constante, va à la première cible, sinon à la seconde.
     Egal(u32, Cible, Cible),
     /// Si le mot est au moins la constante, va à la première cible, sinon à la seconde.
@@ -107,17 +131,25 @@ enum Etape {
 
 /// Le filtre de `architecture`, en instructions de 8 octets dans l'ordre des octets de la machine.
 pub(crate) fn filtre(architecture: Architecture) -> Vec<u8> {
-    programme(architecture, &IO_URING)
+    programme(architecture, &IO_URING, Vec::new())
 }
 
-/// Le filtre d'une main entière (`sorte = commande`) : celui de [`filtre`], et le trousseau de clés du noyau refusé.
+/// Le filtre d'une main entière (`sorte = commande`) : celui de [`filtre`], le trousseau de clés du noyau refusé, et
+/// `socketpair` réduit aux paires liées.
 pub(crate) fn filtre_de_la_main(architecture: Architecture) -> Vec<u8> {
-    programme(architecture, &[IO_URING, architecture.trousseau()].concat())
+    let paire = vec![
+        Etape::Egal(architecture.socketpair(), Cible::Suite, Cible::Passe(4)),
+        Etape::Charge(OFFSET_SECOND_ARGUMENT_BAS),
+        Etape::Masque(GENRE),
+        Etape::Egal(SOCK_STREAM, Cible::Permet, Cible::Suite),
+        Etape::Egal(SOCK_SEQPACKET, Cible::Permet, Cible::Refuse),
+    ];
+    programme(architecture, &[IO_URING, architecture.trousseau()].concat(), paire)
 }
 
-/// Le programme de `architecture` qui refuse les appels `refuses`, quels que soient leurs arguments, et les familles de
-/// `socket` de l'en-tête.
-fn programme(architecture: Architecture, refuses: &[u32]) -> Vec<u8> {
+/// Le programme de `architecture` qui refuse les appels `refuses`, quels que soient leurs arguments, joue `de_plus`,
+/// qui laisse le numéro d'appel chargé, puis refuse les familles de `socket` de l'en-tête.
+fn programme(architecture: Architecture, refuses: &[u32], de_plus: Vec<Etape>) -> Vec<u8> {
     let mut etapes = vec![
         Etape::Charge(OFFSET_ARCHITECTURE),
         Etape::Egal(architecture.audit(), Cible::Suite, Cible::Tue),
@@ -129,6 +161,7 @@ fn programme(architecture: Architecture, refuses: &[u32]) -> Vec<u8> {
     for numero in refuses {
         etapes.push(Etape::Egal(*numero, Cible::Refuse, Cible::Suite));
     }
+    etapes.extend(de_plus);
     etapes.push(Etape::Egal(architecture.socket(), Cible::Suite, Cible::Permet));
     etapes.push(Etape::Charge(OFFSET_ARGUMENT_BAS));
     etapes.push(Etape::Egal(AF_UNIX, Cible::Refuse, Cible::Suite));
@@ -139,6 +172,7 @@ fn programme(architecture: Architecture, refuses: &[u32]) -> Vec<u8> {
     let saut = |cible: Cible, depuis: usize| {
         let arrivee = match cible {
             Cible::Suite => depuis + 1,
+            Cible::Passe(etapes) => depuis + 1 + etapes,
             Cible::Tue => fin,
             Cible::Refuse => fin + 1,
             Cible::Permet => fin + 2,
@@ -157,6 +191,7 @@ fn programme(architecture: Architecture, refuses: &[u32]) -> Vec<u8> {
     for (position, etape) in etapes.iter().enumerate() {
         match *etape {
             Etape::Charge(offset) => instruction(LD_W_ABS, 0, 0, offset),
+            Etape::Masque(bits) => instruction(AND_K, 0, 0, bits),
             Etape::Egal(k, alors, sinon) => instruction(JEQ_K, saut(alors, position), saut(sinon, position), k),
             Etape::AuMoins(k, alors, sinon) => instruction(JGE_K, saut(alors, position), saut(sinon, position), k),
         }
