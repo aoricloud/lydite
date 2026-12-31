@@ -237,6 +237,65 @@ fn les_consignes_posees_decrivent_ce_que_le_projet_demande_sans_rien_borner() {
     }
 }
 
+/// La ligne des marches à suivre des consignes posées, sur une seule ligne : elle court jusqu'au tiret suivant.
+fn marche_a_suivre(consignes: &str, langue: &str) -> String {
+    let debut =
+        if langue == "en" { "- A procedure that is used again: " } else { "- Une marche à suivre qui ressert : " };
+    let (_, apres) = consignes.split_once(debut).unwrap_or_else(|| panic!("« {debut} » : {consignes}"));
+    let ligne = apres.split_once("\n- ").map_or(apres, |(ligne, _)| ligne);
+    ligne.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn les_consignes_posees_rangent_une_marche_a_suivre_dans_le_format_commun() {
+    for (langue, lieu) in [("en", "`.agents/skills/<name>/SKILL.md`"), ("fr", "`.agents/skills/<nom>/SKILL.md`")] {
+        let ici = neuf(&format!("marche-{langue}"));
+        pose(&poser(&ici, &[".", "--lang", langue]));
+        let poses = arbre(&ici);
+        let consignes = texte(&poses["AGENTS.md"]);
+        assert!(marche_a_suivre(&consignes, langue).contains(lieu), "{consignes}");
+        // Plus aucune page posée n'envoie au dossier maison, ni à un second lieu qui dériverait du premier.
+        for (nom, octets) in &poses {
+            let page = texte(octets).replace(".agents/skills/", "");
+            for ancien in ["skills/", "savoir-faire", ".claude"] {
+                assert!(!page.contains(ancien), "{langue}/{nom} nomme {ancien}");
+            }
+        }
+        let _ = fs::remove_dir_all(&ici);
+    }
+}
+
+#[test]
+fn une_marche_a_suivre_ecrite_comme_les_consignes_le_disent_n_est_pas_prise_pour_une_lecon() {
+    for langue in ["en", "fr"] {
+        let ici = neuf(&format!("ordinaire-{langue}"));
+        pose(&poser(&ici, &[".", "--lang", langue]));
+        let ligne = marche_a_suivre(&texte(&arbre(&ici)["AGENTS.md"]), langue);
+        // Ce que la ligne met entre accents graves : le chemin, puis les lignes de l'en-tête, dans leur ordre.
+        let dits: Vec<&str> = ligne.split('`').skip(1).step_by(2).collect();
+        let trou = if langue == "en" { "<name>" } else { "<nom>" };
+        let Some((chemin, entete)) = dits.split_first() else { panic!("aucun chemin : {ligne}") };
+        let cles: Vec<&str> = entete.iter().map(|dit| dit.split(':').next().unwrap()).collect();
+        assert_eq!(cles, ["---", "name", "description", "---"], "{ligne}");
+        // Le nom est celui du dossier ; la description est entre guillemets, qu'un deux-points n'y casse pas l'en-tête.
+        assert_eq!(entete[1], format!("name: {trou}"), "{ligne}");
+        assert!(entete[2].starts_with("description: \"<") && entete[2].ends_with(">\""), "{ligne}");
+        // Un des titres propres à une leçon ferait lire la marche à suivre comme une leçon.
+        for titre in ["what happened", "how it is checked", "falls when"] {
+            assert!(!ligne.to_lowercase().contains(titre), "{ligne}");
+        }
+        let corps = if langue == "en" { "When: a release.\n" } else { "Quand : une version.\n" };
+        let ecrit = format!("{}\n\n{corps}", entete.join("\n"));
+        ecrire(&ici, &chemin.replace(trou, "des"), &ecrit.replace(trou, "des"));
+        let sortie = Command::new(env!("CARGO_BIN_EXE_lydite")).arg("lessons").arg(&ici).output().unwrap();
+        // Ni refusé (6031), ni donné : nommé, comme tout savoir-faire ordinaire.
+        assert_eq!(sortie.status.code(), Some(0), "{}", texte(&sortie.stderr));
+        let dite = "Skills of .agents/skills that are not lessons, which Lydite gives to no hand: des.\n";
+        assert_eq!(texte(&sortie.stderr), dite);
+        let _ = fs::remove_dir_all(&ici);
+    }
+}
+
 /// Les lignes `clé = valeur` d'une fiche bien formée, sans ses commentaires.
 fn fiche(texte: &str) -> BTreeMap<&str, &str> {
     let lignes = texte.lines().map(str::trim).filter(|ligne| !ligne.is_empty() && !ligne.starts_with('#'));
