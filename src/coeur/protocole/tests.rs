@@ -705,6 +705,76 @@ fn deux_lignes_assistant_de_meme_id_ne_comptent_qu_une_fois() {
 }
 
 #[test]
+fn une_ligne_assistant_sans_id_compte_a_cote_de_tout_id_ecrit() {
+    let (mut cumul, mut vus) = (Usage::default(), Messages::new());
+    // Un id s'écrit de n'importe quels caractères, un octet nul et un rang compris.
+    let ids = ["", r#""id":"\u00000","#, "", r#""id":"\u00002","#, r#""id":"","#, r#""id":"\u00000","#];
+    for (id, jetons) in ids.into_iter().zip([100, 5, 20, 3, 7, 6]) {
+        let message = format!(r#"{{{id}"usage":{{"input_tokens":{jetons}}}}}"#);
+        cumuler(&mut cumul, &mut vus, &ligne_json(&format!(r#"{{"type":"assistant","message":{message}}}"#)));
+    }
+    // Seul le message répété sous le même id se remplace : 100, 6, 20, 3 et 7.
+    assert_eq!(cumul.jetons, Jetons { entree: 136, ..Jetons::default() });
+}
+
+/// Une ligne `result` dont le total et le détail disent ces jetons d'entrée, tels qu'écrits.
+fn total_et_detail(total: &str, detail: &str) -> Json {
+    let usage = format!(r#"{{"input_tokens":{total},"output_tokens":0}}"#);
+    let detail = format!(r#"{{"m":{{"inputTokens":{detail}}}}}"#);
+    ligne_json(&format!(r#"{{"type":"result","subtype":"success","usage":{usage},"modelUsage":{detail}}}"#))
+}
+
+#[test]
+fn un_compte_ecrit_en_entier_se_lit_au_jeton_pres() {
+    // 2^53 et 2^53 + 1, qu'un flottant de 64 bits confond.
+    let (pair, impair) = ("9007199254740992", "9007199254740993");
+    let entree = |total: &str| usage_du_resultat(&total_et_detail(total, "0")).jetons.entree;
+    assert_eq!((entree(pair), entree(impair)), (9_007_199_254_740_992, 9_007_199_254_740_993));
+    // Le plus grand compte, et un plus grand encore, qui y reste.
+    assert_eq!((entree("18446744073709551615"), entree("18446744073709551616")), (u64::MAX, u64::MAX));
+    // Avec un point ou un exposant, l'entier le plus proche ; négatif, zéro.
+    assert_eq!(["2.0", "2.5", "1e3", "-0", "-1"].map(entree), [2, 3, 1000, 0, 0]);
+    // Un détail qui diffère du total d'un seul jeton le contredit, et un détail qui dit moins a perdu quelque chose.
+    let dite = |total, detail| {
+        let ligne = total_et_detail(total, detail);
+        (depense_dite(&ligne), compte_lisible(&ligne))
+    };
+    assert_eq!(dite(impair, impair), (true, true));
+    assert_eq!(dite(impair, pair), (false, false));
+    assert_eq!(dite(pair, impair), (true, false));
+}
+
+#[test]
+fn un_compte_de_cache_ecrit_autrement_qu_en_nombre_ne_dit_pas_la_depense() {
+    let dite = |cache: &str| {
+        let usage = format!(r#"{{"input_tokens":2,"output_tokens":4{cache}}}"#);
+        let detail = r#"{"m":{"inputTokens":2,"outputTokens":4}}"#;
+        let ligne = format!(r#"{{"type":"result","subtype":"success","usage":{usage},"modelUsage":{detail}}}"#);
+        (depense_dite(&ligne_json(&ligne)), compte_lisible(&ligne_json(&ligne)))
+    };
+    // Tu, nul ou à zéro, le cache se dit ; écrit comme un texte, une liste ou un nombre négatif, il ne se lit pas.
+    for cle in ["cache_read_input_tokens", "cache_creation_input_tokens"] {
+        for dit in ["null", "0"] {
+            assert_eq!(dite(&format!(r#","{cle}":{dit}"#)), (true, true), "{cle} {dit}");
+        }
+        for faux in [r#""9000""#, "[]", "-1", "true"] {
+            assert_eq!(dite(&format!(r#","{cle}":{faux}"#)), (false, false), "{cle} {faux}");
+        }
+    }
+    assert_eq!(dite(""), (true, true));
+    // De même au détail, d'où vient la dépense, quand le total tait ce compte.
+    for cle in ["cacheReadInputTokens", "cacheCreationInputTokens"] {
+        let dite = |cache: &str| {
+            let detail = format!(r#"{{"m":{{"inputTokens":2,"outputTokens":4,"{cle}":{cache}}}}}"#);
+            let usage = r#"{"input_tokens":2,"output_tokens":4}"#;
+            let ligne = format!(r#"{{"type":"result","subtype":"success","usage":{usage},"modelUsage":{detail}}}"#);
+            (depense_dite(&ligne_json(&ligne)), compte_lisible(&ligne_json(&ligne)))
+        };
+        assert_eq!([dite("0"), dite("null"), dite(r#""9000""#)], [(true, true), (true, true), (false, false)], "{cle}");
+    }
+}
+
+#[test]
 fn un_usage_est_vide_sans_jeton_ni_depense_ni_modele() {
     assert!(Usage::default().est_vide());
     assert!(
