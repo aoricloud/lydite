@@ -2728,6 +2728,27 @@ fn une_vague_dont_aucun_retrait_ne_reussit_ne_note_aucun_rangement() {
 }
 
 #[test]
+fn une_vague_dont_une_preuve_a_dit_la_cle_apres_une_fusion_ne_se_pousse_pas() {
+    let lieu = lieu("forge-cle-dite");
+    let proposition = lieu.proposition();
+    let plan = plan_de_a();
+    let mut menee = lieu.vague(&proposition, &plan);
+    assert!(menee.issues[0].1.is_ok(), "a est assemblée : {:?}", menee.issues);
+    menee.cle_refusee = Some(Refus::new(Code::CleTrouvee, "la clé", "Revoke this key"));
+    // Le travail assemblé peut en porter un morceau : rien ne part, et la forge dit pourquoi.
+    assert_eq!(lieu.apres(&proposition, &plan, &menee, Duration::from_secs(60)), ExitCode::FAILURE);
+    assert_eq!(mots(&lieu.forge_du_fil(&menee.id)), ["refus 7023"]);
+    assert_eq!(lieu.poussees(), "");
+    assert_eq!(lieu.gh.appels().len(), 1);
+    // La clé que l'API refuse n'est dans aucun travail : ce qui est assemblé se pousse.
+    menee.cle_refusee = Some(Refus::new(Code::CleRefusee, "401", "put a key"));
+    lieu.ouvre(2, menee.tete.as_deref().unwrap(), &[run("test (linux)", "completed", "success")]);
+    assert_eq!(lieu.apres(&proposition, &plan, &menee, Duration::from_secs(60)), ExitCode::SUCCESS);
+    assert_eq!(mots(&lieu.forge_du_fil(&menee.id)), ["refus 7023", "poussée", "pr 12", "ci Vert", "rangement"]);
+    let _ = fs::remove_dir_all(&lieu.racine);
+}
+
+#[test]
 fn une_vague_sans_tache_assemblee_n_a_rien_a_pousser_8004() {
     let lieu = lieu("forge-vide");
     let proposition = lieu.proposition();

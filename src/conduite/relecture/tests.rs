@@ -1945,6 +1945,23 @@ fn relire_sous(essai: &Essai, menee: &Menee, base: &str, origine: Origine) -> Re
     relire(&essai.depot, &essai.kraken, &essai.profil, &plan, menee, base, DELAI)
 }
 
+/// La clé que l'API refuse est un 7016 qui la nomme ; celle qu'une preuve a dite garde son refus : relire soi-même pour
+/// pousser n'est pas ce qu'il faut faire.
+#[test]
+fn une_cle_refusee_ou_dite_retient_le_relecteur_et_la_dite_garde_son_refus() {
+    let essai = Essai::nouveau("relecture-cle");
+    essai.remarques(1, SANS_REMARQUE);
+    let (mut menee, base) = vague_qui_pese(&essai, TAILLE_MAX);
+    for (code, attendu) in [(Code::CleRefusee, Code::RelectureManquee), (Code::CleTrouvee, Code::CleTrouvee)] {
+        menee.cle_refusee = Some(Refus::new(code, "la clé", "Revoke this key"));
+        let Relue::Dehors(refus) = relire_sous(&essai, &menee, &base, Origine::Plan) else { panic!("{code:?}") };
+        assert_eq!(refus.code, attendu, "{refus}");
+        assert_eq!(refus.correction.contains("Revoke this key"), code == Code::CleTrouvee, "{refus}");
+    }
+    assert!(essai.garde("relecture-1").is_none(), "aucun relecteur n'est parti");
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
 #[test]
 fn sous_une_issue_un_diff_de_plus_de_1_mo_est_7016_sans_relecteur() {
     let essai = Essai::nouveau("relecture-issue-trop");

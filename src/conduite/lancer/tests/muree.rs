@@ -15,6 +15,7 @@ use std::os::unix::fs::PermissionsExt;
 
 mod contrat;
 mod essai;
+mod fusion;
 
 /// La fausse clé, telle que sa variable la porte : ses blancs n'en font pas partie.
 const CLE: &str = "leurre-de-la-cle-du-fournisseur-1234";
@@ -62,7 +63,13 @@ const FAUX_RESEAU: &str = r#"#!/bin/sh
 ici=$(dirname "$0")
 if [ "$1" = filtre ]; then
   if [ -f "$ici/muet" ]; then echo 'le filtre ne part pas' >&2; exit 4; fi
-  echo "$*" >> "$ici/filtres.txt"; echo un hôte >> "$7"; echo ready
+  echo "$*" >> "$ici/filtres.txt"; echo un hôte >> "$7"
+  # Ce que le vrai filtre note d'un nom hors de la liste, que la main ou une preuve demande : `hote` dit ce nom, puis de
+  # quel filtre, par ses arguments.
+  if [ -f "$ici/hote" ]; then
+    read -r nom qui < "$ici/hote"; case "$*" in *$qui*) echo "refuse $nom 443 hors-liste" >> "$7" ;; esac
+  fi
+  echo ready
   if [ -f "$ici/mort" ]; then echo 'le filtre tombe' >&2; exit 3; fi
   exec cat > /dev/null
 fi
@@ -398,8 +405,9 @@ fn le_mur_de_la_main_est_celui_de_sa_preuve_plus_l_hote_de_son_modele() {
         assert_eq!(
             main.last().unwrap(),
             &format!(
-                "command -v 'python3' > /dev/null || {{ echo 'lydite: no program in the wall'; \
-                 printf '%s\\n' 'python3 is not in the wall' >&2; exit 127; }}; \
+                "p=$(command -v 'python3'); case \"$p\" in /*) [ -f \"$p\" ] && [ -x \"$p\" ] ;; *) false ;; esac || \
+                 {{ echo 'lydite: no program in the wall'; \
+                 printf '%s\\n' 'python3 is not in the wall, or is no program there' >&2; exit 127; }}; \
                  echo 'lydite: the hand starts' && exec 'python3' -I '{}'",
                 copie[1].replace('\'', r"'\''")
             )
@@ -409,12 +417,18 @@ fn le_mur_de_la_main_est_celui_de_sa_preuve_plus_l_hote_de_son_modele() {
         let filtres: Vec<Vec<&str>> = filtres.lines().map(|ligne| ligne.split(' ').collect()).collect();
         let (domaines, journaux): (Vec<&str>, Vec<&str>) = filtres.iter().map(|f| (f[4], f[6])).unzip();
         assert_eq!(domaines[de_la_main], "paquets.exemple.test,api.exemple.test", "{filtres:?}");
-        let commun = banc.kraken.join("reseau.journal").display().to_string();
         for (place, (domaines, journal)) in domaines.iter().zip(&journaux).enumerate() {
             assert_eq!(*domaines == "paquets.exemple.test", place != de_la_main, "{filtres:?}");
-            assert_eq!(**journal == commun, place != de_la_main, "{filtres:?}");
+            // Pendant qu'il court : un nom que le lancement suivant efface.
+            assert!(journal.ends_with(".filtre.tmp"), "{filtres:?}");
         }
-        assert!(journaux[de_la_main].ends_with("-1-1.reseau"), "{filtres:?}");
+        assert!(journaux[de_la_main].ends_with("-1-1.filtre.tmp"), "{filtres:?}");
+        // Ensuite, celui de la main reste à elle seule, et ceux des preuves vont au journal de toutes.
+        let lignes = |nom: &Path| fs::read_to_string(nom).unwrap().lines().count();
+        let siens = trouves(&banc.kraken, &|nom| nom.ends_with("-1-1.reseau"));
+        assert_eq!((siens.len(), lignes(&siens[0])), (1, 1), "{siens:?}");
+        assert_eq!(lignes(&banc.kraken.join("reseau.journal")), filtres.len() - 1);
+        assert!(trouves(&banc.kraken, &|nom| nom.starts_with("verif-") && nom.ends_with(".tmp")).is_empty());
     });
 }
 
@@ -560,6 +574,27 @@ fn une_erreur_coupee_au_milieu_de_la_cle_refuse_encore_la_tache() {
 }
 
 #[test]
+fn la_fin_d_une_cle_qui_commence_par_un_blanc_refuse_la_tache_meme_ce_blanc_ote() {
+    dans_son_environnement(|banc| {
+        // Les seize derniers signes de cette clé, que Lydite cherche, commencent par un blanc. Ôté d'autour des erreurs
+        // de la main, ou de la raison d'une impossible, il manquerait à la recherche.
+        let cle = "leurre-de-la-cle fournisseur-123";
+        let mut issues = Vec::new();
+        for suite in [
+            "sys.stderr.write(cle[-16:] + '\\n')\nsys.exit(4)",
+            "travailler()\nrendre(result='IMPOSSIBLE:' + cle[-16:])",
+        ] {
+            let mut profil = banc.profil(&format!("cle = json.loads(ligne)['cle']\n{suite}"), "");
+            profil.fournir(|_| Some(cle.into())).unwrap();
+            issues.push(banc.vague(&profil).0);
+        }
+        let refusees = issues.iter().filter(|issue| issue.as_ref().is_err_and(|dit| dit.starts_with("refused (7023)")));
+        assert_eq!(refusees.count(), 2, "{issues:?}");
+        assert!(!fs::read_to_string(banc.kraken.join("fil.jsonl")).unwrap().contains("fournisseur-123"));
+    });
+}
+
+#[test]
 fn une_preuve_coupee_au_milieu_de_la_cle_refuse_encore_la_tache() {
     dans_son_environnement(|banc| {
         // La main laisse la clé dans un fichier que git ignore, où Lydite ne la cherche pas, et sa preuve l'affiche.
@@ -640,6 +675,9 @@ fn un_retour_rate_apres_la_cle_garde_son_refus_et_ne_dit_pas_la_cle() {
         }
         // Sous root, rien n'arrête `git clean` : le refus est le même, et ne parle pas du retour.
         let texte = refusee("a", &issues[0].1, 7023);
+        if !texte.contains("does not return to its head") {
+            eprintln!("le retour n'a pas raté : cet essai n'en prouve rien (root ?)");
+        }
         assert!(texte.contains("Revoke this key at your provider") && !texte.contains(CLE), "{texte}");
         assert!(!fs::read_to_string(banc.kraken.join("fil.jsonl")).unwrap().contains(CLE), "la clé est au fil");
     });
@@ -677,6 +715,7 @@ fn un_assemblage_ferme_ne_redit_pas_la_cle() {
                 assert!(refus.iter().all(|refus| refus.preuve.contains("[key]")), "{refus:?}");
             } else {
                 assert_eq!(refus[0].code, retour);
+                eprintln!("l'assemblage ne s'est pas fermé : cet essai n'en prouve rien (root ?)");
             }
         }
     });
@@ -706,7 +745,7 @@ fn une_cle_que_la_base_porte_se_masque_dans_le_refus_de_sa_preuve() {
         let plan = ["plan 1", "objectif : o", "preuve : cat a.txt; exit 1", "tache a", "fichiers : a.txt", "    C."];
         let profil = banc.profil("rendre()", "");
         let refus = lancer(&banc.depot, &banc.kraken, &profil, &super::plan(&plan), BAIL).err().unwrap();
-        assert!(refus.code == Code::BaseRouge && refus.preuve.contains("[key]yyy"), "{refus}");
+        assert!(refus.code == Code::BaseDitLaCle && refus.preuve.contains("[key]yyy"), "{refus}");
         assert!(!refus.preuve.contains("1234y"), "{refus}");
         // Verte, elle laisse un fichier qui porte ce nom.
         let plan = [&["plan 1", "objectif : o", "preuve : touch \"reste-$(head -c 36 a.txt)\""], &plan[3..]].concat();

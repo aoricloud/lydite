@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use crate::branchements::claude::{Borne, Echue, ErreurMain, Partie, ecouter, path_de_lydite, sans_ses_restes};
 use crate::branchements::dossier::octets_du_fichier;
-use crate::branchements::natif::{DeLaMain, MurDeLaMain, murer};
+use crate::branchements::natif::{DeLaMain, MurDeLaMain, journal_du_filtre, murer, verser};
 use crate::branchements::processus::{echeance, lancer};
 use crate::coeur::cles::masquer;
 use crate::coeur::empreinte::{hex, sha256};
@@ -33,8 +33,8 @@ use crate::coeur::profil::Profil;
 use crate::coeur::protocole::{self, Constat, Ligne};
 use crate::coeur::texte::en_ligne;
 
-/// Ce que Lydite garde de la main : la marque de la coquille du mur, son résultat, et la fin de ses erreurs.
-const BORNE: Borne = Borne { octets: 4 << 20, utile, lignes: 2 };
+/// Ce que Lydite garde de la main : les marques de la coquille du mur, son résultat, et la fin de ses erreurs.
+const BORNE: Borne = Borne { octets: 4 << 20, sorte };
 
 /// La ligne que la coquille du mur écrit sur la sortie de la main, juste avant de lui céder la place : sans elle, rien
 /// de la main n'a tourné.
@@ -44,11 +44,16 @@ const PARTIE: &str = "lydite: the hand starts";
 /// tourné, et le mur n'y est pour rien.
 const SANS_PROGRAMME: &str = "lydite: no program in the wall";
 
-/// Une ligne que Lydite lit : la marque du départ, celle du programme absent, ou le résultat.
-fn utile(ligne: &[u8]) -> bool {
+/// La sorte d'une ligne que Lydite lit : la marque du départ, celle du programme absent, ou le résultat. Un conducteur
+/// peut écrire les marques aussi : son résultat se garde quand même.
+fn sorte(ligne: &[u8]) -> Option<u8> {
     let ligne = ligne.trim_ascii_end();
-    [PARTIE, SANS_PROGRAMME].iter().any(|marque| ligne == marque.as_bytes())
-        || matches!(protocole::lire_ligne(ligne), Ok(Ligne::Resultat(_)))
+    match protocole::lire_ligne(ligne) {
+        _ if ligne == PARTIE.as_bytes() => Some(0),
+        _ if ligne == SANS_PROGRAMME.as_bytes() => Some(1),
+        Ok(Ligne::Resultat(_)) => Some(2),
+        _ => None,
+    }
 }
 
 /// Le temps d'un essai à blanc : former un agent prend des secondes, une minute sur une machine chargée.
@@ -66,9 +71,9 @@ impl Drop for Copie {
 
 /// Joue la main de `profil` dans `bac`, sous son mur, jusqu'à son `delai_main` : `consigne`, sous le modèle `modele`,
 /// avec `kraken` si elle juge (l'exécutable de Lydite est alors en tête de son `PATH`). `reseau` est le journal de son
-/// filtre réseau, à elle seule, et la copie de son conducteur se pose à côté, le temps qu'elle tourne. Rend son
-/// constat, toujours : `jamais_partie` tant que rien n'a été lancé, et son compte ensuite, même perdu. Son dossier
-/// temporaire, où un agent range son état, s'efface dès qu'elle est lue.
+/// filtre réseau, à elle seule, où sa clé se masque une fois qu'elle a fini ([`verser`]), et la copie de son conducteur
+/// se pose à côté, le temps qu'elle tourne. Rend son constat, toujours : `jamais_partie` tant que rien n'a été lancé,
+/// et son compte ensuite, même perdu. Son dossier temporaire, où un agent range son état, s'efface dès qu'elle est lue.
 pub(crate) fn jouer(
     profil: &Profil,
     bac: &Path,
@@ -78,7 +83,8 @@ pub(crate) fn jouer(
     reseau: PathBuf,
 ) -> (Constat, Result<String, ErreurMain>) {
     let mut constat = Constat { jamais_partie: true, ..Constat::default() };
-    let jeu = mener(profil, bac, consigne, modele, kraken, reseau, &mut constat);
+    let jeu = mener(profil, bac, consigne, modele, kraken, &reseau, &mut constat);
+    constat.cle_demandee = verser(&journal_du_filtre(&reseau), &reseau, profil.cle_a_chercher());
     (constat, sans_ses_restes(bac, jeu))
 }
 
@@ -88,7 +94,7 @@ fn mener(
     consigne: &str,
     modele: &str,
     kraken: bool,
-    journal: PathBuf,
+    reseau: &Path,
     constat: &mut Constat,
 ) -> Result<String, ErreurMain> {
     let (delai, fin) = (profil.delai_main(), echeance(profil.delai_main()));
@@ -96,9 +102,9 @@ fn mener(
         return Err(format!("hand: no key, or no price for the model {modele}: it does not start").into());
     };
     let path = if kraken { Some(path_de_lydite()?) } else { None };
-    let copie = Copie(journal.with_extension("conducteur"));
+    let copie = Copie(reseau.with_extension("conducteur"));
     let (ligne, conducteur) = conducteur_accepte(profil, &copie, "").map_err(Echec::texte)?;
-    let de_la_main = DeLaMain { journal, conducteur, a_blanc: false };
+    let de_la_main = DeLaMain { journal: journal_du_filtre(reseau), conducteur, a_blanc: false };
     let (mur, mut commande) = murer(profil, &ligne, bac, de_la_main).map_err(|e| format!("hand: {e}"))?;
     if let Some(path) = path {
         commande.env("PATH", path);
@@ -313,11 +319,15 @@ fn conducteur_accepte(profil: &Profil, Copie(copie): &Copie, options: &str) -> R
     let Some(chemin) = reel.to_str() else {
         return Err(Echec::Mur(nomme(format!("is copied to a path that is not UTF-8: {}", reel.display()))));
     };
-    // Le programme se cherche avant la marque : absent du mur, la main n'est pas partie.
+    // Le programme se cherche avant la marque : absent du mur, ou là sans pouvoir se lancer, la main n'est pas partie.
+    // `command -v` seul n'y suffit pas : `dash` y rend un fichier sans droit d'exécution, un dossier, un mot à lui.
+    // raccourci : un programme à qui il manque une bibliothèque que le mur ferme part, échoue, et vaut son plafond ;
+    // l'essai à blanc le dit ; monter (le lancer pour voir) si une main se perd ainsi
     // `printf`, car l'`echo` de `dash` lit les barres inverses de ce qu'on lui donne.
-    let (programme, absent) = (citer(programme), citer(&format!("{programme} is not in the wall")));
+    let (programme, absent) =
+        (citer(programme), citer(&format!("{programme} is not in the wall, or is no program there")));
     let ligne = format!(
-        "command -v {programme} > /dev/null || \
+        "p=$(command -v {programme}); case \"$p\" in /*) [ -f \"$p\" ] && [ -x \"$p\" ] ;; *) false ;; esac || \
          {{ echo '{SANS_PROGRAMME}'; printf '%s\\n' {absent} >&2; exit 127; }}; \
          echo '{PARTIE}' && exec {programme} -I {}{options}",
         citer(chemin)

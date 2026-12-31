@@ -512,6 +512,39 @@ fn valeur(chemin: &str) -> Option<OsString> {
 mod fil;
 
 #[test]
+fn la_sortie_des_preuves_d_un_lancement_tue_s_efface_quand_un_autre_prend_le_dossier() {
+    let racine = racine("sorties-d-avant");
+    let dir = racine.join("kraken");
+    let vague = lot();
+    let laisses = ["1-1.tmp", "1-1.filtre.tmp", "1-1-rouge.tmp", "base.tmp", "fusion-1.tmp"]
+        .map(|fin| format!("verif-{vague}-{fin}"));
+    // Une épreuve et l'épreuve d'un mur se jouent sans tenir le dossier : les leurs peuvent servir encore. Le reste
+    // n'est pas la sortie d'une preuve.
+    let gardes = [
+        format!("verif-main-rehearsal-{vague}-1.tmp"),
+        format!("verif-rehearsal-{vague}-base.tmp"),
+        format!("verif-{vague}-mur.tmp"),
+        format!("verif-{vague}-mur.filtre.tmp"),
+        format!("verif-{vague}-1-1.reseau"),
+        "fil.jsonl".to_string(),
+    ];
+    fs::create_dir(&dir).unwrap();
+    let poser = || laisses.iter().chain(&gardes).for_each(|nom| fs::write(dir.join(nom), "la clé").unwrap());
+    let restent = |noms: &[String]| noms.iter().filter(|nom| dir.join(nom).exists()).count();
+    poser();
+    // Un seul qui ne s'efface pas (un dossier de ce nom) n'arrête ni les autres, ni le lancement.
+    fs::create_dir(dir.join(format!("verif-{vague}-2-1.tmp"))).unwrap();
+    tenir(&dir).unwrap();
+    assert_eq!((restent(&laisses), restent(&gardes)), (0, gardes.len()));
+    // Ses vagues d'après redemandent le dossier : ce qui s'y écrit est alors à ce lancement.
+    poser();
+    tenir(&dir).unwrap();
+    assert_eq!(restent(&laisses), laisses.len());
+    lacher_sous(&racine);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
 fn un_ordre_d_arret_d_avant_s_oublie_quand_un_lancement_prend_le_dossier() {
     let racine = racine("arret");
     let dir = racine.join("kraken");

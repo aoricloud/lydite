@@ -43,6 +43,7 @@ use crate::coeur::protocole::{self, Jetons};
 use crate::coeur::remarques::lire_fichier;
 use crate::coeur::texte::en_ligne;
 use crate::conduite::alarmes;
+use crate::conduite::assemblage::citer_l_echec;
 use crate::conduite::lancer::{Issues, Menee};
 use crate::conduite::relecture::{avec_les_rouges, diff_coupe, empreintes_de, exacts_de};
 
@@ -661,7 +662,7 @@ pub(crate) fn avant_la_vague<'a>(
 
 /// Ce qui arrête la forge avant la fin de sa publication.
 enum Arret {
-    /// Un refus de 8004 à 8011, qui s'écrit sur stderr et se note.
+    /// Un refus de 8004 à 8011, ou celui de la clé (7023, 7025), qui s'écrit sur stderr et se note.
     Refus(Refus),
     /// Ce qui l'arrête net, sans rien noter ni ranger de plus : une vague arrêtée (7012), une note ratée, un fil qui ne
     /// se relit pas.
@@ -839,6 +840,10 @@ impl Proposition<'_> {
         let (Some(branche), Some(tete)) = (&menee.branche, &menee.tete) else {
             return Err(Arret::Net("the wave has no assembly, and nothing is pushed".into()));
         };
+        // Une preuve a dit la clé : un de ses morceaux peut être dans ce qui est assemblé.
+        if let Some(refus) = menee.cle_refusee.as_ref().filter(|refus| refus.code == Code::CleTrouvee) {
+            return Err(Arret::Refus(refus.clone()));
+        }
         // Rien d'assemblé après une clé refusée : c'est elle que la forge dit, non une vague à refaire telle quelle.
         a_pousser(&self.base, tete).map_err(|rien| Arret::Refus(menee.cle_refusee.clone().unwrap_or(rien)))?;
         let mut caracteres = plan.objectif.char_indices();
@@ -996,7 +1001,7 @@ impl Proposition<'_> {
         let ouverte = lancer(&relance, tete);
         direct::changer(self.forge.dossier, |direct| direct.hors_vague(direct::PUBLIE));
         let ouverte = ouverte.map_err(|echec| {
-            refus(format!("the retry wave of PR {numero} does not open, {}: {}", echec.code, echec.preuve))
+            refus(format!("the retry wave of PR {numero} does not open, {}", citer_l_echec(&echec)))
         })?;
         let (id, nouvelle) = (ouverte.id.clone(), ouverte.tete.clone().filter(|nouvelle| nouvelle != tete));
         let assemblee = !ouverte.arretee && ouverte.issues.iter().all(|(_, issue)| issue.is_ok());

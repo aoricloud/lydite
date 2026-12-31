@@ -4,7 +4,8 @@
 //! vague finie, avant la forge ([`relire`]) :
 //!
 //! 1. sans tâche critique assemblée, il n'y a pas de relecture ; après une clé que l'API a refusée à une main de la
-//!    vague (7025), et qui est aussi celle du relecteur, il ne part pas : c'est le refus 7016 ;
+//!    vague (7025), et qui est aussi celle du relecteur, il ne part pas : c'est le refus 7016 ; après une clé qu'une
+//!    preuve a dite, c'est son 7023 ;
 //! 2. sinon le relecteur part : une vague de copies d'une main, dans un bac posé sur `t`, la tête de l'assemblage.
 //!    Son modèle est la clé `relecteur` du profil, pour ses deux tentatives. Avant qu'il parte, Kraken écrit dans son
 //!    bac [`DIFF`], le diff de la base à `t` limité aux `fichiers` des tâches critiques assemblées, 1 Mo au plus :
@@ -542,8 +543,8 @@ pub(crate) enum Relue {
     /// Relue, et corrigée si des remarques bloquantes l'ont voulu : la forge peut partir.
     Prise(Prise),
     /// Rien ne se pousse : le refus 7016 (la relecture classée), 7017 (la correction non assemblée, ou des bloquantes
-    /// à sa seconde relecture), 7020 (une bloquante hors de portée) ou 7012 (une note ratée), noté au fil quand le fil
-    /// le permet.
+    /// à sa seconde relecture), 7020 (une bloquante hors de portée), 7023 (une preuve a dit la clé) ou 7012 (une note
+    /// ratée), noté au fil quand le fil le permet.
     Dehors(Refus),
 }
 
@@ -691,13 +692,18 @@ fn compter(remarques: &[Remarque]) -> (usize, usize) {
 impl Relecture<'_> {
     /// Le relecteur, puis, des remarques bloquantes, la correction et sa seconde relecture. Le refus est le 7016, le
     /// 7017, le 7020 (une remarque bloquante vise un fichier que la correction ne peut pas toucher : aucune correction
-    /// ne part) ou le 7012.
+    /// ne part), le 7023 d'une clé qu'une preuve de la vague ou de la correction a pu dire, le 6046 d'une clé dite à la
+    /// tête que la correction reprend, ou le 7012.
     fn mener(&self) -> Result<Prise, Refus> {
         // La clé que l'API a refusée à une main de la vague est aussi celle du relecteur, sauf sous `api_relecteur` :
         // il ne part pas.
         let ailleurs =
             self.profil.parle_a_un_fournisseur() && !self.profil.pour_le_relecteur().parle_a_un_fournisseur();
         if let Some(refus) = self.menee.cle_refusee.as_ref().filter(|_| !ailleurs) {
+            // Dite par une preuve, la clé est à révoquer, et rien n'est à relire soi-même pour pousser.
+            if refus.code == Code::CleTrouvee {
+                return Err(refus.clone());
+            }
             // Sans sa correction : elle ne refait que les tâches à refaire, et ici rien ne se pousse.
             let pourquoi = format!("the reviewer does not start, {}: {}", refus.code, refus.preuve);
             return Err(self.classee(PREMIERE, pourquoi));
@@ -976,8 +982,15 @@ impl Relecture<'_> {
         let profil = self.profil.pour_la_correction();
         let corrigee =
             lancer_avec(self.depot, self.dossier, &profil, &correction, self.bail, tete, liens).map_err(|echec| {
-                manque(format!("the correction of wave {id} does not open, {}: {}", echec.code, echec.preuve))
+                match echec.code {
+                    // La branche de la vague peut porter la clé : rien n'est à y corriger soi-même.
+                    Code::BaseDitLaCle => echec,
+                    code => manque(format!("the correction of wave {id} does not open, {code}: {}", echec.preuve)),
+                }
             })?;
+        if let Some(refus) = corrigee.cle_refusee.as_ref().filter(|refus| refus.code == Code::CleTrouvee) {
+            return Err(refus.clone());
+        }
         let dehors = corrigee.issues.iter().find_map(|(_, issue)| issue.as_ref().err());
         if corrigee.arretee || dehors.is_some() {
             // L'erreur en entier : sa coupe en ôterait le début, qui nomme la tâche et la commande d'une preuve rouge.

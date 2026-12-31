@@ -2444,6 +2444,50 @@ fn une_lecture_qui_recouvre_un_dossier_de_connexion_est_refusee() {
     }
 }
 
+#[test]
+fn une_lecture_qui_recouvre_un_dossier_ferme_dans_une_autre_casse_est_refusee() {
+    // Un système de fichiers qui ignore la casse y lit le même dossier : chaque système refuse chaque casse. Le `K` du
+    // kelvin est la majuscule d'un `k` pour lui aussi.
+    let (dossier, git, (config, personnel)) = (absolu("k").join("lydite"), absolu("depot").join(".git"), leurres());
+    let gh = absolu("srv").join("gh");
+    let absolue = |chemin: &str| absolu(chemin).display().to_string();
+    let recouvrent = [
+        ("~/.CLAUDE".to_string(), "le dossier de connexion de Claude (dossier personnel)"),
+        ("~/.Claude/skills".into(), "le dossier de connexion de Claude (dossier personnel)"),
+        (absolue("PERSONNEL"), "le dossier de connexion de Claude (dossier personnel)"),
+        (absolue("Config"), "le dossier de connexion de Claude (CLAUDE_CONFIG_DIR)"),
+        (absolue("SRV/GH/hosts.yml"), "le dossier de configuration de gh"),
+        ("~/.Config/GH".into(), "le dossier de configuration de gh"),
+        (absolue("K/Lydite/profils"), "le dossier de Lydite"),
+        (absolue("\u{17f}rv/gh"), "le dossier de configuration de gh"),
+        (absolue("\u{212a}"), "le dossier de Lydite"),
+    ];
+    let conducteur = absolu("outils").join("conducteur.py");
+    let commande = format!(
+        "sorte = commande\nprogramme = python\nconducteur = {}\napi = https://api.exemple.test/v1\ncle = CLE_ESSAI\n\
+         modele = m\nprix = m 1 2\nplafond = 1\nmur = natif\n",
+        conducteur.display()
+    );
+    for sorte in ["sorte = claude\n", &commande] {
+        let borner = |entree: &str| {
+            let mut profil = lu(&format!("{sorte}lecture = {entree}\n")).unwrap();
+            profil.borner(&dossier, &git, Some(&config), Some(&gh), Some(&personnel))
+        };
+        let passent: Vec<&String> =
+            recouvrent.iter().map(|(entree, _)| entree).filter(|entree| borner(entree).is_ok()).collect();
+        assert!(passent.is_empty(), "passent : {passent:?}");
+        for (entree, quoi) in &recouvrent {
+            let refus = borner(entree).unwrap_err();
+            assert_eq!(refus.code, Code::ProfilLigneRefusee, "{refus}");
+            assert!(refus.preuve.contains(&format!("une lecture ne recouvre pas {quoi} ")), "{entree} : {refus}");
+            assert!(refus.preuve.ends_with("le recouvre, dans une autre casse"), "{entree} : {refus}");
+        }
+        for voisin in ["~/.CLAUDE-x", "~/.CARGO", "~/.Config/ghx"] {
+            assert_eq!(borner(voisin), Ok(()), "{voisin}");
+        }
+    }
+}
+
 /// Un dossier dont le chemin n'est pas de l'UTF-8 : un substitut seul sous Windows, l'octet 0xFF ailleurs.
 fn non_utf8() -> PathBuf {
     #[cfg(windows)]

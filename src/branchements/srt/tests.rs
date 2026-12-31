@@ -76,6 +76,16 @@ fn un_journal_illisible_est_dit() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// Un journal qui se lit et ne s'efface pas, même sous root : un fichier de `/proc`.
+#[cfg(target_os = "linux")]
+#[test]
+fn un_journal_qui_ne_s_efface_pas_se_dit() {
+    let journal = Path::new("/proc/self/comm");
+    let dit = crate::essais::erreurs_de(|| assert!(!lire_journal(journal).starts_with("journal illisible")));
+    let attendu = "the log /proc/self/comm, which can hold what a hand or a proof said, is not erased: ";
+    assert!(dit.as_ref().is_none_or(|dit| dit.contains(attendu)), "{dit:?}");
+}
+
 #[test]
 fn une_verification_qui_ne_part_pas_n_a_pas_de_verif() {
     let dir = dossier("depart");

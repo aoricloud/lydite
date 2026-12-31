@@ -770,6 +770,14 @@ fn un_compte_de_cache_ecrit_autrement_qu_en_nombre_ne_dit_pas_la_depense() {
         let ligne = ligne_json(&ligne);
         assert_eq!((depense_dite(&ligne), compte_lisible(&ligne)), (false, false), "{detail}");
     }
+    // Ni un modèle dont un compte d'entrée ou de sortie ne se lit pas, même si le reste du détail égale le total.
+    for faux in [r#""inputTokens":"9000","outputTokens":0"#, r#""inputTokens":0,"outputTokens":"9000""#] {
+        let usage = r#"{"input_tokens":2,"output_tokens":4}"#;
+        let detail = format!(r#"{{"m":{{"inputTokens":2,"outputTokens":4}},"sous-agent":{{{faux}}}}}"#);
+        let ligne = format!(r#"{{"type":"result","subtype":"success","usage":{usage},"modelUsage":{detail}}}"#);
+        let ligne = ligne_json(&ligne);
+        assert_eq!((depense_dite(&ligne), compte_lisible(&ligne)), (false, false), "{faux}");
+    }
     // De même au détail, d'où vient la dépense, quand le total tait ce compte.
     for cle in ["cacheReadInputTokens", "cacheCreationInputTokens"] {
         let dite = |cache: &str| {

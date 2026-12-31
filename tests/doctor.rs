@@ -435,6 +435,7 @@ fn doctor_d_une_main_qui_n_est_pas_claude_code_essaie_son_conducteur_et_dit_la_p
     let dit = lignes.join("\n");
     assert!(dit.contains("no agent here") && dit.contains("this wall closes /"), "{dit}");
     assert!(dit.contains("A `programme` that is not on this machine is to be installed"), "{dit}");
+    assert!(dit.contains("A profile or a conductor that changed is accepted again: lydite accept p."), "{dit}");
     // Le filtre absent, sans ligne `reseau` au profil : le mur de la main ne se pose pas.
     let (lignes, _) = jouer(doctor().env("LYDITE_RESEAU", dir.join("absent")).args(["doctor", "p"]));
     assert!(ligne(&lignes, "lydite-reseau:").starts_with("missing "), "{lignes:?}");

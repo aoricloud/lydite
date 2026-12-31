@@ -47,10 +47,11 @@ and spend with it: turn off every other provider of your agent first.
     the whole `.git` folder of your repository, with its history and its settings: keep no token in `.git/config`. All
     the rest is closed: your home folder, `/opt`, `/srv`, `/mnt` and the like.
   - `.git` is read-only: `git add`, `git stash` and `git commit` fail. The wall refuses to open a Unix socket: `tmux`, or
-    a process pool of Python 3.14, does not start. It does not refuse a pair of sockets that a program makes for its own
-    processes (`socketpair`).
+    a process pool of Python 3.14, does not start. A program can still make a pair of sockets for its own
+    processes (`socketpair`), as a stream or as packets, not as datagrams.
   - In `lecture`, name the folders of the agent's code, never the one where it keeps its keys. Lydite refuses a file
-    called `.env` or `auth.json` named there, or at the root of a folder named there (6009). It looks no deeper.
+    called `.env` or `auth.json`, in capitals or not, named there, or at the root of a folder named there (6009), and a
+    folder that it cannot list. It looks no deeper.
   - They reach the host of `api`, and those of `reseau`.
 - **The environment** is a short list: `PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`, `TZ`, `CARGO_HOME` and `RUSTUP_HOME`,
   each only if Lydite has it; `TMPDIR`; and the proxy of the wall: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`
@@ -153,9 +154,18 @@ So, in your script:
 
 - **Write the key**, or its two ends: not in a file, an argument, the answer or the error output. Lydite looks for its
   last sixteen characters, and for its first eight, `...` and its last four, in what the hand says, in the end of the
-  output of its proofs, and in the files that it changed, with their names. Found, the task is refused (7023), with no
-  second try. It does not see a key cut or encoded in another way, nor one in a file that git ignores or in `TMPDIR`. It
-  is a net for an accident: the agent holds the key, so use one made for this, with a limit.
+  output of its proofs, in the names of the hosts that it or they ask for, and in the files that it changed, with their
+  names. Found, the task is refused (7023), with no second try. When a proof said it, after a merge or in a task that
+  depends on another, or when it is found anywhere else in such a task once its proof has run, no other hand of the
+  wave starts, and nothing of it is pushed. It is a net for an accident: the agent holds the key, so use one made for
+  this, with a limit. It does not see a key cut or encoded in another way, nor one written only in lower case, except
+  in the name of a host, nor one in a file that git ignores or in `TMPDIR`. Nor does it see what Lydite drops:
+  - a line of your script other than its `result`;
+  - what is printed by a proof that is killed from outside, then played again, by a formatting command that passes,
+    and by some plays of the red-first tests;
+  - the error output of a hand that gave a result, unless it said a success, then exited with an error;
+  - the answer of a hand whose work Lydite then finds red, and what an answer says above a line
+    `IMPOSSIBLE: …`.
 - **Put the key in its own environment**. If your agent is a program that reads its key from a variable, set it for that
   program only, and keep the rest: `env={**os.environ, "NAME": key}`.
 - **Leave its output to the agent**, or write a second `result` line.

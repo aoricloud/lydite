@@ -202,6 +202,7 @@ fn une_lecture_qui_montre_un_fichier_de_cles_est_refusee_sur_sa_ligne() {
         // Une barre ou un point à la fin ne cachent pas le fichier : sous `~/`, le mur l'ouvrirait.
         ("lecture = ~/agent/auth.json/".to_string(), &personnel),
         ("lecture = ~/agent/auth.json/.".to_string(), &personnel),
+        ("lecture = ~/agent//auth.json//./.".to_string(), &personnel),
         (format!("{}/", lecture(&[&env])), &env),
         (format!("{}/.", lecture(&[&auth])), &auth),
     ];
@@ -220,6 +221,41 @@ fn une_lecture_qui_montre_un_fichier_de_cles_est_refusee_sur_sa_ligne() {
     // Les mêmes chemins passent sous Claude Code.
     let tous = format!("{}, ~/agent", lecture(&[dossier_env, dossier_auth, &env, &auth]));
     passe(&essai.eprouver("claude", &tous, &plan("", "")));
+}
+
+#[test]
+fn un_fichier_de_cles_dans_une_autre_casse_est_refuse_nomme_ou_a_la_racine() {
+    let essai = Essai::neuf("cles-casse");
+    for nom in ["avec-env/.ENV", "avec-mixte/.Env", "avec-auth/AUTH.JSON", "avec-autre/Auth.json"] {
+        let fichier = essai.poser(nom);
+        for lue in [fichier.as_path(), fichier.parent().unwrap()] {
+            let (preuve, _) = refuse(&essai.eprouver("commande", &lecture(&[lue]), &plan("", "")), 6009);
+            // Où la casse s'ignore, Lydite peut le dire sous son nom ordinaire.
+            let vu = format!("shows {}", fichier.display()).to_lowercase();
+            assert!(preuve.to_lowercase().contains(&vu), "{preuve}");
+        }
+    }
+    // Un dossier de ce nom n'en est toujours pas un.
+    essai.poser("venv/.ENV/pyvenv.cfg");
+    passe(&essai.eprouver("commande", &lecture(&[&essai.racine.join("venv")]), &plan("", "")));
+}
+
+/// Un dossier qui se traverse sans se lister ne dit pas s'il porte un fichier de clés dans une autre casse.
+#[cfg(unix)]
+#[test]
+fn un_dossier_qui_ne_se_liste_pas_ne_dit_pas_qu_il_n_a_pas_de_fichier_de_cles() {
+    use std::os::unix::fs::PermissionsExt;
+    let essai = Essai::neuf("cles-sans-liste");
+    let ferme = essai.racine.join("ferme");
+    fs::create_dir(&ferme).unwrap();
+    fs::set_permissions(&ferme, fs::Permissions::from_mode(0o111)).unwrap();
+    // Sous root, il se liste : ce cas se saute.
+    let vu = fs::read_dir(&ferme).is_err().then(|| essai.eprouver("commande", &lecture(&[&ferme]), &plan("", "")));
+    fs::set_permissions(&ferme, fs::Permissions::from_mode(0o700)).unwrap();
+    if let Some(vu) = vu {
+        let preuve = refuse(&vu, 6009).0;
+        assert!(preuve.contains("or Lydite cannot tell that it is absent"), "{preuve}");
+    }
 }
 
 /// Un fichier de clés servi par un tube nommé, un lien cassé, et une entrée qu'on ne peut pas dire absente.
@@ -278,13 +314,20 @@ fn une_lecture_sans_fichier_de_cles_a_sa_racine_passe() {
 fn une_barre_de_plus_apres_le_dossier_personnel_est_refusee_sous_les_deux_sortes() {
     let essai = Essai::neuf("barres");
     for sorte in ["claude", "commande"] {
-        for chemin in ["~//.claude", "~//srv/x", "~///x", "~//"] {
+        for chemin in ["~//.claude", "~//srv/x", "~///x", "~//", "~/y, ~//x", "~/./x", "~/.//x", "~/ /x"] {
             let profils = essai.racine.join("lydite").join("profils");
             let texte = format!("sorte = {sorte}\nlecture = {chemin}\n");
             fs::write(profils.join("p.profil"), texte).unwrap();
             let (preuve, _) = refuse(&essai.lydite(&["accept", "p"]), 6009);
             assert!(preuve.ends_with("write `~/x`, not `~//x`"), "{chemin} : {preuve}");
         }
+    }
+    // Un dossier peut s'appeler `...`, et une barre de plus ailleurs ne mène pas à la racine.
+    for chemin in ["~/.../x", "~/a//x"] {
+        let profil = essai.racine.join("lydite").join("profils").join("p.profil");
+        fs::write(profil, format!("sorte = claude\nlecture = {chemin}\n")).unwrap();
+        let sortie = essai.lydite(&["accept", "p"]);
+        assert_eq!(sortie.status.code(), Some(0), "{chemin} : {}", dit(&sortie));
     }
 }
 

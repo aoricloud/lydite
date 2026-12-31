@@ -311,7 +311,7 @@ Lydite refuses a task. The last of `vague.fusion` and `vague.refus` wins: a refu
 | `regle` | text | the rule |
 | `preuve` | text | what Lydite saw |
 | `correction` | text | what to do about it |
-| `verif` | text or `null` | the end of the output of the last proof played at the merge, the wave's or a task's own; `null` if it did not run, or if it printed the provider's key (7023) |
+| `verif` | text or `null` | the end of the output of the last proof played at the merge, the wave's or a task's own; `null` if it did not run, or if it said the provider's key (7023), in its output or in the name of a host that it asked for |
 
 ### `vague.preuve`
 
@@ -332,7 +332,7 @@ open (6006); if it is another, Lydite says so on stderr and the wave goes on.
 
 - `base`: the wave's proof on the commit the wave starts from, before any hand. It ran before `vague.ouverte`, but its line
   comes just before `vague.lancement`. A splitter's wave has one too: the proof of the plan to come, which Lydite plays
-  again when it opens the wave of that plan. A base whose proof is red opens no wave (6022), so it leaves no line. Today
+  again when it opens the wave of that plan. A base whose proof is red (6022), or says the provider's key (6046), opens no wave, so it leaves no line. Today
   every wave that has a `vague.assemblage` and its `vague.lancement` has this line, unless an earlier Lydite, which timed no
   proof, wrote it.
 - `tache`: the proof of the task, or the `verifier` of copies, in the sandbox of the hand. The line comes after the end of
@@ -536,7 +536,7 @@ The attempt ends.
 | `couleur` | `vert` or `rouge` | green or red |
 | `foi` | `constate` or `declare` | green and observed: Lydite replayed the proof and it passed; for a splitter or a reviewer, Lydite read the file it left and accepted it. Green and declared: there was no proof to replay, and only the hand says so. Red and observed: Lydite saw it. Red and declared: the hand said that its task is impossible |
 | `texte` | text | what the hand answered (green), the error (red), or the hand's reason (impossible) |
-| `verif` | text or `null` | the end of the output of the proof; `null` if it did not run |
+| `verif` | text or `null` | the end of the output of the proof; `null` if it did not run, or if the provider's key was found in what the hand left (7023) |
 
 A declared `main.fin` or `main.perimee` carries the origin of its hand.
 
@@ -570,8 +570,9 @@ Lydite saw the test of the task fail on the base with only the test files added.
 ### `main.coupure`
 
 The attempt ended on an outage of the API. After the first outage of a task the hand starts again, and that attempt is not
-a retry; a second outage sets the task aside. After a `lydite stop`, or once the API has refused the key or the login of
-another hand, the hand does not start again, and the task is refused (7024, or 7025 for the key). If this comes
+a retry; a second outage sets the task aside. After a `lydite stop`, once the API has refused the key or the login of
+another hand, or once a proof has said the provider's key and stopped the wave, the hand does not start again, and the
+task is refused (7024, 7025 for a refused key, 7023 for a key that a proof said). If this comes
 during the pause before the next attempt, that attempt is in the thread, from its `main.bail` to a red `main.fin`,
 although its hand never started. When the launch has a ceiling and no room for it, the hand waits, with no line, or the
 task is refused (7027).

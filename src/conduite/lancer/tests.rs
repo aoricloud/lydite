@@ -1482,6 +1482,7 @@ fn vague_d_une_copie<'a>(
         en_vol: Vec::new(),
         arret: None,
         cle_refusee: Arc::default(),
+        cle_dite: None,
     }
 }
 
@@ -4546,6 +4547,7 @@ mod quota {
             en_vol: vec![(1, 1)],
             arret: None,
             cle_refusee: Arc::default(),
+            cle_dite: None,
         };
         // Le bail de la tentative 1 a expiré : sa tâche est refusée, et son résultat, qui vient, est périmé.
         vague.baux.ouvrir(1, Instant::now(), Duration::ZERO).unwrap();
@@ -5152,6 +5154,7 @@ mod coupure {
             en_vol: Vec::new(),
             arret: None,
             cle_refusee: Arc::default(),
+            cle_dite: None,
         };
         let (envoi, reception) = mpsc::channel();
         let (mut verdicts, mut recus) = (verdicts.into_iter(), 0);

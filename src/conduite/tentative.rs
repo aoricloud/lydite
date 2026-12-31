@@ -58,9 +58,9 @@ pub(crate) enum Echec {
     /// La main a atteint son plafond de dépense (`protocole::plafond_atteint`) ; le texte de son erreur. Refusée sans
     /// relance, à toute tentative : la suite revient à l'humain.
     Plafond(String),
-    /// La clé du fournisseur est dans ce qu'une main de la sorte `commande` a laissé (`Vague::sans_la_cle`) ; le texte
-    /// dit où, sans la clé. Refusée sans relance, à toute tentative.
-    Cle(String),
+    /// La clé du fournisseur est dans ce qu'une main de la sorte `commande` a laissé (`Vague::sans_la_cle`) ; `trouvee`
+    /// dit où, sans la clé, et `preuve`, si une preuve rejouée a pu la dire. Refusée sans relance, à toute tentative.
+    Cle { trouvee: String, preuve: bool },
     /// Un arrêt a été demandé, ou la clé refusée à une autre main, pendant la pause d'une tentative qui repartait : sa
     /// main n'est pas partie. Le texte le dit.
     Retenue(String),
@@ -76,7 +76,7 @@ impl Echec {
     pub(crate) fn texte(&self) -> &str {
         match self {
             Self::Impossible(texte) | Self::Contredite(texte) | Self::Coupure(_, texte) | Self::Tuee(texte) => texte,
-            Self::Plafond(texte) | Self::Cle(texte) | Self::CleRefusee(texte) => texte,
+            Self::Plafond(texte) | Self::Cle { trouvee: texte, .. } | Self::CleRefusee(texte) => texte,
             Self::Retenue(texte) | Self::Erreur(texte) => texte,
         }
     }

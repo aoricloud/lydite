@@ -180,8 +180,8 @@ enum Mur {
     Srt,
     /// bwrap lancé par Lydite, sans srt : un profil `mur = natif`, que [`rejouer`] rejoue par [`natif::rejouer`].
     Natif,
-    /// Le mur natif d'une main entière, un profil `sorte = commande` : la racine fermée, les variables nommées, trois
-    /// refus de plus au verrou.
+    /// Le mur natif d'une main entière, un profil `sorte = commande` : la racine fermée, les variables nommées,
+    /// quatre refus de plus au verrou.
     Entier,
 }
 

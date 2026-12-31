@@ -338,7 +338,7 @@ fn une_adresse_ip_est_refusee_dans_api_comme_dans_reseau() {
         let faute = format!("reseau = docs.exemple.test, {adresse}");
         let (preuve, _) = essai.refuse(&format!("{}{faute}\n", juste()), "6009 lancer.profil_ligne_refusee");
         assert!(preuve.contains("faux.profil:10 : « reseau » : "), "{preuve}");
-        assert!(preuve.contains("not IP addresses"), "{preuve}");
+        assert!(preuve.contains("whose last part is not a number, not IP addresses"), "{preuve}");
     }
     // Un nom qui porte des nombres n'en est pas une.
     let (texte, _) = avec("api", "api = https://7.2.0.192.exemple.test/v1");
