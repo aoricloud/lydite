@@ -762,6 +762,14 @@ fn un_compte_de_cache_ecrit_autrement_qu_en_nombre_ne_dit_pas_la_depense() {
         }
     }
     assert_eq!(dite(""), (true, true));
+    // Un détail, ou un de ses modèles, qui n'est pas un objet ne dit rien de ce qu'il compte.
+    for detail in [r#""9000""#, "9000", "[]", "true", r#"{"m":{"inputTokens":2,"outputTokens":4},"sous-agent":"9000"}"#]
+    {
+        let usage = r#"{"input_tokens":2,"output_tokens":4}"#;
+        let ligne = format!(r#"{{"type":"result","subtype":"success","usage":{usage},"modelUsage":{detail}}}"#);
+        let ligne = ligne_json(&ligne);
+        assert_eq!((depense_dite(&ligne), compte_lisible(&ligne)), (false, false), "{detail}");
+    }
     // De même au détail, d'où vient la dépense, quand le total tait ce compte.
     for cle in ["cacheReadInputTokens", "cacheCreationInputTokens"] {
         let dite = |cache: &str| {

@@ -398,7 +398,7 @@ fn le_mur_de_la_main_est_celui_de_sa_preuve_plus_l_hote_de_son_modele() {
         assert_eq!(
             main.last().unwrap(),
             &format!(
-                "command -v 'python3' > /dev/null || {{ echo 'python3'' is not in the wall' >&2; exit 127; }}; \
+                "command -v 'python3' > /dev/null || {{ printf '%s\\n' 'python3 is not in the wall' >&2; exit 127; }}; \
                  echo 'lydite: the hand starts' && exec 'python3' -I '{}'",
                 copie[1].replace('\'', r"'\''")
             )
@@ -529,6 +529,19 @@ fn une_erreur_coupee_au_milieu_de_la_cle_refuse_encore_la_tache() {
             let texte = refusee("a", &issue, 7023);
             assert!(texte.contains("is in its answer or its error"), "{suite} : {texte}");
         }
+        // De même des autres écritures que Lydite cherche, et quand la coupe est celle de la lecture des erreurs, à 4
+        // Mio, dont les blancs s'ôtent ensuite : à la fin, ou en route quand elles en font le double.
+        let mio = 4 * 1024 * 1024;
+        for dit in [
+            "cle[-16:] + 'y' * 3990".to_string(),
+            "cle[:8] + '...' + cle[-4:] + 'y' * 3990".into(),
+            format!("cle + ' ' * ({mio} - 10)"),
+            format!("'x' * ({mio} + 10 - len(cle)) + cle + ' ' * ({mio} - 10)"),
+        ] {
+            let suite = format!("cle = json.loads(ligne)['cle']\nsys.stderr.write({dit})\nsys.exit(4)");
+            let (issue, _) = banc.vague(&banc.profil(&suite, ""));
+            assert!(refusee("a", &issue, 7023).contains("is in its answer or its error"), "{dit}");
+        }
         // Tuée à son délai.
         let suite = "sys.stderr.write(json.loads(ligne)['cle'] + 'y' * 3990)\nsys.stderr.flush()\ntime.sleep(300)";
         let (issue, _) = banc.vague(&banc.profil(suite, "delai_main = 10\n"));
@@ -560,6 +573,61 @@ fn une_preuve_coupee_au_milieu_de_la_cle_refuse_encore_la_tache() {
             assert!(refusee("a", &issues[0].1, 7023).contains("is in the output of its proof"), "{fin}");
         }
         assert!(!fs::read_to_string(banc.kraken.join("fil.jsonl")).unwrap().contains("4yyy"));
+    });
+}
+
+#[test]
+fn la_cle_que_dit_une_preuve_rejouee_a_la_fusion_defait_la_fusion_et_n_entre_pas_au_fil() {
+    dans_son_environnement(|banc| {
+        // La main laisse la clé en deux morceaux, où rien ne la reconnaît ; dans le dossier de la vague seulement, la
+        // preuve les rassemble, puis imprime assez pour que la coupe tombe dedans.
+        let suite = "cle = json.loads(ligne)['cle']\nopen('a.txt', 'w').write(cle[:28])\n\
+                     open('b.txt', 'w').write(cle[28:])\nrendre()";
+        let profil = banc.profil(suite, "");
+        let dire = "case $PWD in */vague-*) cat a.txt b.txt; head -c 3990 /dev/zero | tr '\\0' y ;; esac";
+        let rouge = format!("{dire}; case $PWD in */vague-*) test ! -e b.txt ;; esac");
+        let (vague, propre) = (|preuve: &str| format!("preuve : {preuve}"), "exit 0".to_string());
+        for (de_la_vague, de_la_tache, lieu) in [
+            (dire.to_string(), propre.clone(), "the wave's proof"),
+            (rouge.clone(), propre, "the wave's proof"),
+            ("exit 0".into(), dire.to_string(), "the proof of task a"),
+            ("exit 0".into(), rouge, "the proof of task a"),
+        ] {
+            let lignes = [
+                "plan 1".to_string(),
+                "objectif : o".into(),
+                vague(&de_la_vague),
+                "tache a".into(),
+                "fichiers : a.txt b.txt".into(),
+                vague(&de_la_tache),
+                "    Change.".into(),
+            ];
+            let lignes: Vec<&str> = lignes.iter().map(String::as_str).collect();
+            let base = git(&banc.depot, &["rev-parse", "HEAD"]);
+            let plan = super::plan(&lignes);
+            let menee = lancer_avec(&banc.depot, &banc.kraken, &profil, &plan, BAIL, &base, Liens::default()).unwrap();
+            let texte = refusee("a", &menee.issues[0].1, 7023);
+            assert!(texte.contains(&format!("is in the output of {lieu}, replayed after the merge of a")), "{texte}");
+            assert!(texte.contains(VARIABLE) && !texte.contains(CLE), "{texte}");
+            assert_eq!(menee.tete.as_deref(), Some(base.as_str()), "la branche n'a pas bougé");
+        }
+        let fil = fs::read_to_string(banc.kraken.join("fil.jsonl")).unwrap();
+        assert!(!fil.contains("1234y") && !fil.contains(CLE), "la clé est au fil");
+        assert!(!fil.contains(r#""type":"vague.fusion""#), "aucune fusion ne se note");
+    });
+}
+
+#[test]
+fn une_cle_que_la_base_porte_se_masque_dans_le_refus_de_sa_preuve() {
+    dans_son_environnement(|banc| {
+        fs::write(banc.depot.join("a.txt"), format!("{CLE}{}", "y".repeat(3990))).unwrap();
+        git(&banc.depot, &["add", "a.txt"]);
+        git(&banc.depot, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "une clé"]);
+        let plan = ["plan 1", "objectif : o", "preuve : cat a.txt; exit 1", "tache a", "fichiers : a.txt", "    C."];
+        let profil = banc.profil("rendre()", "");
+        let refus = lancer(&banc.depot, &banc.kraken, &profil, &super::plan(&plan), BAIL).err().unwrap();
+        assert!(refus.code == Code::BaseRouge && refus.preuve.contains("[key]yyy"), "{refus}");
+        assert!(!refus.preuve.contains("1234y"), "{refus}");
     });
 }
 

@@ -40,8 +40,8 @@ fn une_commande_ne_decoupe_ni_un_objectif_ni_une_issue() {
         assert_eq!(
             refus.correction,
             "This kind of hand takes no --split, hence no --issue. Describe the work in a plan file and launch it with \
-             --plan <file>, or use a profile whose hands are Claude Code. This version still starts no hand of this \
-             kind (6042)."
+             --plan <file>, or use a profile whose hands are Claude Code. This version still starts no hand of the \
+             kind `commande` (6042)."
         );
         // Sous un profil Claude Code, le même geste va jusqu'au dépôt.
         assert_eq!(decouper("sorte = claude\nmur = natif\n", issue).code, ailleurs);

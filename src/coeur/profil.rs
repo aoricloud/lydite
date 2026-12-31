@@ -1227,7 +1227,7 @@ impl Profil {
     }
 
     /// La clé que tient une main de la sorte `commande`, sans ses blancs : Lydite la cherche dans ce qu'elle
-    /// laisse, et ne la coupe jamais en deux (`erreur::queue_sans_couper`). Vide pour toute autre main.
+    /// laisse, et ne la coupe jamais en deux (`cles::queue_sans_couper`). Vide pour toute autre main.
     pub(crate) fn cle_a_chercher(&self) -> &str {
         self.commande().and(self.fournisseur()).map_or("", |fournisseur| fournisseur.cle.trim())
     }
@@ -1880,7 +1880,7 @@ pub(crate) fn lire(
             "api" => match hote_de(valeur) {
                 Some(hote) if commande && [adresse, mene_a_la_machine].iter().any(|vu| vu(nom_d_hote(hote))) => {
                     let regle = "under `sorte = commande`, the provider is a host name, neither an IP address nor \
-                                 `localhost`";
+                                 `localhost`, and its last part is not a number";
                     return Err(fournisseur_refuse(&lieu, nom, n, "api", regle));
                 }
                 Some(hote) => api = Some((n, valeur, hote)),
@@ -2043,8 +2043,8 @@ pub(crate) fn lire(
             return Err(refusee(
                 ligne_reseau,
                 Some("reseau"),
-                "under `sorte = commande`, `reseau` gives host names, not IP addresses, however written: the \
-                 network filter lets one written in full through without checking where it leads",
+                "under `sorte = commande`, `reseau` gives host names, whose last part is not a number, not IP \
+                 addresses: the network filter lets one written in full through without checking where it leads",
             ));
         }
         let hote_de_api = api.map(|(_, _, hote)| nom_d_hote(hote));
@@ -2229,7 +2229,7 @@ fn nom_d_hote(hote: &str) -> &str {
 
 /// Vrai si `hote`, sans son port ni point final, est une adresse IPv4 sous une forme que lirait un résolveur : en
 /// entier, courte (`127.1`), en un seul nombre, en octal ou en hexadécimal (`0x7f000001`). Son dernier mot est alors un
-/// nombre, ce que n'est celui d'aucun nom d'hôte.
+/// nombre, ce que n'est celui d'aucun nom public ; un nom privé qui finirait ainsi (`gpu.1`) est refusé avec elles.
 fn adresse(hote: &str) -> bool {
     let dernier = hote.rsplit('.').next().unwrap_or(hote).to_ascii_lowercase();
     match dernier.strip_prefix("0x") {
@@ -2329,6 +2329,7 @@ fn lecture_permise(chemin: &str) -> bool {
 /// mène par `~/` à un dossier personnel qu'on ne connaît pas.
 fn chemin_de_lecture(entree: &str, personnel: Option<&Path>) -> Option<PathBuf> {
     match entree.strip_prefix("~/") {
+        // Une barre de plus (`~//x`) ne mène pas à la racine du disque : le mur natif ouvre `x` sous ce dossier.
         Some(reste) => personnel.map(|personnel| personnel.join(reste)),
         None => Some(PathBuf::from(entree)),
     }

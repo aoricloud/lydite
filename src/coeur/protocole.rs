@@ -463,15 +463,18 @@ pub(crate) fn compte_lisible(ligne: &Json) -> bool {
 }
 
 /// Les compteurs d'une ligne `result` se lisent : au total (`usage`), ses jetons d'entrée et de sortie sont des nombres
-/// ; ceux de cache, et les quatre mêmes du détail (`modelUsage`), en sont aussi s'ils sont écrits.
+/// ; ceux de cache, et les quatre mêmes de chaque modèle du détail (`modelUsage`), en sont aussi s'ils sont écrits. Un
+/// détail, ou un modèle, qui n'est pas un objet ne se lit pas.
 fn compteurs_lus(ligne: &Json) -> bool {
     let lu = |json: &Json, chemin: &str| flottant(json, chemin).is_some();
     let lu_ou_tu =
         |json: &Json, chemin: &str| lu(json, chemin) || matches!(champ(json, chemin), None | Some(Json::Nul));
     let du_detail = ["inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"];
+    let du_modele = |modele: &Json| du_detail.iter().all(|c| lu_ou_tu(modele, c));
     let detail = match champ(ligne, "modelUsage") {
-        Some(Json::Objet(modeles)) => modeles.values().all(|modele| du_detail.iter().all(|c| lu_ou_tu(modele, c))),
-        _ => true,
+        None | Some(Json::Nul) => true,
+        Some(Json::Objet(modeles)) => modeles.values().all(du_modele),
+        Some(_) => true,
     };
     let du_cache = ["usage.cache_read_input_tokens", "usage.cache_creation_input_tokens"];
     detail
@@ -599,8 +602,8 @@ fn flottant(json: &Json, chemin: &str) -> Option<f64> {
     }
 }
 
-/// Un entier à ce chemin, tel qu'il s'écrit ; avec un point ou un exposant, l'arrondi du flottant qui s'y lit ; `None`
-/// s'il manque ou est mal typé.
+/// Un entier à ce chemin, tel qu'il s'écrit s'il tient dans un `u64` ; plus grand, avec un point ou un exposant,
+/// l'arrondi du flottant qui s'y lit ; `None` s'il manque ou est mal typé.
 fn entier_dit(json: &Json, chemin: &str) -> Option<u64> {
     let exact = match champ(json, chemin) {
         Some(Json::Nombre(nombre)) => nombre.parse().ok(),

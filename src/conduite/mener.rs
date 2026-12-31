@@ -247,8 +247,8 @@ fn essayer_le_conducteur(profil: &Profil, dossier: &Path) -> Result<Essai, Refus
             let preuve =
                 format!("the conductor {conducteur} does not form its agent in the wall of the hand: {erreur}");
             let correction = format!(
-                "Read what it says. A folder that the agent needs and that this wall closes is opened by `lecture`: \
-                 name it there, then accept the profile again: lydite accept {nom}. A conductor answers `--check` \
+                "Read what it says. A folder that the agent needs and that this wall closes is opened by `lecture`: name it \
+                 there. Then accept the profile again: lydite accept {nom}. A conductor answers `--check` \
                  with one `result` line, as conducteurs/hermes.py does, from a request with neither `cle` nor \
                  `consigne`. Then: lydite doctor {nom}"
             );

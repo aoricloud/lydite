@@ -85,8 +85,9 @@ use crate::branchements::processus::{
     variables_nommees,
 };
 use crate::branchements::srt::{FinDuRejeu, Jeu, Rejeu, rejouer_si_tuee};
+use crate::coeur::cles::queue_sans_couper;
 use crate::coeur::empreinte::{hex, sha256};
-use crate::coeur::erreur::{nommee, queue_sans_couper};
+use crate::coeur::erreur::nommee;
 use crate::coeur::fil::lot;
 use crate::coeur::natif::{Disque, Regles, TOUJOURS_REFUSES, arguments, deplier, racine_fermee};
 use crate::coeur::profil::Profil;
@@ -225,7 +226,7 @@ pub(crate) fn manque(erreur: &str) -> Manque {
     manque_selon(mur, sortie)
 }
 
-/// [`manque`], d'une erreur que le mur d'une main a écrite lui-même avant de la lancer ([`murer`]).
+/// [`manque`], d'une erreur du mur d'une main qui n'est pas partie : écrite par Lydite ([`murer`]), ou par ce mur.
 pub(crate) fn manque_du_mur(erreur: &str) -> Manque {
     manque_selon(erreur, "")
 }

@@ -17,7 +17,7 @@ use crate::branchements::processus::{
     SORTIE, attendre, dossiers_absolus, echeance, lancer, retire_de_l_env, sans_session, tuer_et_attendre,
     tuer_les_restes,
 };
-use crate::coeur::erreur::queue_sans_couper;
+use crate::coeur::cles::{coupe_hors_de, queue_sans_couper};
 use crate::coeur::json::Json;
 use crate::coeur::profil::Environnement;
 use crate::coeur::protocole::{self, Attendu, Constat, DEMANDES, Ligne};
@@ -131,7 +131,7 @@ pub(super) struct Partie {
     pub(super) fin: Instant,
     delai: Duration,
     /// La clé d'une main murée, vide pour toute autre : aucune erreur ne la coupe en deux ([`Partie::queue`]).
-    pub(super) cle: String,
+    cle: String,
 }
 
 /// Lance la main dans le bac, sous `delai` : sa sortie et ses erreurs lues ligne à ligne dans des fils d'exécution, son
@@ -188,7 +188,7 @@ fn partir(
     // `default` avec des règles `allow`.
     let enfant =
         lancer(sans_session(&mut commande, retire_de_l_env)).map_err(|e| format!("cannot start {programme}: {e}"))?;
-    Ok(ecouter(enfant, fin, delai, None))
+    Ok(ecouter(enfant, fin, delai, None, ""))
 }
 
 /// Ce que Lydite garde d'une main dont il ne croit que quelques lignes, quoi qu'elle écrive : sa mémoire n'en dépend
@@ -204,14 +204,15 @@ pub(super) struct Borne {
 }
 
 /// La main partie, écoutée : sa sortie et ses erreurs se lisent ligne à ligne dans des fils d'exécution, son entrée
-/// s'écrit dans un autre. Ses trois voies sont des tuyaux, demandés à son lancement. Sans `borne`, tout se garde.
+/// s'écrit dans un autre. Ses trois voies sont des tuyaux, demandés à son lancement. Sans `borne`, tout se garde. `cle`
+/// est celle d'une main murée, que rien de ce qui se jette ici ne coupe en deux ; vide pour toute autre.
 #[expect(clippy::expect_used, reason = "tuyaux demandés au lancement de l'enfant")]
-pub(super) fn ecouter(mut enfant: Child, fin: Instant, delai: Duration, borne: Option<Borne>) -> Partie {
+pub(super) fn ecouter(mut enfant: Child, fin: Instant, delai: Duration, borne: Option<Borne>, cle: &str) -> Partie {
     let (envoi, lu) = mpsc::channel();
-    lire_en_fond(enfant.stdout.take().expect("stdout en tuyau"), Voie::Sortie, envoi.clone(), borne);
-    lire_en_fond(enfant.stderr.take().expect("stderr en tuyau"), Voie::Erreur, envoi, borne);
+    lire_en_fond(enfant.stdout.take().expect("stdout en tuyau"), Voie::Sortie, envoi.clone(), borne, cle);
+    lire_en_fond(enfant.stderr.take().expect("stderr en tuyau"), Voie::Erreur, envoi, borne, cle);
     let entree = Some(ecrivain(enfant.stdin.take().expect("stdin en tuyau")));
-    let (erreurs, cle) = (Vec::new(), String::new());
+    let (erreurs, cle) = (Vec::new(), cle.to_string());
     Partie { enfant, entree, lu, erreurs, sortie_finie: false, erreurs_finies: false, fin, delai, cle }
 }
 
@@ -289,9 +290,10 @@ fn ecrivain(mut entree: ChildStdin) -> Sender<String> {
 
 /// Lit `flux` ligne à ligne dans un fil à lui, chaque ligne envoyée telle quelle, puis la fin de la voie. Sous une
 /// `borne`, il trie lui-même, car ce qu'il envoie s'amasse tant que Lydite ne le reçoit pas : les seules lignes utiles
-/// de la sortie, et la fin des erreurs d'un seul coup, quand elles finissent. Il lit toujours tout : la main ne se
-/// bloque pas.
-fn lire_en_fond(flux: impl Read + Send + 'static, voie: Voie, envoi: Sender<Lu>, borne: Option<Borne>) {
+/// de la sortie, et la fin des erreurs d'un seul coup, quand elles finissent, `cle` jamais coupée en deux. Il lit
+/// toujours tout : la main ne se bloque pas.
+fn lire_en_fond(flux: impl Read + Send + 'static, voie: Voie, envoi: Sender<Lu>, borne: Option<Borne>, cle: &str) {
+    let cle = cle.to_string();
     thread::spawn(move || {
         let mut lecteur = BufReader::new(flux);
         let octets = borne.map_or(usize::MAX, |borne| borne.octets);

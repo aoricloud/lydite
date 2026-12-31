@@ -214,7 +214,7 @@ fn ce_que_cette_sorte_ne_fait_pas_se_refuse_avant_la_cle_et_avant_le_mur() {
     let essai = Essai::neuf("gestes");
     essai.accepter("hermes", &essai.commande(""));
     let plan = essai.plan().display().to_string();
-    let fin = " This version still starts no hand of this kind (6042).";
+    let fin = " This version still starts no hand of the kind `commande` (6042).";
     // L'ancien mot, que tapent les greffons déjà installés : à tout lancement, même d'un plan que ce qui suit
     // refuserait.
     let anciens: [&[&str]; 3] = [
@@ -276,7 +276,10 @@ fn ce_qui_se_juge_sans_rien_lancer_se_refuse_avant_la_porte_et_apres_le_mur() {
         let (preuve, correction) = refuse(&mut essai.lydite(&lancer), numero);
         assert!(preuve.contains(vu), "{preuve}");
         // Suivre la correction ne ferait pas partir une main : elle le dit.
-        assert!(correction.ends_with(" This version still starts no hand of this kind (6042)."), "{correction}");
+        assert!(
+            correction.ends_with(" This version still starts no hand of the kind `commande` (6042)."),
+            "{correction}"
+        );
         sans_mur(&lancer);
     }
     // Un plan né d'un rapport, dont le texte vient d'un tiers.

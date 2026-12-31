@@ -22,6 +22,7 @@
 //! Une main de la sorte `commande` tient la clé de son fournisseur, que Lydite connaît : il la cherche dans ce qu'il
 //! noterait ou figerait d'elle, avant de le faire ([`Vague::sans_la_cle`]). Trouvée, la tâche est refusée sans relance
 //! (7023), et de ce que cette tentative a écrit, seul le nom du fichier en cause entre au fil, et rien dans un commit.
+//! Il la cherche encore dans ce que disent les preuves rejouées à la fusion, après le gel ([`assemblage`]).
 //!
 //! Une clé ou une connexion que l'API refuse (`Echec::CleRefusee`, HTTP 401) est la même pour toutes les mains : la
 //! tâche est refusée sans relance (7025), et plus aucune main de la vague ne part, relance comprise. Les mains parties

@@ -2,7 +2,11 @@
 //! Le relevé des points à justifier et le refus de publication (8005) la lisent, et aucun des deux n'a sa propre liste.
 //!
 //! À part, une clé dont Lydite connaît la valeur, celle du fournisseur d'une main de la sorte `commande` : ses traces
-//! ([`traces_de`]) se cherchent telles quelles ([`porte_une_trace`]) dans ce que cette main laisse (7023).
+//! ([`traces_de`]) se cherchent telles quelles ([`porte_une_trace`]) dans ce que cette main laisse (7023). Ce que
+//! Lydite coupe avant de les chercher ne les partage pas ([`queue_sans_couper`]), et ce qu'il montre sans les chercher
+//! les masque ([`masquer`]).
+
+use crate::coeur::erreur::queue;
 
 /// Le début d'un en-tête PEM : cinq tirets, `BEGIN`, un blanc.
 const DEBUT_PEM: &str = "-----BEGIN ";
@@ -102,4 +106,47 @@ pub(crate) fn traces_de(cle: &str) -> Vec<Vec<u8>> {
 pub(crate) fn porte_une_trace(octets: &[u8], traces: &[Vec<u8>]) -> bool {
     // Le premier octet d'abord : huit fois plus vite, et la vague attend cette recherche.
     traces.iter().any(|trace| octets.windows(trace.len()).any(|fenetre| fenetre[0] == trace[0] && fenetre == trace))
+}
+
+/// Ce qui, dans un texte, ne se coupe pas en deux et ne se montre pas : `cle` entière, sans les blancs de ses bords, et
+/// chacune de ses traces ([`traces_de`]) qui s'y écrit. Rien d'une valeur trop courte pour en avoir.
+fn ecritures_de(cle: &str) -> Vec<String> {
+    let traces = traces_de(cle);
+    let entiere = (!traces.is_empty()).then(|| cle.trim().to_string());
+    entiere.into_iter().chain(traces.into_iter().filter_map(|trace| String::from_utf8(trace).ok())).collect()
+}
+
+/// Où couper `octets`, à `coupe` ou avant : si une écriture de `cle` ([`ecritures_de`]) est à cheval dessus, la coupe
+/// recule à son début, car ce qui en resterait ne se reconnaîtrait plus.
+pub(crate) fn coupe_hors_de(octets: &[u8], coupe: usize, cle: &str) -> usize {
+    let debut_de = |ecriture: &String| {
+        (coupe.saturating_sub(ecriture.len() - 1)..coupe)
+            .find(|&debut| octets[debut..].starts_with(ecriture.as_bytes()))
+    };
+    ecritures_de(cle).iter().take(1).filter_map(debut_de).min().unwrap_or(coupe)
+}
+
+/// [`queue`], sans partager `cle` ([`coupe_hors_de`]) : la fin gardée la porte alors entière, et elle s'y cherche
+/// encore.
+pub(crate) fn queue_sans_couper(texte: &str, cle: &str) -> String {
+    texte[coupe_hors_de(texte.as_bytes(), texte.len() - queue(texte).len(), cle)..].to_string()
+}
+
+/// `texte`, où `[key]` tient la place de chaque écriture de `cle` ([`ecritures_de`]), et de celles qui se chevauchent.
+pub(crate) fn masquer(texte: &str, cle: &str) -> String {
+    let mut ecrites: Vec<(usize, usize)> = Vec::new();
+    for ecriture in ecritures_de(cle).into_iter().take(1) {
+        let ici = |debut: &usize| texte.as_bytes()[*debut..].starts_with(ecriture.as_bytes());
+        ecrites.extend((0..texte.len()).filter(ici).map(|debut| (debut, debut + ecriture.len())));
+    }
+    ecrites.sort_unstable();
+    let (mut masque, mut suite) = (String::new(), 0);
+    for (debut, fin) in ecrites {
+        if debut >= suite {
+            masque.push_str(&texte[suite..debut]);
+            masque.push_str("[key]");
+        }
+        suite = suite.max(fin);
+    }
+    masque + &texte[suite..]
 }

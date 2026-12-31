@@ -25,6 +25,7 @@ use crate::branchements::claude::{Borne, Echue, ErreurMain, Partie, ecouter, pat
 use crate::branchements::dossier::octets_du_fichier;
 use crate::branchements::natif::{DeLaMain, MurDeLaMain, murer};
 use crate::branchements::processus::{echeance, lancer};
+use crate::coeur::cles::masquer;
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::fil::lot;
 use crate::coeur::json::Json;
@@ -39,8 +40,10 @@ const BORNE: Borne = Borne { octets: 4 << 20, utile, lignes: 2 };
 /// de la main n'a tourné.
 const PARTIE: &str = "lydite: the hand starts";
 
-/// Ce que cette coquille dit du programme du profil, quand le mur s'est formé sans lui : c'est `lecture` qui l'y ouvre.
-const HORS_DU_MUR: &str = " is not in the wall";
+/// La ligne que cette coquille dit du `programme` du profil, quand le mur s'est formé sans lui.
+fn hors_du_mur(programme: &str) -> String {
+    format!("{programme} is not in the wall")
+}
 
 /// Une ligne que Lydite lit : la marque du départ, ou le résultat.
 fn utile(ligne: &[u8]) -> bool {
@@ -107,9 +110,7 @@ fn mener(
         Err(e) => Err(format!("hand: cannot start its wall: {e}").into()),
         Ok(enfant) => {
             constat.jamais_partie = false;
-            let mut partie = ecouter(enfant, fin, delai, Some(BORNE));
-            partie.cle = fournisseur.cle.trim().into();
-            partie.repondre(demande, constat)
+            ecouter(enfant, fin, delai, Some(BORNE), profil.cle_a_chercher()).repondre(demande, constat)
         }
     };
     finir(jeu, mur)
@@ -195,15 +196,14 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
     let demande = protocole::demande(None, modele, fournisseur, &prix, &profil.plafond());
     let (ferme, liens) = (mur.ferme(), mur.liens());
     // Il ne reçoit pas la clé ; s'il la tenait d'ailleurs, ce qu'il dit se montrerait sans elle.
-    let cle = fournisseur.cle.trim();
+    let cle = profil.cle_a_chercher();
     let mut essai = Essai::default();
     let mut constat = Constat { jamais_partie: true, ..Constat::default() };
     let jeu = match lancer(&mut commande) {
         Err(e) => Err(format!("cannot start its wall: {e}").into()),
         Ok(enfant) => {
             constat.jamais_partie = false;
-            let mut partie = ecouter(enfant, echeance(delai), delai, Some(BORNE));
-            partie.cle = cle.into();
+            let mut partie = ecouter(enfant, echeance(delai), delai, Some(BORNE), cle);
             partie.resultat(demande, &mut constat).and_then(|resultat| {
                 essai = Essai { liens, ..Essai::lu(&resultat, cle) };
                 partie.rendre(&resultat, &mut constat)
@@ -214,8 +214,10 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
         Ok(_) => Ok(essai),
         Err(erreur) => {
             let raison = erreur.texte();
-            // Rien du conducteur n'a tourné : le mur est en cause, sauf d'un programme qui n'y est pas.
-            let mur = constat.jamais_partie && !raison.contains(HORS_DU_MUR);
+            // Rien du conducteur n'a tourné : le mur est en cause, sauf d'un programme qui n'y est pas, dont la
+            // coquille du mur dit une ligne à elle.
+            let absent = hors_du_mur(profil.conducteur().map_or("", |(programme, ..)| programme));
+            let mur = constat.jamais_partie && !raison.contains(" is not in the wall") && !absent.is_empty();
             let raison = raison.replace(cle, "[key]");
             if mur {
                 return Err(Echec::Mur(raison));
@@ -228,7 +230,7 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
 impl Essai {
     /// Les versions que ce résultat dit, chacune sur une ligne et sans `cle` : le conducteur les écrit lui-même.
     fn lu(resultat: &Json, cle: &str) -> Essai {
-        let sure = |version: &str| en_ligne(&version.replace(cle, "[key]"));
+        let sure = |version: &str| en_ligne(&masquer(version, cle));
         let [trouvee, essayee] = protocole::versions_de_l_agent(resultat).map(|version| version.map(sure));
         Essai { trouvee, essayee, liens: Vec::new() }
     }
@@ -313,9 +315,10 @@ fn conducteur_accepte(profil: &Profil, Copie(copie): &Copie, options: &str) -> R
         return Err(Echec::Mur(nomme(format!("is copied to a path that is not UTF-8: {}", reel.display()))));
     };
     // Le programme se cherche avant la marque : absent du mur, la main n'est pas partie.
-    let programme = citer(programme);
+    // `printf`, car l'`echo` de `dash` lit les barres inverses de ce qu'on lui donne.
+    let (programme, absent) = (citer(programme), citer(&hors_du_mur(programme)));
     let ligne = format!(
-        "command -v {programme} > /dev/null || {{ echo {programme}'{HORS_DU_MUR}' >&2; exit 127; }}; \
+        "command -v {programme} > /dev/null || {{ echo {absent} >&2; exit 127; }}; \
          echo '{PARTIE}' && exec {programme} -I {}{options}",
         citer(chemin)
     );

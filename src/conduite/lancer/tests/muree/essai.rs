@@ -109,13 +109,22 @@ fn un_conducteur_qui_ne_forme_pas_son_agent_dit_pourquoi_et_ne_laisse_rien() {
         // De même quand la coupe des erreurs, à 4000 signes, tombe au milieu d'elle.
         let coupee = jouer("python3", &format!("print('{CLE}' + 'y' * 3990, file=sys.stderr)\nsys.exit(4)"));
         assert!(coupee.contains("\n[key]yyy") && !coupee.contains("1234yyy"), "{coupee}");
+        // Ou celle de leur lecture, à 4 Mio, dont les blancs s'ôtent ensuite.
+        let lue = jouer("python3", &format!("sys.stderr.write('{CLE}' + ' ' * (4 * 1024 * 1024 - 35))\nsys.exit(4)"));
+        assert!(lue.contains("\n[key]\n") && !lue.contains("eurre-de-la"), "{lue}");
+        // Et de ses autres écritures, que Lydite chercherait dans ce que laisse une main.
+        let autres = jouer("python3", "print('leurre-d...1234 et fournisseur-1234', file=sys.stderr)\nsys.exit(4)");
+        assert!(autres.contains("[key] et [key]"), "{autres}");
         // Un succès dit, puis une sortie en erreur : pas un succès.
         assert!(jouer("python3", "rendre(found='1')\nsys.exit(3)").contains("exit status: 3"));
         assert!(jouer("pas-de-python", "rendre()").contains("pas-de-python is not in the wall"));
-        // Même si la clé, masquée, est un mot de cette phrase.
+        // Même si son chemin porte une barre inverse, que l'`echo` de `dash` lirait.
+        let inverse = r"/pas/la\custom/python3";
+        assert!(jouer(inverse, "rendre()").contains(&format!("{inverse} is not in the wall")));
+        // Même si ce chemin est aussi la clé, que Lydite masque ensuite.
         let mut profil = banc.profil_par("pas-de-python", &format!("{DEBUT}rendre()\n"), "");
-        profil.fournir(|_| Some("not".into())).unwrap();
-        assert!(raison(a_blanc(&profil, &banc.kraken)).contains("pas-de-python is [key] in the wall"));
+        profil.fournir(|_| Some("pas-de-python".into())).unwrap();
+        assert!(raison(a_blanc(&profil, &banc.kraken)).contains("\n[key] is not in the wall"));
         // Un conducteur changé depuis son accord ne se lance pas, même à blanc.
         let profil = banc.profil("rendre()", "");
         let murs = banc.murs().len();
@@ -145,6 +154,12 @@ fn un_mur_qui_ne_se_monte_pas_est_un_refus_du_mur_et_non_du_conducteur() {
             assert!(refus.correction.starts_with("Read what the proof says"), "{refus}");
             banc.rien_de_l_essai();
         }
+        // Un chemin de `lecture` absent, qui porte les mots de l'autre cas, n'y change rien.
+        let ailleurs = banc.profil("rendre()", "lecture = /srv/essai is not in the wall\n");
+        let marque = banc.racine.join("faux/casse");
+        fs::write(&marque, "bwrap: rien ne se monte\n").unwrap();
+        assert!(matches!(a_blanc(&ailleurs, &banc.kraken), Err(Echec::Mur(_))));
+        fs::remove_file(&marque).unwrap();
         // La copie du conducteur ne s'écrit pas dans le dossier de Lydite : rien ne part, et le conducteur n'y est pour
         // rien.
         let murs = banc.murs().len();
@@ -200,8 +215,11 @@ fn un_lien_que_lecture_nomme_se_dit_avec_son_chemin_reel() {
         );
         assert_eq!(essai.to_string(), attendu);
         // Nommé par son chemin réel, il n'y a rien à en dire. Et une clé dans la version ne se montrerait pas.
-        let profil = banc.profil(&format!("rendre(found='1.2 {CLE}')"), &format!("lecture = {reel}\n"));
-        assert_eq!(a_blanc(&profil, &banc.kraken).unwrap().to_string(), "it finds version 1.2 [key] of its agent");
+        let profil = banc.profil(&format!("rendre(found='1.2 {CLE} leurre-d...1234')"), &format!("lecture = {reel}\n"));
+        assert_eq!(
+            a_blanc(&profil, &banc.kraken).unwrap().to_string(),
+            "it finds version 1.2 [key] [key] of its agent"
+        );
     });
 }
 

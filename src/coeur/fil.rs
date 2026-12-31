@@ -218,7 +218,7 @@
 //!   sont les trois textes de son refus (`erreur.rs`). `verif` est la fin de la sortie de la dernière preuve que Kraken
 //!   a jouée pour cette tâche : celle de la vague, ou la preuve propre d'une tâche quand il s'en est rejoué après
 //!   elle (un 7008 dont la preuve rouge est la sienne, un 7009 qui vient après des preuves propres vertes) ; `null`
-//!   quand elle n'a pas tourné.
+//!   quand elle n'a pas tourné, ou qu'elle a dit la clé du fournisseur (7023).
 //! - `forge.poussee {vague, branche, sha}` : Kraken va pousser le commit `sha` dans la branche distante `branche`.
 //!   Notée avant le push : si la note rate, rien ne part.
 //! - `forge.pr {vague, branche, base, sha, numero, url, foi}` : la PR `numero`, d'adresse `url`, contre la branche
@@ -582,7 +582,7 @@ pub(crate) enum Evenement {
     Rouge { vague: String, main: usize, tentative: usize, base: String, fichiers: Vec<String>, verif: String },
     /// `vague.refus` : Kraken refuse la tâche. `code` est le numéro d'un code (1000 à 9999), `verif` la fin de la
     /// sortie de la dernière preuve que Kraken a jouée pour elle (celle de la vague, ou la preuve propre d'une tâche
-    /// quand il s'en est rejoué après elle), `None` si elle n'a pas tourné.
+    /// quand il s'en est rejoué après elle), `None` si elle n'a pas tourné, ou a dit la clé du fournisseur.
     Refus {
         vague: String,
         main: usize,

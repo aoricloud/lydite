@@ -199,6 +199,8 @@ fn une_lecture_qui_montre_un_fichier_de_cles_est_refusee_sur_sa_ligne() {
         (lecture(&[&auth]), &auth),
         (lecture(&[dossier_propre, dossier_env]), &env),
         ("lecture = ~/agent".to_string(), &personnel),
+        // Une barre de plus ne mène pas ailleurs : le mur ouvrirait ce même dossier.
+        ("lecture = ~//agent".to_string(), &personnel),
     ];
     for (ligne, fichier) in &cas {
         let (preuve, _) = refuse(&essai.eprouver("commande", ligne, &plan("", "")), 6009);
@@ -237,6 +239,18 @@ fn un_fichier_de_cles_qui_n_est_pas_ordinaire_ou_qu_on_ne_voit_pas_est_refuse() 
             assert!(preuve.contains(&vu), "{preuve}");
         }
     }
+    // Un dossier que ce compte ne traverse pas ne dit pas ce qu'il porte. Sous root, il se traverse : ce cas se saute.
+    use std::os::unix::fs::PermissionsExt;
+    let ferme = essai.racine.join("ferme");
+    fs::create_dir(&ferme).unwrap();
+    fs::set_permissions(&ferme, fs::Permissions::from_mode(0o000)).unwrap();
+    let vu = fs::read_dir(&ferme).is_err().then(|| essai.eprouver("commande", &lecture(&[&ferme]), &plan("", "")));
+    fs::set_permissions(&ferme, fs::Permissions::from_mode(0o700)).unwrap();
+    if let Some(vu) = vu {
+        let preuve = refuse(&vu, 6009).0;
+        let dit = format!("shows {}, or Lydite cannot tell that it is absent", ferme.join(".env").display());
+        assert!(preuve.contains(&dit), "{preuve}");
+    }
     // Un chemin absent, ou un fichier ordinaire d'un autre nom, n'en montre aucun.
     let autre = essai.poser("autre/agent.py");
     passe(&essai.eprouver("commande", &lecture(&[&essai.racine.join("absent"), &autre]), &plan("", "")));
@@ -254,6 +268,18 @@ fn une_lecture_sans_fichier_de_cles_a_sa_racine_passe() {
     let chemins = ["venv", "profond", "autre"].map(|nom| essai.racine.join(nom));
     let ligne = lecture(&[&chemins[0], &chemins[1], &chemins[2], &exemple]);
     passe(&essai.eprouver("commande", &ligne, &plan("", "")));
+}
+
+#[test]
+fn une_barre_de_plus_ne_cache_pas_un_dossier_de_connexion() {
+    let essai = Essai::neuf("connexions");
+    essai.poser("personnel/.claude/x");
+    for sorte in ["claude", "commande"] {
+        for ligne in ["lecture = ~/.claude", "lecture = ~//.claude", "lecture = ~///.config/gh"] {
+            let (preuve, _) = refuse(&essai.eprouver(sorte, ligne, &plan("", "")), 6009);
+            assert!(preuve.contains("une lecture ne recouvre pas"), "{ligne} : {preuve}");
+        }
+    }
 }
 
 /// Le refus vient avant que rien ne se joue, et une tâche qui ne nomme que sa relance est jugée.
