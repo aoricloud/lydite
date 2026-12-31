@@ -20,27 +20,30 @@ def work(request):
 
 
 def formed(line, key, start):
-    """The line as Lydite can read it, without the key: no `NaN`, and no half character."""
-    line["duration_ms"] = round((time.monotonic() - start) * 1000)
+    """The line as Lydite can read it, without the key: no `NaN`, no half character, and less than 4 MiB."""
+    line |= {"result": str(line.get("result"))[-500_000:], "duration_ms": round((time.monotonic() - start) * 1000)}
     text = json.dumps(line, default=str, ensure_ascii=False, allow_nan=False)
-    return text.replace(json.dumps(key, ensure_ascii=False)[1:-1], "[key]").encode(errors="replace").decode()
+    if len(key) >= 12:  # Lydite looks for no shorter one: it is a word, such as `none`, that the line can hold too
+        text = text.replace(json.dumps(key, ensure_ascii=False)[1:-1], "[key]")
+    return text.encode(errors="replace").decode()
 
 
 def main():
     start = time.monotonic()
     request = json.loads(sys.stdin.buffer.readline())
+    key = request["cle"]  # now: `work` may take it out of the request
     # Lydite believes the first `result` line. Keep the output for it: what the agent prints goes to the error output.
     output = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)
     sys.stdout = sys.stderr
     try:
         line = {**work(request), "type": "result"}
-        line |= {"is_error": line["subtype"] != "success", "result": str(line.get("result"))}
-        text = formed(line, request["cle"], start)
+        line["is_error"] = bool(line.get("is_error")) or line["subtype"] != "success"
+        text = formed(line, key, start)
     except BaseException as error:  # noqa: BLE001 (Lydite needs a line, even when the agent calls sys.exit)
         # Without `usage`: what the agent spent before this error is not known, and zero would be a lie.
         line = {"type": "result", "subtype": "error_during_execution", "is_error": True}
-        text = formed(line | {"result": f"{type(error).__name__}: {error}"}, request["cle"], start)
+        text = formed(line | {"result": f"{type(error).__name__}: {error}"}, key, start)
     output.write(text + "\n")
     output.flush()
     return 1 if line["is_error"] else 0

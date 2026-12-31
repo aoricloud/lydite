@@ -11,17 +11,21 @@ the provider: no real model has worked through it.
 - [`example.py`](example.py) is a conductor to copy. As it is, it calls no model. Put your agent in its `work`.
 - [`exchange.json`](exchange.json) is one whole exchange: a request, and a result.
 
-Try your copy without Lydite, from the root of this repository, in a new empty folder:
+Try your copy without Lydite, from the root of this repository, with its path in `copy`. It works in a new empty folder:
 
 ```bash
-lydite=$PWD
-cd "$(mktemp -d)"
-python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["request"]))' \
-  "$lydite/conducteurs/exchange.json" | python3 -I "$lydite/conducteurs/example.py"
+copy=$PWD/conducteurs/example.py
+(
+  lydite=$PWD
+  cd "$(mktemp -d)" && pwd >&2
+  python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["request"]))' \
+    "$lydite/conducteurs/exchange.json" | python3 -I "$copy"
+)
 ```
 
 The key of this request is a fake one. Do not put a real one there: no wall holds the agent in this trial, so it can
-read and change all that your account can.
+read and change all that your account can. It can also find another key of yours, in a variable or in your home folder,
+and spend with it: turn off every other provider of your agent first.
 
 ## How Lydite starts it
 
@@ -38,8 +42,10 @@ read and change all that your account can.
   - They write in that folder and in `TMPDIR`, which is erased at the end. A write elsewhere is refused, or is lost with
     the wall.
   - They read the system (`/usr`, `/etc` and the like), what the profile's `lecture` opens, Lydite's own programs, and
-    the whole `.git` folder of your repository, with its history and its settings: keep no token in `.git/config`. The
-    rest of your home folder is closed.
+    the whole `.git` folder of your repository, with its history and its settings: keep no token in `.git/config`. All
+    the rest is closed: your home folder, `/opt`, `/srv`, `/mnt` and the like.
+  - `.git` is read-only: `git add`, `git stash` and `git commit` fail. No program opens a Unix socket: `tmux`, or a
+    process pool of Python 3.14, does not start.
   - In `lecture`, name the folders of the agent's code, never the one where it keeps its keys. Lydite refuses a file
     called `.env` or `auth.json` named there, or at the root of a folder named there (6009). It looks no deeper.
   - They reach the host of `api`, and those of `reseau`.
@@ -126,10 +132,11 @@ So, in your script:
 
 ## What it never does
 
-- **Write the key**: not in a file, an argument, the answer or the error output. Lydite looks for it in what the hand
-  says, in the end of the output of its proofs, and in the files that it changed, with their names. Found, the task is
-  refused (7023). It does not see a key that is cut or encoded, nor one in a file that git ignores or in `TMPDIR`. It is
-  a net for an accident: the agent holds the key, so use one made for this, with a limit.
+- **Write the key**, or its two ends: not in a file, an argument, the answer or the error output. Lydite looks for its
+  last sixteen characters, and for its first eight, `...` and its last four, in what the hand says, in the end of the
+  output of its proofs, and in the files that it changed, with their names. Found, the task is refused (7023), with no
+  second try. It does not see a key cut or encoded in another way, nor one in a file that git ignores or in `TMPDIR`. It
+  is a net for an accident: the agent holds the key, so use one made for this, with a limit.
 - **Put the key in its own environment**. If your agent is a program that reads its key from a variable, set it for that
   program only, and keep the rest: `env={**os.environ, "NAME": key}`.
 - **Leave its output to the agent**, or write a second `result` line.
