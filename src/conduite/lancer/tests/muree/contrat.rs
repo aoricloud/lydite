@@ -264,18 +264,19 @@ fn une_ligne_trop_longue_est_perdue_comme_la_page_le_dit() {
     let page = a_plat();
     assert!(page.contains("longer than 4 MiB is lost"), "la page ne dit plus la longueur d'une ligne");
     dans_son_environnement(|banc| {
-        let long = |octets: usize| {
-            format!(
-                "open('example.txt', 'w').write('hello')\njetons = {{'input_tokens': 1, 'output_tokens': 1}}\n\
-                 return {{'subtype': 'success', 'result': 'x' * {octets}, 'usage': jetons}}"
-            )
-        };
-        let (issue, _) = vague(banc, &banc.profil_de(&avec_ce_travail(&long((4 << 20) - 1000)), ""));
+        let long = |octets: usize| format!("travailler()\nrendre(result='x' * {octets})");
+        let (issue, _) = banc.vague(&banc.profil(&long((4 << 20) - 1000), ""));
         assemblee("a", &issue);
-        let (issue, notes) = vague(banc, &banc.profil_de(&avec_ce_travail(&long(4 << 20)), ""));
+        let (issue, notes) = banc.vague(&banc.profil(&long(4 << 20), ""));
         assert!(issue.is_err());
         assert!(fins(&notes).last().unwrap().starts_with("hand: no result (exit status: 0)"), "{:?}", fins(&notes));
         assert_eq!(au_plafond(&notes).last(), Some(&true));
+        // Le conducteur à recopier n'en écrit pas de si longue : il garde la fin de la réponse, que Lydite lit.
+        let bavard = "open('example.txt', 'w').write('hello')\njetons = {'input_tokens': 1000, 'output_tokens': 1000}\n\
+                      return {'subtype': 'success', 'result': '\\x01' * (4 << 20) + 'la fin', 'usage': jetons}";
+        let (issue, notes) = vague(banc, &banc.profil_de(&avec_ce_travail(bavard), ""));
+        assert!(assemblee("a", &issue).sortie.ends_with("la fin"));
+        assert_eq!((usages(&notes).last(), au_plafond(&notes).last()), (Some(&(1000, 1500)), Some(&false)));
     });
 }
 
