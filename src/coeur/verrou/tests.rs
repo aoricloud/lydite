@@ -14,6 +14,7 @@ const PERMIS: u32 = 0x7FFF_0000;
 
 // Les seules instructions que l'interprète connaît : celles que le filtre emploie, pas plus.
 const LD_W_ABS: u16 = 0x20;
+const AND_K: u16 = 0x54;
 const JEQ_K: u16 = 0x15;
 const JGE_K: u16 = 0x35;
 const RET_K: u16 = 0x06;
@@ -77,7 +78,7 @@ impl Programme {
                         }
                     }
                 }
-                RET_K => {}
+                AND_K | RET_K => {}
                 autre => return Err(Defaut::Inconnue(autre)),
             }
         }
@@ -99,6 +100,7 @@ impl Programme {
                     let debut = instruction.k as usize;
                     mot = u32::from_ne_bytes(donnees[debut..debut + 4].try_into().unwrap());
                 }
+                AND_K => mot &= instruction.k,
                 JEQ_K => position += saut(mot == instruction.k),
                 JGE_K => position += saut(mot >= instruction.k),
                 RET_K => return Ok(instruction.k),
