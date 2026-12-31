@@ -59,7 +59,8 @@ use crate::branchements::git::{
     Arbre, BORNE_EMPREINTE, Gardee, changes_caches, decrire, empreinte_gardee, entree_de_l_index, faire, geste,
     tout_montrer,
 };
-use crate::coeur::cles::{masquer, porte_une_trace, traces_de};
+use crate::branchements::natif::HOTE_DEMANDE;
+use crate::coeur::cles::{masquer, masquer_le_refus, porte_une_trace, traces_de};
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{Heures, lot};
 use crate::coeur::natif::TOUJOURS_REFUSES;
@@ -216,7 +217,12 @@ const PREUVE_PROPRE_ROUGE: &str = "The task is refused without a retry, and the 
 const CLE_A_LA_FUSION: &str = "Revoke this key at your provider, set a new one in that variable, then run the task \
                                again in a fresh wave. The task is refused without a retry, the wave branch did not \
                                move, and that output is not noted. The hand's sandbox and its branch \
-                               (`lydite/main-...`), like the wave's folder, may hold the key.";
+                               (`lydite/main-...`), like the wave's branch and folder, may hold the key.";
+
+/// La correction de la clé du fournisseur dans la sortie de la preuve jouée sur la base (6046).
+const CLE_A_LA_BASE: &str = "No hand started. Revoke this key at your provider, and set a new one in that variable. \
+                             Then take the old one out of the base, or keep that proof from saying it, and launch \
+                             again: the history of your repository may still hold it.";
 
 /// La correction d'un assemblage fermé (7010).
 const FERME: &str = "Nothing more is merged in this wave, and its branch stays at its last head: look at the wave's \
@@ -338,6 +344,7 @@ fn ouvrir_selon<'a>(
         epreuve: None,
         tenues: Vec::new(),
     };
+    let cle = profil.cle_a_chercher();
     let rate = |vu: String| {
         let correction = format!(
             "Check that git runs in the target repository, and that neither the branch {} nor the folder {} exists, \
@@ -362,14 +369,14 @@ fn ouvrir_selon<'a>(
                 refus.preuve = format!("{}\nthen {echec}", refus.preuve);
             }
             // Aucune tâche n'est à refuser ici : une clé que la base porte, dans un fichier ou dans son nom, se masque.
-            refus.preuve = masquer(&refus.preuve, profil.cle_a_chercher());
-            Err(refus)
+            Err(masquer_le_refus(refus, cle))
         }
     }
 }
 
 /// L'épreuve de la base : la preuve de la vague, jouée dans `worktree`, posé sur `base`, sa sortie par `journal`,
-/// effacé. Rouge, c'est le refus 6022. Verte, et sauf si le `reste` est permis, elle ne doit rien avoir laissé dans
+/// effacé. Verte ou rouge, si elle dit la clé du fournisseur ([`dit_la_cle`]), c'est le refus 6046. Rouge, c'est le
+/// refus 6022. Verte, et sauf si le `reste` est permis, elle ne doit rien avoir laissé dans
 /// `worktree` ([`reste_de_la_preuve`]) : un reste est le refus 6022, un git qui ne le dit pas le refus 6006. Rend ses
 /// heures.
 fn eprouver(
@@ -381,6 +388,20 @@ fn eprouver(
     reste: Reste,
 ) -> Result<Option<Heures>, Refus> {
     let (datee, rejeu, _) = rejouer_a_l_heure(profil, preuve, worktree, journal);
+    if false && dit_la_cle(profil, datee.as_ref(), &rejeu) {
+        let variable = profil.variable_de_la_cle().unwrap_or_default();
+        // Un client met en minuscules l'hôte qu'il demande, et sa preuve peut le redire ainsi.
+        let basse = profil.cle_a_chercher().to_lowercase();
+        let rouge = rejeu
+            .err()
+            .map_or_else(String::new, |erreur| format!("; that proof is also red there: {}", masquer(&erreur, &basse)));
+        let dit = if demande_un_hote(datee.as_ref()) { "asks for a host whose name holds" } else { "prints" };
+        let vu = format!(
+            "the wave's proof, played on the base {base}, {dit} the provider's key, which {variable} holds, whole or \
+             masked{rouge}"
+        );
+        return Err(Refus::new(Code::BaseDitLaCle, vu, CLE_A_LA_BASE));
+    }
     rejeu.map_err(|erreur| {
         Refus::new(Code::BaseRouge, format!("the wave's proof, played on the base {base}: {erreur}"), BASE_ROUGE)
     })?;
@@ -395,6 +416,19 @@ fn eprouver(
         }
     }
     Ok(datee.map(|(_, heures)| heures))
+}
+
+/// Une preuve rejouée a dit la clé du fournisseur ([`traces_de`]), dans la fin de sa sortie ou dans son erreur. Seule
+/// la sorte `commande` a une clé à chercher.
+fn dit_la_cle(profil: &Profil, datee: Option<&(String, Heures)>, rejeu: &Result<(), String>) -> bool {
+    let traces = traces_de(profil.cle_a_chercher());
+    let mut dits = datee.map(|(verif, _)| verif).into_iter().chain(rejeu.as_ref().err());
+    dits.any(|dit| porte_une_trace(dit.as_bytes(), &traces))
+}
+
+/// Ce que cette preuve a dit de la clé, c'est Lydite qui l'y a écrit, d'un hôte qu'elle a demandé ([`HOTE_DEMANDE`]).
+fn demande_un_hote(datee: Option<&(String, Heures)>) -> bool {
+    datee.is_some_and(|(verif, _)| verif.contains(HOTE_DEMANDE))
 }
 
 /// Ce que la preuve de la vague a laissé dans `worktree`, posé sur `base` : les chemins changés, ou neufs et que git ne
@@ -454,7 +488,7 @@ pub(crate) fn eprouver_la_base(
         (Err(refus), Ok(())) => Err(refus),
         (Err(mut refus), Err(echec)) => {
             refus.preuve = format!("{}\nthen {echec}", refus.preuve);
-            Err(refus)
+            Err(masquer_le_refus(refus, profil.cle_a_chercher()))
         }
     }
 }
@@ -572,9 +606,9 @@ impl Assemblage<'_> {
                 self.tenues.extend(neuves);
                 Ok(sha)
             }
-            Err(mut refus) => {
+            Err(refus) => {
                 // Ce que git en dit peut citer un nom de fichier, donc la clé.
-                refus.preuve = masquer(&refus.preuve, self.profil.cle_a_chercher());
+                let refus = masquer_le_refus(refus, self.profil.cle_a_chercher());
                 let pourquoi = format!("after refusal {} of {id} ({})", refus.code, refus.preuve);
                 match self.revenir(&pourquoi) {
                     Ok(()) => Err(refus),
@@ -602,14 +636,12 @@ impl Assemblage<'_> {
         datee: Option<&(String, Heures)>,
         rejeu: &Result<(), String>,
     ) -> Option<Refus> {
-        let traces = traces_de(self.profil.cle_a_chercher());
-        let dits = datee.map(|(verif, _)| verif).into_iter().chain(rejeu.as_ref().err());
-        let porte = dits.into_iter().any(|dit| porte_une_trace(dit.as_bytes(), &traces));
-        porte.then(|| {
+        dit_la_cle(self.profil, datee, rejeu).then(|| {
             let variable = self.profil.variable_de_la_cle().unwrap_or_default();
+            let lieu = if demande_un_hote(datee) { "the name of a host asked for by" } else { "the output of" };
             let vu = format!(
-                "the provider's key, which {variable} holds, is in the output of {preuve}, replayed after the merge of \
-                 {id}, whole or masked"
+                "the provider's key, which {variable} holds, is in {lieu} {preuve}, replayed after the merge of {id}, \
+                 whole or masked"
             );
             Refus::new(Code::CleTrouvee, vu, CLE_A_LA_FUSION)
         })

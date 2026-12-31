@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use crate::branchements::bac::temporaire_de;
 use crate::branchements::claude::temporaire;
+use crate::branchements::dossier::effacer_la_sortie;
 use crate::branchements::natif::{self, Manque};
 use crate::branchements::processus::{
     attendre, coquille, echeance, lancer, retire_de_la_preuve, sans_session, tuer_et_attendre, tuer_les_restes,
@@ -399,14 +400,14 @@ fn refus_natif_suivi(programme: &OsStr, cause: &Cause, joue: &str, suite: &str) 
     Refus::new(Code::MurRefuse, format!("{PREUVE_DU_MUR_NATIF} {preuve}"), format!("{correction} {suite}"))
 }
 
-/// La sortie de la vérification, lue dans son journal, qui s'efface ensuite. Un journal qui ne se lit pas le dit,
-/// « journal illisible : <journal> : <erreur> », et ne rend jamais la chaîne vide.
-fn lire_journal(journal: &Path) -> String {
+/// La sortie de la vérification, lue dans son journal, qui s'efface ensuite ([`effacer_la_sortie`]). Un journal qui ne
+/// se lit pas le dit, « journal illisible : <journal> : <erreur> », et ne rend jamais la chaîne vide.
+pub(super) fn lire_journal(journal: &Path) -> String {
     let sortie = fs::read(journal).map_or_else(
         |e| format!("journal illisible : {}", nommee(e, journal.display())),
         |octets| String::from_utf8_lossy(&octets).into_owned(),
     );
-    let _ = fs::remove_file(journal);
+    effacer_la_sortie(journal);
     sortie
 }
 

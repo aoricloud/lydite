@@ -79,11 +79,11 @@
 //!     ports. Un domaine n'a pas de partie vide (ni point en tête, ni deux points de suite) : le filtre réseau ne
 //!     partirait pas. La machine elle-même (`localhost`, un nom en `.localhost`, une adresse en `127.` ou en `0.`) ne
 //!     s'y nomme pas ;
-//!   - `lecture` : ce que les commandes de la main lisent hors du bac, des chemins absolus ou en `~/…`, sans `..` ni
-//!     joker (`* ? [ ] { }`), qui ne recouvrent ni le dossier de Kraken ni un dossier de connexion de Claude
-//!     (`CLAUDE_CONFIG_DIR`, le `.claude` du dossier personnel) : ni l'un d'eux, ni un de ses ancêtres, ni un chemin
-//!     sous lui. Il en va de même des dossiers de gh : celui de `GH_CONFIG_DIR`, sinon `$XDG_CONFIG_HOME/gh`, et
-//!     `~/.config/gh` ;
+//!   - `lecture` : ce que les commandes de la main lisent hors du bac, des chemins absolus ou en `~/…`, sans barre de
+//!     plus après `~/` ([`double_barre`]), sans `..` ni joker (`* ? [ ] { }`), qui ne recouvrent ni le dossier de
+//!     Kraken ni un dossier de connexion de Claude (`CLAUDE_CONFIG_DIR`, le `.claude` du dossier
+//!     personnel) : ni l'un d'eux, ni un de ses ancêtres, ni un chemin sous lui. Il en va de même des dossiers
+//!     de gh : celui de `GH_CONFIG_DIR`, sinon `$XDG_CONFIG_HOME/gh`, et `~/.config/gh` ;
 //!   - `proteges` : les chemins du dépôt visé qu'aucune main ne change, une liste à virgules : chacun un fichier, ou
 //!     un dossier fini par `/`, relatif à la racine du dépôt et de la forme des `fichiers` d'une tâche (voir
 //!     `plan::hors_forme` : ni absolu, ni `..`, ni sous `.git/` ou `.claude/`), sans `( ) * ? [ ] { }` ni guillemet
@@ -1015,13 +1015,13 @@ impl Profil {
     /// (`denyRead`) et du rejeu, son fichier de jeton, `hosts.yml`, à ses outils, ou c'est le refus 6023 ; sous le
     /// dossier personnel, déjà fermé, il se ferme une seconde fois, sans rien changer.
     /// Aux chemins qu'aucune `lecture` ne recouvre s'ajoute le dossier de gh par défaut, `.config/gh` de `personnel`,
-    /// que `gh` soit donné ou non, sans rien ajouter à ce que le mur ferme : `~/` le ferme déjà.
-    /// Une `lecture` qui recouvre l'un de ces dossiers, fermé ou non, ou mène par `~/` à un dossier personnel
-    /// inconnu, est le refus 6009 ; le chemin qu'une entrée nomme se calcule par `chemin_de_lecture`, comme pour
-    /// [`Profil::fermer_les_jetons`], qui ajoute les fichiers de jetons de cargo après ce que `borner_selon` pose :
-    /// `jetons` reste vide ici. Une main brute n'a rien à borner. `presente` dit si un dossier de connexion garde
-    /// son fichier de connexion, que `preparer_dans` regarde sur le disque ; elle n'est appelée que pour un chemin
-    /// refusé, `CLAUDE_CONFIG_DIR` posé.
+    /// que `gh` soit donné ou non, sans rien ajouter à ce que le mur ferme : `~/` le ferme déjà. Une `lecture` qui
+    /// recouvre l'un de ces dossiers, fermé ou non, ou mène par `~/` à un dossier personnel inconnu, est le refus 6009,
+    /// dans quelque casse qu'elle l'écrive ([`sans_casse`]) ; le chemin qu'une entrée nomme se calcule par
+    /// `chemin_de_lecture`, comme pour [`Profil::fermer_les_jetons`], qui ajoute les fichiers de jetons de cargo après
+    /// ce que `borner_selon` pose : `jetons` reste vide ici. Une main brute n'a rien à borner. `presente` dit si un
+    /// dossier de connexion garde son fichier de connexion, que `preparer_dans` regarde sur le disque ; elle n'est
+    /// appelée que pour un chemin refusé, `CLAUDE_CONFIG_DIR` posé.
     // raccourci : les chemins de `lecture` se comparent tels qu'écrits, un lien vers le dossier de Kraken passe ;
     // monter (canoniser) si un profil doit s'en garder
     pub(crate) fn borner_selon(
@@ -1072,9 +1072,11 @@ impl Profil {
                 Some(chemin) => {
                     let recouvre = |garde: &Path| garde.starts_with(&chemin) || chemin.starts_with(garde);
                     let Some((garde, quoi)) = gardes.iter().find(|(garde, _)| recouvre(garde)) else { continue };
+                    let tel_quel = garde.starts_with(&chemin) || chemin.starts_with(garde);
+                    let casse = if tel_quel { "" } else { ", dans une autre casse" };
                     format!(
                         "une lecture ne recouvre pas {quoi} {} (ni lui, ni un de ses ancêtres, ni un chemin sous lui), \
-                         et {entree} le recouvre",
+                         et {entree} le recouvre{casse}",
                         garde.display()
                     )
                 }
@@ -1100,9 +1102,11 @@ impl Profil {
     /// et le mur natif les reçoivent tous les trois. `personnel` est le dossier personnel, qui mène les `~/` de
     /// `lecture`. Un fichier dont le chemin n'est pas de l'UTF-8, ou porte un joker, ne se fermerait pas, en silence :
     /// c'est le refus 6023, qui le nomme. Une entrée de `lecture` qui nomme exactement l'un de ces fichiers, en absolu
-    /// ou par `~/`, l'emporterait sur la fermeture : c'est le refus 6009, qui nomme le fichier et l'entrée. Un dossier
-    /// lu qui contient un de ces fichiers passe, car le fichier reste fermé dessous. Un profil non borné, ou une main
-    /// brute, n'a rien à fermer. Ce qui était posé par un appel précédent est remplacé.
+    /// ou par `~/`, dans quelque casse que ce soit ([`sans_casse`]), l'emporterait sur la fermeture : c'est le refus
+    /// 6009, qui nomme le fichier et l'entrée. Un dossier lu qui contient un de ces fichiers passe, car le fichier
+    /// reste fermé dessous ; écrit dans une autre casse que lui, il est refusé de même, car le fichier se rouvrirait
+    /// sous un chemin que rien ne ferme. Un profil non borné, ou une main brute, n'a rien à fermer. Ce qui était posé
+    /// par un appel précédent est remplacé.
     pub(crate) fn fermer_les_jetons(&mut self, jetons: Vec<PathBuf>, personnel: Option<&Path>) -> Result<(), Refus> {
         let Sorte::Claude(claude) = &mut self.sorte else { return Ok(()) };
         if claude.bornes.is_none() {
@@ -1124,11 +1128,15 @@ impl Profil {
         let personnel = personnel.filter(|personnel| personnel.is_absolute());
         for entree in &claude.lecture {
             let Some(chemin) = chemin_de_lecture(entree, personnel) else { continue };
-            let Some(jeton) = jetons.iter().find(|jeton| **jeton == chemin) else { continue };
-            let faute = format!(
-                "une lecture ne nomme pas {}, où cargo garde tes jetons, et {entree} le nomme",
-                jeton.display()
-            );
+            let lue = sans_casse(&chemin);
+            let rouvert = |jeton: &&PathBuf| {
+                let sans = sans_casse(jeton);
+                **jeton == chemin
+            };
+            let Some(jeton) = jetons.iter().find(rouvert) else { continue };
+            let vu = if sans_casse(jeton) == lue { "le nomme" } else { "nomme son dossier dans une autre casse" };
+            let faute =
+                format!("une lecture ne nomme pas {}, où cargo garde tes jetons, et {entree} {vu}", jeton.display());
             return Err(ligne_refusee(&claude.lieu(), &claude.nom, claude.ligne_lecture, Some("lecture"), &faute));
         }
         if let Some(bornes) = &mut claude.bornes {
@@ -1160,7 +1168,7 @@ impl Profil {
             let faute = format!(
                 "under `sorte = commande`, `lecture` names neither a file called `.env` or `auth.json`, where agents \
                  keep keys, nor a folder with one at its root, and {entree} shows {}, or Lydite cannot tell that \
-                 it is absent: name the folders the hand needs, \
+                 it is absent, as in a folder that it cannot list: name the folders the hand needs, \
                  without that file (Lydite looks for these two names only, and no deeper)",
                 fichier.display()
             );
@@ -1959,14 +1967,16 @@ pub(crate) fn lire(
                 );
             }
             "reseau" => claude.reseau = liste(),
+            "lecture" if !elements.iter().all(|chemin| lecture_permise(chemin)) => {
+                return refus("une lecture est un chemin absolu ou en ~/…, sans .. ni joker (* ? [ ] { })");
+            }
             // Lydite la lirait sous le dossier personnel, un autre lecteur peut-être à la racine du disque.
             "lecture" if elements.iter().any(|chemin| double_barre(chemin)) => {
                 return refus("after `~/`, `lecture` gives a name, not another slash: write `~/x`, not `~//x`");
             }
-            "lecture" if elements.iter().all(|chemin| lecture_permise(chemin)) => {
+            "lecture" => {
                 (claude.lecture, claude.ligne_lecture) = (liste(), n);
             }
-            "lecture" => return refus("une lecture est un chemin absolu ou en ~/…, sans .. ni joker (* ? [ ] { })"),
             "mesure" => match Mesure::lire(&elements) {
                 Some(lue) => mesure = lue,
                 None => {
@@ -2330,9 +2340,22 @@ fn lecture_permise(chemin: &str) -> bool {
         && !chemin.contains(JOKERS)
 }
 
-/// Une entrée de `lecture` qui, après `~/`, commence par une barre de plus.
+/// Une entrée de `lecture` qui, après `~/`, a une barre de plus avant tout nom : `~//x`, et `~/.//x` ou `~/ /x`, qu'un
+/// lecteur qui en ôterait le point ou le blanc lirait de même.
 fn double_barre(chemin: &str) -> bool {
-    chemin.strip_prefix("~/").is_some_and(|reste| reste.starts_with(std::path::is_separator))
+    let sans_nom = |c: char| c == '\0';
+    chemin
+        .strip_prefix("~/")
+        .is_some_and(|reste| reste.trim_start_matches(sans_nom).starts_with(std::path::is_separator))
+}
+
+/// Ce chemin, sa casse ôtée : deux chemins qu'un système de fichiers qui ignore la casse tient pour un seul y sont
+/// égaux. Lydite les compare ainsi sur tout système, car rien ici ne dit celui d'un dossier. Minuscules puis
+/// majuscules : certaines lettres (`ſ`, le `K` du kelvin) ne rejoignent les leurs que par l'une ou par l'autre.
+// raccourci : deux écritures d'un même accent (NFC, NFD), qu'APFS confond, restent deux noms ; monter si Lydite tourne
+// sur un tel système
+pub(crate) fn sans_casse(chemin: &Path) -> PathBuf {
+    PathBuf::from(chemin.to_string_lossy().to_lowercase().to_uppercase())
 }
 
 /// Le chemin qu'une entrée de `lecture` nomme : `~/…` déplié sous `personnel`, ou l'entrée telle quelle, dans les deux

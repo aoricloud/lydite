@@ -174,6 +174,8 @@ pub(crate) struct Constat {
     pub(crate) jamais_partie: bool,
     /// La ligne `result` dit que l'API a refusé la clé ou la connexion de la main ([`cle_refusee`]).
     pub(crate) cle_refusee: bool,
+    /// Une main murée a demandé au filtre réseau un hôte dont le nom porte la clé de son fournisseur.
+    pub(crate) cle_demandee: bool,
 }
 
 /// Les jetons d'une main, ou d'un de ses modèles.

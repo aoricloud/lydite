@@ -285,6 +285,17 @@ fn un_jeton_de_cargo_se_ferme_sous_les_trois_murs_et_aucune_lecture_ne_le_nomme(
             assert!(refus.preuve.ends_with(&format!(":3 : « lecture » : {faute}")), "{refus}");
         }
         assert!(preparer(mur, "~/.cargo/config.toml", &[&jeton]).is_ok());
+        // De même dans une autre casse, le même fichier pour un système de fichiers qui l'ignore.
+        for entree in ["~/.cargo/Credentials.TOML", "~/.CARGO/credentials.toml", &absolue.to_uppercase()] {
+            let refus = preparer(mur, entree, &[&jeton]).err().unwrap_or_else(|| panic!("{entree} passe"));
+            let faute = format!("une lecture ne nomme pas {absolue}, où cargo garde tes jetons, et {entree} le nomme");
+            assert!(refus.preuve.ends_with(&faute), "{refus}");
+        }
+        // Et son dossier : le mur rouvrirait un autre chemin que celui où il ferme le jeton.
+        let refus = preparer(mur, "~/.CARGO", &[&jeton]).err().unwrap_or_else(|| panic!("~/.CARGO passe"));
+        assert_eq!(refus.code, Code::ProfilLigneRefusee, "{refus}");
+        assert!(refus.preuve.contains(&absolue) && refus.preuve.contains("~/.CARGO"), "{refus}");
+        assert!(preparer(mur, "~/.CARGO", &[]).is_ok(), "sans jeton, rien n'est à garder");
     }
     // Le mur lirait un joker dans ce chemin, ou ne saurait pas écrire cet octet, et ne fermerait rien, en silence :
     // 6023, qui le nomme.

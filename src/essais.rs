@@ -919,6 +919,23 @@ pub(crate) fn meurt(pid: u32) -> bool {
     }
     true
 }
+
+/// Joue `geste` dans un second processus de ce binaire d'essais, l'essai qui l'appelle rejoué seul, et rend ce qu'il
+/// écrit sur sa sortie d'erreur ; `None` dans ce second processus, où l'essai n'a plus rien à juger.
+#[cfg(target_os = "linux")]
+pub(crate) fn erreurs_de(geste: impl FnOnce()) -> Option<String> {
+    const SEUL: &str = "LYDITE_ESSAI_SEUL";
+    if env::var_os(SEUL).is_some() {
+        geste();
+        return None;
+    }
+    let nom = thread::current().name().unwrap().to_string();
+    let mut essai = Command::new(env::current_exe().unwrap());
+    let sortie = essai.args(["--exact", &nom, "--nocapture"]).env(SEUL, "1").output().unwrap();
+    assert!(sortie.status.success(), "{sortie:?}");
+    Some(String::from_utf8_lossy(&sortie.stderr).into_owned())
+}
+
 /// Un faux srt, écrit dans `<dir>/srt`, que le profil reçoit par `avec_srt` : l'environnement du test n'y est pour
 /// rien. Celui qui `tient` note la forme de son appel (`forme.txt`), le chemin de son fichier de réglages
 /// (`fichier.txt`) et une copie de ce fichier (`reglages.json`), saute `--settings <fichier>`, puis joue `sh -c

@@ -22,7 +22,7 @@
 //! donc pas.
 //!
 //! L'énumération ne tient que les codes que le programme construit : 1001, 1002, 1005, 1006, 1009 et 1010 du bloc
-//! 1000, 6001 à 6045 du bloc 6000, 7001 à 7027 du bloc 7000, 8001 à 8013 du bloc 8000.
+//! 1000, 6001 à 6046 du bloc 6000, 7001 à 7027 du bloc 7000, 8001 à 8013 du bloc 8000.
 //! Les autres lignes du bloc 1000 de passerelle (1003, 1004, 1007, 1008 et 1011) n'y sont pas ;
 //! `tests::copie_du_bloc_1000` en garde la copie entière, sous `#[cfg(test)]` comme `Code::TOUS` : chaque code de 1000
 //! à 5999 et de 9000 à 9999 en est une ligne, et ceux de ce dépôt vivent dans 6000 à 8999.
@@ -252,8 +252,13 @@ codes! {
     ConducteurNePartPas = 6045, "lancer.conducteur_ne_part_pas",
         "Under a profile of the kind `commande`, its conductor forms its agent once in the wall of the hand \
          (`--check`), with no task, no key and no host to reach. In this version, only `lydite doctor` plays this \
-         trial. When that wall cannot be set up, the refusal is 6028; when it is set up without the profile's \
-         `programme` in it, or when the trial takes too long, it is this one.";
+         trial. When that wall cannot be set up, the refusal is 6028; when it is set up and the profile's `programme` \
+         is not in it, or is no program there, or when the trial takes too long, it is this one.";
+    BaseDitLaCle = 6046, "lancer.base_dit_la_cle",
+        "Under a profile of the kind `commande`, the wave's proof, played on the base before any hand, does not print \
+         the provider's key, whole or masked, in the end of its output, nor ask for a host whose name holds it: the \
+         first merge would play it again and be refused (7023), its hand paid. Found, the key is to be revoked, and \
+         nothing starts.";
     // --- 7000 : vague ---
     VagueBacImpossible = 7001, "vague.bac_impossible",
         "Each task has its own worktree, which git creates just before its hand; a task without a worktree is \
@@ -327,14 +332,17 @@ codes! {
          refused without a retry, and nothing of it is merged.";
     CleTrouvee = 7023, "vague.cle_trouvee",
         "A hand of the kind `commande` leaves its provider's key neither in what it says, nor in the end of the \
-         output of the proofs of its attempt or of its merge, nor in the files that it changed and that git does not \
-         ignore, nor in their names. Lydite looks for the last sixteen characters of the key, and for its masked form \
-         (the first eight, `...`, the last four), before it notes or merges anything of this attempt, and before it \
-         notes the output of a proof replayed after the merge; found, the task is refused without a retry, a merge \
-         already made is undone, and the key is to be revoked. A sandbox whose head the hand moved is not taken, so \
-         no commit of its own enters the branch. This is a net for an accident, not a barrier: a key that is cut, \
-         encoded or written otherwise is not seen, and a value of fewer than twelve characters is not looked for. \
-         Only the wall is a barrier.";
+         output of the proofs of its attempt or of its merge, nor in the name of a host that it or they ask for, nor \
+         in the files that it changed and that git does not ignore, nor in their names. Lydite looks for the last \
+         sixteen characters of the key, and for its masked form (the first eight, `...`, the last four), each in \
+         UTF-8 and in UTF-16, before it notes or merges anything of this attempt, and before it notes the output of a \
+         proof replayed after the merge; found, the task is refused without a retry, a merge already made is undone, \
+         and the key is to be revoked. When the proof that said it was played after a merge, or for a task that \
+         depends on another, the hands that have not started are held too, and nothing of the wave is pushed: a part \
+         of the key may be in a task merged before. A sandbox whose head the hand moved is not taken, so no commit of \
+         its own enters the branch. This is a net for an accident, not a barrier: a key that is cut, encoded or \
+         written otherwise is not seen, and a value of fewer than twelve characters is not looked for. Only the wall \
+         is a barrier.";
     ArretDemande = 7024, "vague.arret_demande",
         "Once `lydite stop` has asked a launch to stop, no new task starts and no failed one is retried, except those \
          of a review or a correction; the hands at work finish.";

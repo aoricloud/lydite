@@ -141,6 +141,8 @@ fn refusee_pour_sa_cle(vu: &Vu, lieu: &str, cle: &str) {
     let dit = format!("the provider's key, which CLE_ESSAI holds, is in {lieu}, whole or masked");
     assert!(texte.contains(&dit) && texte.contains("Revoke this key at your provider"), "{lieu} : {texte}");
     assert!(!texte.contains(cle) && !texte.contains(MASQUEE), "{texte}");
+    // Ces bacs sont partis de la base, sans rien d'une autre tâche : la vague continue.
+    assert!(!texte.contains("No other hand of this wave starts"), "{lieu} : {texte}");
     assert_eq!(vu.histoire, ["fin 1 Rouge Constate", "refus 7023"], "{lieu}");
 }
 
@@ -416,11 +418,46 @@ fn le_masque_tient_la_place_de_chaque_ecriture_de_la_cle() {
         let large = String::from_utf8(ascii.encode_utf16().flat_map(octets).collect()).unwrap();
         assert_eq!(masquer(&format!("<{large}>"), ascii), "<[key]>");
     }
+    // Citée par Rust ou par git, dans un nom de fichier : un guillemet, une barre inverse, un signe hors de l'ASCII.
+    for (cle, citee) in [
+        ("leurre-de-la-cle-du-fournisseur-12\"34", "leurre-de-la-cle-du-fournisseur-12\\\"34"),
+        ("leurre-de-la-cle-du-fournisseur-12\\34", "leurre-de-la-cle-du-fournisseur-12\\\\34"),
+        ("leurre-de-la-cle-du-fournisseur-é234", "leurre-de-la-cle-du-fournisseur-\\303\\251234"),
+    ] {
+        assert_eq!(masquer(&format!("\"{citee}/f\" et \"{cle}\""), cle), "\"[key]/f\" et \"[key]\"", "{citee}");
+        let bout: String = cle.chars().skip(cle.chars().count() - 16).collect();
+        assert_eq!(masquer(&format!("<{bout:?}>"), cle), "<\"[key]\">", "{citee}");
+    }
+    // Rust garde l'accent que git échappe.
+    assert_eq!(masquer("<\"é-leurre-de-la-cle-12\\\"34\">", "é-leurre-de-la-cle-12\"34"), "<\"[key]\">");
     // Deux copies qui se chevauchent ne laissent rien de la seconde.
     assert_eq!(masquer("<ab-0123456789-ab-0123456789-ab>", "ab-0123456789-ab"), "<[key]>");
+    // Une clé qui porte deux fois sa propre fin : la première finit au milieu de la clé, et ne démasque pas la suite.
+    assert_eq!(masquer("<P0123456789abcdefQQQQ0123456789abcdef>", "P0123456789abcdefQQQQ0123456789abcdef"), "<[key]>");
     // Un mot posé pour un fournisseur qui ne demande pas de clé n'en est pas une : un texte honnête l'écrit.
     assert_eq!(masquer("none of them", "none"), "none of them");
     assert_eq!(masquer("rien", ""), "rien");
+}
+
+#[test]
+fn le_blanc_qui_ouvre_la_fin_d_une_cle_peut_en_manquer() {
+    // Les seize derniers signes de la première commencent par un blanc, ceux de la seconde par deux : ce qui ôte les
+    // blancs autour d'un texte ôte aussi ceux-là.
+    for cle in ["leurre-de-la-cle fournisseur-123", "leurre-de-la-cle\t\u{a0}ournisseur-123"] {
+        let bout: String = cle.chars().skip(cle.chars().count() - 16).collect();
+        for dit in [bout.as_str(), bout.trim(), cle] {
+            assert!(porte_une_trace(format!("avant {dit} après").as_bytes(), &traces_de(cle)), "{dit:?}");
+        }
+        assert_eq!(masquer(bout.trim(), cle), "[key]");
+        assert_eq!(masquer(cle, cle), "[key]");
+        // Aucune coupe ne partage ce qui en reste.
+        let texte = format!("{}{}", bout.trim(), "y".repeat(3990));
+        assert_eq!(queue_sans_couper(&texte, cle), texte);
+    }
+    // De trop de blancs ne resterait qu'un bout qu'un travail honnête écrit : il ne se cherche pas seul.
+    let trouee = "leurre-de-la-cle          123456";
+    let porte = |texte: &str| porte_une_trace(texte.as_bytes(), &traces_de(trouee));
+    assert!(porte(trouee) && !porte("123456"));
 }
 
 /// Git dit ce nom avec pertes, et rien ne s'ouvre à ce nom-là ; le gel, lui, prendrait le fichier.
@@ -461,6 +498,59 @@ fn un_resultat_perime_ne_met_pas_la_cle_au_fil() {
     let (envoi, _recu) = mpsc::channel();
     thread::scope(|s| vague.recevoir(s, &envoi, Message { main: 1, tentative: 1, rendu }));
     assert_eq!(banc.histoire("v"), ["périmée 1 Rouge Constate"]);
+    assert!(!banc.ecrit().contains(&cle), "{}", banc.ecrit());
+}
+
+/// La clé que dit une preuve, dans le bac d'une tâche partie de la tête : la vague s'arrête, que le résultat soit pris
+/// ou périmé, et même si l'API avait déjà refusé la clé d'une autre.
+#[test]
+fn la_cle_que_dit_la_preuve_d_une_tache_qui_en_suit_une_autre_condamne_la_vague() {
+    let (banc, cle) = (Banc::neuf("cle-condamnee"), cle());
+    let (profil, mut plan) = (banc.profil(&commande(), &cle), Plan::copies("objectif", None, 1));
+    let rouge_mal_fini = Err(Echec::Erreur(format!("vérification rouge : {cle}")));
+    let heures = || vec![(Jouee::Tache { main: 1, tentative: 1 }, crate::coeur::fil::Heures::de(0, Duration::ZERO))];
+    for (cas, de_la_tete, refusee_avant, perime, rendu, attendu) in [
+        ("prise", true, false, false, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
+        ("périmée", true, false, true, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
+        ("après un 7025", true, true, false, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
+        ("correction", true, false, false, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
+        ("dans l'erreur d'une preuve", true, false, false, (None, None, rouge_mal_fini, None, heures()), true),
+        ("dans la réponse", true, false, false, (None, None, prise(&cle), None, Vec::new()), false),
+        ("indépendante", false, false, false, (None, Some(cle.clone()), prise("fait"), None, heures()), false),
+    ] {
+        // D'une correction ou de la relance d'une CI, la tâche ne dépend d'aucune, et part quand même d'une tête.
+        let corrige = cas == "correction";
+        plan.taches[0].depend = if de_la_tete && !corrige { vec!["avant".into()] } else { Vec::new() };
+        let id = lot();
+        let mut vague = vague_d_une_copie(&id, &banc.depot, &banc.kraken, &profil, &plan, &banc.base);
+        vague.corrige = corrige;
+        let bail = if perime { Duration::ZERO } else { BAIL };
+        vague.baux.ouvrir(1, Instant::now(), bail).unwrap();
+        vague.taches[0] = if perime {
+            assert_eq!(vague.baux.expirer(Instant::now() + Duration::from_secs(1)), [(1, 1)]);
+            Etat::Finie(Err("refused (7004): trop tard".into()))
+        } else {
+            Etat::Partie { bac: banc.bac.clone(), depart: banc.base.clone(), echeance: instant(maintenant()) }
+        };
+        if refusee_avant {
+            let refus = vague.refus_de_la_cle(1);
+            vague.cle_refusee.get_or_init(|| refus);
+        }
+        let (envoi, _recu) = mpsc::channel();
+        thread::scope(|s| vague.recevoir(s, &envoi, Message { main: 1, tentative: 1, rendu }));
+        assert_eq!(vague.cle_dite.as_ref().map(|refus| refus.code), attendu.then_some(Code::CleTrouvee), "{cas}");
+        assert_eq!(vague.retenue(), attendu, "{cas}");
+        // Une autre tâche, retenue, l'est pour la clé dite : la 7025 conseillerait de garder ce qui est fusionné.
+        if attendu {
+            vague.taches[0] = Etat::Attente;
+            vague.retenir(1, None);
+            let Etat::Finie(Err(texte)) = &vague.taches[0] else { panic!("{cas} : une tâche retenue") };
+            assert!(
+                texte.starts_with("refused (7023)") && texte.contains("nothing of it is pushed"),
+                "{cas} : {texte}"
+            );
+        }
+    }
     assert!(!banc.ecrit().contains(&cle), "{}", banc.ecrit());
 }
 

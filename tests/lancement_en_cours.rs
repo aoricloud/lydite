@@ -256,6 +256,30 @@ fn un_lancement_qui_n_a_pas_ouvert_sa_vague_se_dit_apres_la_vague_verte_d_avant(
     let _ = fs::remove_dir_all(&racine);
 }
 
+#[cfg(unix)]
+#[test]
+fn la_sortie_d_une_preuve_qu_un_lancement_tue_a_laissee_s_efface_au_lancement_suivant() {
+    let racine = racine("tue-en-preuve");
+    depot(&racine);
+    let sorties = || {
+        let entrees = fs::read_dir(racine.join("lydite")).unwrap();
+        let noms = entrees.map(|entree| entree.unwrap().file_name().into_string().unwrap());
+        noms.filter(|nom| nom.starts_with("verif-") && nom.ends_with(".tmp")).collect::<Vec<_>>()
+    };
+    // Tué pendant que sa preuve se joue : le journal où elle écrit tout ce qu'elle dit reste.
+    let mut enfant = lancement_tenu(&racine);
+    enfant.kill().unwrap();
+    enfant.wait().unwrap();
+    assert_eq!(sorties().len(), 1, "{:?}", sorties());
+    // Sa preuve, qui lui survit, finit.
+    fs::write(racine.join("libre"), "").unwrap();
+    fs::remove_file(racine.join("demarre")).unwrap();
+    let suivant = lancement_tenu(&racine);
+    finir(&racine, suivant);
+    assert!(sorties().is_empty(), "{:?}", sorties());
+    let _ = fs::remove_dir_all(&racine);
+}
+
 #[test]
 fn status_live_dit_ou_en_est_le_lancement_puis_perime_ce_qu_un_mort_a_laisse() {
     let racine = racine("live");

@@ -199,10 +199,9 @@ fn partir(
 pub(super) struct Borne {
     /// Le plus long d'une ligne, dont la suite est une autre, et de la fin de ses erreurs.
     pub(super) octets: usize,
-    /// Les lignes de sa sortie à garder ; les autres se jettent.
-    pub(super) utile: fn(&[u8]) -> bool,
-    /// Le plus grand nombre de ces lignes : celles d'après se jettent aussi.
-    pub(super) lignes: usize,
+    /// La sorte d'une ligne de sa sortie, `None` d'une ligne que Lydite ne lit pas. Seule la première de chaque sorte
+    /// se garde : une main qui en répète une n'en chasse pas une autre, et leur nombre est celui des sortes.
+    pub(super) sorte: fn(&[u8]) -> Option<u8>,
 }
 
 /// La main partie, écoutée : sa sortie et ses erreurs se lisent ligne à ligne dans des fils d'exécution, son entrée
@@ -310,7 +309,7 @@ fn lire_en_fond(flux: impl Read + Send + 'static, voie: Voie, envoi: Sender<Lu>,
     thread::spawn(move || {
         let mut lecteur = BufReader::new(flux);
         let octets = borne.map_or(usize::MAX, |borne| borne.octets);
-        let (mut fin, mut gardees) = (Vec::new(), 0);
+        let (mut fin, mut gardees) = (Vec::new(), Vec::new());
         loop {
             let mut ligne = Vec::new();
             match lecteur.by_ref().take(octets as u64).read_until(b'\n', &mut ligne) {
@@ -327,8 +326,11 @@ fn lire_en_fond(flux: impl Read + Send + 'static, voie: Voie, envoi: Sender<Lu>,
                     }
                     continue;
                 }
-                (Some(borne), Voie::Sortie) if gardees == borne.lignes || !(borne.utile)(&ligne) => continue,
-                _ => gardees += 1,
+                (Some(borne), Voie::Sortie) => match (borne.sorte)(&ligne) {
+                    Some(sorte) if gardees.len() < 2 => gardees.push(sorte),
+                    _ => continue,
+                },
+                _ => {}
             }
             if envoi.send((voie, Some(ligne))).is_err() {
                 return;

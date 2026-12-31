@@ -6,7 +6,7 @@
 //! Lydite coupe avant de les chercher ne les partage pas ([`queue_sans_couper`]), et ce qu'il montre sans les chercher
 //! les masque ([`masquer`]).
 
-use crate::coeur::erreur::queue;
+use crate::coeur::erreur::{Refus, queue};
 
 /// Le début d'un en-tête PEM : cinq tirets, `BEGIN`, un blanc.
 const DEBUT_PEM: &str = "-----BEGIN ";
@@ -76,26 +76,35 @@ pub(crate) fn forme_de_cle(texte: &str) -> Option<&'static str> {
 
 /// Ce qui trahit la clé `cle` dans un texte : ses seize derniers signes, ou elle entière si elle est plus courte, sans
 /// les blancs de ses bords (d'une sortie coupée ailleurs, la fin reste : une clé dont la coupe laisse ces seize signes
-/// se voit encore) ; et, à plus de douze signes, la forme masquée que Hermes Agent en écrit dans la copie d'une demande
-/// ratée (1.0.8, `agent/api_error_summary.py`), ses huit premiers signes, `...`, ses quatre derniers. Les huit premiers
-/// seuls n'en sont pas une : un fournisseur ouvre souvent toutes ses clés de même (`sk-or-v1-`), et un travail honnête
-/// peut parler de ce préfixe. D'une clé de douze signes, Hermes ne montre rien. Rien ne se cherche d'une valeur plus
-/// courte : ce n'est pas une clé, mais le mot posé pour un fournisseur qui n'en demande pas (`none`), qu'un travail
-/// honnête écrit. Chacune en UTF-8 et en UTF-16 : git garde en UTF-8 un fichier UTF-16 sous l'attribut
+/// se voit encore), et sans le blanc qui ouvrirait ces seize-là, qu'un texte dont on ôte les blancs perdrait, s'il en
+/// reste douze signes ; et, à plus de douze signes, la forme masquée que Hermes Agent en écrit dans la copie d'une
+/// demande ratée (1.0.8, `agent/api_error_summary.py`), ses huit premiers signes, `...`, ses quatre derniers. Les huit
+/// premiers seuls n'en sont pas une : un fournisseur ouvre souvent toutes ses clés de même (`sk-or-v1-`), et un travail
+/// honnête peut parler de ce préfixe. D'une clé de douze signes, Hermes ne montre rien. Rien ne se cherche d'une valeur
+/// plus courte : ce n'est pas une clé, mais le mot posé pour un fournisseur qui n'en demande pas (`none`), qu'un
+/// travail honnête écrit. Chacune en UTF-8 et en UTF-16 : git garde en UTF-8 un fichier UTF-16 sous l'attribut
 /// `working-tree-encoding`.
 // raccourci : une clé coupée, encodée ou masquée autrement n'est pas vue, comme ce que Hermes laisse d'une clé qu'il
 // caviarde dans un texte (six premiers signes, ou quatre) ; monter si ce reste doit refuser aussi
 pub(crate) fn traces_de(cle: &str) -> Vec<Vec<u8>> {
+    textes_de(cle).iter().flat_map(|texte| encodages_de(texte)).collect()
+}
+
+/// Les textes que [`traces_de`] encode : la fin de la clé, puis sa forme masquée.
+fn textes_de(cle: &str) -> Vec<String> {
     let signes: Vec<char> = cle.trim().chars().collect();
     if signes.len() < 12 {
         return Vec::new();
     }
     let bout = |signes: &[char]| signes.iter().collect::<String>();
-    let mut traces = vec![bout(&signes[signes.len().saturating_sub(16)..])];
+    let fin = bout(&signes[signes.len().saturating_sub(16)..]);
+    // Cherchée sans ce blanc, elle se trouve aussi avec lui.
+    let nue = fin.as_str();
+    let mut textes = vec![if nue.chars().count() < 12 { fin.clone() } else { nue.to_string() }];
     if signes.len() > 12 {
-        traces.push(format!("{}...{}", bout(&signes[..8]), bout(&signes[signes.len() - 4..])));
+        textes.push(format!("{}...{}", bout(&signes[..8]), bout(&signes[signes.len() - 4..])));
     }
-    traces.iter().flat_map(|trace| encodages_de(trace)).collect()
+    textes
 }
 
 /// `texte` en UTF-16, dans les deux ordres d'octets, puis en UTF-8.
@@ -104,19 +113,35 @@ fn encodages_de(texte: &str) -> [Vec<u8>; 3] {
     [seize(u16::to_le_bytes), seize(u16::to_be_bytes), texte.as_bytes().to_vec()]
 }
 
+/// `texte` tel que Rust le cite (`{:?}`), puis tel que git cite un nom de fichier : un guillemet, une barre inverse, et
+/// pour git tout octet hors de l'ASCII, s'y échappent.
+fn citations_de(texte: &str) -> [String; 2] {
+    let rust = format!("{texte:?}");
+    let de_git = |octet: u8| match octet {
+        b'"' | b'\\' => format!("\\{}", char::from(octet)),
+        b' '..=b'~' => char::from(octet).to_string(),
+        _ => String::new(),
+    };
+    [texte.to_string(), texte.bytes().map(de_git).collect()]
+}
+
 /// `octets` porte une de ces `traces`, telle quelle ; aucune n'est vide.
 pub(crate) fn porte_une_trace(octets: &[u8], traces: &[Vec<u8>]) -> bool {
     // Le premier octet d'abord : huit fois plus vite, et la vague attend cette recherche.
     traces.iter().any(|trace| octets.windows(trace.len()).any(|fenetre| fenetre[0] == trace[0] && fenetre == trace))
 }
 
-/// Ce qui, dans un texte, ne se coupe pas en deux et ne se montre pas : `cle` entière, sans les blancs de ses bords,
-/// dans chacun de ses encodages, et chacune de ses traces ([`traces_de`]), quand ils s'y écrivent. Rien d'une valeur
-/// trop courte pour avoir des traces.
+/// Ce qui, dans un texte, ne se coupe pas en deux et ne se montre pas : `cle` entière, sans les blancs de ses bords, et
+/// chacune de ses traces ([`traces_de`]), dans chacun de leurs encodages quand il s'y écrit, et telles que Rust ou git
+/// les citent. Rien d'une valeur trop courte pour avoir des traces.
 fn ecritures_de(cle: &str) -> Vec<String> {
-    let traces = traces_de(cle);
-    let entiere = (!traces.is_empty()).then(|| encodages_de(cle.trim()));
-    entiere.into_iter().flatten().chain(traces).filter_map(|ecriture| String::from_utf8(ecriture).ok()).collect()
+    let textes = textes_de(cle);
+    let entiere = (!textes.is_empty()).then(|| cle.trim().to_string());
+    let ecrit = |texte: String| {
+        let encodees = encodages_de(&texte).into_iter().filter_map(|ecriture| String::from_utf8(ecriture).ok());
+        encodees.chain(citations_de(&texte))
+    };
+    entiere.into_iter().chain(textes).flat_map(ecrit).collect()
 }
 
 /// Où couper `octets`, à `coupe` ou avant : si une écriture de `cle` ([`ecritures_de`]) est à cheval dessus, la coupe
@@ -152,4 +177,18 @@ pub(crate) fn masquer(texte: &str, cle: &str) -> String {
         suite = suite.max(fin);
     }
     masque + &texte[suite..]
+}
+
+/// `ligne` du journal d'un filtre réseau, où `[key]` tient la place de chaque mot qui porte une de ces `traces` : le
+/// nom d'hôte entier ; `None` si aucun n'en porte. Le filtre écrit les noms en minuscules, où la casse de la clé se
+/// perd : ses traces sont donc celles de la clé en minuscules.
+pub(crate) fn sans_ces_mots(ligne: &[u8], traces: &[Vec<u8>]) -> Option<Vec<u8>> {
+    let porte = |mot: &[u8]| porte_une_trace(&mot.to_ascii_lowercase(), traces);
+    let mots = ligne.split(|octet| *octet == b' ').map(|mot| if porte(mot) { &b"[key]"[..] } else { mot });
+    porte(ligne).then(|| mots.collect::<Vec<_>>().join(&b' '))
+}
+
+/// `refus`, dont la preuve ne montre plus `cle` ([`masquer`]) : elle cite ce que git dit, des noms de fichiers.
+pub(crate) fn masquer_le_refus(refus: Refus, cle: &str) -> Refus {
+    Refus { preuve: masquer(&refus.preuve, cle), ..refus }
 }

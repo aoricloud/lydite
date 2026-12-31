@@ -967,6 +967,30 @@ fn ce_qui_manque_au_mur_natif_se_lit_dans_l_erreur_de_son_rejeu() {
 }
 
 #[test]
+fn le_journal_d_un_filtre_se_verse_ligne_a_ligne_sans_la_cle_et_s_efface() {
+    let dir = dossier("natif-verse");
+    let (journal, commun) = (dir.join("v.filtre.tmp"), dir.join("reseau.journal"));
+    let cle = "Leurre-De-La-Cle-1234";
+    fs::write(&commun, "avant\n").unwrap();
+    // Assez de lignes pour plusieurs écritures ; la clé dans l'une d'elles, un octet hors de l'UTF-8 dans une autre.
+    let honnetes = "refuse paquets.exemple.test 443 hors-liste\n".repeat(4_000);
+    let octets = [honnetes.as_bytes(), b"refuse x.leurre-de-la-cle-1234.y 443 hors-liste\n\xff z\n"].concat();
+    fs::write(&journal, &octets).unwrap();
+    assert!(verser(&journal, &commun, cle));
+    let attendu = [b"avant\n", honnetes.as_bytes(), b"refuse [key] 443 hors-liste\n\xff z\n"].concat();
+    assert!(fs::read(&commun).unwrap() == attendu && !journal.exists());
+    // Sans elle, tel quel ; sans clé à chercher, ou sans journal, rien ne se trouve.
+    fs::write(&journal, &honnetes).unwrap();
+    assert!(!verser(&journal, &commun, cle) && !journal.exists());
+    fs::write(&journal, &octets).unwrap();
+    assert!(!verser(&journal, &commun, "") && !verser(&journal, &commun, cle));
+    // Un journal commun qui ne s'écrit pas n'arrête ni la recherche, ni l'effacement.
+    fs::write(&journal, &octets).unwrap();
+    assert!(verser(&journal, &dir, cle) && !journal.exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn bwrap_part_ne_juge_que_le_lancement() {
     let dir = dossier("natif-bwrap-part");
     let absent = dir.join("bwrap-absent");

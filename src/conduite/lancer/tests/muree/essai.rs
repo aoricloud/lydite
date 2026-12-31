@@ -121,6 +121,8 @@ fn un_conducteur_qui_ne_forme_pas_son_agent_dit_pourquoi_et_ne_laisse_rien() {
         // Même si son chemin porte une barre inverse, que l'`echo` de `dash` lirait.
         let inverse = r"/pas/la\custom/python3";
         assert!(jouer(inverse, "rendre()").contains(&format!("{inverse} is not in the wall")));
+        // Une apostrophe, que la coquille lirait.
+        assert!(jouer("/pas/l'agent/python3", "rendre()").contains("\n/pas/l'agent/python3 is not in the wall, "));
         // Même si son chemin est plus long que la fin des erreurs que Lydite garde.
         assert!(jouer(&format!("/{}", "p".repeat(4094)), "rendre()").contains("ppp is not in the wall"));
         // Même si ce chemin est aussi la clé, que Lydite masque ensuite.
@@ -156,6 +158,11 @@ fn un_mur_qui_ne_se_monte_pas_est_un_refus_du_mur_et_non_du_conducteur() {
             assert!(refus.correction.starts_with("Read what the proof says"), "{refus}");
             banc.rien_de_l_essai();
         }
+        // Ce que le mur dit se montre sans la clé, comme ce que dit le conducteur.
+        fs::write(banc.racine.join("faux/casse"), format!("bwrap: {CLE}\n")).unwrap();
+        let refus_masque = refus();
+        fs::remove_file(banc.racine.join("faux/casse")).unwrap();
+        assert!(refus_masque.preuve.contains("bwrap: [key]") && !refus_masque.preuve.contains(CLE), "{refus_masque}");
         // Un chemin de `lecture` absent, qui porte les mots de l'autre cas, n'y change rien.
         let ailleurs = banc.profil("rendre()", "lecture = /srv/essai is not in the wall\n");
         let marque = banc.racine.join("faux/casse");
@@ -181,6 +188,66 @@ fn un_mur_qui_ne_se_monte_pas_est_un_refus_du_mur_et_non_du_conducteur() {
         assert!(refus.code == Code::MurRefuse && refus.preuve.contains("is not copied to"), "{refus}");
         assert_eq!((banc.murs().len(), banc.lire("recu.txt")), (murs, String::new()));
         banc.rien_de_l_essai();
+    });
+}
+
+#[test]
+fn les_marques_du_mur_qu_ecrit_le_conducteur_ne_chassent_pas_son_resultat() {
+    dans_son_environnement(|banc| {
+        for marques in [&["lydite: the hand starts"; 3][..], &["lydite: no program in the wall"; 3]] {
+            let marques: String = marques.iter().map(|marque| format!("print('{marque}')\n")).collect();
+            let essai = a_blanc(&banc.profil(&format!("{marques}rendre(found='1.2')"), ""), &banc.kraken).unwrap();
+            assert_eq!(essai.trouvee.as_deref(), Some("1.2"), "{marques}");
+            assemblee("a", &banc.vague(&banc.profil(&format!("{marques}travailler()\nrendre()"), "")).0);
+            // Sans résultat, elles ne font pas croire à un mur qui ne s'est pas formé : le conducteur a tourné, et la
+            // main vaut son plafond, quel que soit son code.
+            let muette = banc.profil(&format!("{marques}sys.exit(127)"), "");
+            let muet = raison(a_blanc(&muette, &banc.kraken));
+            assert!(muet.contains("no result (exit status: 127)"), "{muet}");
+            assert_eq!(usages(&banc.vague(&muette).1).last(), Some(&(0, PLAFOND)), "{marques}");
+        }
+        // Une ligne qui y ressemble n'en est pas une.
+        for ligne in ["dit : lydite: no program in the wall", "lydite: no program in the wall.", "lydite: autre chose"]
+        {
+            assert!(a_blanc(&banc.profil(&format!("print('{ligne}')\nrendre()"), ""), &banc.kraken).is_ok(), "{ligne}");
+        }
+    });
+}
+
+#[test]
+fn un_programme_qui_ne_se_lance_pas_ne_coute_rien() {
+    dans_son_environnement(|banc| {
+        // Un fichier sans droit d'exécution, un dossier, un mot de la coquille : `dash` les trouve tous.
+        let inerte = banc.racine.join("agent/inerte");
+        fs::write(&inerte, "").unwrap();
+        fs::set_permissions(&inerte, fs::Permissions::from_mode(0o644)).unwrap();
+        for programme in [inerte.to_str().unwrap(), "/usr/bin", "if"] {
+            let profil = banc.profil_par(programme, &format!("{DEBUT}travailler()\nrendre()\n"), "");
+            let dit = raison(a_blanc(&profil, &banc.kraken));
+            assert!(dit.contains(&format!("{programme} is not in the wall, or is no program there")), "{dit}");
+            let (issue, notes) = banc.vague(&profil);
+            assert!(issue.is_err() && usages(&notes).is_empty(), "{programme} : {notes:?}");
+        }
+        assert!(banc.recus().is_empty(), "rien de la main n'a tourné");
+    });
+}
+
+#[test]
+fn un_mur_qui_finit_en_127_sans_la_marque_reste_en_cause() {
+    dans_son_environnement(|banc| {
+        let bwrap = "#!/bin/sh\n[ \"$1\" = --version ] && exit 0\necho 'bwrap: no sh' >&2\nexit 127\n";
+        fs::write(banc.racine.join("faux/bwrap"), bwrap).unwrap();
+        let essai = a_blanc(&banc.profil("rendre()", ""), &banc.kraken);
+        assert!(matches!(essai, Err(Echec::Mur(_))), "{essai:?}");
+    });
+}
+
+#[test]
+fn une_version_en_utf_16_se_masque_avant_que_ses_signes_s_echappent() {
+    dans_son_environnement(|banc| {
+        let suite = format!("rendre(found='{}'.encode('utf-16-be').decode())", &CLE[CLE.len() - 16..]);
+        let essai = a_blanc(&banc.profil(&suite, ""), &banc.kraken).unwrap();
+        assert_eq!(essai.trouvee.as_deref(), Some("[key]"));
     });
 }
 
@@ -222,6 +289,15 @@ fn un_lien_que_lecture_nomme_se_dit_avec_son_chemin_reel() {
             a_blanc(&profil, &banc.kraken).unwrap().to_string(),
             "it finds version 1.2 [key] [key] of its agent"
         );
+    });
+}
+
+#[test]
+fn une_version_qui_est_la_fin_de_la_cle_se_masque_sans_le_blanc_qui_l_ouvre() {
+    dans_son_environnement(|banc| {
+        let mut profil = banc.profil("rendre(found=' fournisseur-123')", "");
+        profil.fournir(|_| Some("leurre-de-la-cle fournisseur-123".into())).unwrap();
+        assert_eq!(a_blanc(&profil, &banc.kraken).unwrap().trouvee.as_deref(), Some("[key]"));
     });
 }
 

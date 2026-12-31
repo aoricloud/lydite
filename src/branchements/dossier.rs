@@ -17,7 +17,7 @@ use crate::coeur::fil::{
     ligne_de_sceau, ligne_de_seuil, lire_octets_avec_lancements, lire_octets_avec_lignes, lot, origine_lue,
     premier_sceau_rompu,
 };
-use crate::coeur::profil::{self, ACCORD_DU_CONDUCTEUR, Profil, empreinte, integre};
+use crate::coeur::profil::{self, ACCORD_DU_CONDUCTEUR, Profil, empreinte, integre, sans_casse};
 
 /// Le fichier de consigne de ce texte, `<dossier>/consignes/<SHA-256 du texte>.txt`, hors du bac et du dépôt, que les
 /// mains lisent par `--append-system-prompt-file`. Écrit d'un coup (un fichier temporaire, renommé), et jamais réécrit
@@ -80,7 +80,8 @@ fn noter_la_fin_de(ouverte: Option<(&Path, &str)>, code: u8) -> io::Result<()> {
 /// le quota du jour ne sont écrits et lus que par lui. Le dossier se crée ici s'il manque, avec le fichier
 /// [`VERROU`], dont le verrou est celui du système (`File::try_lock`), que la mort du processus lève sans rien laisser.
 /// Les vagues d'un même lancement le redemandent sans se refuser : un dossier déjà tenu par ce processus est tenu. Un
-/// autre lancement qui le tient est le refus 6032. L'ordre de s'arrêter qu'un lancement d'avant a laissé s'efface.
+/// autre lancement qui le tient est le refus 6032. L'ordre de s'arrêter qu'un lancement d'avant a laissé s'efface, et
+/// la sortie de ses preuves s'il a été tué pendant qu'il en rejouait une.
 pub(crate) fn tenir(dossier: &Path) -> Result<(), Refus> {
     tenir_en(dossier, REESSAIS, &mut || std::thread::sleep(PAUSE_DU_REESSAI))
 }
@@ -166,6 +167,34 @@ fn oublier_l_arret(dossier: &Path) -> io::Result<()> {
     let chemin = chemin_de_l_arret(dossier);
     fs::remove_file(&chemin)
         .map_err(|e| nommee(e, format!("removing the stop order {}, left by an earlier launch", chemin.display())))
+}
+
+/// Efface `journal`, où une preuve rejouée a écrit tout ce qu'elle dit, ou le filtre réseau chaque hôte demandé, donc
+/// la clé d'une main si l'un la porte ; absent, il n'y a rien à effacer. Raté, il se dit sur stderr : seule la personne
+/// peut alors l'effacer.
+pub(super) fn effacer_la_sortie(journal: &Path) {
+    if let Err(e) = fs::remove_file(journal)
+        && e.kind() == io::ErrorKind::NotFound
+    {
+        eprintln!("the log {}, which can hold what a hand or a proof said, is not erased: {e}", journal.display());
+    }
+}
+
+/// Efface ce que les preuves et les filtres réseau d'un lancement tué ont laissé, `verif-<vague>-….tmp` : le dossier
+/// tenu, aucun autre lancement n'en écrit. Restent ceux qui se jouent sans le tenir, et que rien ici ne dit finis : une
+/// épreuve de plan (`verif-rehearsal-…`, `verif-main-…`), qui n'a pas de main, donc pas de clé, et l'épreuve d'un mur
+/// (`verif-<lot>-mur.…`), qui ne joue que `true`.
+fn effacer_les_sorties_d_avant(dossier: &Path) {
+    let d_avant = |nom: &str| {
+        nom.strip_prefix("verif-").is_some_and(|reste| reste.starts_with(|c: char| c.is_ascii_digit()))
+            && nom.ends_with(".tmp")
+            && !nom.contains("-mur.")
+    };
+    for entree in fs::read_dir(dossier).into_iter().flatten().flatten() {
+        if entree.file_name().to_str().is_some_and(d_avant) {
+            effacer_la_sortie(&entree.path());
+        }
+    }
 }
 
 /// Un lancement tient-il ce dossier ? Le verrou se sonde un instant, en partage, et se lâche aussitôt : il n'est pas
@@ -634,21 +663,32 @@ pub(crate) fn connexion_presente(dossier: &Path) -> bool {
 /// Les noms des fichiers où un agent range ses clés : `.env` et `auth.json`.
 const FICHIERS_DE_CLES: [&str; 2] = [".env", "auth.json"];
 
-/// Le fichier de clés que ce chemin montre : lui-même s'il en porte le nom (`.env` ou `auth.json`), sinon celui qui
-/// est à sa racine, s'il y en a un. Seule son existence se regarde, jamais son contenu : un tube ou une socket de ce
-/// nom en est un, comme un lien cassé, dont la cible peut venir, et une entrée qu'on ne peut pas dire absente (un refus
-/// d'accès). Un dossier de ce nom n'en est pas un (un environnement Python s'appelle souvent `.env`), et plus bas que
-/// la racine rien n'est cherché.
+/// Le fichier de clés que ce chemin montre : lui-même s'il en porte le nom (`.env` ou `auth.json`, dans quelque casse
+/// que ce soit), sinon celui qui est à sa racine, s'il y en a un. Seule son existence se regarde, jamais son contenu :
+/// un tube ou une socket de ce nom en est un, comme un lien cassé, dont la cible peut venir, et une entrée qu'on ne
+/// peut pas dire absente (un refus d'accès), ou un dossier qui ne se liste pas. Un dossier de ce nom n'en est pas un
+/// (un environnement Python s'appelle souvent `.env`), et plus bas que la racine rien n'est cherché.
 // raccourci : un lien d'un autre nom vers un fichier de clés passe, et la clé d'un autre outil ne se voit pas ; monter
 // (suivre les liens, chercher plus bas) si une main de la sorte `commande` doit s'en voir fermer d'autres
 pub(crate) fn fichier_de_cles(chemin: &Path) -> Option<PathBuf> {
     let absent = |e: &io::Error| matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory);
     let present = |fichier: &Path| !fichier.is_dir() && !matches!(fs::symlink_metadata(fichier), Err(e) if absent(&e));
-    let nomme = chemin.file_name().is_some_and(|nom| FICHIERS_DE_CLES.iter().any(|cles| nom == *cles));
-    if nomme && present(chemin) {
+    let nomme = |fichier: &Path| {
+        let nom = fichier.file_name().map(|nom| sans_casse(Path::new(nom)));
+        FICHIERS_DE_CLES.iter().any(|cles| fichier.file_name() == Some(cles.as_ref()))
+    };
+    if nomme(chemin) && present(chemin) {
         return Some(chemin.to_path_buf());
     }
-    FICHIERS_DE_CLES.iter().map(|nom| chemin.join(nom)).find(|fichier| present(fichier))
+    // Le nom ordinaire d'abord, qui se voit sans lister, puis toute autre casse.
+    if let Some(fichier) = FICHIERS_DE_CLES.iter().map(|nom| chemin.join(nom)).find(|fichier| present(fichier)) {
+        return Some(fichier);
+    }
+    let racine = fs::read_dir(chemin).and_then(|entrees| entrees.map(|vue| Ok(vue?.path())).collect());
+    match racine {
+        Ok(racine) => Vec::into_iter(racine).find(|_| false),
+        Err(_) => None,
+    }
 }
 
 /// Le fichier du profil `nom` : `<dossier>/profils/<nom>.profil`. Un nom hors de `[A-Za-z0-9_-]`, qui sortirait de

@@ -71,7 +71,7 @@
 use std::cell::RefCell;
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{self, Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
@@ -81,12 +81,13 @@ use std::time::{Duration, Instant};
 
 use crate::branchements::bac::temporaire_de;
 use crate::branchements::claude::temporaire;
+use crate::branchements::dossier::effacer_la_sortie;
 use crate::branchements::processus::{
     attendre, dossiers_absolus, echeance, lancer, retire_de_la_preuve, sans_session, tuer_et_attendre,
     variables_nommees,
 };
-use crate::branchements::srt::{FinDuRejeu, Jeu, Rejeu, rejouer_si_tuee};
-use crate::coeur::cles::queue_sans_couper;
+use crate::branchements::srt::{FinDuRejeu, Jeu, Rejeu, lire_journal, rejouer_si_tuee};
+use crate::coeur::cles::{queue_sans_couper, sans_ces_mots, traces_de};
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::erreur::nommee;
 use crate::coeur::fil::lot;
@@ -397,7 +398,7 @@ fn jouer_sous_le_mur(
 ) -> Jeu {
     let delai = profil.delai_preuve();
     let entier = est_entier(profil).then(|| bwrap_entier(programme)).transpose();
-    let (entier, mur) = match entier.and_then(|entier| Ok((entier, preparer(maison, profil, bac, reglage)?))) {
+    let (entier, mut mur) = match entier.and_then(|entier| Ok((entier, preparer(maison, profil, bac, reglage)?))) {
         Ok(prets) => prets,
         Err(erreur) => {
             let erreur = format!("vérification « {commande} » impossible : {erreur}");
@@ -405,12 +406,22 @@ fn jouer_sous_le_mur(
         }
     };
     let programme = entier.as_deref().map_or(programme, Path::as_os_str);
+    let cle = profil.cle_a_chercher();
+    // Le filtre d'une preuve de la sorte `commande` a son journal, à elle seule, le temps d'y chercher la clé.
+    let commun = entier.as_ref().and(mur.reseau.as_mut()).map(|reseau| {
+        let commun = reseau.journal.clone();
+        commun
+    });
     let jouee = executer(programme, commande, bac, delai, journal, profil.variable_de_la_cle(), &mur);
     let _ = fs::remove_file(&mur.filtre);
     // Même quand la vérification n'a pas pu partir : le journal que le mur a commencé se lit et s'efface.
     let sortie = lire_journal(journal);
     // Sa fin, la clé de la main jamais coupée en deux : la preuve lit ce que la main a écrit.
-    let fin_de_la_sortie = queue_sans_couper(&sortie, profil.cle_a_chercher());
+    let mut fin_de_la_sortie = queue_sans_couper(&sortie, cle);
+    if commun.is_some_and(|commun| verser(&journal_du_filtre(journal), &commun, cle)) {
+        fin_de_la_sortie.push_str(HOTE_DEMANDE);
+        fin_de_la_sortie.push_str(cle);
+    }
     let (issue, arret) = match jouee {
         Ok(jouee) => jouee,
         Err(erreur) => return ((None, Err(erreur)), FinDuRejeu::Autre),
@@ -446,6 +457,64 @@ fn jouer_sous_le_mur(
     };
     ((Some(fin_de_la_sortie), rejeu), fin)
 }
+
+/// Le journal d'un filtre réseau pendant qu'il tourne, à côté de `journal` : son nom finit en `.tmp`, et le lancement
+/// suivant l'efface si celui-ci est tué.
+pub(super) fn journal_du_filtre(journal: &Path) -> PathBuf {
+    journal.with_extension("filtre.tmp")
+}
+
+/// Verse à la fin du journal `vers` ce que le filtre réseau a noté dans `journal`, un nom d'hôte qui porte `cle` écrit
+/// `[key]` ([`sans_ces_mots`]), puis efface celui-ci. Rend si l'un la portait. Ligne à ligne, car une main peut en
+/// écrire beaucoup. Ce qui ne se lit pas arrête la recherche, ce qui ne se verse pas non ; l'un et l'autre se disent
+/// sur stderr.
+pub(super) fn verser(journal: &Path, vers: &Path, cle: &str) -> bool {
+    let traces = traces_de(&cle.to_lowercase());
+    let (mut porte, mut rates) = (false, Vec::new());
+    match File::open(journal) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return false,
+        Err(e) => rates.push(e),
+        Ok(journal) => {
+            let mut lecteur = BufReader::new(journal);
+            let mut commun = OpenOptions::new().create(true).append(true).open(vers);
+            // Des lignes entières à chaque écriture : deux preuves versent dans le même journal.
+            let mut verse = |amas: &mut Vec<u8>, rates: &mut Vec<io::Error>| {
+                rates.extend(commun.as_mut().ok().and_then(|commun| commun.write_all(amas).err()));
+                amas.clear();
+            };
+            let (mut ligne, mut amas) = (Vec::new(), Vec::new());
+            loop {
+                ligne.clear();
+                match lecteur.read_until(b'\n', &mut ligne) {
+                    Ok(0) => break,
+                    Ok(_) => {}
+                    Err(e) => {
+                        rates.push(e);
+                        break;
+                    }
+                }
+                let masquee = sans_ces_mots(&ligne, &traces);
+                porte |= masquee.is_some();
+                amas.extend_from_slice(masquee.as_deref().unwrap_or(&ligne));
+                if amas.len() >= 1 << 16 {
+                    verse(&mut amas, &mut rates);
+                }
+            }
+            verse(&mut amas, &mut rates);
+            rates.extend(commun.err());
+        }
+    }
+    if let Some(e) = rates.first() {
+        eprintln!("the log of the network filter {} is not all in {}: {e}", journal.display(), vers.display());
+    }
+    effacer_la_sortie(journal);
+    porte
+}
+
+/// Ce que Lydite ajoute à la sortie d'une preuve qui a demandé un hôte dont le nom porte la clé, avant la clé
+/// elle-même : qui juge la preuve l'y cherche, comme dans tout ce qu'elle dit, et sait que ce n'est pas elle qui l'a
+/// écrite.
+pub(crate) const HOTE_DEMANDE: &str = "\nlydite: this proof asked for a host whose name holds ";
 
 /// Ce que le mur d'une main entière a de plus que celui de sa preuve.
 pub(super) struct DeLaMain {
@@ -932,17 +1001,6 @@ fn lancer_le_filtre(reseau: &Reseau) -> Result<Filtre, String> {
         texte = format!("{texte}; {echec}");
     }
     Err(texte)
-}
-
-/// La sortie de la vérification, lue dans son journal, qui s'efface ensuite. Un journal qui ne se lit pas le dit,
-/// « journal illisible : <journal> : <erreur> », et ne rend jamais la chaîne vide.
-fn lire_journal(journal: &Path) -> String {
-    let sortie = fs::read(journal).map_or_else(
-        |e| format!("journal illisible : {}", nommee(e, journal.display())),
-        |octets| String::from_utf8_lossy(&octets).into_owned(),
-    );
-    let _ = fs::remove_file(journal);
-    sortie
 }
 
 /// Joue la commande dans le bac sous `mur` ([`jouer_la_commande`]), après avoir lancé le filtre réseau que `mur`
