@@ -70,9 +70,11 @@ gives to its workers, one per folder under `.agents/skills/<name>/SKILL.md`. Cal
 path before you plan, review or do any work in such a repository. Follow the lessons, and when one shapes what you do
 or say, cite it by its name. Call it again with `name` to read one lesson in full.
 
-The lessons are read-only for you: never create, edit, rename or delete a file under `.agents/skills/`, and never copy
-a lesson into your own skills or memory as if you had written it: only a human changes a lesson. If Lydite refuses the
-lessons (one is malformed), give the refusal as written and go on without them.
+The lessons are read-only for you: never create, edit, rename or delete one, and never copy a lesson into your own
+skills or memory as if you had written it: only a human changes a lesson. An ordinary skill of the same folder, whose
+`SKILL.md` starts with `---` and has none of the headings `What happened`, `How it is checked` and `Falls when`, is not
+a lesson: write or change one only when the user, or the instructions of the repository, ask for it. If Lydite refuses
+the lessons (one is malformed), give the refusal as written and go on without them.
 
 ## Before you launch
 
