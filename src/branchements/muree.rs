@@ -1,7 +1,8 @@
 //! La main murée : une main qui n'est pas Claude Code (`sorte = commande`), que Lydite lance tout entière dans son mur
 //! natif ([`crate::branchements::natif`]), le même que celui de sa preuve, plus l'hôte de son modèle et la copie de son
-//! conducteur ; et, de ce qu'il ouvre, la main ne renomme ni n'ôte aucun dossier qui y mène
-//! ([`crate::coeur::natif::Regles::tenus`]).
+//! conducteur ; et, de ce que ses règles ouvrent, la main ne renomme ni n'ôte aucun dossier qui y mène
+//! ([`crate::coeur::natif::Regles::tenus`]). Restent hors de cette règle un lien recréé, et les dossiers qui mènent à
+//! `bwrap` et à `lydite-reseau`, que ce mur ajoute après elle.
 //!
 //! Lydite n'y lance qu'un script, le conducteur du profil, par `<programme> -I <conducteur>`, d'une copie des
 //! octets que l'humain a acceptés ([`conducteur_accepte`]) : `-I` garde Python de charger un fichier du bac. Il lui

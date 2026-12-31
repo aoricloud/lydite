@@ -41,7 +41,7 @@ pub(super) const PAGES: [Page; 15] = [
 It checks git, gh (GitHub's program), Claude Code and its sign-in, Lydite's
 folder and, except on Windows, the sandbox program (srt by default). It says
 `not ready` without a logged-in gh, even if you will use neither --pr nor
---issue. It starts no agent.
+--issue. It gives no agent a task.
 With a profile, it also makes the first checks of a launch: the profile is
 accepted and, if it requires the sandbox, a trial command runs in the one that
 replays your test command. It never tries the one that Claude Code starts for

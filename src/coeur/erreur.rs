@@ -250,9 +250,10 @@ codes! {
          reserve and one more hand, or two when a hand first splits the work into a plan that is then played, each \
          counted at the profile's `plafond`; otherwise nothing is launched.";
     ConducteurNePartPas = 6045, "lancer.conducteur_ne_part_pas",
-        "Under a profile of the kind `commande`, before any hand, its conductor forms its agent once in the wall of \
-         the hand (`--check`), with no task, no key and no host to reach; otherwise nothing is launched. When Lydite \
-         cannot set up that wall, the refusal is 6028.";
+        "Under a profile of the kind `commande`, its conductor forms its agent once in the wall of the hand \
+         (`--check`), with no task, no key and no host to reach. In this version, only `lydite doctor` plays this \
+         trial. When Lydite cannot prepare that wall, the refusal is 6028; when the wall is ready and does not start \
+         the conductor, it is this one.";
     // --- 7000 : vague ---
     VagueBacImpossible = 7001, "vague.bac_impossible",
         "Each task has its own worktree, which git creates just before its hand; a task without a worktree is \

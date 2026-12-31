@@ -373,15 +373,16 @@ mkdir -p ~/.local/bin && install -m 755 target/release/lydite reseau/target/rele
 The two binaries land in two folders, `target/release/lydite` and `reseau/target/release/lydite-reseau`. The install line copies `lydite-reseau` every time; only the native wall (`mur = natif`) uses it.
 
 **Check your setup.** Run `lydite doctor`: it launches no hand, writes nothing, and says for `git`, `gh`, Claude Code,
-`srt` and the state folder whether they are in order, and when your Claude Code is not one of the
-three versions Lydite was checked on. Then, from your repository once the profile is accepted, run
-`lydite doctor <profile>`: it also reads the profile and plays the wall check (the only thing it writes). For a
-profile of the kind `sorte = commande` (a hand that is not Claude Code), it looks for neither Claude Code nor `srt`,
-says whether the conductor is the one you accepted, and, once the key is set, tries it in the wall of the hand, in a
-folder erased afterwards, with no task and no host to reach, and without giving it the key *(not in 0.5.3)*. Every `missing` line says what to do. Without a
-profile, `ready` means the wall was not tried: only the run with your profile plays it. With a profile, its line ends
-with `wall checked` only under `mur = exige` or `natif`; under `mur = demande` (on Windows, say), `ready` says nothing
-of the wall. `LYDITE_GH`, `LYDITE_CLAUDE` and `LYDITE_SRT` name a `gh`, `claude` or `srt` that is not on your `PATH`.
+`srt` and the state folder whether they are in order, and when your Claude Code is not one of the three versions Lydite
+was checked on. Then, from your repository once the profile is accepted, run `lydite doctor <profile>`: it also reads
+the profile and plays the wall check, which writes in the state folder. For a profile of the kind `sorte = commande` (a
+hand that is not Claude Code), it looks for neither Claude Code nor `srt`, says whether the conductor is the one you
+accepted, and, once the key is set, tries it in the wall of the hand, with no task and no host to reach, and without
+giving it the key; what this trial writes there (a folder, a copy of the conductor, a log) is erased afterwards *(not in
+0.5.3)*. Every `missing` line says what to do. Without a profile, `ready` means the wall was not tried: only the run
+with your profile plays it. With a profile, its line ends with `wall checked` only under `mur = exige` or `natif`; under
+`mur = demande` (on Windows, say), `ready` says nothing of the wall. `LYDITE_GH`, `LYDITE_CLAUDE` and `LYDITE_SRT` name
+a `gh`, `claude` or `srt` that is not on your `PATH`.
 
 **No project yet?** `lydite new my-project --verify "cargo test"` writes the first files of one, and
 replaces no file: instructions for the coding agent you work with (`AGENTS.md`, and a `CLAUDE.md` that sends to it;

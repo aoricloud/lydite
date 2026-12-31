@@ -56,8 +56,9 @@ and spend with it: turn off every other provider of your agent first.
   and the same four in small letters (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy`). An agent that does not go
   through that proxy reaches nothing.
 - **To start again** with another Python, run it with `-I`, your own path (`__file__`), the arguments you got, and one
-  that says that it is done, as `hermes.py` does with `--in-hermes`. Without that argument, the script starts itself again until its time
-  is up, and costs the whole `plafond`. Do it before you read the input, and before the agent starts.
+  that says that it is done, as `hermes.py` does with `--in-hermes`. Without that argument, the script starts itself
+  again until its time is up, and costs the whole `plafond`. Do it before you read the input, and before the agent
+  starts.
 
 ## The check
 
@@ -67,10 +68,12 @@ folder that is erased afterwards. Form your agent there, and stop.
 - The request has neither `consigne` nor `cle`, and no host can be reached: call no model.
 - Give back one `result` line, as below: `success` if the agent starts, else an error that says why. No count is read.
 - Two more fields say the version of the agent, as short texts: `found`, the one that the script finds, and `tried`, the
-  one that you tried it with. `lydite doctor` shows both. Leave out what you do not know.
+  one that you tried it with. `lydite doctor` shows `found`, and compares it with `tried` if you give both. Leave out
+  what you do not know.
 - The script has 120 seconds. An error, or no `result` line, is the refusal 6045.
 
-A script that does not know `--check` fails there: it must not take the check for a task.
+Your script must know `--check`. Lydite judges only the `result` line and the exit code: it cannot see that a script took
+the check for a task, and its `success` then passes for a good answer.
 
 ## What it receives
 
