@@ -375,3 +375,42 @@ fn une_lecon_au_nom_de_la_cle_ne_la_montre_pas() {
         masque(&refus);
     });
 }
+
+/// La clé trouvée pendant la correction d'une relecture : son refus reste le sien, dont le conseil ne dit pas de
+/// travailler dans la branche, qui peut la porter.
+#[test]
+fn la_cle_trouvee_pendant_une_correction_garde_son_refus() {
+    use crate::conduite::relecture::{Relue, relire};
+    dans_son_environnement(|banc| {
+        let profil = banc.profil(
+            "demande = json.loads(ligne)\ncle, consigne = demande['cle'], demande['consigne']\n\
+             if 'Relis le travail' in consigne:\n    open('REMARQUES.lydite', 'w').write('remarques 2\\n\\nremarque \
+             1\\nfichier : p1.txt\\nbloquante : oui\\n    Faux.\\n\\nrejoue\\n    Verte.\\n\\nnon rejoue\\n    \
+             Rien.\\n')\n    rendre(result='PREUVE: vert')\n\
+             elif 'Corrige au plus petit' in consigne:\n    open('p1.txt', 'a').write(cle[28:])\n    rendre()\n\
+             else:\n    open('p1.txt', 'w').write(cle[:28])\n    rendre()",
+            "",
+        );
+        let (base, dite) = (git(&banc.depot, &["rev-parse", "HEAD"]), banc.racine.join("dite"));
+        // La preuve de la vague dit ce fichier, s'il est là : la tête que la correction reprend.
+        let preuve = format!("preuve : cat {} 2> /dev/null || true", dite.display());
+        let plan =
+            ["plan 1", "objectif : o", &preuve, "tache a", "fichiers : p1.txt", "critique : oui", "    Write p1."];
+        let plan = super::super::plan(&plan);
+        for (code, conseil) in
+            [(Code::CleTrouvee, "nothing of it is pushed"), (Code::BaseDitLaCle, "the work of earlier hands")]
+        {
+            let menee = lancer_avec(&banc.depot, &banc.kraken, &profil, &plan, BAIL, &base, Liens::default()).unwrap();
+            assemblee("a", &menee.issues[0].1);
+            if code == Code::BaseDitLaCle {
+                fs::write(&dite, CLE).unwrap();
+            }
+            let Relue::Dehors(refus) = relire(&banc.depot, &banc.kraken, &profil, &plan, &menee, &base, BAIL) else {
+                panic!("{code} : rien de cette vague ne se pousse")
+            };
+            assert_eq!(refus.code, code, "{refus}");
+            assert!(refus.correction.contains("Revoke this key") && refus.correction.contains(conseil), "{refus}");
+            assert!(!refus.to_string().contains(CLE), "{refus}");
+        }
+    });
+}

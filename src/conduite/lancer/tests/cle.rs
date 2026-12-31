@@ -517,6 +517,7 @@ fn la_cle_que_dit_la_preuve_d_une_tache_qui_en_suit_une_autre_condamne_la_vague(
     let rouge_mal_fini = Err(Echec::Erreur(format!("vérification rouge : {cle}")));
     let heures = || vec![(Jouee::Tache { main: 1, tentative: 1 }, crate::coeur::fil::Heures::de(0, Duration::ZERO))];
     let demande = Constat { cle_demandee: true, cle_demandee_par_preuve: true, ..Constat::default() };
+    let par_la_main = || Constat { cle_demandee: true, ..Constat::default() };
     for (cas, de_la_tete, refusee_avant, perime, rendu, attendu) in [
         ("prise", true, false, false, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
         ("périmée", true, false, true, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
@@ -537,6 +538,17 @@ fn la_cle_que_dit_la_preuve_d_une_tache_qui_en_suit_une_autre_condamne_la_vague(
             true,
         ),
         ("dans la réponse", true, false, false, (None, None, prise(&cle), None, Vec::new()), false),
+        // Une preuve a tourné : ce que la main a dit aussi ne dit pas que ses fichiers ne la portent pas.
+        ("dans la réponse et dans son bac", true, false, false, (None, None, prise(&cle), None, heures()), true),
+        (
+            "un hôte et dans son bac",
+            true,
+            false,
+            false,
+            (Some(par_la_main()), None, prise("fait"), None, heures()),
+            true,
+        ),
+        ("un hôte", true, false, false, (Some(par_la_main()), None, prise("fait"), None, Vec::new()), false),
         ("indépendante", false, false, false, (None, Some(cle.clone()), prise("fait"), None, heures()), false),
     ] {
         // D'une correction ou de la relance d'une CI, la tâche ne dépend d'aucune, et part quand même d'une tête.
