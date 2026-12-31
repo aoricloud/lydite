@@ -91,7 +91,7 @@ use crate::coeur::profil::Profil;
 use crate::coeur::remarques::{FORME, Remarque, lire_fichier};
 use crate::coeur::texte::{en_ligne, en_lignes};
 use crate::conduite::alarmes;
-use crate::conduite::assemblage::{citer_l_echec, seul_change};
+use crate::conduite::assemblage::seul_change;
 use crate::conduite::decoupage::retirer_le_bac;
 use crate::conduite::lancer::{Liens, Menee, en_erreur, lancer_avec};
 use crate::conduite::publication::{RougeTenu, RougesTenus, reprise, rouges_tenus};
@@ -692,7 +692,8 @@ fn compter(remarques: &[Remarque]) -> (usize, usize) {
 impl Relecture<'_> {
     /// Le relecteur, puis, des remarques bloquantes, la correction et sa seconde relecture. Le refus est le 7016, le
     /// 7017, le 7020 (une remarque bloquante vise un fichier que la correction ne peut pas toucher : aucune correction
-    /// ne part), le 7023 d'une clé qu'une preuve de la vague a dite, ou le 7012.
+    /// ne part), le 7023 d'une clé qu'une preuve de la vague ou de la correction a pu dire, le 6046 d'une clé dite à la
+    /// tête que la correction reprend, ou le 7012.
     fn mener(&self) -> Result<Prise, Refus> {
         // La clé que l'API a refusée à une main de la vague est aussi celle du relecteur, sauf sous `api_relecteur` :
         // il ne part pas.
@@ -979,8 +980,17 @@ impl Relecture<'_> {
         let manque = |preuve: String| Refus::new(Code::BloquantesRestantes, preuve, SANS_CORRECTION);
         let liens = Liens { corrige: Some(id), lecons: Some(&self.menee.lecons), ..Liens::default() };
         let profil = self.profil.pour_la_correction();
-        let corrigee = lancer_avec(self.depot, self.dossier, &profil, &correction, self.bail, tete, liens)
-            .map_err(|echec| manque(format!("the correction of wave {id} does not open, {}", citer_l_echec(&echec))))?;
+        let corrigee =
+            lancer_avec(self.depot, self.dossier, &profil, &correction, self.bail, tete, liens).map_err(|echec| {
+                match echec.code {
+                    // La branche de la vague peut porter la clé : rien n'est à y corriger soi-même.
+                    Code::BaseDitLaCle => echec,
+                    code => manque(format!("the correction of wave {id} does not open, {code}: {}", echec.preuve)),
+                }
+            })?;
+        if let Some(refus) = corrigee.cle_refusee.as_ref().filter(|refus| refus.code == Code::CleTrouvee) {
+            return Err(refus.clone());
+        }
         let dehors = corrigee.issues.iter().find_map(|(_, issue)| issue.as_ref().err());
         if corrigee.arretee || dehors.is_some() {
             // L'erreur en entier : sa coupe en ôterait le début, qui nomme la tâche et la commande d'une preuve rouge.

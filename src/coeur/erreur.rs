@@ -340,11 +340,11 @@ codes! {
          proof replayed after the merge; found, the task is refused without a retry, a merge already made is undone, \
          and the key is to be revoked. When the proof that said it was played after a merge, or for a task whose \
          sandbox starts from what is merged (it depends on another, or it is a correction or the retry of a red CI), \
-         or when the key is in what such a task changed and its proof has run, the hands that have not started are \
-         held too, and nothing of the wave is pushed: a part of the key may be in a task merged before. A sandbox \
-         whose head the hand moved is not taken, so no commit of its own enters the branch. This is a net for an \
-         accident, not a barrier: a key that is cut, encoded or written otherwise is not seen, and a value of fewer \
-         than twelve characters is not looked for. Only the wall is a barrier.";
+         or when the key is found anywhere else in such a task once its proof has run, the hands that have not \
+         started are held too, and nothing of the wave is pushed: a part of the key may be in a task merged before. A \
+         sandbox whose head the hand moved is not taken, so no commit of its own enters the branch. This is a net for \
+         an accident, not a barrier: a key that is cut, encoded or written otherwise is not seen, and a value of \
+         fewer than twelve characters is not looked for. Only the wall is a barrier.";
     ArretDemande = 7024, "vague.arret_demande",
         "Once `lydite stop` has asked a launch to stop, no new task starts and no failed one is retried, except those \
          of a review or a correction; the hands at work finish.";

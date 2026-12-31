@@ -59,8 +59,7 @@ pub(crate) enum Echec {
     /// relance, à toute tentative : la suite revient à l'humain.
     Plafond(String),
     /// La clé du fournisseur est dans ce qu'une main de la sorte `commande` a laissé (`Vague::sans_la_cle`) ; `trouvee`
-    /// dit où, sans la clé, et `preuve`, si c'est une preuve rejouée qui l'a dite. Refusée sans relance, à toute
-    /// tentative.
+    /// dit où, sans la clé, et `preuve`, si une preuve rejouée a pu la dire. Refusée sans relance, à toute tentative.
     Cle { trouvee: String, preuve: bool },
     /// Un arrêt a été demandé, ou la clé refusée à une autre main, pendant la pause d'une tentative qui repartait : sa
     /// main n'est pas partie. Le texte le dit.
