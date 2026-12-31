@@ -1008,8 +1008,11 @@ launch and in `lydite lessons`. Up to 0.5.2, such a file refuses the wave (6031)
 
 At the start of a wave Lydite reads the lessons of the base commit with git, from the root of the repository even when it
 is launched from a subfolder; a wrong one refuses
-the wave before any hand. It gives each task hand (a plan task, the correction, the CI retry) one to three of them: first those whose
-`## Files` and the task's `fichiers` cover each other, then the general ones, each group by name; a hand without
+the wave before any hand. It gives each task hand (a plan task, the correction, the CI retry) up to three of them: first those whose
+`## Files` and the task's `fichiers` cover each other (the same path, or a folder that holds the other), then the general
+ones, by name. Among the first, a lesson that names the same file as the task goes before the others, which are ranked by
+the folder that holds the other path, the deepest first: for a task on `src/`, a lesson on `src/` and one on `src/a.rs`
+are equal. The best path of a lesson counts, and ties go by name *(in 0.5.3, the name alone decides)*. A hand without
 `fichiers` gets only the general ones, and a bare hand none. They go into the system prompt, in the file
 `<Lydite folder>/consignes/<SHA-256 of the text>.txt` passed by `--append-system-prompt-file`; the splitter and the
 reviewer get the list of all lessons, one line each, the same way.
