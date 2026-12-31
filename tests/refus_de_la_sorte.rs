@@ -314,13 +314,20 @@ fn une_lecture_sans_fichier_de_cles_a_sa_racine_passe() {
 fn une_barre_de_plus_apres_le_dossier_personnel_est_refusee_sous_les_deux_sortes() {
     let essai = Essai::neuf("barres");
     for sorte in ["claude", "commande"] {
-        for chemin in ["~//.claude", "~//srv/x", "~///x", "~//", "~/y, ~//x", "~/./x", "~/.//x", "~/ /x", "~/. ./x"] {
+        for chemin in ["~//.claude", "~//srv/x", "~///x", "~//", "~/y, ~//x", "~/./x", "~/.//x", "~/ /x"] {
             let profils = essai.racine.join("lydite").join("profils");
             let texte = format!("sorte = {sorte}\nlecture = {chemin}\n");
             fs::write(profils.join("p.profil"), texte).unwrap();
             let (preuve, _) = refuse(&essai.lydite(&["accept", "p"]), 6009);
             assert!(preuve.ends_with("write `~/x`, not `~//x`"), "{chemin} : {preuve}");
         }
+    }
+    // Un dossier peut s'appeler `...`, et une barre de plus ailleurs ne mène pas à la racine.
+    for chemin in ["~/.../x", "~/a//x"] {
+        let profil = essai.racine.join("lydite").join("profils").join("p.profil");
+        fs::write(profil, format!("sorte = claude\nlecture = {chemin}\n")).unwrap();
+        let sortie = essai.lydite(&["accept", "p"]);
+        assert_eq!(sortie.status.code(), Some(0), "{chemin} : {}", dit(&sortie));
     }
 }
 

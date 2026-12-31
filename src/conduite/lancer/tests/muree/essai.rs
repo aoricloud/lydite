@@ -252,6 +252,29 @@ fn une_version_en_utf_16_se_masque_avant_que_ses_signes_s_echappent() {
 }
 
 #[test]
+fn la_main_elle_meme_recoit_le_verrou_de_sa_sorte() {
+    use crate::coeur::verrou::{Architecture, filtre_de_la_main};
+    dans_son_environnement(|banc| {
+        let architecture = if cfg!(target_arch = "x86_64") { Architecture::X86_64 } else { Architecture::Aarch64 };
+        // Le faux `bwrap`, dont le second appel garde aussi le verrou qu'il reçoit au descripteur 9.
+        let garde = "  --version) exit 0 ;;\n  --bind) cat <&9 > \"$(mktemp \"$ici/verrou.XXXXXX\")\" ;;";
+        let bwrap = FAUX_BWRAP.replace("  --version) exit 0 ;;", garde);
+        fs::write(banc.racine.join("faux/bwrap"), bwrap).unwrap();
+        let verrous = || {
+            let noms = noms(&banc.racine.join("faux")).into_iter().filter(|nom| nom.starts_with("verrou."));
+            noms.map(|nom| fs::read(banc.racine.join("faux").join(nom)).unwrap()).collect::<Vec<_>>()
+        };
+        let profil = banc.profil("if '--check' not in sys.argv: travailler()\nrendre()", "");
+        // L'essai du conducteur : un seul mur, celui de la main ; puis une main et ses preuves.
+        a_blanc(&profil, &banc.kraken).unwrap();
+        assert_eq!(verrous(), [filtre_de_la_main(architecture)]);
+        assemblee("a", &banc.vague(&profil).0);
+        let verrous = verrous();
+        assert!(verrous.len() > 2 && verrous.iter().all(|verrou| *verrou == filtre_de_la_main(architecture)));
+    });
+}
+
+#[test]
 fn un_essai_trop_long_est_tue_avec_ce_qu_il_a_lance_et_ne_laisse_rien() {
     dans_son_environnement(|banc| {
         let suite = "import subprocess\n\

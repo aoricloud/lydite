@@ -428,6 +428,13 @@ fn le_masque_tient_la_place_de_chaque_ecriture_de_la_cle() {
         let bout: String = cle.chars().skip(cle.chars().count() - 16).collect();
         assert_eq!(masquer(&format!("<{bout:?}>"), cle), "<\"[key]\">", "{citee}");
     }
+    // En minuscules, comme un client écrit l'hôte qu'il demande, même si sa fin seule n'a pas de majuscule ; et tenue
+    // entière par la coupe.
+    let mixte = "LEURRE-De-La-Cle-fournisseur-1234";
+    let basse = mixte.to_lowercase();
+    assert_eq!(masquer(&format!("<{mixte}> <{basse}>"), mixte), "<[key]> <[key]>");
+    let long = format!("{basse}{}", "y".repeat(3_990));
+    assert_eq!(queue_sans_couper(&long, mixte), long);
     // Rust garde l'accent que git échappe.
     assert_eq!(masquer("<\"é-leurre-de-la-cle-12\\\"34\">", "é-leurre-de-la-cle-12\"34"), "<\"[key]\">");
     // Deux copies qui se chevauchent ne laissent rien de la seconde.
@@ -514,16 +521,24 @@ fn la_cle_que_dit_la_preuve_d_une_tache_qui_en_suit_une_autre_condamne_la_vague(
         ("périmée", true, false, true, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
         ("après un 7025", true, true, false, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
         ("correction", true, false, false, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
+        ("relance", true, false, false, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
+        ("dans son bac", true, false, false, (None, Some("vert".into()), prise("fait"), None, heures()), true),
+        ("dans son bac, sans preuve", true, false, false, (None, None, prise("fait"), None, Vec::new()), false),
+        ("indépendante, dans son bac", false, false, false, (None, None, prise("fait"), None, heures()), false),
         ("dans l'erreur d'une preuve", true, false, false, (None, None, rouge_mal_fini, None, heures()), true),
         ("dans la réponse", true, false, false, (None, None, prise(&cle), None, Vec::new()), false),
         ("indépendante", false, false, false, (None, Some(cle.clone()), prise("fait"), None, heures()), false),
     ] {
         // D'une correction ou de la relance d'une CI, la tâche ne dépend d'aucune, et part quand même d'une tête.
-        let corrige = cas == "correction";
+        let corrige = ["correction", "relance"].contains(&cas);
+        let _ = fs::remove_file(banc.bac.join("neuf.txt"));
+        if cas.contains("dans son bac") {
+            ecrire(&banc.bac, "neuf.txt", &cle);
+        }
         plan.taches[0].depend = if de_la_tete && !corrige { vec!["avant".into()] } else { Vec::new() };
         let id = lot();
         let mut vague = vague_d_une_copie(&id, &banc.depot, &banc.kraken, &profil, &plan, &banc.base);
-        vague.corrige = corrige;
+        (vague.corrige, vague.role) = (corrige, if cas == "relance" { Role::Relance } else { Role::Main });
         let bail = if perime { Duration::ZERO } else { BAIL };
         vague.baux.ouvrir(1, Instant::now(), bail).unwrap();
         vague.taches[0] = if perime {
@@ -545,10 +560,10 @@ fn la_cle_que_dit_la_preuve_d_une_tache_qui_en_suit_une_autre_condamne_la_vague(
             vague.taches[0] = Etat::Attente;
             vague.retenir(1, None);
             let Etat::Finie(Err(texte)) = &vague.taches[0] else { panic!("{cas} : une tâche retenue") };
-            assert!(
-                texte.starts_with("refused (7023)") && texte.contains("nothing of it is pushed"),
-                "{cas} : {texte}"
-            );
+            assert!(texte.starts_with("refused (7023)"), "{cas} : {texte}");
+            // Une relance suit une tête déjà poussée : sa PR peut en porter un morceau.
+            assert_eq!(texte.contains("nothing of it is pushed"), cas != "relance", "{cas} : {texte}");
+            assert_eq!(texte.contains("already pushed, and its pull request"), cas == "relance", "{cas} : {texte}");
         }
     }
     assert!(!banc.ecrit().contains(&cle), "{}", banc.ecrit());
@@ -854,4 +869,19 @@ fn un_changement_cache_a_git_n_echappe_pas_a_la_recherche_et_ne_l_arrete_pas() {
             assert!(!banc.ecrit().contains(&cle), "{marque}, {porte}");
         }
     }
+}
+
+#[test]
+fn un_refus_masque_aussi_la_sortie_de_sa_preuve() {
+    let banc = Banc::neuf("cle-verif");
+    let cle = "leurre-de-la-cle-du-fournisseur-12\"34";
+    let (profil, plan, id) = (banc.profil(&commande(), cle), Plan::copies("objectif", None, 1), lot());
+    let mut vague = vague_d_une_copie(&id, &banc.depot, &banc.kraken, &profil, &plan, &banc.base);
+    // Git cite ce nom échappé, et une preuve l'affiche : la recherche ne le voit pas.
+    vague.refuser(1, Refus::new(Code::PreuveRouge, "rouge", "relance"), Some(format!("?? {cle:?}")));
+    let verif = fil(&banc.kraken).into_iter().find_map(|evenement| match evenement {
+        Evenement::Refus { verif, .. } => verif,
+        _ => None,
+    });
+    assert_eq!(verif.as_deref(), Some("?? \"[key]\""));
 }

@@ -2,7 +2,7 @@
 //! preuve rejouée, ce que git et les preuves disent dans tout autre refus, et les noms d'hôtes demandés au filtre.
 
 use super::*;
-use crate::conduite::assemblage::{Assemblage, Jouees, eprouver_la_base, ouvrir};
+use crate::conduite::assemblage::{Assemblage, Jouees, eprouver_la_base, ouvrir, ouvrir_une_suite};
 
 /// La forme masquée que Hermes Agent écrit de la fausse clé.
 const MASQUEE: &str = "leurre-d...1234";
@@ -318,5 +318,56 @@ fn la_cle_dans_un_nom_d_hote_demande_se_masque_au_journal_et_refuse_la_tache() {
             let lu = String::from_utf8_lossy(&fs::read(&fichier).unwrap_or_default()).to_lowercase();
             assert!(!lu.contains("fournisseur-1234"), "la clé est dans {}", fichier.display());
         }
+    });
+}
+
+/// Le premier jeu d'une preuve tuée et une mise en forme qui réussit se jettent : l'hôte qu'ils demandent est vu quand
+/// même.
+#[test]
+fn la_cle_demandee_par_un_jeu_dont_la_sortie_se_jette_refuse_la_tache() {
+    dans_son_environnement(|banc| {
+        let profil = banc.profil("travailler()\nrendre()", "reseau = paquets.exemple.test\n");
+        let (hote, tuee) = (banc.racine.join("faux/hote"), banc.racine.join("tuee"));
+        let (oter, tuee) = (format!("rm -f {}", hote.display()), tuee.display());
+        let une_fois = format!("preuve : test -e {tuee} || {{ touch {tuee}; {oter}; kill -9 $$; }}");
+        let cas = [("forme : true".to_string(), une_fois), (format!("forme : {oter}"), "preuve : true".to_string())];
+        for (forme, preuve) in cas {
+            // Le premier filtre qui part pour une preuve de la tâche note la clé ; ce que ce jeu fait ôte l'ordre.
+            let filtre = "domaines?paquets.exemple.test?--journal*-1-1.";
+            fs::write(&hote, format!("{CLE}.exemple.test {filtre}\n")).unwrap();
+            let plan =
+                ["plan 1", "objectif : o", "preuve : true", &forme, "tache a", "fichiers : a.txt", &preuve, "    C."];
+            let (_, issues) = lancer(&banc.depot, &banc.kraken, &profil, &super::super::plan(&plan), BAIL).unwrap();
+            assert!(!hote.exists(), "{preuve} : l'ordre a servi une fois");
+            let texte = refusee("a", &issues[0].1, 7023);
+            assert!(texte.contains("is in the name of a host that its proof asked for"), "{preuve} : {texte}");
+        }
+    });
+}
+
+#[test]
+fn une_suite_qui_dit_la_cle_le_dit_sans_nier_les_mains_d_avant() {
+    dans_son_environnement(|banc| {
+        let (profil, base) = (banc.profil("rendre()", ""), git(&banc.depot, &["rev-parse", "HEAD"]));
+        let refus = ouvrir_une_suite(&banc.depot, &banc.kraken, &profil, "v", &base, &format!("echo {CLE}"));
+        let refus = refus.err().unwrap();
+        assert_eq!(refus.code, Code::BaseDitLaCle, "{refus}");
+        let conseil = &refus.correction;
+        assert!(conseil.contains("Revoke this key") && conseil.contains("pull request"), "{conseil}");
+        assert!(!conseil.contains("No hand started"), "{conseil}");
+    });
+}
+
+#[test]
+fn une_lecon_au_nom_de_la_cle_ne_la_montre_pas() {
+    dans_son_environnement(|banc| {
+        ecrire(&banc.depot, &format!(".agents/skills/{CLE}/SKILL.md"), "pas une lecon\n");
+        git(&banc.depot, &["add", "-A"]);
+        git(&banc.depot, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "une leçon"]);
+        let plan = ["plan 1", "objectif : o", "preuve : true", "tache a", "fichiers : a.txt", "    C."];
+        let issue = lancer(&banc.depot, &banc.kraken, &banc.profil("rendre()", ""), &super::super::plan(&plan), BAIL);
+        let refus = issue.err().unwrap();
+        assert_eq!(refus.code.numero(), 6031, "{refus}");
+        masque(&refus);
     });
 }
