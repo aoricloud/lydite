@@ -94,8 +94,9 @@ fn l_echange_d_exemple_est_ce_que_lydite_ecrit_et_ce_qu_il_compte() {
     assert_eq!(protocole::resultat(&lu).unwrap(), texte(resultat, "result"));
     assert!(protocole::compte_lisible(&lu));
     let usage = protocole::usage_du_resultat(&lu);
-    // Ce que l'exemple dit avoir dépensé est ce que Lydite compte de ses jetons.
-    assert_eq!((estimer(&usage.jetons, &prix), usage.micro_dollars), (4_050, 4_050));
+    // Ce que l'exemple dit avoir dépensé, au total et par modèle, est ce que Lydite compte de ses jetons.
+    let par_modele: Vec<u64> = usage.modeles.iter().map(|modele| modele.micro_dollars).collect();
+    assert_eq!((estimer(&usage.jetons, &prix), usage.micro_dollars, par_modele), (4_050, 4_050, vec![4_050]));
 }
 
 #[test]
@@ -125,12 +126,14 @@ fn la_page_dit_ce_que_coute_une_main_d_apres_ce_que_lydite_en_lit() {
             dite(&format!("{atteint},{}", jetons(500_000))),
         ],
         vec![dite(r#""usage":{"input_tokens":0,"output_tokens":0}"#)],
-        vec![Constat::default(), dite(r#""usage":{"input_tokens":1000}"#)],
+        // Le dernier compte de chaque rangée perdue vaut plus que le plafond.
+        vec![Constat::default(), dite(r#""usage":{"input_tokens":1000}"#), dite(r#""usage":{"output_tokens":500000}"#)],
         vec![
             dite(&format!(r#"{peu},"total_cost_usd":{trop}"#)),
             dite(&format!("{peu},{}", par_modele(1000, &trop))),
             dite(&format!("{atteint},{peu}")),
             dite(&format!("{peu},{}", par_modele(999, "0"))),
+            dite(&format!("{},{}", jetons(500_000), par_modele(1000, "0"))),
         ],
         vec![Constat { jamais_partie: true, ..Constat::default() }],
     ];
@@ -138,12 +141,16 @@ fn la_page_dit_ce_que_coute_une_main_d_apres_ce_que_lydite_en_lit() {
     assert_eq!(rangees.len(), constats.len());
     for ((lu, coute), constats) in rangees.iter().zip(&constats) {
         for constat in constats {
-            let debut = match cout_de(MODELE, &profil, Some(constat)) {
-                0 => "nothing",
-                PLAFOND => "the whole `plafond`",
-                _ => "these tokens",
+            let (debut, fin) = match (cout_de(MODELE, &profil, Some(constat)), compte_perdu(MODELE, &profil, constat)) {
+                (0, false) => ("nothing", "nothing"),
+                (PLAFOND, true) => ("the whole `plafond`", ""),
+                (vaut, true) => {
+                    assert_eq!(vaut, estimer(&constat.usage.jetons, &profil.prix(MODELE).unwrap()));
+                    ("the whole `plafond`, or ", "tokens if they cost more")
+                }
+                (_, false) => ("these tokens", ""),
             };
-            assert!(coute.starts_with(debut), "{lu} : {coute} ; {constat:?}");
+            assert!(coute.starts_with(debut) && coute.contains(fin), "{lu} : {coute} ; {constat:?}");
         }
     }
 }

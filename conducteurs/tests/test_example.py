@@ -91,6 +91,10 @@ class Exemple(unittest.TestCase):
             'return {"subtype": "success", "result": "fait", "usage": object}': ("success", "fait"),
             'return {"subtype": "error_max_budget_usd", "result": "arrêt"}': ("error_max_budget_usd", "arrêt"),
             'return {"type": "autre", "subtype": "success", "result": "fait"}': ("success", "fait"),
+            # La clé, un demi-caractère, ailleurs que dans la réponse ; puis une ligne qui ne se forme pas.
+            'return {"subtype": "success", "result": "fait", "note": ["\\ud83d", request["cle"]]}': ("success", "fait"),
+            'return {"subtype": "success", "result": "fait", "num_turns": float("nan")}': (erreur, "ValueError: "),
+            'ligne = {"subtype": "success"}; ligne["elle"] = ligne; return ligne': (erreur, "ValueError: "),
             'return "du texte"': (erreur, "TypeError: "),
             'return {"result": "sans fin dite"}': (erreur, "KeyError: 'subtype'"),
         }
@@ -110,6 +114,8 @@ class Exemple(unittest.TestCase):
                     (ligne["type"], ligne["subtype"], ligne["is_error"]), ("result", fini, fini != "success")
                 )
                 self.assertTrue(ligne["result"].startswith(texte), ligne)
+                self.assertNotIn(echange()["request"]["cle"], rendu.stdout.decode())
+                json.dumps(ligne, ensure_ascii=False).encode()  # Lydite refuse la ligne entière pour un demi-caractère
                 self.assertGreaterEqual(ligne["duration_ms"], 20)
                 self.assertEqual(rendu.returncode, 0 if fini == "success" else 1)
                 self.assertEqual("usage" in ligne, "usage" in corps, "aucun compte n'est inventé")
@@ -130,7 +136,7 @@ class Exemple(unittest.TestCase):
         # Et chacun de ceux du conducteur à recopier.
         self.assertLessEqual(set(chemins(json.loads(self.lancer().stdout))), set(rendus))
 
-    def test_la_commande_de_la_page_marche(self):
+    def test_la_commande_de_la_page_marche_et_n_ecrit_rien_dans_le_depot(self):
         (commande,) = re.findall(r"```bash\n(.*?)```", page(), re.DOTALL)
         if sys.platform == "win32":
             self.skipTest("une ligne de shell")
@@ -138,6 +144,7 @@ class Exemple(unittest.TestCase):
         depot.symlink_to(DOSSIER)
         lignes = subprocess.check_output(["sh", "-ec", commande], cwd=self.bac, text=True, timeout=60).splitlines()
         self.assertEqual([json.loads(ligne)["subtype"] for ligne in lignes], ["success"])
+        self.assertEqual([chemin.name for chemin in self.bac.iterdir()], ["conducteurs"])
 
     def test_la_page_dit_ce_qui_est_essaye_et_mene_a_des_fichiers_qui_existent(self):
         texte = " ".join(page().split())
