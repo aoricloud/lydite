@@ -2,6 +2,9 @@
 //! `kraken` sur un dépôt git jetable qui a un commit, avec un dossier de Kraken jetable hors de ce dépôt et un `claude`
 //! qui n'existe pas : un plan accepté par erreur ne lancerait aucune vraie main. Aucun nom de branche n'est supposé.
 
+#[path = "bancs/protegees.rs"]
+mod protegees;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -671,8 +674,9 @@ fn controle(racine: &Path, dossier: &Path, depot: &Path, preuve: &str) -> String
         ["Bash(git commit:*)", "Bash(git commit *)", "PowerShell(git commit:*)", "PowerShell(git commit *)"]
             .map(String::from),
     );
-    // Les leçons, protégées de toute main : la fausse claude met le bac de la main à la place de `@BAC@`.
+    // Ce qui est protégé de toute main : la fausse claude met le bac de la main à la place de `@BAC@`.
     deny.push("Edit(@BAC@/.agents/skills/**)".into());
+    deny.extend(protegees::d_office());
     let vues: Vec<String> = [("allow", &allow), ("deny", &deny)]
         .iter()
         .flat_map(|(comportement, regles)| {

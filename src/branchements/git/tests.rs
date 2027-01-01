@@ -427,3 +427,21 @@ fn commiter_tout(dir: &Path) {
 // Les tests du dépôt visé (ses racines, le dossier de Kraken hors de lui), à part : `depot` y nomme l'aide des tests
 // qui pose un dépôt sous une racine, pas `depot_neuf`.
 mod racines;
+
+#[test]
+fn un_skill_qui_est_un_lien_n_est_pas_suivi_et_se_refuse_comme_une_lecon() {
+    // Git garde d'un lien le chemin qu'il vise, pas le texte d'en face : sa première ligne n'est pas `---`. L'entrée se
+    // pose à l'index, sans lien sur le disque, que Windows ne laisse pas toujours poser.
+    let depot = depot("skill-lien");
+    ecrire(&depot, "ailleurs/des.md", "---\nname: des\ndescription: Lancer un dé.\n---\n");
+    ecrire(&depot, "cible", "../../../ailleurs/des.md");
+    git(&depot, &["add", "ailleurs"]);
+    let objet = git(&depot, &["hash-object", "-w", "cible"]);
+    let chemin = ".agents/skills/des/SKILL.md";
+    git(&depot, &["update-index", "--add", "--cacheinfo", &format!("120000,{},{chemin}", objet.trim())]);
+    commiter(&depot);
+    let refus = lecons_du_commit(&depot, "HEAD").unwrap_err();
+    assert_eq!(refus.code, Code::LeconMalFormee);
+    assert!(refus.preuve.starts_with(&format!("{chemin}: line 1: ")), "{refus}");
+    let _ = fs::remove_dir_all(&depot);
+}

@@ -191,12 +191,24 @@ fn seule_cette_commande_nomme_la_fiche() {
     for dossier in ["src", "reseau/src"] {
         sources(&racine.join(dossier), &mut trouves);
     }
-    // Un code qui la lirait la nommerait. Celle-ci la pose et l'aide la dit ; aucune autre ne la connaît.
+    // Un code qui la lirait la nommerait. Celle-ci la pose et l'aide la dit ; la liste des noms protégés d'une main la
+    // nomme sans la lire, et son refus (7018) la cite ; aucun autre code ne la connaît.
     trouves.retain(|chemin| fs::read_to_string(chemin).is_ok_and(|texte| texte.contains(KIT[4].place[0])));
     let mut noms: Vec<String> =
         trouves.iter().map(|c| c.strip_prefix(racine).unwrap().display().to_string().replace('\\', "/")).collect();
     noms.sort();
-    assert_eq!(noms, ["src/commande/ligne/aide.rs", "src/commande/nouveau.rs", "src/commande/nouveau/tests.rs"]);
+    let attendus = [
+        "src/coeur/erreur.rs",
+        "src/coeur/plan/tests.rs",
+        "src/coeur/profil.rs",
+        "src/coeur/profil/tests.rs",
+        "src/commande/ligne/aide.rs",
+        "src/commande/nouveau.rs",
+        "src/commande/nouveau/tests.rs",
+        "src/conduite/assemblage.rs",
+        "src/conduite/assemblage/tests.rs",
+    ];
+    assert_eq!(noms, attendus);
 }
 
 #[test]

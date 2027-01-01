@@ -13,6 +13,9 @@
 //! Aucun test ne pose de variable dans son propre processus : l'environnement va à l'enfant seul, par `Command::env`.
 //! Aucun ne lance un vrai `claude` ou un vrai `gh`, et aucun ne cherche à sortir d'un bac.
 
+#[path = "bancs/protegees.rs"]
+mod protegees;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -379,6 +382,7 @@ fn regles(essai: &Essai, reseau: &[&str], outils: &[&str], pret: &[&str]) -> (Ve
     let commits = commits.map(String::from);
     // Les leçons, protégées de toute main : la fausse claude met le bac de la main à la place de `@BAC@`.
     let lecons = "Edit(@BAC@/.agents/skills/**)".to_string();
+    let fermes = protegees::d_office().into_iter().chain(fermes);
     (allow, fermes.chain(gardes).chain(essai.connexion()).chain([commun]).chain(commits).chain([lecons]).collect())
 }
 

@@ -6,6 +6,9 @@
 //! prêtée ; sinon elle est la main d'une tâche, et écrit sous `sortie/`. Aucun essai ne lance un vrai `claude` ou un
 //! vrai `gh`, ne pose de variable dans son propre processus, ni ne cherche à sortir d'un bac.
 
+#[path = "bancs/protegees.rs"]
+mod protegees;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -305,8 +308,9 @@ impl Essai {
             ["Bash(git commit:*)", "Bash(git commit *)", "PowerShell(git commit:*)", "PowerShell(git commit *)"]
                 .map(String::from),
         );
-        // Les leçons, protégées de toute main : la fausse claude met le bac de la main à la place de `@BAC@`.
+        // Ce qui est protégé de toute main : la fausse claude met le bac de la main à la place de `@BAC@`.
         deny.push("Edit(@BAC@/.agents/skills/**)".into());
+        deny.extend(protegees::d_office());
         let vues: Vec<String> = [("allow", &allow), ("deny", &deny)]
             .iter()
             .flat_map(|(comportement, regles)| {

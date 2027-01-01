@@ -875,8 +875,9 @@ fn la_cle_sha256_refusee_dit_son_code_et_sa_ligne() {
 
 /// La correction de toute ligne `place` refusée.
 const CORRECTION_PLACE: &str = "Write `place : <file> : <sha256>`: a file as in `fichiers`, covered by them, outside \
-                                `.github/`, `.git`, `.claude` and `.agents/skills/`; its content is the file of the \
-                                same path under the folder `<plan file>.files/`, next to the plan.";
+                                `.github/`, `.git` and `.claude`, and not one that Lydite always protects from a \
+                                hand (`AGENTS.md`, `.agents/skills/`: the README has the list); its content is the \
+                                file of the same path under the folder `<plan file>.files/`, next to the plan.";
 
 #[test]
 fn place_dans_un_plan_decoupe_est_refuse_en_6018_et_dit_pourquoi() {
@@ -1219,6 +1220,11 @@ fn la_cle_place_refusee_dit_son_code_et_sa_ligne() {
         (lignes(&["tache a", &sous("a/.git/x", a), "    x"]), chemin, 1),
         (lignes(&["tache a", &sous(".Claude/x", a), "    x"]), chemin, 1),
         (lignes(&["tache a", &sous(".agents/skills/x/SKILL.md", a), "    x"]), chemin, 1),
+        (lignes(&["tache a", &sous("sous/.agents/skills/x/SKILL.md", a), "    x"]), chemin, 1),
+        (lignes(&["tache a", &sous("AGENTS.md", a), "    x"]), chemin, 1),
+        (lignes(&["tache a", &sous("AGENTS.md.", a), "    x"]), chemin, 1),
+        (lignes(&["tache a", "fichiers : sous/", &sous("sous/claude.MD", a), "    x"]), chemin, 2),
+        (lignes(&["tache a", &sous("sous/lydite.project", a), "    x"]), chemin, 1),
         (lignes(&["tache a", &sous("src/a.rs", &majuscules), "    x"]), ligne, 1),
         (lignes(&["tache a", &sous("src/a.rs", courte), "    x"]), ligne, 1),
         (lignes(&["tache a", &sous("src/a.rs", &format!("{a}0")), "    x"]), ligne, 1),
