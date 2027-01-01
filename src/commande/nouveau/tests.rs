@@ -207,6 +207,7 @@ fn seule_cette_commande_nomme_la_fiche() {
         "src/commande/nouveau/tests.rs",
         "src/conduite/assemblage.rs",
         "src/conduite/assemblage/tests.rs",
+        "src/conduite/decoupage/tests.rs",
     ];
     assert_eq!(noms, attendus);
 }

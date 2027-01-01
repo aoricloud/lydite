@@ -237,7 +237,9 @@ not exist passes. When two tasks share a path, with no order between them, it
 prints a line in French: `b attend a : elles partagent <path>` means that Lydite
 makes b wait for a.
 --split adds rules that the plan of `launch --split` must follow: each task then
-needs `fichiers` and `modele`, among others.
+needs `fichiers` and `modele`, among others. It does not say that a file of the
+plan is one that no agent of a wave may change, such as AGENTS.md;
+`launch --split` does.
 `lydite skill` says how to write a plan, and shows one.",
         exige: "a plan file.",
         exemple: "lydite plan plan.txt",

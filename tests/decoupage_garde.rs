@@ -178,6 +178,12 @@ fn un_plan_decoupe_que_la_pr_ne_publierait_pas_va_sur_stdout_et_son_refus_sur_st
     // Sans `--dry-run`, il se juge en plan découpé : sa PR ne citerait pas la première ligne des tâches.
     assert!(erreur.contains("so that the splitter keeps clear of `.github/`"), "{erreur}");
     assert_eq!((essai.lancees(), essai.regle_dite()), (1, true), "le découpeur seul est parti, et savait la règle");
+    // De même d'un fichier que Lydite protège de toute main, avec le refus que `--plan` en ferait.
+    let plan = essai.poser("un essai", "exit 0", "fait.txt docs/AGENTS.md");
+    let (code, dit, erreur) = essai.decouper("exit 0", &[]);
+    assert_eq!((code, dit), (Some(2), plan), "{erreur}");
+    let suite = "\nthe plan is on stdout: correct it, then launch it with --plan\nlydite : 6024 ";
+    assert!(erreur.contains(suite) && erreur.contains("Take it out of the plan"), "{erreur}");
     essai.nettoyer();
 }
 
@@ -237,6 +243,11 @@ fn dry_run_avec_pr_montre_le_plan_et_dit_le_refus_a_venir() {
         let suite = "\nwith --pr, Lydite would refuse this plan:\nlydite : 8005 ";
         assert!(erreur.contains(suite) && erreur.contains(&vu), "{erreur}");
     }
+    // Un fichier que Lydite protège de toute main : le refus ne tient pas à `--pr`, et stderr ne le dit pas.
+    let plan = essai.poser("un essai", "exit 0", "fait.txt docs/AGENTS.md");
+    let (code, dit, erreur) = essai.decouper("exit 0", &["--dry-run"]);
+    assert_eq!((code, dit), (Some(0), plan), "{erreur}");
+    assert!(erreur.contains("\nLydite would refuse this plan:\nlydite : 6024 "), "{erreur}");
     // Un plan que la PR publierait : rien de plus sur stderr.
     let plan = essai.poser("un essai", "exit 0", "fait.txt");
     let (code, dit, erreur) = essai.decouper("exit 0", &["--dry-run"]);

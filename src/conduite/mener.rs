@@ -16,7 +16,7 @@ use crate::branchements::srt;
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{Evenement, SceauVague};
 use crate::coeur::lecons::Lecon;
-use crate::coeur::plan::Plan;
+use crate::coeur::plan::{Mode, Plan};
 use crate::coeur::profil::Profil;
 use crate::coeur::texte;
 use crate::conduite::decoupage;
@@ -471,6 +471,8 @@ pub(crate) fn mener_sur(
 /// relance par `--plan`. Sinon la vague du plan part de la même base, liée à son découpage (et à son issue,
 /// `vague.issue`), et `mener_sur` la mène comme celle d'un `--plan`, avec `--pr` jusqu'à sa PR, dont le corps nomme
 /// l'issue (`Closes #<n>`, ou `Part of #<n>` si une tâche est dehors).
+/// Un plan découpé qui nomme un fichier protégé de toute main (6024) se rend comme celui du 8005, avec ou sans `--pr`,
+/// et ce refus est alors le seul dit.
 pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Refus> {
     if let Some(nom) = lieu.profil.commande() {
         Geste { ancien_mot: false, decoupe: true }.permis_a_la_commande(nom)?;
@@ -525,7 +527,12 @@ pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Ref
     // fil, et son refus sur stderr. Montré par `--observer`, il ne repart que par `--plan`, et se juge comme lui : sa
     // PR citerait la première ligne de chaque tâche.
     let juger = |vue: &Proposition| vue.plan_publiable(&decoupe.plan, !o.observer, lieu.personnel).err();
-    let refus = proposition.as_ref().and_then(juger);
+    // Un plan qui nomme un fichier protégé de toute main se rend de même, avec ou sans `--pr` : c'est le refus que
+    // `--plan` en ferait (6024). Sa consigne dit au découpeur de n'en nommer un que si l'objectif le demande : sans ce
+    // refus, la tâche se paierait pour rien.
+    let protege = Plan::lire_en(decoupe.texte.as_bytes(), Mode::Main).err();
+    let avec_pr = if protege.is_none() { "with --pr, " } else { "" };
+    let refus = protege.or_else(|| proposition.as_ref().and_then(juger));
     if o.observer || refus.is_some() {
         // Le plan est tout le rendu : un tube que plus personne ne lit n'est pas une faute, un disque plein en est une.
         // Un découpeur peut écrire en CRLF : montré, le `\r` de chaque fin de ligne casserait le plan qu'on relance.
@@ -543,7 +550,7 @@ pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Ref
         };
         if o.observer {
             if let Some(refus) = &refus {
-                eprintln!("with --pr, Lydite would refuse this plan:\n{refus}");
+                eprintln!("{avec_pr}Lydite would refuse this plan:\n{refus}");
             }
             if issue.is_some() {
                 eprintln!("launch this plan with --plan{garde}");

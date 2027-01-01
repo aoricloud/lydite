@@ -3760,14 +3760,14 @@ fn une_main_qui_change_un_chemin_protege_est_rouge_se_corrige_a_la_relance_et_pa
 }
 
 #[test]
-fn une_tache_dont_les_fichiers_nomment_une_consigne_est_rouge_et_dit_a_la_relance_qui_la_change() {
+fn une_main_qui_change_une_consigne_est_rouge_et_dit_a_la_relance_qui_la_change() {
     let racine = racine("consigne-de-vague");
     let (depot, kraken) = (depot(&racine), racine.join("lydite"));
     // La fausse main écrit `AGENTS.md` par une commande à sa première tentative, et l'ôte à la seconde.
     let main = main_hors_fichiers(&racine, true);
     let script = PathBuf::from(main.last().unwrap());
     fs::write(&script, fs::read_to_string(&script).unwrap().replace("dehors.txt", "AGENTS.md")).unwrap();
-    let plan = plan_de_a("dedans.txt AGENTS.md");
+    let plan = plan(&["plan 1", "objectif : Écrire dedans.txt", "preuve : exit 0", "tache a", "    Écrire a"]);
     let (branche, issues) = lancer(&depot, &kraken, &Profil::faux(main, DELAI), &plan, BAIL).unwrap();
     assemblee(&issues[0].0, &issues[0].1);
     let erreur = fin_de(&fil(&kraken), 1);

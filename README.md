@@ -462,8 +462,10 @@ the plan, and stops. The base is a commit: your `HEAD`
 here, the head of `main` on `origin` with `--pr main`. What the hands need must be in that commit. `launch` names the
 changes that are not committed, three paths at most, and goes on. With `--pr` too, `--dry-run` shows the plan even
 when Lydite would not publish it, and stderr then says, after the split, which is paid even then, the refusal (8005)
-that a launch of this plan would meet *(not in 0.5.3)*. For an issue, stderr also says what `--plan` does not require:
-a Claude Code profile that requires the wall, and `critique : oui` in each task *(not in 0.5.3)*.
+that a launch of this plan would meet *(not in 0.5.3)*. When a task lists a file that Lydite always protects from a
+hand, such as `AGENTS.md`, stderr says that refusal instead (6024), with or without `--pr` *(not in 0.5.3)*.
+For an issue, stderr also says what `--plan` does not require: a Claude Code profile that requires the wall, and
+`critique : oui` in each task *(not in 0.5.3)*.
 
 ```bash
 lydite launch first "Add a test for the empty-input case of parse()" --split --verify "cargo test" --dry-run
@@ -770,7 +772,7 @@ Every command exits 2 when it refuses: the refusal says its code, its rule, what
 | `lydite doctor [<profile>]` | checks this machine, and the wall when a profile is named | 0 if ready, 1 if something is missing |
 | `lydite memory` | prints an index of the thread, one line per line the reader took from it; read-only (see [Memory](#memory-read-only)) | 0; 2 if a seal is broken or the thread is refused |
 | `lydite memory recall <address>` | prints that exact line of the thread; read-only; its help is `lydite memory --help` *(not in 0.5.3)* | 0; 2 if a seal is broken, or if the address is refused (6034, 6035) |
-| `lydite plan [--split] <file>` | reads a plan as `launch` would under a `sorte = claude` profile, and runs nothing | 0 |
+| `lydite plan [--split] <file>` | reads a plan as `launch` would under a `sorte = claude` profile, and runs nothing. With `--split`, it does not say that a file of the plan is one that Lydite always protects from a hand | 0 |
 | `lydite rehearse <profile> --plan <file> --reference <commit>` | plays the wave of a plan without any hand, with the files of a commit in place of their work (see [Rehearsing a plan](#rehearsing-a-plan)) | 0 if every task passes and each file the reference changes ends on the branch as it is in the reference; 1 otherwise |
 | `lydite remarks <file>` | reads a reviewer's remarks file | 0 |
 | `lydite lessons <folder>` | reads a repository's lessons; a subfolder with no `.agents/skills` of its own stands for the repository | 0 |
@@ -876,7 +878,7 @@ With or without the key, Lydite always protects these names from every hand, at 
 
 `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `.hermes.md`, `HERMES.md`, `.cursorrules`, `lydite.project`, `.agents/hooks.json`, `.agents/skills/`, `.codex/`, `.cursor/rules/`, `.gemini/`, `.hermes/`, `.vibe/`.
 
-They are files that instruct coding agents or set them up, folders that hold their rules, skills or settings (with all they contain), and the [project card](https://github.com/aoricloud/lydite/blob/main/docs/project-card.md). No key lifts this, and a plan's `place` line cannot name one of them (6024): change such a file with the agent you work with, outside a hand, in a pull request that you read. Keep it out of your tasks: a hand that changes it turns its attempt red, after you have paid for its work. This check (7018) reads what git shows at the end of the attempt and at the freeze. So it does not see a change that the hand commits and then undoes, nor a file that git ignores, which never enters the branch but stays in the sandbox for the retry. If a tool of the proof, or your `forme` command, rewrites such a file, commit the result before the wave, or make the tool leave the file alone. Lydite looks at names only: if `AGENTS.md` imports or links to another file, name that file in `proteges`, as you would any other. A neighbouring path such as `.agents/other` stays free. `.claude/` is refused on its own (7006).
+They are files that instruct coding agents or set them up, folders that hold their rules, skills or settings (with all they contain), and the [project card](https://github.com/aoricloud/lydite/blob/main/docs/project-card.md). No key lifts this: change such a file with the agent you work with, outside a hand, in a pull request that you read. Keep it out of your tasks: a plan whose `fichiers`, `exact`, `sha256`, `red` or `place` line names one is refused before any task starts (6024) *(0.5.3 refuses only `place`, under `.agents/skills/`)*. A folder that only contains one, such as `docs/`, can stay in `fichiers`: a hand that changes the file there turns its attempt red, after you have paid for its work. This check (7018) reads what git shows at the end of the attempt and at the freeze. So it does not see a change that the hand commits and then undoes, nor a file that git ignores, which never enters the branch but stays in the sandbox for the retry. If a tool of the proof, or your `forme` command, rewrites such a file, commit the result before the wave, or make the tool leave the file alone. Lydite looks at names only: if `AGENTS.md` imports or links to another file, name that file in `proteges`, as you would any other. A neighbouring path such as `.agents/other` stays free. `.claude/` is refused on its own (7006).
 
 The optional `plafond` key caps what each hand may spend, in dollars (20 by default; a positive number with two decimals at most, for example `plafond = 7.5`). Every Claude hand is started with `--max-budget-usd <plafond>`; a hand that reaches it is stopped and not retried: its task is refused with 7019, the rest of the wave goes on, and the decision comes back to the human (raise `plafond` in the profile, accept it with `lydite accept`, then rerun the task in a new wave, or leave it). It is a ceiling, not a budget (20 dollars by default): it stops any hand that reaches it, sub-agents included, and nothing measures whether it holds back a normal hand. For a profile that names another provider (`api`), Claude Code counts tokens at its own prices, not the provider's: 2.1.317 counted `deepseek-flash` at $4 per million input tokens and $20 per million output tokens. So if the provider charges less, the ceiling should come before `plafond` is really spent, and if it charges more, after; we have not measured it. A `prix` line, which only Lydite reads, does not change it.
 
@@ -902,9 +904,12 @@ Its limits: it covers the wall check and the replay of your proof only, and, for
 ### Plans
 
 The task key `fichiers : <path> …`, optional in a plan you write, lists the paths a task may change, separated by spaces;
-a folder ends in `/` (`src/`). Two more kinds of plan are refused before any task starts:
+a folder ends in `/` (`src/`). Three more kinds of plan are refused before any task starts:
 
 - one where a task names a folder of the base only without its `/`, which covers nothing of what it holds (6024);
+- one where a `fichiers`, `exact`, `sha256` or `red` line names a file or a folder that Lydite always protects
+  from a hand, such as `AGENTS.md` (6024, see [A profile](#a-profile)) *(not in 0.5.3)*; from `--split`, it is printed
+  on stdout like the next kind, with or without `--pr`;
 - with `--pr`, one that names what Lydite does not publish (8005): a task lists a path under `.github/` in its
   `fichiers`, or what the pull request quotes from the plan (its objective, its proof, the `forme` command, the id of
   each task and, in a plan you wrote, its first line) has a line of your `garde` file, or the path of your home folder,

@@ -45,7 +45,7 @@ use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{Evenement, refus_en_clair};
 use crate::coeur::plan::{Demande, FICHIERS_MAX, Mode, Plan, TAILLE_MAX, Tache};
-use crate::coeur::profil::Profil;
+use crate::coeur::profil::{PROTEGES_D_OFFICE, Profil};
 use crate::conduite::assemblage::{eprouver_la_base, seul_change};
 use crate::conduite::lancer::{Liens, en_erreur, lancer_avec};
 use crate::conduite::relecture::retirer as retirer_le_chemin;
@@ -76,7 +76,7 @@ const GRAMMAIRE: &str = concat!(
 /// Le plafond, en caractères, de la couche fixe du découpeur (sa consigne sans objectif ni preuve) : sa taille
 /// d'aujourd'hui arrondie au 500 supérieur.
 #[cfg(test)]
-const PLAFOND: usize = 3000;
+const PLAFOND: usize = 3500;
 
 /// La correction d'un découpage pris dont la note ne s'écrit pas (7012).
 const NON_NOTE: &str = "The split is not in the thread: no wave starts, and the splitter's sandbox stays, with its \
@@ -266,7 +266,8 @@ fn citer(issue: &Issue<'_>) -> String {
 /// blancs du bord près, dans l'en-tête qu'il doit écrire tel quel. Pour une issue, l'objectif est `Issue #<n>`, et son
 /// titre et son corps viennent à part, cités ([`citer`]). Avec `pr`, une règle de plus : aucun chemin sous `.github/`,
 /// que la PR ne publierait pas (8005), sauf si l'objectif le demande : taire cette part la perdrait, alors qu'un plan
-/// refusé se montre à l'humain.
+/// refusé se montre à l'humain. De même, toujours, des noms que Lydite protège de toute main ([`PROTEGES_D_OFFICE`]) :
+/// le plan qui en nomme un se rend entier (6024, `mener::decouper_cmd`).
 fn consigne(source: &Source<'_>, preuve: &str, pr: bool) -> String {
     let objectif = source.objectif();
     let (objectif, preuve) = (objectif.trim(), preuve.trim());
@@ -280,6 +281,7 @@ fn consigne(source: &Source<'_>, preuve: &str, pr: bool) -> String {
     } else {
         ""
     };
+    let proteges = PROTEGES_D_OFFICE.map(|nom| format!("`{nom}`")).join(", ");
     format!(
         "Découpe cet objectif en un plan de tâches pour Lydite, sans rien construire toi-même : d'autres mains feront \
          les tâches, chacune dans son dossier.\n\n\
@@ -305,6 +307,9 @@ fn consigne(source: &Source<'_>, preuve: &str, pr: bool) -> String {
          tournent ensemble ; celles qui partagent un chemin passent en série. Une ligne `fichiers` a {FICHIERS_MAX} \
          chemins au plus : regroupe-les sous leurs dossiers ;\n\
          {sans_github}\
+         - aucun chemin de `fichiers` n'est, à la racine ou plus bas et en majuscules ou non (`docs/agents.md` \
+         aussi), un de ces noms, ni sous un de ces dossiers, que Lydite protège de toute main : {proteges} ; sauf \
+         si l'objectif demande d'en changer un : Lydite rendrait alors le plan entier à l'humain ;\n\
          - chaque tâche a dans ses `fichiers` les tests qui vérifient ce qu'elle change, où qu'ils soient (un \
          module `#[cfg(test)]` dans `src/` compris) ;\n\
          - chaque tâche a `modele` : `haiku` ou `sonnet` pour l'essentiel, `opus` pour une tâche critique ;\n\
