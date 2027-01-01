@@ -453,6 +453,8 @@ fn une_fusion_ne_deplace_aucun_fichier_en_silence_quoi_que_la_configuration_dise
     for demande in ["true", "conflict", "false"] {
         let depot = depot(&format!("dossier-renomme-{demande}"));
         git(&depot, &["config", "merge.directoryRenames", demande]);
+        // Sans le suivi des renommés, que la machine de l'essai peut couper, git ne verrait aucun dossier renommé.
+        git(&depot, &["config", "merge.renames", "true"]);
         for n in 1..4 {
             ecrire(&depot, &format!("outils/f{n}.md"), &format!("fichier {n}\nune ligne\nune autre\n"));
         }

@@ -626,6 +626,11 @@ fn une_tache_decoupee_qui_nomme_une_consigne_rend_le_plan_a_l_humain_sans_relanc
     assert!(!evenements.iter().any(|e| matches!(e, Evenement::Joue { .. })));
     decoupeur_retire(&essai, d);
     let _ = fs::remove_dir_all(&essai.racine);
+    // `--dry-run` montre le même plan, et ne rend pas son refus.
+    let essai = Essai::nouveau("decoupe-consigne-montree");
+    essai.poser(1, &texte(&lignes));
+    assert_eq!(essai.lancer(VERIFIER, true, None), Ok(ExitCode::SUCCESS));
+    let _ = fs::remove_dir_all(&essai.racine);
 }
 
 #[test]
@@ -797,7 +802,8 @@ fn la_consigne_dit_l_objectif_l_en_tete_la_grammaire_les_regles_le_geste_et_la_p
          `AGENTS.md`) disent critique",
         "Une ligne `fichiers` a 100 chemins au plus : regroupe-les sous leurs dossiers",
         "aucune tâche n'a de `preuve` : toutes jouent la preuve de la vague, que seul l'humain donne",
-        "un de ces noms, que Lydite protège de toute main : `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, \
+        "à la racine ou plus bas et en majuscules ou non (`docs/agents.md` aussi), un de ces noms, ni sous un de ces \
+         dossiers, que Lydite protège de toute main : `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, \
          `CLAUDE.local.md`, `GEMINI.md`, `.hermes.md`, `HERMES.md`, `.cursorrules`, `lydite.project`, \
          `.agents/hooks.json`, `.agents/skills/`, `.codex/`, `.cursor/rules/`, `.gemini/`, `.hermes/`, `.vibe/` ; \
          sauf si l'objectif demande d'en changer un : Lydite rendrait alors le plan entier à l'humain",

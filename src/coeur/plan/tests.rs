@@ -882,8 +882,8 @@ const CORRECTION_PLACE: &str = "Write `place : <file> : <sha256>`: a file as in 
 /// Le conseil de toute ligne d'une tâche qui nomme un fichier que Lydite protège de toute main.
 const CORRECTION_PROTEGE: &str = "Take it out of the plan: no hand may change it (7018). Change it outside a wave, \
                                   with the agent you work with, in a pull request that a person reads. The README has \
-                                  the list of these names. A folder that only contains one, such as `docs/`, can stay \
-                                  in `fichiers`.";
+                                  the list of these names. A folder that only contains one can stay in `fichiers`, \
+                                  with its final `/`, such as `docs/`.";
 
 #[test]
 fn une_ligne_qui_nomme_un_fichier_protege_de_toute_main_est_refusee_a_la_lecture() {

@@ -54,7 +54,8 @@ pub(crate) fn lieux() -> MutexGuard<'static, Vec<(PathBuf, PathBuf, PathBuf)>> {
 /// - `merge.directoryRenames=conflict`, le réglage d'office de git : sous le `true` d'une personne, une fusion déplace
 ///   sans rien dire un fichier ajouté par une tâche dans un dossier qu'une autre a renommé, à un chemin que rien n'a
 ///   jugé (`outils/hooks.json` devient `.agents/hooks.json`). C'est un conflit, que la personne lit (7007). Pas
-///   `false` : le fichier resterait seul dans l'ancien dossier, sans un mot.
+///   `false` : le fichier resterait seul dans l'ancien dossier, sans un mot. Le prix, pour une personne à `false` : une
+///   fusion qui passait ainsi devient ce conflit.
 const REGLAGES: [&str; 18] = [
     "-c",
     "core.hooksPath=/dev/null",

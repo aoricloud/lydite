@@ -251,8 +251,8 @@ const PLACE: &str = concat!(
 /// La correction d'une ligne qui nomme un fichier que Lydite protège de toute main ([`sans_protege`]).
 const PROTEGE: &str = concat!(
     "Take it out of the plan: no hand may change it (7018). Change it outside a wave, with the agent you work with, ",
-    "in a pull request that a person reads. The README has the list of these names. A folder that only contains one, ",
-    "such as `docs/`, can stay in `fichiers`."
+    "in a pull request that a person reads. The README has the list of these names. A folder that only contains one ",
+    "can stay in `fichiers`, with its final `/`, such as `docs/`."
 );
 
 /// La correction d'une ligne `report` refusée.

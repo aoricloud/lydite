@@ -307,9 +307,9 @@ fn consigne(source: &Source<'_>, preuve: &str, pr: bool) -> String {
          tournent ensemble ; celles qui partagent un chemin passent en série. Une ligne `fichiers` a {FICHIERS_MAX} \
          chemins au plus : regroupe-les sous leurs dossiers ;\n\
          {sans_github}\
-         - aucun chemin de `fichiers` n'est, à la racine ou plus bas, un de ces noms, que Lydite protège de toute \
-         main : {proteges} ; sauf si l'objectif demande d'en changer un : Lydite rendrait alors le plan entier à \
-         l'humain ;\n\
+         - aucun chemin de `fichiers` n'est, à la racine ou plus bas et en majuscules ou non (`docs/agents.md` \
+         aussi), un de ces noms, ni sous un de ces dossiers, que Lydite protège de toute main : {proteges} ; sauf \
+         si l'objectif demande d'en changer un : Lydite rendrait alors le plan entier à l'humain ;\n\
          - chaque tâche a dans ses `fichiers` les tests qui vérifient ce qu'elle change, où qu'ils soient (un \
          module `#[cfg(test)]` dans `src/` compris) ;\n\
          - chaque tâche a `modele` : `haiku` ou `sonnet` pour l'essentiel, `opus` pour une tâche critique ;\n\

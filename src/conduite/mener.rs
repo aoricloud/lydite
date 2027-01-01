@@ -467,11 +467,12 @@ pub(crate) fn mener_sur(
 /// `decoupage::decouper_issue`), qui éprouve la base (6022) avant son découpeur. Dehors, la ligne de sa main va sur
 /// stderr, aucune vague ne part, et le code est 1. Pris, le découpage se dit sur stderr ; avec `--observer`, le plan va
 /// sur stdout, et le code est 0 (2 s'il ne s'écrit pas pour une autre cause qu'un tube fermé), sans vague ; avec `--pr`
-/// encore, stderr dit le refus que ce plan aurait par `--plan` (8005, [`Proposition::plan_publiable`]). Sans
-/// `--observer`, le refus du plan découpé arrête tout, et le plan, payé, va d'abord sur stdout : il se corrige, puis se
-/// relance par `--plan`. Sinon la vague du plan part de la même base, liée à son découpage (et à son issue,
-/// `vague.issue`), et `mener_sur` la mène comme celle d'un `--plan`, avec `--pr` jusqu'à sa PR, dont le corps nomme
-/// l'issue (`Closes #<n>`, ou `Part of #<n>` si une tâche est dehors).
+/// encore, stderr dit le refus que ce plan aurait par `--plan` (8005, [`Proposition::plan_publiable`]), et
+/// toujours celui d'un fichier protégé de toute main (6024). Sans `--observer`, le refus du plan découpé arrête tout,
+/// et le plan, payé, va d'abord sur stdout : il se corrige, puis se relance par `--plan`. Sinon la vague du plan part
+/// de la même base, liée à son découpage (et à son issue, `vague.issue`), et `mener_sur` la mène comme celle d'un
+/// `--plan`, avec `--pr` jusqu'à sa PR, dont le corps nomme l'issue (`Closes #<n>`, ou `Part of #<n>` si une tâche est
+/// dehors).
 pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Refus> {
     if let Some(nom) = lieu.profil.commande() {
         Geste { ancien_mot: false, decoupe: true }.permis_a_la_commande(nom)?;
@@ -527,8 +528,8 @@ pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Ref
     // PR citerait la première ligne de chaque tâche.
     let juger = |vue: &Proposition| vue.plan_publiable(&decoupe.plan, !o.observer, lieu.personnel).err();
     // Un plan qui nomme un fichier protégé de toute main se rend de même, avec ou sans `--pr` : c'est le refus que
-    // `--plan` en ferait (6024). Le découpeur n'en nomme un que si l'objectif le demande : sans ce refus, la tâche se
-    // paierait pour rien.
+    // `--plan` en ferait (6024). Sa consigne dit au découpeur de n'en nommer un que si l'objectif le demande : sans ce
+    // refus, la tâche se paierait pour rien.
     let protege = Plan::lire_en(decoupe.texte.as_bytes(), Mode::Main).err();
     let avec_pr = if protege.is_none() { "with --pr, " } else { "" };
     let refus = protege.or_else(|| proposition.as_ref().and_then(juger));
