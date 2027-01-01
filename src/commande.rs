@@ -180,7 +180,7 @@ fn executer() -> Result<ExitCode, Refus> {
     }
     // L'empreinte des octets du fichier de `--plan` : la vague du plan la porte à son `vague.lancement`. Le contenu des
     // fichiers que le plan pose arrive tel que `lire_plan` l'a lu, sans rien relire du disque.
-    let liens = Liens { plan: empreinte.as_deref(), poses: &posees, a_blanc: true, ..Liens::default() };
+    let liens = Liens { plan: empreinte.as_deref(), poses: &posees, ..Liens::default() };
     let Some(base) = pr else {
         return mener_sur(&lieu, &plan, &base_du_depot(&depot)?, liens, None, Origine::Plan);
     };

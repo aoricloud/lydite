@@ -149,7 +149,7 @@ A card is what the plan and the profile ask, not what the hand did. The files th
 | `turns` | integer or `null` | how many turns it took, as Claude Code counts them in its result |
 
 `model` and `effort` are what the plan and the profile declare; `provider` and `wall_asked`, what the profile declares.
-`tokens`, `duration_ms` and `turns` are what Claude Code declares; Lydite notes them when the attempt ends. A `null` there is
+`tokens`, `duration_ms` and `turns` are what Claude Code, or the conductor of another agent, declares; Lydite notes them when the attempt ends. A `null` there is
 unknown, not zero: a hand that ended without a result has no `duration_ms` and no `turns`, and neither has an attempt noted by
 Lydite 0.5.3 or earlier. The `status --json` of 0.5.3 does not have these three keys.
 

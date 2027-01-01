@@ -91,11 +91,9 @@ pub(crate) struct Lieu<'a> {
 /// 10. sous un mur exigé, avant toute main et avant l'épreuve de la base (6028, voir `srt::eprouver_le_mur`) :
 ///     srt (`LYDITE_SRT` s'il est posé, lu ici) joue `true` sous des réglages de rejeu ;
 /// 11. les refus du plan et de sa dépense que `gratuit` juge, qui ne lancent rien ;
-/// 12. un profil de la sorte `commande` (`Profil::commande`) est le refus 6042 : tout ce qui garde un profil Claude
-///     Code l'a gardé avant, et aucune main de cette sorte ne part dans cette version ;
-/// 13. son conducteur forme son agent à blanc, dans le mur de sa main (6045, ou 6028 si ce mur-là ne se forme pas,
-///     voir `muree::a_blanc`) : pour `lydite doctor` seulement ; un lancement le joue lui-même, une fois son dossier
-///     tenu (`lancer::lancer_avec`), ce que l'étape 12 arrête avant pour l'instant.
+/// 12. pour `lydite doctor`, le conducteur d'un profil de la sorte `commande` forme son agent à blanc, dans le mur de
+///     sa main (6045, ou 6028 si ce mur-là ne se forme pas, voir `muree::a_blanc`) ; un lancement le joue lui-même,
+///     une fois son dossier tenu (`lancer::lancer_avec`).
 ///
 /// Le profil se lit après le dépôt : il vit dans le dossier de Kraken, qu'on sait alors hors du dépôt visé.
 ///
@@ -113,7 +111,7 @@ pub(crate) fn preparer<T>(
     preparer_pour(Usage::Lancer(geste), profil, depot, &mut None, gratuit)
 }
 
-/// [`preparer`] pour l'épreuve d'un plan, qui ne lance aucune main : les étapes 8, 9 et 11 à 13 en moins, la clé du
+/// [`preparer`] pour l'épreuve d'un plan, qui ne lance aucune main : les étapes 8, 9, 11 et 12 en moins, la clé du
 /// fournisseur ne se lit pas, son absence n'est pas un refus, le conducteur ne se regarde pas, et un profil de la sorte
 /// `commande` reste ouvert.
 pub(crate) fn preparer_sans_main(profil: &str, depot: Option<&Path>) -> Result<(Profil, PathBuf, PathBuf), Refus> {
@@ -122,7 +120,7 @@ pub(crate) fn preparer_sans_main(profil: &str, depot: Option<&Path>) -> Result<(
 }
 
 /// [`preparer`] pour `lydite doctor`, depuis le dossier courant, avec ce que l'essai à blanc du conducteur a dit s'il
-/// s'est bien joué, même quand un refus suit.
+/// s'est bien joué.
 pub(crate) fn preparer_pour_doctor(profil: &str) -> (Result<Profil, Refus>, Option<Essai>) {
     let mut essai = None;
     let prepare = preparer_pour(Usage::Doctor, profil, None, &mut essai, |_, _| Ok(()));
@@ -145,7 +143,7 @@ impl Geste {
     fn permis_a_la_commande(self, nom: &str) -> Result<(), Refus> {
         let refus = |vu: &str, correction: String| {
             let preuve = format!("the profile {nom} is of the kind `commande`, and {vu}");
-            Err(porte_fermee(Refus::new(Code::SorteRefusee, preuve, correction)))
+            Err(Refus::new(Code::SorteRefusee, preuve, correction))
         };
         if self.decoupe {
             let correction = "This kind of hand takes no --split, hence no --issue. Describe the work in a plan file \
@@ -160,13 +158,6 @@ impl Geste {
     }
 }
 
-/// Ce refus, dont la correction dit de plus que la suivre ne ferait pas partir une main : elle vient avant la porte.
-// S'efface avec elle, le jour où une main de cette sorte part.
-fn porte_fermee(refus: Refus) -> Refus {
-    let correction = format!("{} This version still starts no hand of the kind `commande` (6042).", refus.correction);
-    Refus { correction, ..refus }
-}
-
 /// Pour qui [`preparer_pour`] prépare.
 #[derive(Clone, Copy, PartialEq)]
 enum Usage {
@@ -175,9 +166,9 @@ enum Usage {
     Doctor,
 }
 
-/// Les étapes de [`preparer`] : la huitième pour un lancement seulement, la neuvième et la douzième pour lui et pour
-/// `doctor`, la treizième pour `doctor` seul. `gratuit` est la onzième, dont il rend ce qu'elle a lu ; `essai` reçoit
-/// ce que dit la treizième.
+/// Les étapes de [`preparer`] : la huitième pour un lancement seulement, comme la onzième, que `gratuit` est et dont il
+/// rend ce qu'elle a lu ; la neuvième pour lui et pour `doctor` ; la douzième, dont `essai` reçoit ce qu'elle dit, pour
+/// `doctor` seul.
 fn preparer_pour<T>(
     usage: Usage,
     profil: &str,
@@ -212,37 +203,38 @@ fn preparer_pour<T>(
         profil.avec_srt(srt);
     }
     srt::eprouver_le_mur(&profil, &dossier)?;
-    let lu = gratuit(&profil, &dossier).map_err(|refus| match profil.commande() {
-        Some(_) => porte_fermee(refus),
-        None => refus,
-    })?;
-    // raccourci : aucune main d'un profil de la sorte `commande` ne part dans cette version ; la porte s'ouvrira quand
-    // le mur, la clé et les comptes de Lydite tiendront aussi cette sorte : de ce bloc, il ne restera que l'essai à
-    // blanc de `doctor`. `muree` recompare l'accord du conducteur avant chaque main, et lance les octets comparés
-    if let Some(nom) = profil.commande().filter(|_| mains) {
+    let lu = gratuit(&profil, &dossier)?;
+    if let (Some(nom), Usage::Lancer(_)) = (profil.commande(), usage) {
         let preuve =
             format!("the profile {nom} is of the kind `commande`, and this version starts no hand of this kind");
-        let correction = format!(
-            "Launch under a profile of the kind `claude`. With this one, `lydite profile {nom}` shows its main \
-             settings, and `lydite rehearse {nom} --plan <file> --reference <commit>` plays a plan without a hand."
-        );
-        let porte = Refus::new(Code::SorteRefusee, preuve, correction);
-        if usage == Usage::Doctor {
-            *essai = Some(essayer_le_conducteur(&profil, &dossier)?);
-        }
-        return Err(porte);
+        return Err(Refus::new(Code::SorteRefusee, preuve, "Launch under a profile of the kind `claude`."));
+    }
+    if usage == Usage::Doctor && profil.commande().is_some() {
+        *essai = Some(essayer_le_conducteur(&profil, &dossier)?);
     }
     Ok((profil, depot, dossier, lu))
 }
 
 /// Joue à blanc le conducteur de `profil` ([`muree::a_blanc`]). Un mur qui ne se forme pas est le refus 6028 ; un
-/// conducteur qui ne forme pas son agent, ou dont le programme n'est pas dans ce mur, le refus 6045.
+/// conducteur qui ne forme pas son agent, dont le programme n'est pas dans ce mur, ou qui montre la clé, le refus 6045.
 pub(crate) fn essayer_le_conducteur(profil: &Profil, dossier: &Path) -> Result<Essai, Refus> {
+    let nom = profil.commande().unwrap_or_default();
+    let conducteur = profil.conducteur().map_or(Path::new(""), |(_, conducteur, _)| conducteur).display();
     muree::a_blanc(profil, dossier).map_err(|echec| match echec {
         Echec::Mur(erreur) => srt::refus_du_mur_de_la_main(erreur),
+        Echec::Cle(erreur) => {
+            let variable = profil.variable_de_la_cle().unwrap_or_default();
+            let preuve = format!(
+                "the conductor {conducteur} shows the provider's key, which {variable} holds, in its check, where \
+                 Lydite does not give it: {erreur}"
+            );
+            let correction = format!(
+                "Revoke this key at your provider, set a new one in that variable, and keep it out of the script and \
+                 of the files that its agent reads. Then: lydite doctor {nom}"
+            );
+            Refus::new(Code::ConducteurNePartPas, preuve, correction)
+        }
         Echec::Conducteur(erreur) => {
-            let nom = profil.commande().unwrap_or_default();
-            let conducteur = profil.conducteur().map_or(Path::new(""), |(_, conducteur, _)| conducteur).display();
             let preuve =
                 format!("the conductor {conducteur} does not form its agent in the wall of the hand: {erreur}");
             let correction = format!(
@@ -590,9 +582,22 @@ fn lire_l_issue(lieu: &Lieu<'_>, nom: &str, numero: u64) -> Result<github::Issue
 /// Le refus 6037, avant tout bac et tout fil : un plan à `report` ne part que sous un profil qui exige le mur (`mur =
 /// exige` comme `mur = natif`, [`Profil::exige`]), car son texte vient d'un rapport qu'un autre outil a écrit du
 /// contenu du dépôt. Sous un profil de la sorte `commande`, dont la main tient la clé d'un fournisseur et parle au
-/// réseau, un plan à `report` est le refus 6042 avant qu'on regarde le mur, que cette sorte exige toujours. Un plan
-/// sans `report` n'est pas jugé ici. `nom` est celui du profil, pour la preuve et la correction du refus 6037.
+/// réseau, un plan à `report` est le refus 6042 avant qu'on regarde le mur, que cette sorte exige toujours, et de même
+/// celui que Lydite a découpé d'une issue, que son objectif dit ([`Plan::d_une_issue`]). Un autre plan n'est pas jugé
+/// ici. `nom` est celui du profil, pour la preuve et la correction du refus 6037.
 pub(crate) fn exiger_le_mur_du_rapport(plan: &Plan, profil: &Profil, nom: &str) -> Result<(), Refus> {
+    if let Some(nom) = profil.commande().filter(|_| false) {
+        return Err(Refus::new(
+            Code::SorteRefusee,
+            format!(
+                "the profile {nom} is of the kind `commande`, and the objective of this plan, {}, is that of a plan \
+                 split from an issue, whose text may come from someone else",
+                plan.objectif
+            ),
+            "Play this plan under a profile of the kind `claude` that requires the wall. If you wrote it yourself, \
+             give it another `objectif`.",
+        ));
+    }
     if plan.rapport.is_none() {
         return Ok(());
     }

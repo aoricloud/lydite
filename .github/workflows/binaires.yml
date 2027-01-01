@@ -67,8 +67,9 @@ jobs:
           cp "target/release/${{ matrix.binaire }}" "dist/$nom/${COMMANDE}"
           cp reseau/target/release/lydite-reseau "dist/$nom/"
           cp LICENSE README.md "dist/$nom/"
-          # Le conducteur de Hermes, que le profil d'une telle main nomme : le mur natif est sous Linux seulement.
-          install -D -m 644 conducteurs/hermes.py "dist/$nom/conducteurs/hermes.py"
+          # Le conducteur de Hermes, que le profil d'une telle main nomme, celui à recopier et leur page : le mur natif
+          # est sous Linux seulement.
+          install -D -m 644 -t "dist/$nom/conducteurs" conducteurs/*.py conducteurs/exchange.json conducteurs/README.md
           tar -czf "dist/$nom.tar.gz" -C dist "$nom"
           (cd dist && sha256sum "$nom.tar.gz" > "$nom.tar.gz.sha256")
           rm -rf "dist/$nom"

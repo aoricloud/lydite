@@ -15,7 +15,9 @@ import tempfile
 import threading
 import unittest
 from functools import partial
+from importlib import util
 from pathlib import Path
+from unittest import mock
 
 DOSSIER = Path(__file__).resolve().parents[1]
 CONDUCTEUR = DOSSIER / "hermes.py"
@@ -37,6 +39,19 @@ def jetons(entree=0, sortie=0, cache_lu=0, cache_ecrit=0, reflexion=0):
 # Une réponse comptée : Hermes prévient le conducteur avant chaque appel, et une main finie en a fait un.
 UN_TOUR = [jetons(entree=1)]
 COURTE = "the result cannot be formed: TypeError"
+
+
+def une_main(**quoi):
+    """Une main du script, chargé comme un module, avec un agent qui ne fait rien : ce qu'un essai de bout en bout
+    attendrait une heure, ou verrait au hasard."""
+    lieu = util.spec_from_file_location("conducteur_de_hermes", CONDUCTEUR)
+    module = util.module_from_spec(lieu)
+    lieu.loader.exec_module(module)
+    main = module.Hand(None)
+    main.agent, main.delay = mock.Mock(), 3600
+    for nom, valeur in quoi.items():
+        setattr(main, nom, valeur)
+    return main
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "Lydite's wall is Linux only")
@@ -231,9 +246,74 @@ class Conducteur(unittest.TestCase):
         self.lancer(code=0)
         self.scenario(tours=[jetons(sortie=90_000), jetons(sortie=90_000)], fin=FINI)
         self.assertAlmostEqual(self.lancer(code=0)["total_cost_usd"], 1.8)
-        # Ratée sur ce dernier appel, elle a raté : ce n'est pas le plafond qui l'a arrêtée.
-        self.scenario(tours=[jetons(sortie=90_000)] * 2, fin={"failed": True, "error": "raté"})
-        self.assertEqual(self.lancer(code=1)["subtype"], "error_during_execution")
+
+    def test_une_main_ratee_au_dela_de_son_plafond_ne_repart_pas(self):
+        # Ratée sur ce dernier appel, tombée, ou en panne : Lydite relancerait une erreur ordinaire, et le plafond
+        # avec. Ce qui l'a fait rater se dit encore.
+        panne = {"failed": True, "error": "HTTP 429: plus tard", "failure_reason": "rate_limit"}
+        for fin, casse, dit in (
+            ({"failed": True, "error": "raté"}, None, "raté"),
+            (panne, None, "plus tard"),
+            (FINI, "en route", "Hermes tombe"),
+            ({"completed": True, "turn_exit_reason": "empty_response_exhausted"}, None, "empty_response"),
+        ):
+            with self.subTest(dit=dit):
+                self.scenario(tours=[jetons(sortie=90_000)] * 2, fin=fin, casse=casse)
+                ligne = self.lancer(code=1)
+                self.assertEqual((ligne["subtype"], ligne["is_error"]), ("error_max_budget_usd", True))
+                self.assertIn("reached its cap of $1, then failed", ligne["result"])
+                self.assertIn(dit, ligne["result"])
+        # Sous son plafond, elle a raté, et c'est tout.
+        self.scenario(tours=[jetons(sortie=90_000)], fin={"failed": True, "error": "raté"})
+        ligne = self.lancer(code=1)
+        self.assertEqual((ligne["subtype"], ligne["result"]), ("error_during_execution", "raté"))
+
+    def test_l_appel_compte_apres_l_arret_a_l_heure_peut_atteindre_le_plafond(self):
+        self.scenario(tours=[jetons(entree=1000)], fin=FINI, casse="compte après l'arrêt")
+        ligne = self.lancer(self.demande(delai=3), code=1)
+        self.assertEqual(ligne["subtype"], "error_max_budget_usd")
+        self.assertIn("before its time was up", ligne["result"])
+
+    def test_un_compte_perdu_apres_l_arret_au_plafond_n_en_change_pas_la_raison(self):
+        main = une_main(cap=1)
+        main.judge = lambda _: ("error_max_budget_usd", "le plafond", None)
+        main.before_turn(2)
+        main.judge = lambda _: ("error_during_execution", "illisible", None)
+        main.before_turn(3)
+        main.time_is_up()
+        self.assertEqual(main.stop[1], "le plafond")
+
+    def test_l_arret_que_l_heure_pose_pendant_un_jugement_reste(self):
+        # Sans lui, rien n'écrirait la ligne d'une main que Hermes ne rend pas.
+        main = une_main(cap=1)
+
+        def juger(_):
+            main.judge = lambda _: None
+            main.time_is_up()
+
+        main.judge = juger
+        main.before_turn(2)
+        self.assertIn("before its time was up", main.stop[1])
+
+    def test_les_deux_minuteurs_d_une_main_d_une_heure(self):
+        # Une minute avant la fin, puis une demie : les autres essais, courts, ne voient que le dixième.
+        for delai, attendus in ((3600, (3540, 3570)), (600, (540, 570)), (300, (270, 285))):
+            with self.subTest(delai=delai), mock.patch("threading.Timer") as minuteur:
+                une_main(delay=delai).watch_the_time()
+                attentes = [appel.args[0] for appel in minuteur.call_args_list]
+                for attente, attendu in zip(attentes, attendus, strict=True):
+                    self.assertAlmostEqual(attente, attendu, delta=5)
+
+    def test_un_delai_absent_ou_faux_se_refuse_et_un_delai_nul_arrete_avant_tout_appel(self):
+        sans = self.demande()
+        del sans["delai"]
+        for demande in (sans, *(self.demande(delai=faux) for faux in (None, "tard", -1, float("inf")))):
+            with self.subTest(delai=demande.get("delai", "absent")):
+                self.assertIn("the request cannot be read", self.lancer(demande, code=1)["result"])
+                self.assertFalse((self.code / "vu.json").exists())
+        ligne = self.lancer(self.demande(delai=0), code=1)
+        self.assertIn("before its time was up (0 s)", ligne["result"])
+        self.assertEqual(ligne["usage"]["input_tokens"], 0)
 
     def test_trop_de_tours_se_dit_et_arrete_avant_le_suivant(self):
         self.scenario(tours=[jetons(entree=1)] * 205, fin=FINI)
@@ -331,7 +411,7 @@ class Conducteur(unittest.TestCase):
         # Une autre version de Hermes pourrait accepter le rappel et ne plus l'appeler.
         self.scenario(tours=[jetons(sortie=30_000)] * 9, fin=FINI, casse="rappel")
         ligne = self.lancer(code=1)
-        self.assertEqual(ligne["subtype"], "error_during_execution")
+        self.assertEqual(ligne["subtype"], "error_max_budget_usd", "elle l'a passé : elle ne repart pas")
         self.assertIn("no cap was held", ligne["result"])
         self.assertAlmostEqual(ligne["total_cost_usd"], 2.7)
 
@@ -342,7 +422,7 @@ class Conducteur(unittest.TestCase):
         texte = {"final_response": "Presque.\n\nPREUVE: vert", "turn_exit_reason": FINI["turn_exit_reason"]}
         for fin in (
             {"failed": True, "completed": True},
-            {"failed": True, "error": "HTTP 401: refusé", "failure_reason": "auth"},
+            {"failed": True, "error": "HTTP 403: refusé", "failure_reason": "auth"},
             {"completed": False},
             {"interrupted": True, "completed": True},
             {"interrupted": True},
@@ -372,6 +452,7 @@ class Conducteur(unittest.TestCase):
             "overloaded": 503,
             # Un hôte que le mur refuse finit en `timeout` : ce n'est pas une panne à attendre.
             "timeout": None,
+            # Hermes en a une pour un 401 et un 403 : seul son texte dit lequel (l'essai suivant).
             "auth": None,
             "billing": None,
             "context_overflow": None,
@@ -385,6 +466,18 @@ class Conducteur(unittest.TestCase):
                 self.assertEqual(ligne["api_error_status"], statut)
                 self.assertEqual(ligne["result"], "raté")
                 self.assertEqual(self.vu()["menees"], 1, "c'est Lydite qui relance, et non le conducteur")
+
+    def test_une_cle_refusee_se_dit_401(self):
+        # Lydite ne lance alors aucune autre main avec elle (7025). Un 403 peut venir d'ailleurs que de la clé.
+        for erreur, raison, statut in (
+            ("HTTP 401: Invalid API key", "auth", 401),
+            ("HTTP 403: region", "auth", None),
+            ("la clé HTTP 401", "auth", None),
+            ("HTTP 401: Invalid API key", "timeout", None),
+        ):
+            with self.subTest(erreur=erreur, raison=raison):
+                self.scenario(tours=[], fin={"failed": True, "error": erreur, "failure_reason": raison})
+                self.assertEqual(self.lancer(code=1)["api_error_status"], statut)
 
     def test_la_ligne_se_lit_quoi_que_le_fournisseur_reponde(self):
         # Une moitié de caractère : Python l'écrit, et Lydite refuse alors la ligne entière.
@@ -630,6 +723,12 @@ class Conducteur(unittest.TestCase):
         self.assertEqual(self.lancer(self.demande(cle=cle))["result"], "la clé est [key].")
         self.scenario(tours=[], fin={"failed": True, "error": f"refusé : {CLE}"})
         self.assertEqual(self.lancer()["result"], "refusé : [key]")
+        # Un mot posé à la place d'une clé n'en est pas une : la réponse le garde.
+        self.scenario(tours=UN_TOUR, fin=FINI | {"final_response": "RED: tests/test_none.py"})
+        self.assertEqual(self.lancer(self.demande(cle="none"))["result"], "RED: tests/test_none.py")
+        for longueur, dit in ((11, "a" * 11), (12, "[key]")):
+            self.scenario(tours=UN_TOUR, fin=FINI | {"final_response": "a" * longueur})
+            self.assertEqual(self.lancer(self.demande(cle="a" * longueur))["result"], dit)
         for casse in ("formation", "en route"):
             with self.subTest(casse=casse):
                 self.scenario(tours=[], casse=casse, clef=CLE)

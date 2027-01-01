@@ -436,7 +436,17 @@ impl fmt::Display for Attente {
     }
 }
 
+/// Ce que dit l'objectif d'un plan que Lydite découpe d'une issue, avant son numéro.
+pub(crate) const D_UNE_ISSUE: &str = "Issue #";
+
 impl Plan {
+    /// Lydite a découpé ce plan d'une issue, d'après son objectif : [`D_UNE_ISSUE`], un numéro, et rien d'autre. Un
+    /// objectif changé à la main ne le dit plus.
+    pub(crate) fn d_une_issue(&self) -> bool {
+        let numero = self.objectif.strip_prefix(D_UNE_ISSUE);
+        numero.is_some_and(|numero| !numero.is_empty() && numero.bytes().all(|octet| octet.is_ascii_digit()))
+    }
+
     /// Lit un plan écrit à la main, comme `--plan` le lit : [`Plan::lire_en`] en mode [`Mode::Main`], sans la liste des
     /// dépendances ajoutées, que le `depend` de leur tâche garde. Les tests s'en servent ; Kraken, de `lire_en`.
     #[cfg(test)]

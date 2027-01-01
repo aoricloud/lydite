@@ -83,10 +83,9 @@ instead). The plugin starts only `lydite`, Lydite starts the workers, and none o
 `lydite_lancer` refuses to launch a profile that does not run Claude Code (`sorte = commande`, a hand that runs another
 agent) *(not in 0.5.3)*, and gives the command `lydite launch ...` for you to type in your own terminal, with the
 profile's key set there. It refuses the launch only: `lydite_etat` reads a wave started that way like any other, for the
-command names the Lydite folder that Hermes uses, if `LYDITE_DOSSIER` sets one. In this version, Lydite itself starts no
-hand of that kind (6042). The plugin goes by the kind that the profile states and that you accepted: a profile of the
-kind `claude` starts as Claude Code even if its `programme` line, or the `LYDITE_CLAUDE` variable that the plugin passes
-on, names another program.
+command names the Lydite folder that Hermes uses, if `LYDITE_DOSSIER` sets one. The plugin goes by the kind that the profile states and that you
+accepted: a profile of the kind `claude` starts as Claude Code even if its `programme` line, or the `LYDITE_CLAUDE`
+variable that the plugin passes on, names another program.
 The plugin never reads the profile file. It asks Lydite (`lydite profile <name>`), and launches only if the answer
 shows Claude Code: a profile that Lydite refuses, or an answer that the plugin does not know, is refused too, with
 Lydite's exit code, what it wrote on its error output, and the command.

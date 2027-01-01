@@ -2,7 +2,7 @@
 //! profile` et `lydite launch` disent chaque faute avec sa ligne et sa règle, et un profil juste se relit sans qu'aucun
 //! défaut de Claude Code n'y revienne. Les mêmes lignes sous `sorte = claude` gardent leur réponse d'avant. Rien de ce
 //! que ces profils nomment n'est lancé, et seul le conducteur se lit, pour l'accord qui le couvre : le départ d'une
-//! main se juge dans `tests/porte.rs`.
+//! main se juge dans `tests/porte.rs`, et sa course dans `tests/ouverte.rs`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -122,7 +122,7 @@ fn un_profil_juste_s_accepte_et_se_relit_sans_un_mot_de_claude_code() {
     assert_eq!(rangees[0], format!("profile: hermes ({})", essai.fichier("hermes").display()));
     assert!(rangees[1].starts_with("fingerprint: "), "{rangees:?}");
     let attendu = [
-        "kind: `commande`, not Claude Code: no hand of this kind starts in this version".to_string(),
+        "kind: `commande`, not Claude Code".to_string(),
         format!("program: {}; conductor: {}", absolu("python"), absolu("conducteur.py")),
         "provider: api.exemple.test:8443, its key in LYDITE_ESSAI_CLE".into(),
         // `relance` et `relecteur` se taisent : ils valent `modele`, jamais un modèle de Claude.
@@ -405,7 +405,7 @@ fn l_accord_couvre_le_contenu_du_conducteur() {
         let du_conducteur = du_conducteur.and_then(|reste| reste.strip_suffix('\n'));
         du_conducteur.unwrap_or_else(|| panic!("{sortie}")).to_string()
     };
-    // Un refus du conducteur le nomme, donne la commande, et dit qu'elle ne suffirait pas à lancer une main.
+    // Un refus du conducteur le nomme, et donne la commande, qui suffit.
     let lancer = |code: &str| {
         let sortie = essai.lydite(&["launch", "hermes", "objectif"]);
         let erreur = String::from_utf8_lossy(&sortie.stderr).into_owned();
@@ -414,7 +414,7 @@ fn l_accord_couvre_le_contenu_du_conducteur() {
             "{code} : {erreur}"
         );
         let nomme = erreur.contains(&format!("the conductor {}", conducteur.display()));
-        let corrige = erreur.contains("lydite accept hermes") && erreur.contains("(6042)");
+        let corrige = erreur.contains("lydite accept hermes") && !erreur.contains("6042");
         assert!(code == "6028" || nomme && corrige, "{erreur}");
         erreur
     };
@@ -566,4 +566,21 @@ fn un_accord_d_avant_reste_valable_pour_claude_code() {
     assert_eq!(fs::read_to_string(essai.fichier("veille").with_extension("empreinte")).unwrap(), empreinte);
     assert_eq!(profils(), ["veille.empreinte", "veille.profil"]);
     lancer();
+}
+
+/// Le profil que le README donne à recopier, ses deux chemins absolus mis à ceux de ce système.
+#[test]
+fn le_profil_du_readme_s_accepte_tel_quel() {
+    let readme = include_str!("../README.md");
+    let (_, apres) = readme.split_once("A profile, `profils/hermes.profil`:").expect("la section de Hermes");
+    let profil = apres.split("```").nth(1).unwrap().trim_start();
+    let essai = Essai::neuf("readme");
+    fs::create_dir_all(essai.racine.join("personnel")).unwrap();
+    let conducteur = essai.racine.join("conducteur.py");
+    fs::write(&conducteur, "x").unwrap();
+    let texte = profil
+        .replace("/path/to/conducteurs/hermes.py", &conducteur.display().to_string())
+        .replace("/usr/bin/python3", &absolu("python"));
+    let rangees = essai.relire("hermes", &texte);
+    assert!(rangees.iter().any(|rangee| rangee.contains("provider.example")), "{rangees:?}");
 }

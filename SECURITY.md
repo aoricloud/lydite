@@ -30,7 +30,8 @@ command that show the problem. A short reproduction helps more than a long expla
 
 - Known limits written in the README, among them: on Windows the wall does not hold (`mur = demande` only,
   knowingly), and WSL2 is not supported yet; the wall closes some folders, and the workers' commands can read the
-  other files that your account can read; outside a required wall, they may see the provider key.
+  other files that your account can read; outside a required wall, they may see the provider key, and under
+  `sorte = commande` they can read it even inside the wall, where the whole worker holds it.
 - What a profile lends on purpose: a human accepts each profile, and the worker may use what it lends.
 - Problems in Claude Code, `srt`, Hermes or GitHub themselves: please report those to their own projects.
 

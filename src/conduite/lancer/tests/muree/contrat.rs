@@ -1,6 +1,6 @@
 //! Le contrat d'un conducteur, tel que `conducteurs/README.md` le dit à qui en écrit un : l'échange d'exemple passe par
-//! ce que Lydite écrit et lit vraiment, et le conducteur à recopier, `conducteurs/example.py`, fait prendre son travail
-//! derrière la porte. Une page qui se tromperait sur la longueur d'une ligne, le temps pour sortir ou une variable
+//! ce que Lydite écrit et lit vraiment, et le conducteur à recopier, `conducteurs/example.py`, fait prendre son
+//! travail. Une page qui se tromperait sur la longueur d'une ligne, le temps pour sortir ou une variable
 //! rougit ici ; ses champs se gardent dans `conducteurs/tests/test_example.py`.
 
 use super::*;
@@ -294,10 +294,8 @@ fn le_conducteur_a_recopier_dit_un_plafond_atteint_et_une_cle_refusee_avec_son_c
 }
 
 #[test]
-fn la_page_dit_la_porte_fermee_tant_que_le_refus_la_dit_fermee() {
-    let refus = Code::SorteRefusee;
-    let fermee = format!("starts no hand of this kind yet (refusal {})", refus.numero());
-    assert_eq!(a_plat().contains(&fermee), refus.regle().contains("no hand of this kind starts"));
+fn ni_la_page_ni_le_refus_ne_disent_plus_la_porte_fermee() {
+    assert!(!a_plat().contains("starts no hand") && !Code::SorteRefusee.regle().contains("no hand of this kind"));
 }
 
 #[test]

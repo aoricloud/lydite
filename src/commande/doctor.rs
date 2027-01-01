@@ -298,7 +298,7 @@ fn conducteur(commande: &SorteCommande, vu: &Result<ProfilVu, Refus>, rapport: &
                 .ok("conductor", format!("{fichier} accepted; tried in the wall of a hand, without a key: {essai}."));
         }
         (None, Err(refus)) if refus.code == Code::ConducteurNePartPas => {
-            let detail = format!("{fichier} is accepted, and does not form its agent in the wall of a hand.");
+            let detail = format!("{fichier} is accepted, and does not pass its check in the wall of a hand.");
             rapport.manque("conductor", detail, "see the refusal 6045 below.");
         }
         (None, _) => rapport.ok("conductor", format!("{fichier} accepted; not tried: see the refusal below.")),

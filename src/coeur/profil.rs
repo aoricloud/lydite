@@ -44,11 +44,10 @@
 //!     l'empreinte du profil porte ce nom, jamais la valeur. Au lancement, la variable est posée et non blanche
 //!     ([`Profil::fournir`]), sinon la main ne part pas. Une faute est le refus 6027. À la lecture du profil, il ne
 //!     reprend jamais la valeur d'une de ces lignes, pas plus que le 6009 d'une ligne vide, en `-` ou redite ; au
-//!     lancement, il nomme la variable et l'hôte de `api` sous `sorte = claude`, ni l'un ni l'autre sous `sorte =
-//!     commande`. Seule la main reçoit le fournisseur,
-//!     `ANTHROPIC_BASE_URL` et `ANTHROPIC_API_KEY`, un `ANTHROPIC_AUTH_TOKEN` hérité retiré : sa preuve n'a ni ces deux
-//!     variables ni celle que `cle` nomme. Le fil note l'hôte de `api` à chaque lancement. Le mur, les réglages et les
-//!     règles de la main ne changent pas ;
+//!     lancement, il nomme l'hôte de `api`, et la variable sous `sorte = claude` seulement. Seule la main
+//!     reçoit le fournisseur, `ANTHROPIC_BASE_URL` et `ANTHROPIC_API_KEY`, un `ANTHROPIC_AUTH_TOKEN` hérité retiré : sa
+//!     preuve n'a ni ces deux variables ni celle que `cle` nomme. Le fil note l'hôte de `api` à chaque lancement. Le
+//!     mur, les réglages et les règles de la main ne changent pas ;
 //!   - `api_relecteur`, avec `api` et `cle` seulement, de seule valeur `anthropic` : le relecteur (ses deux
 //!     tentatives, à la première relecture comme à la seconde) parle chez Anthropic, sous la connexion Claude Code de
 //!     l'humain, comme la main d'un profil sans `api` ; `relecteur` nomme alors un modèle de Claude. Sa main ne reçoit
@@ -103,10 +102,8 @@
 //!     Claude Code l'arrête, et sa tâche est refusée sans relance (7019). Un plafond, non un budget : haut, il ne
 //!     bride pas une main normale ; il arrête une main qui s'emballe, sous-agents compris, et rend la décision à
 //!     l'humain. Une valeur nulle, négative ou mal formée est un refus de profil.
-//! - La sorte `commande` décrit une main qui n'est pas Claude Code, chez le fournisseur de son choix. Dans cette
-//!   version, Lydite la lit, l'accepte, la montre, essaie son conducteur (`lydite doctor`) et éprouve un plan sous
-//!   elle : aucune main de cette sorte ne part
-//!   (6042, `mener::preparer`). Elle n'a aucun défaut de Claude Code : elle donne toujours `programme`, `conducteur`,
+//! - La sorte `commande` décrit une main qui n'est pas Claude Code, chez le fournisseur de son choix. Elle n'a
+//!   aucun défaut de Claude Code : elle donne toujours `programme`, `conducteur`,
 //!   `api`, `cle`, `modele`, `prix`, `plafond` et `mur = natif`, sinon c'est le refus 6010, qui les dit tous d'un
 //!   coup. `relance` et `relecteur` valent `modele` quand ils se taisent, et le découpeur aussi. Un modèle s'y écrit
 //!   en `[A-Za-z0-9._:/-]`, comme son fournisseur le donne, et chacun de ceux que le profil nomme a son `prix`, qui
@@ -116,7 +113,7 @@
 //!   preuve, qui rejoue ce que la main a écrit, joindrait le fournisseur. La ligne de commande de sa main reste vide
 //!   ([`Profil::demande_avec`]), Lydite ne lui pose ni `ANTHROPIC_BASE_URL` ni `ANTHROPIC_API_KEY`, et la variable que
 //!   `cle` nomme est retirée de sa main comme de la preuve, qui ne reçoit d'ailleurs que des variables nommées
-//!   (`branchements::natif`). Cette main tiendra la clé de son fournisseur et parlera
+//!   (`branchements::natif`). Cette main tient la clé de son fournisseur et parle
 //!   au réseau : le texte d'un tiers n'a rien à y faire, ni les clés d'un autre agent, et un effort est un réglage de
 //!   Claude Code, qu'elle ignorerait en silence. Sous cette sorte, Lydite refuse donc le découpage d'un objectif et
 //!   d'une issue (6042), un plan écrit d'un rapport (`report`, 6042), un `effort` de tâche (6033), et une `lecture`
@@ -703,7 +700,7 @@ impl Profil {
         ];
         if let (Some(conducteur), Some(fournisseur)) = (&claude.conducteur, &claude.fournisseur) {
             let sorte = [
-                "kind: `commande`, not Claude Code: no hand of this kind starts in this version".to_string(),
+                "kind: `commande`, not Claude Code".to_string(),
                 format!("program: {}; conductor: {conducteur}", claude.programme),
                 format!("provider: {}, its key in {}", fournisseur.hote, fournisseur.cle),
                 format!("model: {}; retry: {}; reviewer: {}", claude.modele, claude.relance, claude.relecteur),
@@ -1226,8 +1223,7 @@ impl Profil {
     /// cherche par son nom, que `preparer` fait lire dans l'environnement, pour qu'aucun test n'y touche. Absente, qui
     /// n'est pas de l'UTF-8, vide ou blanche, c'est le refus 6027, dont la preuve nomme la variable et jamais sa
     /// valeur ; sous la sorte `commande`, elle ne la nomme pas non plus, car une clé collée à la place d'un nom, en
-    /// majuscules et en chiffres, se lit comme lui ; et, aucune main de cette sorte ne partant, la correction dit que
-    /// la poser ne suffirait pas.
+    /// majuscules et en chiffres, se lit comme lui.
     /// Tant que la clé n'est pas lue, la main d'un profil qui nomme un fournisseur ne part pas (voir
     /// [`Profil::demande`]). Sans fournisseur, comme pour une main brute, il n'y a rien à lire.
     pub(crate) fn fournir(&mut self, lire: impl Fn(&str) -> Option<OsString>) -> Result<(), Refus> {
@@ -1238,10 +1234,10 @@ impl Profil {
         let commande = claude.conducteur.is_some();
         let correction = if commande {
             format!(
-                "Launch under a profile of the kind `claude`. Setting this variable would not start a hand: this \
-                 version starts none of the kind `commande` (6042). With it set, `lydite doctor {0}` tries the \
-                 conductor, without giving it the key. `lydite rehearse {0} --plan <file> --reference <commit>` plays \
-                 a plan without a hand, and without the key.",
+                "Set this variable, in the environment of Lydite, to the key of the provider {hote} (the key itself \
+                 is never written in the profile), then launch again. `lydite doctor {0}` then tries the conductor, \
+                 without giving it the key. `lydite rehearse {0} --plan <file> --reference <commit>` plays a plan \
+                 without a hand, and without the key.",
                 claude.nom
             )
         } else {
@@ -1304,11 +1300,7 @@ impl Profil {
     ) -> Result<(), Refus> {
         let Sorte::Claude(claude) = &mut self.sorte else { return Ok(()) };
         let Some(conducteur) = &claude.conducteur else { return Ok(()) };
-        let accepter = format!(
-            "then accept the profile again: lydite accept {}. This version still starts no hand of the kind \
-             `commande` (6042).",
-            claude.nom
-        );
+        let accepter = format!("then accept the profile again: lydite accept {}.", claude.nom);
         let relire = format!("{conducteur}, the script that is to receive your provider's key, {accepter}");
         let garde = claude.fichier.as_ref().map(|fichier| fichier.with_extension(ACCORD_DU_CONDUCTEUR));
         let accepte = garde.map_or(Ok(None), |garde| accepte(&garde))?;
@@ -1471,9 +1463,9 @@ impl Profil {
     /// argv est vide ; ni celle d'un profil qui nomme un fournisseur, tant que `fournir` n'a pas lu sa clé. Le
     /// fournisseur ne change ni l'argv ni les réglages : la main parle à l'URL de son `api` par son environnement
     /// (voir [`Profil::fournisseur`]), et sa déclaration en dit l'hôte. Une main de la sorte `commande` a toujours un
-    /// argv vide : la porte de `mener::preparer` la refuse avant (6042), et `partir` ne lance pas une ligne vide, si
-    /// bien que ce chemin, qui n'a pas de mur, ne la lance jamais. Elle ne part que par `muree::jouer`, qui la mure, et
-    /// déclare ses règles une fois bornée, sa clé lue et son conducteur accepté. Une main Claude bornée :
+    /// argv vide, et `partir` ne lance pas une ligne vide : ce chemin, qui n'a pas de mur, ne la lance jamais. Elle
+    /// ne part que par `muree::jouer`, qui la mure, et déclare ses règles une fois bornée, sa clé lue et son conducteur
+    /// accepté. Une main Claude bornée :
     ///
     /// `<programme> -p --input-format stream-json --output-format stream-json --verbose --permission-mode acceptEdits
     /// --permission-prompts none --strict-mcp-config [--mcp-config <mcp>] --setting-sources user --model <m>
@@ -2166,8 +2158,8 @@ pub(crate) fn lire(
             format!("Ajoute la ligne « sorte = claude » à {lieu}, puis accepte le profil : lydite accepter {nom}."),
         ));
     }
-    // Les deux barrières qui gardent cette sorte hors de la voie de Claude Code, `mener` et une ligne de commande vide
-    // ([`Profil::demande_avec`]), la reconnaissent à son conducteur, et non à la ligne `sorte`.
+    // Les deux barrières qui gardent cette sorte hors de la voie de Claude Code, `tentative::tenter` et une ligne de
+    // commande vide ([`Profil::demande_avec`]), la reconnaissent à son conducteur, et non à la ligne `sorte`.
     assert_eq!(commande, claude.conducteur.is_some(), "a profile of the kind `commande` has a conductor");
     Ok(Profil { sorte: Sorte::Claude(Box::new(claude)), delai_main, delai_preuve, plafond, proteges, mesure })
 }

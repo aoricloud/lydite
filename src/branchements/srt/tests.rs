@@ -548,10 +548,8 @@ fn sous_la_sorte_commande_le_refus_6028_ne_conseille_aucun_autre_mur() {
     let natif = MurNatif { programme: dir.join("bwrap-absent").into(), maison: Ok(dir.join("personnel")) };
     let wsl = faux_proc(&dir, "6.6.87.2-microsoft-standard-WSL2\n", MONTAGES);
     let sous_claude = profil_borne("sorte = claude\nmur = natif\n", &dir);
-    // Sous WSL, puis sans `bwrap` : ce qu'il faut faire reste ; à la place du conseil d'écrire un mur que cette sorte
-    // refuse, ce à quoi le mur sert sous elle.
-    let suite = " This version starts no hand of the kind `commande` (6042): with this profile, the wall serves only \
-                 `lydite rehearse` and `lydite doctor`.";
+    // Sous WSL, puis sans `bwrap` : ce qu'il faut faire reste, et aucun conseil d'écrire un mur que cette sorte refuse.
+    let suite = " A profile of the kind `commande` has no other wall.";
     for (proc, reste) in
         [(wsl.as_path(), "Run Lydite on a Linux that is not WSL"), (proc_ordinaire(), "set LYDITE_BWRAP")]
     {
@@ -583,7 +581,10 @@ fn sous_la_sorte_commande_un_mur_natif_qui_ne_joue_pas_true_ne_renvoie_pas_a_srt
         let eprouve = eprouver_le_mur_avec(&profil_de_commande(&dir), &dir.join("lydite"), &natif, proc_ordinaire());
         let refus = eprouve.unwrap_err();
         assert!(refus.code == Code::MurRefuse && refus.preuve.contains(vu), "{refus}");
-        assert!(refus.correction.contains(&format!("{reste} This version starts no hand")), "{refus}");
+        assert!(
+            refus.correction.contains(&format!("{reste} A profile of the kind `commande` has no other wall.")),
+            "{refus}"
+        );
         assert!(!refus.correction.contains("`mur = "), "{refus}");
     }
     let _ = fs::remove_dir_all(&dir);

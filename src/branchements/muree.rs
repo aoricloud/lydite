@@ -17,6 +17,7 @@
 use std::fmt::{self, Display, Formatter};
 use std::fs;
 use std::io::ErrorKind;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -25,7 +26,7 @@ use crate::branchements::claude::{Borne, Echue, ErreurMain, Partie, ecouter, pat
 use crate::branchements::dossier::octets_du_fichier;
 use crate::branchements::natif::{DeLaMain, MurDeLaMain, journal_du_filtre, murer, verser};
 use crate::branchements::processus::{echeance, lancer};
-use crate::coeur::cles::{fins_de, masquer, porte_une_trace};
+use crate::coeur::cles::{fins_de, masquer, porte_une_trace, traces_de};
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::fil::lot;
 use crate::coeur::json::Json;
@@ -151,13 +152,16 @@ pub(crate) enum Echec {
     /// Le conducteur n'a pas formé son agent, ou son programme n'est pas dans le mur : ce qui a été dit, et ce que le
     /// mur ferme.
     Conducteur(String),
+    /// Le conducteur a montré la clé du fournisseur, que Lydite ne lui donne pas, dans ce qu'il dit ou dans le nom d'un
+    /// hôte : ce qui a été dit, sans elle.
+    Cle(String),
 }
 
 impl Echec {
     /// Ce qui a été dit.
     fn texte(self) -> String {
         match self {
-            Echec::Mur(erreur) | Echec::Conducteur(erreur) => erreur,
+            Echec::Mur(erreur) | Echec::Conducteur(erreur) | Echec::Cle(erreur) => erreur,
         }
     }
 }
@@ -211,10 +215,10 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
     commande.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let demande = protocole::demande(None, modele, fournisseur, &prix, &profil.plafond(), delai);
     let (ferme, liens) = (mur.ferme(), mur.liens());
-    // Il ne reçoit pas la clé ; s'il la tenait d'ailleurs, ce qu'il dit se montrerait sans elle, pourvu qu'elle ait au
-    // moins douze signes ([`cles::traces_de`]).
+    // Il ne reçoit pas la clé ; s'il la tient d'ailleurs et la montre, elle est à révoquer, et ce qu'il dit se montre
+    // sans elle, pourvu qu'elle ait au moins douze signes ([`cles::traces_de`]).
     let cle = profil.cle_a_chercher();
-    let (mut essai, mut sans_programme) = (Essai::default(), false);
+    let (mut essai, mut sans_programme, mut cle_vue) = (Essai::default(), false, false);
     let mut constat = Constat { jamais_partie: true, ..Constat::default() };
     let jeu = match lancer(&mut commande) {
         Err(e) => Err(format!("cannot start its wall: {e}").into()),
@@ -223,19 +227,31 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
             let mut partie = ecouter(enfant, echeance(delai), delai, Some(BORNE), cle);
             let jeu = partie.resultat(demande, &mut constat).and_then(|resultat| {
                 essai = Essai { liens, ..Essai::lu(&resultat, cle) };
+                // Sur sa ligne, le JSON peut échapper un signe de la clé.
+                let dit = protocole::resultat(&resultat).unwrap_or_else(|erreur| erreur);
+                let versions = protocole::versions_de_l_agent(&resultat).into_iter().flatten();
+                cle_vue = iter::once(dit.as_str()).chain(versions).any(|_| false);
                 partie.rendre(&resultat, &mut constat)
             });
             sans_programme = partie.sans_programme;
             jeu
         }
     };
-    match sans_ses_restes(bac, finir(jeu, mur)) {
+    let jeu = finir(jeu, mur);
+    // Le filtre met les noms d'hôtes en minuscules.
+    let demandes = fs::read(journal).unwrap_or_default();
+    cle_vue |= porte_une_trace(&demandes, &traces_de(&cle.to_lowercase()));
+    match sans_ses_restes(bac, jeu) {
+        Ok(_) if cle_vue => Err(Echec::Cle("the agent forms, but the key is to be revoked".into())),
         Ok(_) => Ok(essai),
         Err(erreur) => {
             let raison = masquer(&erreur.texte(), cle);
             // Rien du conducteur n'a tourné : le mur est en cause, sauf d'un programme qui n'y est pas.
             if constat.jamais_partie && !sans_programme {
                 return Err(Echec::Mur(raison));
+            }
+            if cle_vue && !constat.jamais_partie {
+                return Err(Echec::Cle(raison));
             }
             Err(Echec::Conducteur(format!("{raison}\n{ferme}")))
         }
@@ -244,15 +260,16 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
 
 impl Essai {
     /// Les versions que ce résultat dit, chacune sur une ligne et sans `cle` : le conducteur les écrit lui-même.
-    fn lu(resultat: &Json, cle: &str) -> Essai {
+    pub(crate) fn lu(resultat: &Json, cle: &str) -> Essai {
         let sure = |version: &str| en_ligne(&masquer(version, cle));
         let [trouvee, essayee] = protocole::versions_de_l_agent(resultat).map(|version| version.map(sure));
         Essai { trouvee, essayee, liens: Vec::new() }
     }
 
-    /// Ce qu'il faut dire avant une main : une autre version que celle essayée, ou un lien sous `lecture`.
+    /// Ce qu'il faut dire avant une main : une version qui ne se dit pas, une autre que celle essayée, ou un lien sous
+    /// `lecture`.
     pub(crate) fn surprend(&self) -> bool {
-        let autre = self.trouvee.is_some() && self.essayee.is_some() && self.trouvee != self.essayee;
+        let autre = self.essayee.is_some() && self.trouvee != self.essayee;
         autre || !self.liens.is_empty()
     }
 

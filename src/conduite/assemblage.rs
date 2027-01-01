@@ -656,9 +656,11 @@ impl Assemblage<'_> {
         dit_la_cle(self.profil, datee, rejeu, vue).map(|demande| {
             let variable = self.profil.variable_de_la_cle().unwrap_or_default();
             let lieu = if demande { "the name of a host asked for by" } else { "the output of" };
+            // Toute la sortie se cherche, mais sa forme masquée dans ce que Lydite en garde seulement.
+            let forme = if vue.dite { "" } else { ", whole or masked" };
             let vu = format!(
-                "the provider's key, which {variable} holds, is in {lieu} {preuve}, replayed after the merge of {id}, \
-                 whole or masked"
+                "the provider's key, which {variable} holds, is in {lieu} {preuve}, replayed after the merge of \
+                 {id}{forme}"
             );
             Refus::new(Code::CleTrouvee, vu, CLE_A_LA_FUSION)
         })

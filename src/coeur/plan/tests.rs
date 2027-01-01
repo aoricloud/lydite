@@ -2250,3 +2250,15 @@ fn l_objectif_dit_les_preuves_que_lydite_rejouera_et_rien_sans_elles() {
     // Sans preuve à rejouer, l'objectif reste tel quel, sans la ligne ni blanc de plus.
     assert_eq!(objectif_avec_les_preuves("Corrige.\n".into(), &[]), "Corrige.\n");
 }
+
+#[test]
+fn seul_l_objectif_que_lydite_ecrit_d_une_issue_la_dit() {
+    let dite = |objectif: &str| {
+        let objectif = format!("objectif : {objectif}");
+        lire(&["plan 1", &objectif, "preuve : exit 0", "", "tache a", "    Change a."]).unwrap().d_une_issue()
+    };
+    assert!(dite("Issue #15"));
+    for autre in ["Fix issue #15", "Issue #15 again", "Issue #", "Issue #+1", "issue #15"] {
+        assert!(!dite(autre), "{autre}");
+    }
+}

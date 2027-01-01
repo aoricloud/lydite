@@ -109,7 +109,8 @@ SCHEMA_LECONS = {
         "The written rules kept for this repository and given to its workers. Call this tool before "
         "planning or doing any work in a repository Lydite works on, follow the lessons, and cite a lesson by its "
         "name. Without `name` it returns the list (name, rule, files); with `name`, the full text of that lesson. "
-        "It is read-only (only a human changes a lesson), and Lydite itself checks every lesson first."
+        "It is read-only (a lesson changes only when the user asks for it), and Lydite itself checks every lesson "
+        "first."
     ),
     "parameters": {
         "type": "object",

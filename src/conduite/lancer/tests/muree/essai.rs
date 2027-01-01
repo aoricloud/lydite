@@ -9,7 +9,7 @@ use crate::coeur::erreur::Code;
 /// Ce qu'un essai à blanc a dit de travers : la raison du conducteur.
 fn raison(essai: Result<Essai, Echec>) -> String {
     match essai {
-        Err(Echec::Conducteur(raison)) => raison,
+        Err(Echec::Conducteur(raison) | Echec::Cle(raison)) => raison,
         autre => panic!("{autre:?}"),
     }
 }
@@ -95,8 +95,15 @@ fn un_conducteur_qui_ne_forme_pas_son_agent_dit_pourquoi_et_ne_laisse_rien() {
     dans_son_environnement(|banc| {
         let jouer = |programme: &str, suite: &str| {
             let profil = banc.profil_par(programme, &format!("{DEBUT}{suite}\n"), "");
-            let raison = raison(a_blanc(&profil, &banc.kraken));
+            let essai = a_blanc(&profil, &banc.kraken);
             banc.rien_de_l_essai();
+            // Sa clé montrée, elle est à révoquer, et le mur n'y est pour rien.
+            let cle = matches!(essai, Err(Echec::Cle(_)));
+            let raison = raison(essai);
+            assert_eq!(cle, suite.contains("fournisseur-1234"), "{raison}");
+            if cle {
+                return raison;
+            }
             // Un dossier oublié dans `lecture` est la première cause : ce que le mur ferme se dit chaque fois.
             let ferme = raison.lines().last().unwrap();
             assert!(ferme.starts_with("this wall closes /") && ferme.contains("`lecture`"), "{raison}");
@@ -106,7 +113,7 @@ fn un_conducteur_qui_ne_forme_pas_son_agent_dit_pourquoi_et_ne_laisse_rien() {
         assert!(muet.contains("no result (exit status: 4)") && muet.contains("la raison"), "{muet}");
         let echec = "rendre(subtype='error_during_execution', is_error=True, result='Hermes is not found')";
         assert!(jouer("python3", echec).contains("Hermes is not found"));
-        // Il ne reçoit pas la clé ; s'il la tenait d'ailleurs, sa raison se montrerait sans elle.
+        // Il ne reçoit pas la clé ; s'il la tient d'ailleurs, sa raison se montre sans elle.
         let bavard = jouer("python3", &format!("print('la clé : {CLE}', file=sys.stderr)\nsys.exit(4)"));
         assert!(bavard.contains("la clé : [key]") && !bavard.contains(CLE), "{bavard}");
         // De même quand la coupe des erreurs, à 4000 signes, tombe au milieu d'elle.
@@ -114,7 +121,7 @@ fn un_conducteur_qui_ne_forme_pas_son_agent_dit_pourquoi_et_ne_laisse_rien() {
         assert!(coupee.contains("\n[key]yyy") && !coupee.contains("1234yyy"), "{coupee}");
         // Ou celle de leur lecture, à 4 Mio, dont les blancs s'ôtent ensuite.
         let lue = jouer("python3", &format!("sys.stderr.write('{CLE}' + ' ' * (4 * 1024 * 1024 - 35))\nsys.exit(4)"));
-        assert!(lue.contains("\n[key]\n") && !lue.contains("eurre-de-la"), "{lue}");
+        assert!(lue.ends_with("\n[key]") && !lue.contains("eurre-de-la"), "{lue}");
         // Et de ses autres écritures, que Lydite chercherait dans ce que laisse une main.
         let autres = jouer("python3", "print('leurre-d...1234 et fournisseur-1234', file=sys.stderr)\nsys.exit(4)");
         assert!(autres.contains("[key] et [key]"), "{autres}");
@@ -249,8 +256,12 @@ fn un_mur_qui_finit_en_127_sans_la_marque_reste_en_cause() {
 fn une_version_en_utf_16_se_masque_avant_que_ses_signes_s_echappent() {
     dans_son_environnement(|banc| {
         let suite = format!("rendre(found='{}'.encode('utf-16-be').decode())", &CLE[CLE.len() - 16..]);
-        let essai = a_blanc(&banc.profil(&suite, ""), &banc.kraken).unwrap();
-        assert_eq!(essai.trouvee.as_deref(), Some("[key]"));
+        let profil = banc.profil(&suite, "");
+        let octets = CLE[CLE.len() - 16..].encode_utf16().flat_map(u16::to_be_bytes).collect();
+        let dite = json::chaine(&String::from_utf8(octets).unwrap());
+        let json = json::document(&format!(r#"{{"found":{dite}}}"#)).unwrap();
+        assert_eq!(Essai::lu(&json, profil.cle_a_chercher()).trouvee.as_deref(), Some("[key]"));
+        assert!(matches!(a_blanc(&profil, &banc.kraken), Err(Echec::Cle(_))));
     });
 }
 
@@ -309,12 +320,9 @@ fn un_lien_que_lecture_nomme_se_dit_avec_son_chemin_reel() {
              Name {reel} if the conductor finds its agent there, or install the agent at a path without a link"
         );
         assert_eq!(essai.to_string(), attendu);
-        // Nommé par son chemin réel, il n'y a rien à en dire. Et une clé dans la version ne se montrerait pas.
-        let profil = banc.profil(&format!("rendre(found='1.2 {CLE} leurre-d...1234')"), &format!("lecture = {reel}\n"));
-        assert_eq!(
-            a_blanc(&profil, &banc.kraken).unwrap().to_string(),
-            "it finds version 1.2 [key] [key] of its agent"
-        );
+        // Nommé par son chemin réel, il n'y a rien à en dire. Et la forme masquée d'une clé ne se montre pas.
+        let profil = banc.profil("rendre(found='1.2 leurre-d...1234')", &format!("lecture = {reel}\n"));
+        assert_eq!(a_blanc(&profil, &banc.kraken).unwrap().to_string(), "it finds version 1.2 [key] of its agent");
     });
 }
 
@@ -323,7 +331,9 @@ fn une_version_qui_est_la_fin_de_la_cle_se_masque_sans_le_blanc_qui_l_ouvre() {
     dans_son_environnement(|banc| {
         let mut profil = banc.profil("rendre(found=' fournisseur-123')", "");
         profil.fournir(|_| Some("leurre-de-la-cle fournisseur-123".into())).unwrap();
-        assert_eq!(a_blanc(&profil, &banc.kraken).unwrap().trouvee.as_deref(), Some("[key]"));
+        let json = json::document(r#"{"found":" fournisseur-123"}"#).unwrap();
+        assert_eq!(Essai::lu(&json, profil.cle_a_chercher()).trouvee.as_deref(), Some("[key]"));
+        assert!(matches!(a_blanc(&profil, &banc.kraken), Err(Echec::Cle(_))));
     });
 }
 

@@ -1,4 +1,4 @@
-//! Une main de la sorte `commande`, de bout en bout derrière la porte de `preparer` : la vague la lance dans son mur,
+//! Une main de la sorte `commande`, de bout en bout après `preparer` : la vague la lance dans son mur,
 //! par son conducteur, et juge son travail. Le mur est un faux `bwrap`, qui note ce qu'il reçoit et joue la suite ; le
 //! filtre, un faux `lydite-reseau` ; le conducteur, un petit script Python d'essai. Ni vrai mur, ni réseau, ni vraie
 //! clé. Linux seulement, comme cette sorte.
@@ -288,8 +288,8 @@ fn une_main_part_dans_son_mur_et_son_travail_est_pris() {
             Json::Nombre(nombre) => nombre.parse::<f64>().unwrap(),
             autre => panic!("{chemin} : {autre:?}"),
         };
-        let prix = ["prix/entree", "prix/sortie", "prix/cache_lu", "prix/cache_ecrit", "plafond"].map(nombre);
-        assert_eq!(prix, [0.30, 1.20, 0.006, 0.30, 0.50]);
+        let prix = ["prix/entree", "prix/sortie", "prix/cache_lu", "prix/cache_ecrit", "plafond", "delai"].map(nombre);
+        assert_eq!(prix, [0.30, 1.20, 0.006, 0.30, 0.50, 60.0], "et le `delai_main` du profil");
         // Les leçons, puis la consigne gardée, à l'octet.
         let Some(Evenement::Consigne { consigne, systeme, .. }) =
             notes.iter().find(|note| matches!(note, Evenement::Consigne { .. }))
@@ -457,6 +457,51 @@ fn une_main_sans_compte_vaut_son_plafond_et_repart_une_fois() {
     });
 }
 
+/// Le script tient le plafond, et peut ne pas le dire : Lydite compte ses jetons au prix du profil, ici un plafond de
+/// 0,50 $ et une sortie à 1,20 $ le million.
+#[test]
+fn une_main_dont_les_jetons_valent_son_plafond_ne_repart_jamais() {
+    dans_son_environnement(|banc| {
+        let sortie = |jetons: u32| format!("usage={{'input_tokens': 0, 'output_tokens': {jetons}}}");
+        let (atteint, juste_dessous) = (sortie(416_667), sortie(416_665));
+        let echec = "is_error=True, subtype='error_during_execution'";
+        let relance = format!("rendre({echec}, {})", sortie(125_000));
+        for (suite, code, mains) in [
+            (format!("rendre({echec}, {atteint})"), Some(7019), 1),
+            // Une panne du fournisseur, puis un travail que sa preuve refuse.
+            (format!("rendre({echec}, api_error_status=429, {atteint})"), Some(7019), 1),
+            (format!("rendre({atteint})"), Some(7019), 1),
+            // Un travail dont la preuve passe, que la main dit impossible.
+            (format!("travailler()\nrendre({atteint}, result='IMPOSSIBLE: non')"), Some(7019), 1),
+            // La clé refusée reste la raison qui arrête les autres mains.
+            (format!("rendre({echec}, api_error_status=401, {atteint})"), Some(7025), 1),
+            (format!("rendre({echec})"), None, 2),
+            // La relance a son modèle, et son prix, 4 $ le million : ces jetons-là ne la dépassent qu'à elle.
+            (format!("rendre({echec}, {juste_dessous})"), Some(7019), 2),
+            (format!("if json.loads(ligne)['modele'] == 'relance': {relance}\nelse: rendre({echec})"), Some(7019), 2),
+        ] {
+            let (avant, deja) = (banc.recus().len(), fil(&banc.kraken).len());
+            let (issue, notes) = banc.vague(&banc.profil(&suite, ""));
+            let notes = &notes[deja..];
+            // Le fil garde la panne, et ne dit pas constatée une parole de la main.
+            let coupures = notes.iter().filter(|note| matches!(note, Evenement::Coupure { .. })).count();
+            assert_eq!(coupures > 0, suite.contains("=429"), "{suite}");
+            let declaree = |note: &Evenement| matches!(note, Evenement::Fin { foi: Foi::Declare, .. });
+            assert_eq!(notes.iter().any(declaree), suite.contains("IMPOSSIBLE"), "{suite}");
+            if suite.contains("IMPOSSIBLE") {
+                assert!(issue.as_ref().unwrap_err().contains("`IMPOSSIBLE: non`, but Lydite replayed"), "{issue:?}");
+            }
+            match code {
+                Some(code) => drop(refusee("a", &issue, code)),
+                None => assert!(!issue.unwrap_err().starts_with("refused"), "{suite}"),
+            }
+            assert_eq!(banc.recus().len() - avant, mains, "{suite}");
+        }
+        // Un travail juste se prend, quoi qu'il ait coûté.
+        assemblee("a", &banc.vague(&banc.profil(&format!("travailler()\nrendre({atteint})"), "")).0);
+    });
+}
+
 #[test]
 fn une_main_trop_lente_est_tuee_avec_ce_qu_elle_a_lance() {
     dans_son_environnement(|banc| {
@@ -523,6 +568,22 @@ fn ce_que_dit_son_resultat_decide_comme_pour_claude_code() {
             refusee("a", &issue, code);
             banc.cle_nulle_part();
         }
+    });
+}
+
+#[test]
+fn une_panne_du_fournisseur_repart_avec_la_meme_consigne_sans_compter_comme_une_relance() {
+    dans_son_environnement(|banc| {
+        let suite = "if os.path.exists(ici + '/deja'): travailler(); rendre()\nelse:\n    \
+                     open(ici + '/deja', 'w').close()\n    \
+                     rendre(is_error=True, subtype='error_during_execution', result='plus tard', api_error_status=429)";
+        let (issue, notes) = banc.vague(&banc.profil(suite, ""));
+        assemblee("a", &issue);
+        assert_eq!(notes.iter().filter(|note| matches!(note, Evenement::Coupure { .. })).count(), 1);
+        // Le modèle de la première, et non celui de la relance ; rien n'est retenu contre elle.
+        let demandes: Vec<String> = banc.recus().iter().map(|recu| texte(recu, "demande").to_string()).collect();
+        assert!(demandes.len() == 2 && demandes.iter().all(|demande| demande.contains(MODELE)), "{demandes:?}");
+        assert!(!demandes[1].contains("plus tard"), "{demandes:?}");
     });
 }
 
@@ -641,7 +702,8 @@ fn la_cle_que_dit_une_preuve_rejouee_a_la_fusion_defait_la_fusion_et_n_entre_pas
             let lignes: Vec<&str> = lignes.iter().map(String::as_str).collect();
             let base = git(&banc.depot, &["rev-parse", "HEAD"]);
             let plan = super::plan(&lignes);
-            let menee = lancer_avec(&banc.depot, &banc.kraken, &profil, &plan, BAIL, &base, Liens::default()).unwrap();
+            let liens = Liens { sans_essai: true, ..Liens::default() };
+            let menee = lancer_avec(&banc.depot, &banc.kraken, &profil, &plan, BAIL, &base, liens).unwrap();
             let texte = refusee("a", &menee.issues[0].1, 7023);
             assert!(texte.contains(&format!("is in the output of {lieu}, replayed after the merge of a")), "{texte}");
             assert!(texte.contains(VARIABLE) && !texte.contains(CLE), "{texte}");

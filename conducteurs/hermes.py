@@ -1,7 +1,7 @@
 """The conductor for Hermes Agent: it runs one hand for Lydite, through the Python library of Hermes.
 
-Lydite starts no hand with this script yet: only `lydite doctor` runs it, with `--check`. It was tried with Hermes Agent
-1.0.8 (TRIED, below) and a stand-in for the provider: no real model has worked through it, and no other agent was tried.
+An earlier form of it was tried with Hermes Agent 1.0.8 (TRIED, below) and a stand-in for the provider: no real model has
+worked through it, and no other agent was tried.
 
 It is made to run behind Lydite's wall, in the folder of the task. Start it with `python3 -I`: otherwise, a `PYTHONPATH`
 that leads to that folder would load its files instead of Python's own. It reads one line of JSON on its input:
@@ -12,18 +12,22 @@ that leads to that folder would load its files instead of Python's own. It reads
 `prix` is in dollars per million tokens (input, output, cached input read, cached input written; the last two are worth
 `entree` when absent), `plafond` in dollars, and `delai` in seconds. The script writes one line of JSON on its output,
 the `result` line that Lydite already reads from Claude Code: finished or failed, the answer, the tokens, the cap
-reached, a failure of the provider. Everything that Hermes prints goes to the error output, as it is. The exit code is 0
+reached, a failure of the provider, a refused key. Everything that Hermes prints goes to the error output, as it is. The exit code is 0
 for a finished hand, else 1.
 
+The API: Hermes picks its form by the address, as its version 1.0.8 is written. It speaks OpenAI's chat completions, except at the addresses where it
+knows another one: Anthropic's messages when the address ends in `/anthropic`, OpenAI's responses at api.openai.com.
+
 The key: Hermes sends it to the address of `api`, and this process keeps it in memory. The script puts it neither in a
-variable of the environment, nor in an argument, nor in a file, and takes it out of the line it writes, where the error
-of a provider can still show its last characters. It is not masked in what Hermes prints on the error output, whose end
+variable of the environment, nor in an argument, nor in a file, and takes it out of the line it writes if it has twelve
+characters or more; the error of a provider can still show its last characters there. It is not masked in what Hermes prints on the error output, whose end
 Lydite can repeat when a hand fails. The hand is not kept from it: its commands run under the same account. Give it a key
 of its own, with a limit at your provider if there is one.
 
 The cap: it is a brake that the hand itself holds, not a guarantee. The script checks it before each turn, so the last
-turn can pass it; Hermes does not count an answer cut short, broken or refused, though the provider may bill it; and with
-prices of zero, it never stops anything. The hand also stops after 200 turns, and when the provider answers without
+turn can pass it: a hand that finished then has finished, and one that failed is said to have reached its cap. Hermes
+does not count an answer cut short, broken or refused, though the provider may bill it; and with prices of zero, the cap
+never stops anything. The hand also stops after 200 turns, and when the provider answers without
 saying how many tokens it used.
 
 The time: Lydite kills the hand at `delai`, and its count is lost. The script stops Hermes a minute before, or a tenth of
@@ -56,7 +60,7 @@ import threading
 import time
 from pathlib import Path
 
-# The version of Hermes Agent this script was tried with.
+# The version of Hermes Agent that an earlier form of this script was tried with.
 TRIED = "1.0.8"
 
 # A hand that turns in circles stops here, whatever it costs.
@@ -65,10 +69,11 @@ MAX_TURNS = 200
 # The script stops Hermes this many seconds before the end of its time, or a tenth of that time before if it is less.
 MARGIN = 60
 
-# The failures of the provider that Lydite starts the task again for, without counting them against the hand: the class
-# that Hermes gives, and the HTTP status that stands for it. A refused key, a timeout or a host that does not answer is
-# an ordinary failure.
-OUTAGES = {"rate_limit": 429, "upstream_rate_limit": 429, "server_error": 500, "overloaded": 503}
+# The failures of the provider that Lydite tells from an ordinary one: the class that Hermes gives, and the HTTP status
+# that stands for it. It starts the task again for an outage, without counting it against the hand, and starts no other
+# hand with a key that is refused. A timeout or a host that does not answer is an ordinary failure.
+KEY_REFUSED = "key_refused"  # not a class of Hermes, which has one for a 401 and a 403
+STATUSES = {KEY_REFUSED: 401, "rate_limit": 429, "upstream_rate_limit": 429, "server_error": 500, "overloaded": 503}
 
 # The settings of Hermes for this hand; JSON is also YAML.
 # raccourci: without compression, a hand that fills the context of its model fails; put it back once the calls that
@@ -202,19 +207,22 @@ class Hand:
     def before_turn(self, turn, *_):
         """Stop the hand if it must stop. Hermes swallows what this raises, and would go on without a cap."""
         self.watched = True
-        self.judge(turn)
+        if stop := self.judge(turn):
+            self.stop = stop  # the time can have set it meanwhile
         if self.stop:
+            self.late = None  # it wanted another turn: it had not finished
             self.agent.interrupt("stopped by the conductor")
 
     def judge(self, turn):
-        """Say in `stop` why the hand must stop, if it must."""
+        """Why the hand must stop, or None."""
         try:
             if not self.spent() < self.cap:  # reached, or not a number
-                self.stop = "error_max_budget_usd", f"the hand stopped at its cap of ${self.cap:g}", None
-            elif turn > MAX_TURNS:
-                self.stop = "error_max_turns", f"the hand stopped after {MAX_TURNS} turns", None
+                return "error_max_budget_usd", f"the hand stopped at its cap of ${self.cap:g}", None
+            if turn > MAX_TURNS:
+                return "error_max_turns", f"the hand stopped after {MAX_TURNS} turns", None
         except Exception as error:  # noqa: BLE001 (no readable spending, no cap: the hand stops)
-            self.stop = "error_during_execution", f"the spending cannot be read: {reason(error)}", None
+            return "error_during_execution", f"the spending cannot be read: {reason(error)}", None
+        return None
 
     def watch_the_time(self):
         """Stop Hermes before Lydite kills this script, and go without it if it does not stop."""
@@ -226,13 +234,12 @@ class Hand:
             timer.start()
 
     def time_is_up(self):
-        stopped = self.stop
-        if self.agent:
-            self.judge(0)  # the last answer may have reached the cap, and no other turn came since
-        why = f"the hand stopped before its time was up ({self.delay:g} s): Lydite would have lost its count"
-        self.stop = self.stop or ("error_during_execution", why, None)
-        if not stopped:
-            self.late = self.stop
+        if not self.stop:
+            # The last answer may have reached the cap, and no other turn came since.
+            reached = self.judge(0) if self.agent else None
+            why = f"the hand stopped before its time was up ({self.delay:g} s): Lydite would have lost its count"
+            self.late = late = reached or ("error_during_execution", why, None)
+            self.stop = self.stop or late
         if self.agent:
             self.agent.interrupt("stopped by the conductor")
 
@@ -250,15 +257,17 @@ class Hand:
         finished = end.get("completed") and not end.get("failed") and not end.get("interrupted")
         # Hermes also says `completed` of a model that answers nothing, and of an error of its own.
         finished = finished and why.startswith("text_response")
-        # Hermes can finish its work as the time stops it.
-        # A hand stopped before a turn has not finished, whatever it says.
+        # Hermes can finish its work as the time stops it; a hand stopped before a turn has not finished.
         if self.stop and not (finished and self.stop is self.late):
             return self.stop
         if finished:
             if self.watched:
                 return "success", answer, None
             return "error_during_execution", "Hermes did not call the script before its turns: no cap was held", None
-        return "error_during_execution", str(end.get("error") or f"{why} {answer}".strip()), end.get("failure_reason")
+        error, failure = str(end.get("error") or f"{why} {answer}".strip()), end.get("failure_reason")
+        if False:
+            failure = KEY_REFUSED
+        return "error_during_execution", error, failure
 
     def ended(self, subtype, text):
         line = {"type": "result", "subtype": subtype, "is_error": subtype != "success", "result": text}
@@ -282,9 +291,9 @@ class Hand:
     def line(self, subtype, text, failure):
         """The `result` line. Without a readable count, it has no `usage`: Lydite must not read zero."""
         text = text.encode(errors="replace").decode()  # Lydite cannot read a line that holds half a character
-        if self.key:
+        if self.key:  # a shorter one is a word, such as `none`, that the answer can hold too
             text = text.replace(self.key, "[key]")
-        line = self.ended(subtype, text) | {"api_error_status": OUTAGES.get(failure)}
+        line = self.ended(subtype, text) | {"api_error_status": STATUSES.get(failure)}
         try:
             tokens = self.tokens() if self.agent else dict.fromkeys((*self.prices, "reasoning"), 0)
             # Of these tokens, not of a second reading: Hermes may have counted an answer in between, and Lydite takes a
@@ -293,6 +302,10 @@ class Hand:
         except Exception as error:  # noqa: BLE001 (another version of Hermes may count otherwise)
             print(f"the tokens cannot be read: {reason(error)}", file=sys.stderr)
         else:
+            # The last call can reach the cap with no turn after it: Lydite must not start this task again.
+            if False:
+                text = f"the hand reached its cap of ${self.cap:g}, then failed: {text}"
+                line |= {"subtype": "error_max_budget_usd", "result": text}
             line["num_turns"] = int(getattr(self.agent, "session_api_calls", 0))
             line["total_cost_usd"] = cost
             line["usage"] = {

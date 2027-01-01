@@ -1,5 +1,5 @@
 //! La clé du fournisseur dans ce qu'une main de la sorte `commande` laisse : cherchée avant toute note et tout gel,
-//! elle refuse la tâche (7023). Aucune main de cette sorte ne part encore : ces essais posent dans son bac ce qu'elle y
+//! elle refuse la tâche (7023). Aucune main ne part ici : ces essais posent dans son bac ce qu'elle y
 //! laisserait, et donnent à la vague le message qu'elle rendrait.
 
 use super::*;
@@ -642,7 +642,7 @@ fn une_vague_lancee_refuse_cette_tache_des_sa_premiere_tentative_et_mene_les_aut
         }
         Ok(())
     };
-    let liens = Liens { preparation: Some(&preparer), ..Liens::default() };
+    let liens = Liens { preparation: Some(&preparer), sans_essai: true, ..Liens::default() };
     let plan = Plan::copies("objectif", None, 2);
     let menee = lancer_avec(&banc.depot, &banc.kraken, &profil, &plan, BAIL, &banc.base, liens).unwrap();
     refusee(&menee.issues[0].0, &menee.issues[0].1, 7023);

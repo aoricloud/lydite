@@ -71,11 +71,11 @@ path before you plan, review or do any work in such a repository. Follow the les
 or say, cite it by its name. Call it again with `name` to read one lesson in full.
 
 The lessons are read-only for you: never create, edit, rename or delete one, and never copy a lesson into your own
-skills or memory as if you had written it: only a human changes a lesson. An ordinary skill of the same folder is not a
-lesson: the first line of its `SKILL.md` is `---`, and no line that starts with `#`, even indented, says
-`What happened`, `How it is checked` or `Falls when`. Write or change one only when the user, or the instructions of the
-repository, ask for it. If Lydite refuses the lessons (one is malformed), give the refusal as written and go on without
-them.
+skills or memory as if you had written it: a lesson changes only when the user asks for it. An ordinary skill of the
+same folder is not a lesson: the first line of its `SKILL.md` is `---`, and none of its titles (a line that starts with
+one to six `#`, even indented) is just `What happened`, `How it is checked` or `Falls when`, in capitals or not, with or
+without a colon. Write or change one only when the user, or the instructions of the repository, ask for it. If Lydite
+refuses the lessons (one is malformed), give the refusal as written and go on without them.
 
 ## Before you launch
 
@@ -136,9 +136,11 @@ critique : oui
   no comma and no `*` (it would be an ordinary character, and cover nothing); a folder ends with `/`. Give every task
   this line: without it, the hand is bound to no list of files. A change elsewhere turns the attempt red: name the code,
   what calls it, the tests that check it today, and the new files. Name files rather than whole folders, and never a
-  script that the proof runs, unless the user asks to change it. Leave `.github/`, `.claude/` and `.agents/skills/` to
-  the user, and tell them when the work needs a change there: Lydite refuses a hand's change under the last two, and
-  with `--pr` it pushes nothing of a wave that changes `.github/`.
+  script that the proof runs, unless the user asks to change it. Leave to the user
+  `.github/`, `.claude/`, and what Lydite always protects: `AGENTS.md`, `CLAUDE.md`, `lydite.project`, `.agents/skills/`
+  and others, which the README of Lydite lists under "A profile". Tell them when the work needs a change there: with
+  `--pr`, Lydite pushes nothing of a wave that changes `.github/`; it refuses a plan that lists any of the others, and a
+  hand's change to them (0.5.3 knows only `.claude/` and `.agents/skills/`).
 - `red` (the test first), to fix a defect, or when the user wants a test that fails first: the file of the new test,
   apart from the code, where the proof already runs tests (`tests/` in Rust, `test_*.py` in Python), and named in
   `fichiers` too. One `red` line per test: its file first, then, separated by blanks, the changed files it reads, even

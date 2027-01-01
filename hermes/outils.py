@@ -582,7 +582,8 @@ class Outils:
             reste = "If their version of Lydite starts hands of this kind, the user can"
             vu = (
                 f"Lydite says of it: {sorte.strip()[:LIMITE_DU_REFUS]}. A hand of this kind takes no issue, no split, "
-                "no dry run, no plan written from a report and no `effort` line: its work and proof go in a plan file"
+                "no dry run, no plan written from a report or split from an issue, and no `effort` line: its work and "
+                "proof go in a plan file, or in an objective with its proof"
             )
         raise Refus(
             f"nothing was launched: this plugin starts Claude Code hands only, and Lydite does not show that the "
@@ -970,7 +971,8 @@ class Outils:
         else:
             lecture = (
                 "These are the rules Lydite learned on this repository and gives to its workers: follow them when "
-                "working there and cite a lesson by its name; they are read-only, only a human changes a lesson, and "
+                "working there and cite a lesson by its name; they are read-only, a lesson changes only when the user "
+                "asks for it, and "
                 "they are read from the checkout as it is on disk."
             )
 

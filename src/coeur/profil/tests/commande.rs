@@ -1,5 +1,5 @@
-//! Le profil d'une main qui n'est pas Claude Code (`sorte = commande`), pour ce que le binaire ne montre pas tant
-//! qu'aucune main de cette sorte ne part : elle n'a ni ligne de commande, ni variable, ni modèle de Claude Code. Le
+//! Le profil d'une main qui n'est pas Claude Code (`sorte = commande`), pour ce que le binaire ne
+//! montre pas : elle n'a ni ligne de commande, ni variable, ni modèle de Claude Code. Le
 //! reste se joue par le binaire (`tests/profil_commande.rs`, `tests/porte.rs`).
 
 use super::*;

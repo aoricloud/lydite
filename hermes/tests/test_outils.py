@@ -36,7 +36,7 @@ allowed efforts: any
 wall: required: the hand's commands run in Claude Code's sandbox
 proof: replayed by srt, inside the wall
 """
-SORTE_COMMANDE = "kind: `commande`, not Claude Code: no hand of this kind starts in this version"
+SORTE_COMMANDE = "kind: `commande`, not Claude Code"
 PROFIL_COMMANDE = f"""profile: hermes (/srv/lydite/profils/hermes.profil)
 fingerprint: 0f1e
 {SORTE_COMMANDE}
@@ -2231,7 +2231,7 @@ class Sorte(AvecOutils):
         self.assertIn("Do not run it for them", erreur)
         self.assertNotIn("ask again", erreur)  # redemander ne servirait à rien
         self.assertIn("If their version of Lydite starts hands of this kind", erreur)
-        self.assertIn("no plan written from a report and no `effort` line", erreur)
+        self.assertIn("no plan written from a report or split from an issue, and no `effort` line", erreur)
         self.assertEqual(
             self.commande_a_taper(erreur),
             [self.reglages["binaire"], "launch", "hermes", "--plan", args["plan"]]

@@ -346,7 +346,7 @@ fn script(chemin: &Path, texte: &str) {
 // Le mur est un faux `bwrap`, qui ne monte rien et joue la suite ; le conducteur, un petit script d'essai.
 #[cfg(target_os = "linux")]
 #[test]
-fn doctor_d_une_main_qui_n_est_pas_claude_code_essaie_son_conducteur_et_dit_la_porte_fermee() {
+fn doctor_d_une_main_qui_n_est_pas_claude_code_essaie_son_conducteur() {
     const CLE: &str = "LYDITE_ESSAI_CLE";
     const LEURRE: &str = "leurre-de-la-cle";
     let (dir, (dossier, _)) = (neuf("commande"), dossier_de_lydite("commande"));
@@ -401,11 +401,11 @@ fn doctor_d_une_main_qui_n_est_pas_claude_code_essaie_son_conducteur_et_dit_la_p
         conducteur.display()
     );
     assert_eq!(ligne(&lignes, "conductor:"), attendue);
-    // Tout le reste est là, sans `claude` ; la porte seule est fermée.
+    // Tout le reste est là, sans `claude`.
     assert_eq!(ligne(&lignes, "bwrap:"), "ok bwrap: bwrap 9.9");
     assert_eq!(ligne(&lignes, "lydite-reseau:"), format!("ok lydite-reseau: {}", reseau.display()));
-    assert_eq!(ligne(&lignes, "profile:"), "missing profile: p, refusal 6042");
-    assert_eq!((code, lignes.last().map(String::as_str)), (1, Some("not ready: 1 missing")), "{lignes:?}");
+    assert!(ligne(&lignes, "profile:").starts_with("ok profile: p"), "{lignes:?}");
+    assert_eq!((code, lignes.last().map(String::as_str)), (0, Some("ready")), "{lignes:?}");
     // Un essai, sans la clé : ni sur son entrée, ni dans ce que `bwrap --version` reçoit, ici comme à l'épreuve du mur.
     let demande = fs::read_to_string(&lance).unwrap();
     assert!(demande.starts_with("--check{") && demande.matches("--check").count() == 1, "{demande}");
@@ -413,14 +413,11 @@ fn doctor_d_une_main_qui_n_est_pas_claude_code_essaie_son_conducteur_et_dit_la_p
     let versions = fs::read_to_string(&versions).unwrap();
     assert_eq!(versions.lines().filter(|ligne| ligne.starts_with("HOME=")).count(), 2, "{versions}");
     assert!(!versions.contains(LEURRE) && !versions.contains("LYDITE_"), "{versions}");
-    // Rien n'est resté, ni noté au fil, et un lancement, que la porte refuse avant, n'essaie rien.
+    // Rien n'est resté, ni noté au fil.
     assert_eq!(fs::read_dir(dossier.join("bacs")).unwrap().count(), 0);
     let mut restes: Vec<_> = fs::read_dir(&dossier).unwrap().map(|entree| entree.unwrap().file_name()).collect();
     restes.sort();
     assert_eq!(restes, ["bacs", "profils"]);
-    let sortie = doctor().args(["launch", "p", "objectif"]).output().unwrap();
-    assert!(String::from_utf8_lossy(&sortie.stderr).starts_with("lydite : 6042 "), "{sortie:?}");
-    assert_eq!(fs::read_to_string(&lance).unwrap(), demande);
     // Un conducteur qui ne forme pas son agent.
     ecrire(r#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"no agent here"}"#);
     let (lignes, _) = jouer(doctor().args(["doctor", "p"]));

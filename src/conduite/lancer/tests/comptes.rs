@@ -1,7 +1,6 @@
-//! Ce que Lydite compte d'une main de la sorte `commande`, et les modèles qu'un plan lui demande sous elle. La porte de
-//! `preparer` cache tout cela au programme, sauf l'épreuve d'un plan (`tests/refus_de_la_sorte.rs`). Un conducteur rend
-//! la ligne `result` que Lydite lit déjà de Claude Code : une fausse main la dit ici, après l'ouverture de Claude Code,
-//! et Lydite la lit par `claude::jouer`. Son vrai lancement s'essaie dans `muree`.
+//! Ce que Lydite compte d'une main de la sorte `commande`, et les modèles qu'un plan lui demande sous elle. Un
+//! conducteur rend la ligne `result` que Lydite lit déjà de Claude Code : une fausse main la dit ici, après l'ouverture
+//! de Claude Code, et Lydite la lit par `claude::jouer`. Son vrai lancement s'essaie dans `muree`.
 
 use super::*;
 use crate::branchements::claude::jouer;

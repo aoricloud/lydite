@@ -55,8 +55,8 @@
 //! # Le mur d'une main entière
 //!
 //! Un profil `sorte = commande` ([`Profil::commande`]) met la main elle-même dans ce mur ([`murer`], par
-//! `branchements::muree`) ; la porte de `mener::preparer` n'en laisse encore partir aucune. Sa preuve s'y rejoue, sans
-//! l'hôte de son modèle. Le mur y change en ceci, qu'une main Claude Code ne voit pas :
+//! `branchements::muree`). Sa preuve s'y rejoue, sans l'hôte de son modèle. Le mur y change en ceci, qu'une main Claude
+//! Code ne voit pas :
 //!
 //! - `bwrap` part d'un environnement vide, où ne passent que les variables nommées ([`variables_nommees`]), `TMPDIR` et
 //!   celles du relais ; et il se lance par son chemin entier ([`chemin_entier`]), qui se monte dans le mur : le second

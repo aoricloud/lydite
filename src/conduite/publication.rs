@@ -644,6 +644,8 @@ pub(crate) struct Proposition<'a> {
     /// Les chemins protégés du profil de la vague ([`Proposition::proteger`]), dont [`Proposition::ranger`] efface les
     /// butées du mur ; vide tant que l'appelant ne les a pas donnés.
     proteges: Vec<String>,
+    /// Le journal d'une CI rouge ne se lit pas ([`Proposition::taire_le_journal`]).
+    sans_journal: bool,
 }
 
 /// Avant la vague, à `--pr` : le distant `origin` du dépôt visé (8001), la tête distante de la base `branche` (8002),
@@ -657,7 +659,7 @@ pub(crate) fn avant_la_vague<'a>(
     let forge = Forge { gh, dossier, depot, distant: distant(dossier, depot)?, pause: &std::thread::sleep };
     let base = forge.base_distante(branche)?;
     forge.connecte()?;
-    Ok(Proposition { forge, branche: branche.into(), base, issue: None, proteges: Vec::new() })
+    Ok(Proposition { forge, branche: branche.into(), base, issue: None, proteges: Vec::new(), sans_journal: false })
 }
 
 /// Ce qui arrête la forge avant la fin de sa publication.
@@ -723,6 +725,13 @@ impl Proposition<'_> {
     /// à un chemin protégé absent s'efface comme celles de `.claude/` ([`butees_du_bac`]).
     pub(crate) fn proteger(&mut self, proteges: &[String]) {
         self.proteges = proteges.to_vec();
+    }
+
+    /// Sous la sorte `commande`, le journal d'une CI rouge ne se lit pas : c'est le texte d'un tiers, que la main de
+    /// la relance, qui tient la clé de son fournisseur, recevrait. Elle a le nom des contrôles en échec, et rejoue la
+    /// preuve.
+    pub(crate) fn taire_le_journal(&mut self) {
+        self.sans_journal = true;
     }
 
     /// Les chemins du poste que la règle de publication cherche (8005) : le dossier personnel s'il est connu, le
@@ -919,9 +928,10 @@ impl Proposition<'_> {
         noter(fil, &pr).map_err(Arret::Net)
     }
 
-    /// Lit la CI de la PR de `publication` sur `sha` ([`Forge::lire_ci`], `avant` étant le sha qu'elle remplace),
-    /// puis la note sous `vague` : `forge.ci`, avec, rouge, la fin du journal de ses runs en échec après ses checks.
-    /// Dit sa couleur sur stderr. Rend, rouge, ce qu'elle dit de son échec.
+    /// Lit la CI de la PR de `publication` sur `sha` ([`Forge::lire_ci`], `avant` étant le sha qu'elle remplace), puis
+    /// la note sous `vague` : `forge.ci`, avec, rouge, la fin du journal de ses runs en échec après ses checks, s'il
+    /// se lit ([`Proposition::taire_le_journal`]). Dit sa couleur sur stderr. Rend, rouge, ce qu'elle dit de son
+    /// échec.
     fn lire_la_ci(
         &self,
         suite: &mut Suite,
@@ -936,8 +946,8 @@ impl Proposition<'_> {
         let lue = self.forge.lire_ci(numero, sha, avant, intervalle, delai);
         direct::changer(self.forge.dossier, |direct| direct.hors_vague(direct::PUBLIE));
         let Ci { couleur, mut texte } = lue.map_err(Arret::Refus)?;
-        let rouge = (couleur == Couleur::Rouge)
-            .then(|| Rouge { echecs: en_echec(&texte), journal: self.forge.journal_rouge(sha) });
+        let journal = || if self.sans_journal { String::new() } else { self.forge.journal_rouge(sha) };
+        let rouge = (couleur == Couleur::Rouge).then(|| Rouge { echecs: en_echec(&texte), journal: journal() });
         if let Some(rouge) = rouge.as_ref().filter(|rouge| !rouge.journal.is_empty()) {
             texte = format!("{texte}\n{}", rouge.journal);
         }
