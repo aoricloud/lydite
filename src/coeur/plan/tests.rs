@@ -879,6 +879,88 @@ const CORRECTION_PLACE: &str = "Write `place : <file> : <sha256>`: a file as in 
                                 hand (`AGENTS.md`, `.agents/skills/`: the README has the list); its content is the \
                                 file of the same path under the folder `<plan file>.files/`, next to the plan.";
 
+/// Le conseil de toute ligne d'une tâche qui nomme un fichier que Lydite protège de toute main.
+const CORRECTION_PROTEGE: &str = "Take it out of the plan: no hand may change it (7018). Change it outside a wave, \
+                                  with the agent you work with, in a pull request that a person reads. The README has \
+                                  the list of these names. A folder that only contains one, such as `docs/`, can stay \
+                                  in `fichiers`.";
+
+#[test]
+fn une_ligne_qui_nomme_un_fichier_protege_de_toute_main_est_refusee_a_la_lecture() {
+    // Chaque nom de la liste, écrit ici en entier ; puis un sous-dossier, une autre casse, un fichier dessous.
+    let noms = [
+        "AGENTS.md",
+        "AGENTS.override.md",
+        "CLAUDE.md",
+        "CLAUDE.local.md",
+        "GEMINI.md",
+        ".hermes.md",
+        "HERMES.md",
+        ".cursorrules",
+        "lydite.project",
+        ".agents/hooks.json",
+        ".agents/skills/",
+        ".codex/",
+        ".cursor/rules/",
+        ".gemini/",
+        ".hermes/",
+        ".vibe/",
+        "docs/AGENTS.md",
+        "docs/claude.MD",
+        "a/b/.vibe/",
+        ".agents/skills/x/SKILL.md",
+        ".codex/config.toml",
+        // Un fichier à la place du dossier qui mène à un nom protégé.
+        ".agents",
+    ];
+    let refuse = |suite: &[&str], rang: usize, nom: &str| {
+        let lignes = [&ENTETE[..], suite].concat();
+        for mode in [Mode::Main, Mode::Commande] {
+            let refus = refuse_en(lire_en(&lignes, mode));
+            assert_eq!((refus.code, refus.correction.as_str()), (Code::PlanChemin, CORRECTION_PROTEGE), "{suite:?}");
+            let debut = format!("ligne {} {} : ", ENTETE.len() + rang + 1, cite(suite[rang]));
+            assert!(refus.preuve.starts_with(&debut), "{refus}");
+            assert!(refus.preuve.ends_with(&format!("{} is always protected from a hand", cite(nom))), "{refus}");
+        }
+    };
+    for nom in noms {
+        refuse(&["tache a", &format!("fichiers : src/ {nom}"), "    x"], 1, nom);
+    }
+    // Les autres clés qui nomment un fichier de la tâche, même couvert par un dossier que `fichiers` garde.
+    for nom in noms.into_iter().filter(|nom| !nom.ends_with('/')) {
+        for ligne in [
+            format!("exact : {nom} : un texte"),
+            format!("sha256 : {nom} : {EMPREINTE_A}"),
+            format!("red : {nom}"),
+            format!("red : src/a.rs {nom}"),
+        ] {
+            refuse(&["tache a", &ligne, "    x"], 1, nom);
+            refuse(&["tache a", "fichiers : src/ docs/ .agents/", &ligne, "    x"], 2, nom);
+        }
+    }
+}
+
+#[test]
+fn un_dossier_qui_contient_un_fichier_protege_se_lit_toujours() {
+    for chemin in ["docs/", ".agents/", ".cursor/", "a/.agents/", ".agents/autre", "AGENTS.md.bak", "agents/", "a/"] {
+        let ligne = format!("fichiers : {chemin}");
+        let plan = lire_apres_entete(&["tache a", &ligne, "    x"]).unwrap();
+        assert_eq!(plan.taches[0].fichiers.as_deref(), Some(&[chemin.to_string()][..]));
+    }
+}
+
+#[test]
+fn un_plan_decoupe_qui_nomme_un_fichier_protege_se_lit_et_c_est_plan_qui_le_refuserait() {
+    // Le découpeur est payé : son plan se prend, et se rend à l'humain (`decouper_cmd`), au lieu d'une relance.
+    let suite = ["tache a", "modele : haiku", "fichiers : src/ AGENTS.md", "    x"];
+    let lignes = [&ENTETE[..], &suite].concat();
+    for decoupe in [Mode::Decoupe(None), Mode::Decoupe(Some(&demande(&["AGENTS.md".to_string()])))] {
+        let (plan, _) = lire_en(&lignes, decoupe).unwrap();
+        assert_eq!(plan.taches[0].fichiers.as_deref(), Some(&["src/".to_string(), "AGENTS.md".to_string()][..]));
+    }
+    assert_eq!(refuse_en(lire_en(&lignes, Mode::Main)).code, Code::PlanChemin);
+}
+
 #[test]
 fn place_dans_un_plan_decoupe_est_refuse_en_6018_et_dit_pourquoi() {
     // Un plan écrit par une main ne fait jamais écrire Lydite : même une ligne juste est refusée, sur sa ligne.

@@ -445,3 +445,37 @@ fn un_skill_qui_est_un_lien_n_est_pas_suivi_et_se_refuse_comme_une_lecon() {
     assert!(refus.preuve.starts_with(&format!("{chemin}: line 1: ")), "{refus}");
     let _ = fs::remove_dir_all(&depot);
 }
+
+#[test]
+fn une_fusion_ne_deplace_aucun_fichier_en_silence_quoi_que_la_configuration_dise() {
+    // Une branche vide `outils/` dans `.agents/` ; l'autre ajoute `outils/hooks.json`. Aucune ne touche un chemin
+    // protégé, et git, à qui la personne demande de suivre les dossiers renommés, en ferait `.agents/hooks.json`.
+    for demande in ["true", "conflict", "false"] {
+        let depot = depot(&format!("dossier-renomme-{demande}"));
+        git(&depot, &["config", "merge.directoryRenames", demande]);
+        for n in 1..4 {
+            ecrire(&depot, &format!("outils/f{n}.md"), &format!("fichier {n}\nune ligne\nune autre\n"));
+        }
+        git(&depot, &["add", "-A"]);
+        commiter_tout(&depot);
+        let base = git(&depot, &["rev-parse", "HEAD"]);
+        fs::create_dir(depot.join(".agents")).unwrap();
+        for n in 1..4 {
+            git(&depot, &["mv", &format!("outils/f{n}.md"), &format!(".agents/f{n}.md")]);
+        }
+        commiter_tout(&depot);
+        let tete = git(&depot, &["rev-parse", "HEAD"]);
+        git(&depot, &["checkout", "-q", "-b", "autre", base.trim()]);
+        ecrire(&depot, "outils/hooks.json", "{}\n");
+        git(&depot, &["add", "-A"]);
+        commiter_tout(&depot);
+        git(&depot, &["checkout", "-q", "--detach", tete.trim()]);
+        let fusion = faire(geste(&depot, &["merge", "-q", "--no-ff", "--no-log", "-m", "b", "autre"]));
+        assert!(fusion.is_err(), "{demande} : git fusionne sans rien dire");
+        assert_eq!(git(&depot, &["rev-parse", "HEAD"]), tete, "{demande} : rien n'est fusionné");
+        // Le conflit nomme le fichier, que le refus 7007 dira.
+        let en_conflit = faire(geste(&depot, &["diff", "--name-only", "--diff-filter=U"])).unwrap();
+        assert_eq!(en_conflit.trim(), ".agents/hooks.json", "{demande}");
+        let _ = fs::remove_dir_all(&depot);
+    }
+}

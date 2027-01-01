@@ -607,6 +607,28 @@ fn avec_pr_une_tache_decoupee_sous_github_est_refusee_en_8005_apres_le_decoupeur
 }
 
 #[test]
+fn une_tache_decoupee_qui_nomme_une_consigne_rend_le_plan_a_l_humain_sans_relance_ni_vague() {
+    let essai = Essai::nouveau("decoupe-consigne");
+    let mut lignes = entete();
+    lignes.extend(["", "tache a", "fichiers : sortie/ AGENTS.md", "modele : haiku", "    Ecrire"].map(String::from));
+    essai.poser(1, &texte(&lignes));
+    let refus = essai.lancer(VERIFIER, false, None).unwrap_err();
+    assert_eq!(refus.code, Code::PlanChemin, "{refus}");
+    assert!(refus.preuve.ends_with("is always protected from a hand"), "{refus}");
+    assert!(refus.correction.starts_with("Take it out of the plan"), "{refus}");
+    // Le découpeur est pris à sa première tentative, son plan est au fil, et aucune vague ne le joue.
+    let evenements = essai.fil();
+    let ouvertes = ouvertes(&evenements);
+    let [(d, 1, None, _)] = &ouvertes[..] else { panic!("la vague du découpeur seule : {ouvertes:?}") };
+    assert_eq!(decoupage(&evenements).map(|(vague, taches, ..)| (vague, taches)), Some((d.clone(), 1)));
+    let fins = evenements.iter().filter(|e| matches!(e, Evenement::Fin { .. })).count();
+    assert_eq!(fins, 1, "une seule tentative");
+    assert!(!evenements.iter().any(|e| matches!(e, Evenement::Joue { .. })));
+    decoupeur_retire(&essai, d);
+    let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
 fn avec_pr_un_mot_du_poste_dans_l_objectif_ou_la_preuve_est_refuse_en_8005_avant_tout_decoupeur() {
     // Le dossier personnel (ici la racine de l'essai) dans la preuve que l'humain donne : la PR la porterait, et rien
     // n'est parti.
@@ -775,6 +797,10 @@ fn la_consigne_dit_l_objectif_l_en_tete_la_grammaire_les_regles_le_geste_et_la_p
          `AGENTS.md`) disent critique",
         "Une ligne `fichiers` a 100 chemins au plus : regroupe-les sous leurs dossiers",
         "aucune tâche n'a de `preuve` : toutes jouent la preuve de la vague, que seul l'humain donne",
+        "un de ces noms, que Lydite protège de toute main : `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, \
+         `CLAUDE.local.md`, `GEMINI.md`, `.hermes.md`, `HERMES.md`, `.cursorrules`, `lydite.project`, \
+         `.agents/hooks.json`, `.agents/skills/`, `.codex/`, `.cursor/rules/`, `.gemini/`, `.hermes/`, `.vibe/` ; \
+         sauf si l'objectif demande d'en changer un : Lydite rendrait alors le plan entier à l'humain",
         "12 tâches au plus",
         "Écris le plan dans le fichier PLAN.lydite, à la racine de ton dossier, et ne touche à rien d'autre",
         "seule et telle qu'elle est écrite, sans rien y ajouter : lydite plan --decoupe PLAN.lydite.",
