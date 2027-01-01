@@ -360,8 +360,9 @@ fn regle_du_dossier(dossier: &Path) -> String {
 /// `WebFetch` par domaine de `reseau`, les sortants que `outils` déclare dans l'ordre de `FERMES`, ses serveurs
 /// `mcp__…` dans l'ordre où il les écrit, puis ce que le prêt de la preuve ajoute. `deny` : ce qui est protégé
 /// d'office, les sortants que `outils` ne déclare pas, les quatre gardes du dossier de Kraken de l'essai (fil, profils,
-/// puis `Read` et `Edit` des réglages de srt), `Read` et `Edit` du fichier de connexion de chaque leurre que `Essai::kraken` pose, `CLAUDE_CONFIG_DIR`
-/// puis le `.claude` du dossier personnel, puis l'`Edit` du git commun du dépôt visé.
+/// puis `Read` et `Edit` des réglages de srt), `Read` et `Edit` du fichier de connexion de chaque leurre que
+/// `Essai::kraken` pose, `CLAUDE_CONFIG_DIR` puis le `.claude` du dossier personnel, puis l'`Edit` du git commun du
+/// dépôt visé.
 fn regles(essai: &Essai, reseau: &[&str], outils: &[&str], pret: &[&str]) -> (Vec<String>, Vec<String>) {
     let mut allow: Vec<String> = ["Skill", "Workflow", "ExitPlanMode"].map(String::from).into();
     allow.extend(reseau.iter().map(|domaine| format!("WebFetch(domain:{domaine})")));
