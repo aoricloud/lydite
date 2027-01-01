@@ -4,9 +4,9 @@
 use std::env;
 use std::ffi::OsString;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -61,11 +61,16 @@ pub(crate) fn neuf(nom: &str) -> PathBuf {
     env::temp_dir().join(format!("lydite-test-bac-{nom}-{}", lot()))
 }
 
+/// Pour un dépôt jetable : il n'hérite pas de la liste d'exclusions de git de qui joue les essais
+/// (`~/.config/git/ignore`), qui cacherait à git un fichier que l'essai pose.
+pub(crate) const SANS_OUBLIS: [&str; 3] = ["config", "core.excludesFile", ""];
+
 /// Un dépôt git neuf avec un commit.
 pub(crate) fn depot_neuf(nom: &str) -> PathBuf {
     let dir = neuf(nom);
     fs::create_dir_all(&dir).unwrap();
     git(&dir, &["init", "-q"]);
+    git(&dir, &SANS_OUBLIS);
     git(&dir, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
     dir
 }
@@ -75,7 +80,9 @@ pub(crate) fn depot(racine: &Path) -> PathBuf {
     let dir = racine.join("depot");
     fs::create_dir_all(&dir).unwrap();
     let identite = ["-c", "user.name=t", "-c", "user.email=t@t"];
-    for args in [&["init", "-q"][..], &[&identite[..], &["commit", "-q", "--allow-empty", "-m", "init"]].concat()] {
+    for args in
+        [&["init", "-q"][..], &SANS_OUBLIS, &[&identite[..], &["commit", "-q", "--allow-empty", "-m", "init"]].concat()]
+    {
         assert!(Command::new("git").current_dir(&dir).args(args).status().unwrap().success());
     }
     dir
@@ -682,41 +689,55 @@ impl FauxGh {
     }
 }
 
-/// Un script `#!/bin/sh`, exécutable sous Unix : un crochet de git, ou le programme de `core.fsmonitor`.
-pub(crate) fn script(chemin: &Path, corps: &str) {
-    fs::write(chemin, format!("#!/bin/sh\n{corps}\n")).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut droits = fs::metadata(chemin).unwrap().permissions();
-        droits.set_mode(0o755);
-        fs::set_permissions(chemin, droits).unwrap();
+/// Écrit le faux programme `texte` dans `chemin`, exécutable sous Unix. Là, c'est un autre processus (`sh`) qui écrit :
+/// les tests d'un même binaire tournent ensemble, et un processus né d'un autre test au même instant garde, jusqu'à son
+/// `exec`, une copie de tout descripteur ouvert ici ; lancer un programme que ce processus-ci vient d'écrire rendait
+/// donc, au hasard de la charge, « Text file busy ». Le `sh` a fini quand l'aide rend la main : plus personne ne tient
+/// le fichier en écriture.
+pub(crate) fn poser(chemin: &Path, texte: impl AsRef<[u8]>) {
+    if cfg!(windows) {
+        return fs::write(chemin, texte).unwrap();
     }
+    let mut sh = Command::new("sh")
+        .args(["-c", r#"cat > "$0" && chmod 755 "$0""#])
+        .arg(chemin)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    sh.stdin.take().unwrap().write_all(texte.as_ref()).unwrap();
+    assert!(sh.wait().unwrap().success(), "{} ne s'écrit pas", chemin.display());
 }
 
-/// Lance le script qu'on vient d'écrire, une fois, sans entrée ni sortie et avec `--version` pour seul argument, et
-/// n'en juge pas le code : il ne sert qu'à passer le premier `exec`. Un autre test qui lance un processus au même
-/// instant tient un moment le descripteur d'écriture du script, et son `exec` rend alors « Text file busy » : l'appel
-/// est repris jusqu'à ce qu'il parte, et sans cela le test qui lance ce script tomberait au hasard de la charge. Le
-/// délai (30 s) est un garde-fou, non une attente. Pour un script qui ne fait rien de ses arguments ni de ses effets.
 #[cfg(unix)]
-pub(crate) fn chauffer(chemin: &Path) {
-    use std::process::Stdio;
-    let debut = Instant::now();
-    loop {
-        let lancement = Command::new(chemin)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        match lancement {
-            Err(e) if e.kind() == io::ErrorKind::ExecutableFileBusy && debut.elapsed() < Duration::from_secs(30) => {
-                thread::sleep(Duration::from_millis(10));
-            }
-            autre => return assert!(autre.is_ok(), "{} ne part pas : {autre:?}", chemin.display()),
+#[test]
+fn un_programme_a_peine_pose_part_pendant_que_d_autres_processus_naissent() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (dir, fini, debut) = (racine("poser"), AtomicBool::new(false), Instant::now());
+    let refus: Vec<String> = thread::scope(|fils| {
+        for _ in 0..8 {
+            fils.spawn(|| {
+                // Une panique dans l'essai ne pose pas `fini` : la borne rend alors la main.
+                while !fini.load(Ordering::Relaxed) && debut.elapsed() < Duration::from_secs(60) {
+                    Command::new("true").status().unwrap();
+                }
+            });
         }
-    }
+        let lancer = |i| {
+            let chemin = dir.join(format!("faux-{i}"));
+            poser(&chemin, "#!/bin/sh\n");
+            Command::new(&chemin).status().err().map(|e| e.to_string())
+        };
+        let refus = (0..300).filter_map(lancer).collect();
+        fini.store(true, Ordering::Relaxed);
+        refus
+    });
+    assert!(refus.is_empty(), "{} refus sur 300 : {}", refus.len(), refus[0]);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Un script `#!/bin/sh`, exécutable sous Unix : un crochet de git, ou le programme de `core.fsmonitor`.
+pub(crate) fn script(chemin: &Path, corps: &str) {
+    poser(chemin, format!("#!/bin/sh\n{corps}\n"));
 }
 
 /// Un chemin que la coquille de git lit tel quel : avec des `/`, car elle prendrait une `\` pour un échappement.
@@ -974,12 +995,7 @@ pub(crate) fn faux_srt(dir: &Path, tient: bool) -> OsString {
     };
     let chemin = notes.join(nom);
     let fin = if cfg!(windows) { "\r\n" } else { "\n" };
-    fs::write(&chemin, lignes.iter().map(|ligne| format!("{ligne}{fin}")).collect::<String>()).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&chemin, fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    poser(&chemin, lignes.iter().map(|ligne| format!("{ligne}{fin}")).collect::<String>());
     chemin.into_os_string()
 }
 
@@ -991,7 +1007,6 @@ pub(crate) fn faux_srt(dir: &Path, tient: bool) -> OsString {
 /// (`filtre.bin`). Rend son chemin. Unix seulement : le mur natif est bwrap.
 #[cfg(unix)]
 pub(crate) fn faux_bwrap(dir: &Path) -> OsString {
-    use std::os::unix::fs::PermissionsExt;
     let notes = dir.join("bwrap");
     fs::create_dir_all(&notes).unwrap();
     let lignes = [
@@ -1010,8 +1025,7 @@ pub(crate) fn faux_bwrap(dir: &Path) -> OsString {
         r#"exec "$@""#,
     ];
     let chemin = notes.join("faux-bwrap.sh");
-    fs::write(&chemin, lignes.iter().map(|ligne| format!("{ligne}\n")).collect::<String>()).unwrap();
-    fs::set_permissions(&chemin, fs::Permissions::from_mode(0o755)).unwrap();
+    poser(&chemin, lignes.iter().map(|ligne| format!("{ligne}\n")).collect::<String>());
     chemin.into_os_string()
 }
 
@@ -1051,7 +1065,6 @@ fn appels_notes(fichier: &Path) -> Vec<Vec<String>> {
 /// rien. Rend son chemin. Unix seulement.
 #[cfg(unix)]
 pub(crate) fn faux_reseau(dir: &Path) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let notes = dir.join("reseau");
     fs::create_dir_all(&notes).unwrap();
     let lignes = [
@@ -1087,8 +1100,7 @@ pub(crate) fn faux_reseau(dir: &Path) -> PathBuf {
         "esac",
     ];
     let chemin = notes.join("lydite-reseau");
-    fs::write(&chemin, lignes.iter().map(|ligne| format!("{ligne}\n")).collect::<String>()).unwrap();
-    fs::set_permissions(&chemin, fs::Permissions::from_mode(0o755)).unwrap();
+    poser(&chemin, lignes.iter().map(|ligne| format!("{ligne}\n")).collect::<String>());
     chemin
 }
 

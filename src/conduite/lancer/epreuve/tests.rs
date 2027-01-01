@@ -614,8 +614,6 @@ fn lire_la_reference_ne_lance_aucun_programme_du_depot() {
         pour_sh(&temoin)
     );
     script(&gpg, &corps);
-    #[cfg(unix)]
-    crate::essais::chauffer(&gpg);
     git(&banc.depot, &["config", "gpg.format", "openpgp"]);
     git(&banc.depot, &["config", "gpg.program", &pour_sh(&gpg)]);
     git(&banc.depot, &["config", "log.showSignature", "true"]);

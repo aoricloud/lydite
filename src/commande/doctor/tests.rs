@@ -13,29 +13,8 @@ fn faux(dir: &Path, nom: &str, unix: &str, windows: &str) -> OsString {
         chemin.into_os_string()
     } else {
         let chemin = dir.join(nom);
-        script(&chemin, &format!("[ \"$1\" = --chauffe ] && exit 0\n{unix}"));
-        #[cfg(unix)]
-        chauffer(&chemin);
+        script(&chemin, unix);
         chemin.into_os_string()
-    }
-}
-
-/// Lance le script qu'on vient d'écrire, sans rien jouer (`--chauffe`), jusqu'à ce qu'il parte. Un autre test qui lance
-/// un processus au même instant tient un moment le descripteur d'écriture du script, et son `exec` rend alors « Text
-/// file busy » : sans cela, ce test tomberait au hasard de la charge. Le délai est un garde-fou, non une attente.
-#[cfg(unix)]
-fn chauffer(chemin: &Path) {
-    let debut = std::time::Instant::now();
-    loop {
-        let lancement = Command::new(chemin).arg("--chauffe").stdin(Stdio::null()).stdout(Stdio::null()).status();
-        match lancement {
-            Err(e)
-                if e.kind() == std::io::ErrorKind::ExecutableFileBusy && debut.elapsed() < Duration::from_secs(30) =>
-            {
-                thread::sleep(Duration::from_millis(10));
-            }
-            autre => return assert!(autre.unwrap().success(), "{} ne chauffe pas", chemin.display()),
-        }
     }
 }
 
