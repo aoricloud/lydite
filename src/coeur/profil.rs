@@ -375,10 +375,10 @@ pub(crate) const LECONS: &str = ".agents/skills/";
 
 /// Ce que nulle main ne change, à toute profondeur du dépôt et sous tout profil : un nom de fichier, ou un dossier fini
 /// par `/`. Un agent charge de lui-même ces fichiers comme consignes, réglages ou savoir-faire (les docs de Claude
-/// Code, Codex, Hermes, Vibe, Gemini et Antigravity, lues le 31/12/2026 et le 01/01/2027) ; `lydite.project` est la fiche du projet. Écrits par une
-/// main, ils commanderaient les agents suivants, et une vague sans tâche critique n'a pas de relecteur. La liste est
-/// fermée, et aucune clé ne la lève : un tel fichier se change hors d'une main, dans une PR qu'une personne lit. Le
-/// README la dit telle quelle. `.claude/` n'y est pas : 7006 le refuse déjà.
+/// Code, Codex, Hermes, Vibe, Gemini et Antigravity, lues le 31/12/2026 et le 01/01/2027) ; `lydite.project` est la
+/// fiche du projet. Écrits par une main, ils commanderaient les agents suivants, et une vague sans tâche critique n'a
+/// pas de relecteur. La liste est fermée, et aucune clé ne la lève : un tel fichier se change hors d'une main, dans une
+/// PR qu'une personne lit. Le README la dit telle quelle. `.claude/` n'y est pas : 7006 le refuse déjà.
 // raccourci : le nom fait la protection ; ce qu'un de ces fichiers importe, ou vise par un lien, reste libre si
 // `proteges` ne le nomme pas. Monter (lire les liens du départ) si un dépôt range ses consignes ainsi
 pub(crate) const PROTEGES_D_OFFICE: [&str; 16] = [

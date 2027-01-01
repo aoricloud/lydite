@@ -174,8 +174,8 @@ gets a review, and Lydite does not check that it did. Add to `AGENTS.md` a line 
 project.
 
 `AGENTS.md` sends your agent to `STATE.md`, `DECISIONS.md` and `MEMORY.md` (`ETAT.md`, `DECISIONS.md` and `MEMOIRE.md` in
-French), which Lydite does not protect by itself. So that no agent of a wave changes what yours reads there, name them
-in the `proteges` line of your profile.
+French), which Lydite does not protect by itself. So that no agent of a wave changes what yours reads there, name those
+that exist in the `proteges` line of your profile.
 
 ## Your keys
 
