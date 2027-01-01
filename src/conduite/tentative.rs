@@ -326,7 +326,7 @@ pub(crate) fn consigne_de(
     let socle = match profil.commande() {
         // Son conducteur arrête son agent avant que Lydite ne le tue, d'une minute, ou d'un dixième du délai s'il est
         // plus court (conducteurs/README.md) : c'est cet arrêt-là qu'elle voit venir.
-        Some(_) => socle(depart, delai).replace(OUTILS, GESTE),
+        Some(_) => socle(depart, delai - (delai / 10).min(Duration::from_secs(60))).replace(OUTILS, GESTE),
         None => socle(depart, delai),
     };
     if juge {

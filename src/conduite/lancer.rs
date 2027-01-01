@@ -388,7 +388,7 @@ pub(crate) fn lancer_avec(
     // L'essai à blanc du conducteur : tout ce qui ne lance rien a déjà parlé, le dossier tenu le montre à `wait` et à
     // `stop`, et raté (6045, ou 6028 pour le mur), il n'ouvre aucune vague. Un arrêt demandé pendant qu'il dure se lit
     // juste après.
-    let essai = match profil.commande().filter(|_| false) {
+    let essai = match profil.commande().filter(|_| liens.a_blanc) {
         Some(_) => Some(essayer_le_conducteur(profil, dossier)?),
         None => None,
     };
@@ -454,7 +454,7 @@ pub(crate) fn lancer_avec(
         .and_then(|()| {
             let version = env!("CARGO_PKG_VERSION").to_string();
             let plan = liens.plan.map(str::to_string);
-            let [trouvee, essayee] = essai.map(|_| [None, None]).unwrap_or_default();
+            let [trouvee, essayee] = essai.map(Essai::versions).unwrap_or_default();
             fil.noter_lancement(&LancementVague { vague: id.clone(), version, plan, trouvee, essayee })
         });
     if notees.is_ok() {
@@ -1530,8 +1530,8 @@ impl<'a> Vague<'a> {
             consigne: empreinte(&consigne),
             systeme: gardees.systeme.clone(),
             // Une leçon juste peut porter le nom de la clé : son dossier la nomme.
-            lecons: gardees.donnees.clone(),
-            ecartees: gardees.ecartees.clone(),
+            lecons: masquer(&gardees.donnees, profil.cle_a_chercher()),
+            ecartees: masquer(&gardees.ecartees, profil.cle_a_chercher()),
             mesure: profil.mesure().texte(),
         };
         if !(self.noter(&bail)
@@ -1724,7 +1724,6 @@ impl<'a> Vague<'a> {
         let vu = dit.map(|rang| dits[rang].0).or_else(|| ailleurs.iter().find(|(vue, _)| *vue).map(|(_, lieu)| *lieu));
         let lieu = match vu {
             Some(lieu) => Ok(Some(lieu.to_string())),
-            None if self.taches.iter().all(|tache| matches!(tache, Etat::Finie(_))) => Ok(None),
             None => {
                 let poses: &[&str] = if self.juge.is_some() { &[DIFF, FICHIER_PREUVE] } else { &[] };
                 trace_dans_le_bac(bac, depart, self.profil.proteges(), poses, &traces)
@@ -1819,7 +1818,7 @@ impl<'a> Vague<'a> {
         if !notes.iter().all(|note| self.noter(note)) {
             // L'issue dit le fil qui ne s'écrit pas, et non quoi faire de la clé.
             if let Err(Echec::Cle { trouvee, preuve }) = &verdict {
-                let _ = (trouvee, preuve);
+                self.avertir_de_la_cle(k, trouvee, *preuve);
             }
             let issue = self.hors_du_fil(&texte);
             self.taches[k - 1] = Etat::Finie(Err(issue));

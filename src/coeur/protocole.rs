@@ -274,6 +274,7 @@ pub(crate) fn demande(
         ("api", json::chaine(chez.api)),
         ("prix", prix),
         ("plafond", plafond.into()),
+        ("delai", delai.as_secs().to_string()),
     ];
     if let Some(consigne) = consigne {
         champs.extend([("consigne", json::chaine(consigne)), ("cle", json::chaine(chez.cle.trim()))]);

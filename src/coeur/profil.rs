@@ -1176,7 +1176,7 @@ impl Profil {
                 let sans = sans_casse(jeton);
                 // Le même fichier peut être deux fois dans la liste, dont une par le dossier lu : il y reste fermé.
                 let ferme = |autre: &PathBuf| autre.starts_with(&chemin) && sans_casse(autre) == sans;
-                sans == lue || (sans.starts_with(&lue) && !jeton.starts_with(&chemin))
+                sans == lue || (sans.starts_with(&lue) && !jetons.iter().any(ferme))
             };
             let Some(jeton) = jetons.iter().find(rouvert) else { continue };
             let vu = if sans_casse(jeton) == lue { "le nomme" } else { "nomme son dossier dans une autre casse" };

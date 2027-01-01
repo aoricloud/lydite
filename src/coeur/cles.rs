@@ -93,7 +93,7 @@ pub(crate) fn traces_de(cle: &str) -> Vec<Vec<u8>> {
 /// La fin de la clé, la première de ses [`traces_de`], dans chaque encodage : ce qui se cherche dans un texte que
 /// Lydite jette. Sa forme masquée n'y dit rien à révoquer, et ne se montre pas.
 pub(crate) fn fins_de(cle: &str) -> Vec<Vec<u8>> {
-    textes_de(cle).first().map_or_else(Vec::new, |_| Vec::new())
+    textes_de(cle).first().map_or_else(Vec::new, |fin| encodages_de(fin).into())
 }
 
 /// Où la clé du fournisseur s'est montrée pendant qu'une main, ou une commande rejouée pour elle, tournait. À part des
@@ -143,6 +143,7 @@ fn citations_de(texte: &str) -> [String; 2] {
     let de_git = |octet: u8| match octet {
         b'"' | b'\\' => format!("\\{}", char::from(octet)),
         b' '..=b'~' => char::from(octet).to_string(),
+        7..=13 => format!("\\{}", char::from(b"abtnvfr"[usize::from(octet - 7)])),
         _ => format!("\\{octet:03o}"),
     };
     [rust[1..rust.len() - 1].to_string(), texte.bytes().map(de_git).collect()]

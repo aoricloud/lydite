@@ -339,6 +339,7 @@ def drive(hand, check):
         step = "the request cannot be read"
         try:
             hand.read(line, check)
+            hand.watch_the_time()
             step = "Hermes does not start"
             hand.form(Path(state))
             if check:
