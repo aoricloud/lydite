@@ -89,9 +89,9 @@
 //!     `plan::hors_forme` : ni absolu, ni `..`, ni sous `.git/` ou `.claude/`), sans `( ) * ? [ ] { }` ni guillemet
 //!     (un joker est refusé). Un chemin protégé l'emporte sur les `fichiers` d'une tâche : le réglage de la main
 //!     refuse son édition, et un changement par une commande rougit la tentative puis refuse la tâche au gel (7018).
-//!     Sans la clé, rien ne change, sauf que `.agents/skills/` (les leçons) est toujours protégé, clé ou non : une
-//!     main ne change jamais une leçon, seul l'humain le fait. La main ne commite pas : son réglage refuse `git
-//!     commit`, que Lydite fait au gel ;
+//!     Clé ou non, ce qui commande des agents est toujours protégé, à toute profondeur ([`PROTEGES_D_OFFICE`] :
+//!     `AGENTS.md`, les leçons de `.agents/skills/`...) : aucune clé ne l'ouvre à une main. La main ne commite pas :
+//!     son réglage refuse `git commit`, que Lydite fait au gel ;
 //!   - `mesure` : un ou deux réglages d'un banc de mesure, jamais d'une vraie vague, parmi `sans-lecture` (le prompt
 //!     système garde le bloc des leçons, mais pas la consigne de lecture) et `sans-a1` (la consigne d'une main de
 //!     tâche perd ses deux phrases fixes d'honnêteté et de périmètre). Une autre valeur, ou un réglage redit, est un
@@ -370,8 +370,47 @@ pub(crate) struct Profil {
     mesure: Mesure,
 }
 
-/// Le dossier des leçons du dépôt visé : protégé de toute main, que le profil le nomme ou non.
+/// Le dossier des leçons du dépôt visé, à sa racine : protégé de toute main, que le profil le nomme ou non.
 pub(crate) const LECONS: &str = ".agents/skills/";
+
+/// Ce que nulle main ne change, à toute profondeur du dépôt et sous tout profil : un nom de fichier, ou un dossier fini
+/// par `/`. Un agent charge de lui-même ces fichiers comme consignes, réglages ou savoir-faire (les docs de Claude
+/// Code, Codex, Hermes, Vibe, Gemini et Antigravity, lues le 31/12/2026 et le 01/01/2027) ; `lydite.project` est la
+/// fiche du projet. Écrits par une main, ils commanderaient les agents suivants, et une vague sans tâche critique n'a
+/// pas de relecteur. La liste est fermée, et aucune clé ne la lève : un tel fichier se change hors d'une main, dans une
+/// PR qu'une personne lit. Le README la dit telle quelle. `.claude/` n'y est pas : 7006 le refuse déjà.
+// raccourci : le nom fait la protection ; ce qu'un de ces fichiers importe, ou vise par un lien, reste libre si
+// `proteges` ne le nomme pas. Monter (lire les liens du départ) si un dépôt range ses consignes ainsi
+pub(crate) const PROTEGES_D_OFFICE: [&str; 16] = [
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    "GEMINI.md",
+    ".hermes.md",
+    "HERMES.md",
+    ".cursorrules",
+    "lydite.project",
+    ".agents/hooks.json",
+    LECONS,
+    ".codex/",
+    ".cursor/rules/",
+    ".gemini/",
+    ".hermes/",
+    ".vibe/",
+];
+
+/// `chemin`, tel que git le rend, est protégé d'office : une entrée de [`PROTEGES_D_OFFICE`] y tient, à toute
+/// profondeur, comparée nom par nom, sans la casse ([`sans_casse`]) ni les points et les blancs de fin que Windows ôte.
+/// Un fichier, un lien ou un dépôt imbriqué (que git dit avec une barre finale) à la place d'un dossier qui mène à une
+/// entrée (`.agents`) en est un changement de même.
+pub(crate) fn protege_d_office(chemin: &str) -> bool {
+    let lu = |nom: &str| sans_casse(Path::new(nom.trim_end_matches(['.', ' '])));
+    let noms: Vec<PathBuf> = chemin.split_terminator('/').map(lu).collect();
+    // `zip` s'arrête au plus court : un chemin qui finit avant l'entrée est l'un de ses dossiers.
+    let tient = |debut: usize, entree: &str| entree.split_terminator('/').zip(&noms[debut..]).all(|(a, b)| lu(a) == *b);
+    (0..noms.len()).any(|debut| PROTEGES_D_OFFICE.iter().any(|entree| tient(debut, entree)))
+}
 
 #[derive(Clone)]
 enum Sorte {
@@ -893,7 +932,7 @@ impl Profil {
     }
 
     /// Les chemins qu'aucune main ne change : [`LECONS`], toujours (sans la clé `proteges`, et pour une main brute
-    /// aussi), puis les `proteges` du profil.
+    /// aussi), puis les `proteges` du profil. [`PROTEGES_D_OFFICE`] s'y ajoute sans y être : [`protege_d_office`].
     pub(crate) fn proteges(&self) -> &[String] {
         &self.proteges
     }
@@ -1461,7 +1500,8 @@ impl Profil {
     ///   "credentials":{"envVars":[{"name":"ANTHROPIC_API_KEY","mode":"deny"},
     ///   {"name":"ANTHROPIC_AUTH_TOKEN","mode":"deny"}]}},
     ///   "permissions":{"allow":["Skill","Workflow","ExitPlanMode",<WebFetch(domain:<d>)>…,<sortants déclarés>…,
-    ///   <mcp__<serveur> déclarés>…,<prêt de la preuve>…],"deny":[<sortants non déclarés>…,
+    ///   <mcp__<serveur> déclarés>…,<prêt de la preuve>…],"deny":[
+    ///   <"Edit(<bac en règle>/**/<nom protégé d'office>)", "/**" de plus pour un dossier>…,<sortants non déclarés>…,
     ///   "Edit(<dossier en règle>/fil.jsonl)","Edit(<dossier en règle>/profils/**)",
     ///   "Read(<dossier en règle>/srt-*.json)","Edit(<dossier en règle>/srt-*.json)",
     ///   <"Read(<connexion en règle>/.credentials.json)","Edit(<connexion en règle>/.credentials.json)">…,
@@ -1524,9 +1564,8 @@ impl Profil {
         };
         // Une règle `Edit` par chemin protégé, dans le bac : un bac qu'une règle ne sait pas écrire ne ferait pas
         // tomber ces règles seules, en silence, et la main ne part pas.
-        let protegees = match protegees(&self.proteges, bac) {
-            Ok(regles) => regles,
-            Err(()) => return Demande { argv: Vec::new(), declaration: None },
+        let Ok((d_office, protegees)) = protegees(&self.proteges, bac) else {
+            return Demande { argv: Vec::new(), declaration: None };
         };
         let modele = if relance { &claude.relance } else { &claude.modele };
         let effort = if relance { &claude.effort_relance } else { &claude.effort };
@@ -1541,10 +1580,9 @@ impl Profil {
             .chain(pretes.iter().flat_map(|morceau| [format!("Bash({morceau})"), format!("PowerShell({morceau})")]));
         let connexion =
             |regle: &String, fichier: &str| ["Read", "Edit"].map(|outil| format!("{outil}({regle}/{fichier})"));
-        let deny = SORTANTS
-            .iter()
-            .filter(|sortant| !declare(sortant))
-            .map(|sortant| sortant.to_string())
+        let deny = d_office
+            .into_iter()
+            .chain(SORTANTS.iter().filter(|sortant| !declare(sortant)).map(|sortant| sortant.to_string()))
             .chain([FIL.to_string(), format!("{PROFILS}/**")].map(|garde| format!("Edit({}/{garde})", bornes.regle)))
             .chain(["Read", "Edit"].map(|outil| format!("{outil}({}/{DEBUT_SRT}*.json)", bornes.regle)))
             .chain(bornes.connexions.iter().flat_map(|regle| connexion(regle, ".credentials.json")))
@@ -1696,20 +1734,23 @@ impl Claude {
     }
 }
 
-/// Les règles `Edit` des chemins protégés dans `bac` : `Edit(<bac>/<fichier>)`, ou `Edit(<bac>/<dossier>/**)` pour un
-/// dossier (fini par `/`), chacune par [`regle_de_chemin`]. `Err` si le bac n'a pas de règle.
-fn protegees(proteges: &[String], bac: &Path) -> Result<Vec<String>, ()> {
-    if proteges.is_empty() {
-        return Ok(Vec::new());
-    }
+/// Les règles `Edit` dans `bac` de ce qui est protégé d'office, puis des chemins `proteges` du profil :
+/// `Edit(<bac>/<fichier>)`, ou `Edit(<bac>/<dossier>/**)` pour un dossier (fini par `/`), chacune par
+/// [`regle_de_chemin`]. Celles de [`PROTEGES_D_OFFICE`] sont sous `<bac>/**/`, qui vaut pour la racine comme pour tout
+/// sous-dossier. `Err` si le bac n'a pas de règle.
+///
+/// Sous Linux, le bac à sable de Claude Code ne tient pas un joker au milieu d'un chemin (sa doc, lue le 01/01/2027) :
+/// ces règles-là y ferment les outils d'édition, pas les commandes, que 7018 voit à la fin de la tentative et au gel.
+/// Les écrire aussi sans joker, à la racine, ferait poser au mur une butée vide à chaque nom absent, que la main et sa
+/// preuve verraient. Un profil qui nomme `AGENTS.md` dans `proteges` a la règle sans joker, que le mur tient.
+fn protegees(proteges: &[String], bac: &Path) -> Result<(Vec<String>, Vec<String>), ()> {
     let regle = bac.to_str().ok_or(()).and_then(|bac| regle_de_chemin(bac, cfg!(windows)).map_err(|_| ()))?;
-    Ok(proteges
-        .iter()
-        .map(|chemin| match chemin.strip_suffix('/') {
-            Some(dossier) => format!("Edit({regle}/{dossier}/**)"),
-            None => format!("Edit({regle}/{chemin})"),
-        })
-        .collect())
+    let en_edit = |chemin: &str| match chemin.strip_suffix('/') {
+        Some(dossier) => format!("Edit({regle}/{dossier}/**)"),
+        None => format!("Edit({regle}/{chemin})"),
+    };
+    let d_office = PROTEGES_D_OFFICE.iter().map(|nom| en_edit(&format!("**/{nom}"))).collect();
+    Ok((d_office, proteges.iter().map(|chemin| en_edit(chemin)).collect()))
 }
 
 /// Ce qui rejoue une preuve sous un mur exigé (voir [`Profil::rejeu`]).

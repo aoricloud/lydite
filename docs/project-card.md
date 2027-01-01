@@ -44,7 +44,8 @@ into a file named `lydite.project`, at the root of the project's folder, and cha
 `lydite new . --keep` there *(0.5.3 writes no card)*: it writes the files of the kit that are missing, the card
 included, and leaves yours as they are. Add `--lang fr` for French, and `--verify "<the command>"` for the check.
 
-When a file moves, or the check changes, correct the card: nothing keeps it up to date.
+When a file moves, or the check changes, correct the card: nothing keeps it up to date. Do it yourself, or with the
+agent you work with: Lydite refuses a change to it by an agent that does a task (7018) *(not in 0.5.3)*.
 
 ## If you write a program that reads it
 

@@ -71,15 +71,19 @@ fn config_json() -> String {
     json::chaine(&leurres().0.to_string_lossy())
 }
 
-/// Les règles de `deny` sans aucun sortant déclaré, dans l'ordre : les dix-neuf sortants, les deux `Edit` du dossier
-/// `regle`, `Read` et `Edit` de ses réglages de srt, `Read` et `Edit` du fichier de connexion de chaque leurre, puis
-/// l'`Edit` du git commun `commun`, en règles écrites à la main.
+/// Les règles de `deny` sans aucun sortant déclaré, dans l'ordre : celles de [`D_OFFICE`], les dix-neuf sortants, les
+/// deux `Edit` du dossier `regle`, `Read` et `Edit` de ses réglages de srt, `Read` et `Edit` du fichier de connexion de
+/// chaque leurre, puis l'`Edit` du git commun `commun`, en règles écrites à la main.
 fn deny_sans_declare(regle: &str, commun: &str, bac: &str) -> String {
     let (config, personnel) =
         if cfg!(windows) { ("//c/config", "//c/personnel/.claude") } else { ("//config", "//personnel/.claude") };
+    let d_office: String = D_OFFICE
+        .iter()
+        .map(|nom| format!(r#""Edit({bac}/**/{nom}{})","#, if nom.ends_with('/') { "**" } else { "" }))
+        .collect();
     format!(
         concat!(
-            r#""deny":["CronCreate","CronDelete","CronList","ScheduleWakeup","RemoteTrigger","#,
+            r#""deny":[{d_office}"CronCreate","CronDelete","CronList","ScheduleWakeup","RemoteTrigger","#,
             r#""SendMessage","ListAgents","PushNotification","#,
             r#""SendUserFile","Artifact","ArtifactComments","ArtifactData","ArtifactCheck","DesignSync","#,
             r#""SendToProject","SendToProjectContext","ShareOnboardingGuide","#,
@@ -90,6 +94,7 @@ fn deny_sans_declare(regle: &str, commun: &str, bac: &str) -> String {
             r#""Edit({commun}/**)","Bash(git commit:*)","Bash(git commit *)","#,
             r#""PowerShell(git commit:*)","PowerShell(git commit *)","Edit({bac}/.agents/skills/**)"]"#,
         ),
+        d_office = d_office,
         bac = bac,
         regle = regle,
         commun = commun,
@@ -1729,7 +1734,11 @@ fn un_profil_declare_ses_sortants_et_ses_serveurs_mcp() {
     // SendMessage et ListAgents passent de deny à allow, dans l'ordre des sortants, puis mcp__docs.
     let permissions = concat!(
         r#""allow":["Skill","Workflow","ExitPlanMode","SendMessage","ListAgents","mcp__docs"],"#,
-        r#""deny":["CronCreate","CronDelete","CronList","ScheduleWakeup","RemoteTrigger","PushNotification","#,
+        r#""deny":["#,
+    );
+    assert!(declaration.reglages.contains(permissions), "{}", declaration.reglages);
+    let permissions = concat!(
+        r#""CronCreate","CronDelete","CronList","ScheduleWakeup","RemoteTrigger","PushNotification","#,
         r#""SendUserFile","#,
     );
     assert!(declaration.reglages.contains(permissions), "{}", declaration.reglages);
@@ -1783,11 +1792,13 @@ fn la_cle_proteges_se_lit_et_sans_elle_rien_ne_change() {
     // La clé ne s'écrit qu'une fois.
     let refus = lu("sorte = claude\nproteges = a\nproteges = b\n").err().unwrap();
     assert_eq!(refus.code, Code::ProfilLigneRefusee);
-    // Sans elle, seules les leçons sont protégées, et les réglages ne portent que leur règle `Edit` du bac.
+    // Sans elle, des chemins du profil, seules les leçons restent : les réglages n'ont que leur règle `Edit` du bac, et
+    // celles des noms protégés d'office, toutes en `**/`.
     let sans = borne("sorte = claude\n");
     assert_eq!(sans.proteges(), [".agents/skills/"]);
     let regles = reglages(&sans, None);
-    assert_eq!(regles.matches(&format!("Edit({}/", regle_bac())).count(), 1, "{regles}");
+    let du_bac = |debut: &str| regles.matches(&format!("Edit({}/{debut}", regle_bac())).count();
+    assert_eq!((du_bac(""), du_bac("**/")), (1 + D_OFFICE.len(), D_OFFICE.len()), "{regles}");
     assert!(regles.contains(&format!("Edit({}/.agents/skills/**)", regle_bac())), "{regles}");
     assert_eq!(lu("sorte = claude\n").unwrap().avec_modeles(Some("opus"), None).proteges(), [".agents/skills/"]);
     // Une copie aux modèles d'une tâche garde les chemins protégés.
@@ -1815,6 +1826,50 @@ fn les_reglages_ferment_l_edition_d_un_fichier_et_d_un_dossier_proteges() {
     // Les deux copies d'une relance disent la même chose.
     let relance = profil.demande(&absolu("bac"), None, true).declaration.unwrap().reglages;
     assert!(relance.contains(&attendu), "{relance}");
+}
+
+/// Ce que Lydite protège d'office de toute main, écrit ici en entier, sans passer par le code : un nom de fichier, ou
+/// un dossier fini par `/`.
+const D_OFFICE: [&str; 16] = [
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    "GEMINI.md",
+    ".hermes.md",
+    "HERMES.md",
+    ".cursorrules",
+    "lydite.project",
+    ".agents/hooks.json",
+    ".agents/skills/",
+    ".codex/",
+    ".cursor/rules/",
+    ".gemini/",
+    ".hermes/",
+    ".vibe/",
+];
+
+#[test]
+fn les_reglages_de_tout_profil_ferment_l_edition_de_ce_qui_commande_des_agents() {
+    for texte in ["sorte = claude\n", "sorte = claude\nproteges = Cargo.lock\n", "sorte = claude\nmur = exige\n"] {
+        let reglages = reglages(&borne(texte), Some("cargo test"));
+        let (allow, deny) = reglages.split_once(r#""deny":"#).unwrap();
+        for nom in D_OFFICE {
+            // `**/` vaut pour la racine comme pour tout sous-dossier, ce que dit la syntaxe de gitignore.
+            let suite = if nom.ends_with('/') { "**" } else { "" };
+            let regle = format!(r#""Edit({}/**/{nom}{suite})""#, regle_bac());
+            assert!(deny.contains(&regle) && !allow.contains(&regle), "{texte:?} {regle} : {reglages}");
+        }
+    }
+}
+
+#[test]
+fn le_readme_dit_la_liste_de_ce_qui_est_protege_d_office_ni_plus_ni_moins() {
+    let readme = include_str!("../../../README.md").replace("\r\n", "\n");
+    let (_, suite) = readme.split_once("Lydite always protects these names").expect("le README dit la liste");
+    // La liste est le paragraphe qui suit cette phrase, et rien d'autre : des noms entre accents graves.
+    let dits: Vec<&str> = suite.split("\n\n").nth(1).unwrap().split('`').skip(1).step_by(2).collect();
+    assert_eq!(dits, D_OFFICE);
 }
 
 #[test]

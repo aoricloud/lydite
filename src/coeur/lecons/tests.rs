@@ -296,7 +296,6 @@ fn l_ordre_des_lecons_donnees_ne_depend_pas_de_l_ordre_de_lecture() {
 
 #[test]
 fn la_plus_precise_des_lecons_visees_vient_d_abord() {
-    let ordre = |lecons: &[Lecon], a_changer: &[&str]| noms(&donnees(lecons, Some(&fichiers(a_changer))));
     // Le dossier le plus profond d'abord ; la profondeur se compte en dossiers, pas en lettres.
     let dossiers = [
         lecon("a", &["src/"]),
@@ -326,6 +325,31 @@ fn la_plus_precise_des_lecons_visees_vient_d_abord() {
     let etroites =
         [lecon("a", &["src/z.rs"]), lecon("b", &["src/"]), lecon("c", &["src/x/y/z.rs"]), lecon("d", &["src/"])];
     assert_eq!(ordre(&etroites, &["src/"]), ["a", "b", "c"]);
+}
+
+/// Les noms des leçons données à une tâche sur ces `fichiers`, dans leur ordre.
+fn ordre(lecons: &[Lecon], a_changer: &[&str]) -> Vec<String> {
+    noms(&donnees(lecons, Some(&fichiers(a_changer))))
+}
+
+#[test]
+fn la_profondeur_d_un_dossier_compte_sans_borne_et_ne_vaut_jamais_le_fichier_nomme() {
+    let profondes = [lecon("a", &["a/b/c/d/e/f/g/"]), lecon("b", &["a/b/c/d/e/f/g/h/"])];
+    assert_eq!(ordre(&profondes, &["a/b/c/d/e/f/g/h/i.rs"]), ["b", "a"]);
+    let nommee = [lecon("a", &["a/b/c/d/e/f/g/h/"]), lecon("b", &["Cargo.toml"])];
+    assert_eq!(ordre(&nommee, &["a/b/c/d/e/f/g/h/i.rs", "Cargo.toml"]), ["b", "a"]);
+}
+
+#[test]
+fn la_lecon_d_un_sous_dossier_n_est_pas_plus_precise_que_le_dossier_de_la_tache() {
+    let lecons = [lecon("a", &["src/"]), lecon("b", &["src/x/y/"])];
+    assert_eq!(ordre(&lecons, &["src/"]), ["a", "b"]);
+}
+
+#[test]
+fn a_egalite_ni_le_nombre_de_chemins_ni_celui_des_accords_ne_tranche() {
+    let lecons = [lecon("a", &["src/", "tests/"]), lecon("b", &["src/"]), lecon("c", &["docs/", "src/", "tests/"])];
+    assert_eq!(ordre(&lecons, &["src/a.rs", "tests/a.rs", "docs/a.md"]), ["a", "b", "c"]);
 }
 
 #[test]

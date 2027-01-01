@@ -3749,13 +3749,35 @@ fn une_main_qui_change_un_chemin_protege_est_rouge_se_corrige_a_la_relance_et_pa
     let lignes: Vec<&str> = erreur.lines().collect();
     let [code, preuve, correction] = lignes[..] else { panic!("trois lignes : {erreur}") };
     assert_eq!(code, format!("7018 vague.chemin_protege : {}", Code::CheminProtege.regle()));
-    assert_eq!(preuve, r#"the hand of task a changed paths that its profile protects: "dehors.txt""#);
+    assert_eq!(preuve, r#"the hand of task a changed protected paths: "dehors.txt""#);
     assert!(correction.starts_with("Restore these paths as in the base"), "{erreur}");
     assert!(consigne_de(&racine, 2).contains(&format!("Tentative précédente échouée :\n{erreur}")));
     // Seul son fichier est dans la branche de la vague.
     assert_eq!(fichiers(&depot, &branche), ["dedans.txt"]);
     worktree_a_la_tete(&depot, &kraken, &branche);
     rien_derriere(&racine, &base);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn une_tache_dont_les_fichiers_nomment_une_consigne_est_rouge_et_dit_a_la_relance_qui_la_change() {
+    let racine = racine("consigne-de-vague");
+    let (depot, kraken) = (depot(&racine), racine.join("lydite"));
+    // La fausse main écrit `AGENTS.md` par une commande à sa première tentative, et l'ôte à la seconde.
+    let main = main_hors_fichiers(&racine, true);
+    let script = PathBuf::from(main.last().unwrap());
+    fs::write(&script, fs::read_to_string(&script).unwrap().replace("dehors.txt", "AGENTS.md")).unwrap();
+    let plan = plan_de_a("dedans.txt AGENTS.md");
+    let (branche, issues) = lancer(&depot, &kraken, &Profil::faux(main, DELAI), &plan, BAIL).unwrap();
+    assemblee(&issues[0].0, &issues[0].1);
+    let erreur = fin_de(&fil(&kraken), 1);
+    assert!(erreur.starts_with("7018 vague.chemin_protege : "), "{erreur}");
+    assert!(erreur.contains(r#"the hand of task a changed protected paths: "AGENTS.md""#), "{erreur}");
+    assert!(
+        consigne_de(&racine, 2).contains(&erreur) && erreur.contains("no hand may change a file that instructs agents"),
+        "{erreur}"
+    );
+    assert_eq!(fichiers(&depot, &branche.unwrap()), ["dedans.txt"]);
     let _ = fs::remove_dir_all(&racine);
 }
 
@@ -3772,7 +3794,7 @@ fn une_main_qui_recommence_sur_un_chemin_protege_est_classee_sans_fichiers_et_ri
     // Classée, et non refusée : son erreur est le refus 7018 de sa seconde tentative.
     let erreur = issues[0].1.as_ref().unwrap_err();
     assert!(erreur.starts_with(&format!("7018 vague.chemin_protege : {}\n", Code::CheminProtege.regle())), "{erreur}");
-    assert!(erreur.contains(r#"changed paths that its profile protects: "dehors.txt""#), "{erreur}");
+    assert!(erreur.contains(r#"changed protected paths: "dehors.txt""#), "{erreur}");
     let evenements = fil(&kraken);
     let attendu = [
         "tâche a",

@@ -114,7 +114,7 @@ Claude Code or the provider gives: a cloud provider can name a model by an ident
 | Key | Value | Meaning |
 |---|---|---|
 | `files` | list or `null` | the only paths it may change, a folder ending in `/`; `null`: the plan sets no bound |
-| `protected` | list | the paths that the profile protects, even from a task whose `files` allow them; `.claude/` is refused to every hand and is not in this list |
+| `protected` | list | the paths of the profile's `proteges`, and `.agents/skills/`, protected even from a task whose `files` allow them; `.claude/`, refused to every hand, and the other names that Lydite always protects (`AGENTS.md` and others) are not in this list |
 | `critical` | boolean | whether it is critical, so that a reviewer reads its work: the plan marks it, or Lydite split the plan from an issue; `false` for a correction, even one that a second reviewer reads |
 | `model` | text or `null` | the model of the first attempt |
 | `retry_model` | text or `null` | the model of the retry |

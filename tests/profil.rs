@@ -13,6 +13,9 @@
 //! Aucun test ne pose de variable dans son propre processus : l'environnement va à l'enfant seul, par `Command::env`.
 //! Aucun ne lance un vrai `claude` ou un vrai `gh`, et aucun ne cherche à sortir d'un bac.
 
+#[path = "bancs/protegees.rs"]
+mod protegees;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -355,10 +358,11 @@ fn regle_du_dossier(dossier: &Path) -> String {
 
 /// Les règles de permission d'un profil, copiées à la main dans la forme du contrat. `allow` : les permis d'office, un
 /// `WebFetch` par domaine de `reseau`, les sortants que `outils` déclare dans l'ordre de `FERMES`, ses serveurs
-/// `mcp__…` dans l'ordre où il les écrit, puis ce que le prêt de la preuve ajoute. `deny` : les sortants que `outils`
-/// ne déclare pas, les quatre gardes du dossier de Kraken de l'essai (fil, profils, puis `Read` et `Edit` des réglages
-/// de srt), `Read` et `Edit` du fichier de connexion de chaque leurre que `Essai::kraken` pose, `CLAUDE_CONFIG_DIR`
-/// puis le `.claude` du dossier personnel, puis l'`Edit` du git commun du dépôt visé.
+/// `mcp__…` dans l'ordre où il les écrit, puis ce que le prêt de la preuve ajoute. `deny` : ce qui est protégé
+/// d'office, les sortants que `outils` ne déclare pas, les quatre gardes du dossier de Kraken de l'essai (fil, profils,
+/// puis `Read` et `Edit` des réglages de srt), `Read` et `Edit` du fichier de connexion de chaque leurre que
+/// `Essai::kraken` pose, `CLAUDE_CONFIG_DIR` puis le `.claude` du dossier personnel, puis l'`Edit` du git commun du
+/// dépôt visé.
 fn regles(essai: &Essai, reseau: &[&str], outils: &[&str], pret: &[&str]) -> (Vec<String>, Vec<String>) {
     let mut allow: Vec<String> = ["Skill", "Workflow", "ExitPlanMode"].map(String::from).into();
     allow.extend(reseau.iter().map(|domaine| format!("WebFetch(domain:{domaine})")));
@@ -379,6 +383,7 @@ fn regles(essai: &Essai, reseau: &[&str], outils: &[&str], pret: &[&str]) -> (Ve
     let commits = commits.map(String::from);
     // Les leçons, protégées de toute main : la fausse claude met le bac de la main à la place de `@BAC@`.
     let lecons = "Edit(@BAC@/.agents/skills/**)".to_string();
+    let fermes = protegees::d_office().into_iter().chain(fermes);
     (allow, fermes.chain(gardes).chain(essai.connexion()).chain([commun]).chain(commits).chain([lecons]).collect())
 }
 

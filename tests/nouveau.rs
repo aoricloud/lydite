@@ -253,7 +253,10 @@ fn les_consignes_posees_rangent_une_marche_a_suivre_dans_le_format_commun() {
         pose(&poser(&ici, &[".", "--lang", langue]));
         let poses = arbre(&ici);
         let consignes = texte(&poses["AGENTS.md"]);
-        assert!(marche_a_suivre(&consignes, langue).contains(lieu), "{consignes}");
+        let ligne = marche_a_suivre(&consignes, langue);
+        // Un seul lieu : des mots entre accents graves, un seul nomme un dossier.
+        let lieux: Vec<&str> = ligne.split('`').skip(1).step_by(2).filter(|dit| dit.contains('/')).collect();
+        assert_eq!(lieux, [lieu.trim_matches('`')], "{ligne}");
         // Plus aucune page posée n'envoie au dossier maison, ni à un second lieu qui dériverait du premier.
         for (nom, octets) in &poses {
             let page = texte(octets).replace(".agents/skills/", "");
@@ -273,13 +276,13 @@ fn mots_d_une_marche(langue: &str) -> [&'static str; 3] {
             "The file, in UTF-8, starts with four lines: `---`, `name: <name>`, `description: \"<",
             ">\"`, `---`; in the description, no other `\"` and no `\\`.",
             "No line that starts with `#`, even indented, may say \"What happened\", \"How it is checked\" or \
-             \"Falls when\":",
+             \"Falls when\", in capitals or not:",
         ],
         _ => [
             "Le fichier, en UTF-8, commence par quatre lignes : `---`, `name: <nom>`, `description: \"<",
             ">\"`, `---` ; dans la description, aucun autre `\"` et aucun `\\`.",
             "Aucune ligne qui commence par `#`, même en retrait, ne doit dire « What happened », « How it is checked » \
-             ou « Falls when » :",
+             ou « Falls when », en majuscules ou non :",
         ],
     }
 }
@@ -317,6 +320,7 @@ fn une_marche_a_suivre_ecrite_comme_les_consignes_le_disent_n_est_pas_prise_pour
         // ailleurs.
         for interdit in ["What happened", "How it is checked", "Falls when"] {
             refus(&lessons([titres[0], titres[1], interdit]), "lydite : 6031 lancer.lecon_mal_formee");
+            refus(&lessons([titres[0], titres[1], &interdit.to_uppercase()]), "lydite : 6031 lancer.lecon_mal_formee");
             assert_eq!(ligne.to_lowercase().matches(&interdit.to_lowercase()).count(), 1, "{ligne}");
         }
         let _ = fs::remove_dir_all(&ici);

@@ -1327,15 +1327,16 @@ fn un_chemin_protege_qui_existait_au_depart_et_que_la_main_change_reste_le_refus
 fn un_chemin_protege_change_est_le_refus_7018_a_la_fin_de_la_tentative() {
     let (racine, depot, kraken, base) = vise_avec_fichiers("protege-tentative");
     let bac = prise(&depot, &kraken, "t", &base, &[("src/b.txt", "autre\n"), ("src/neuf/x.txt", "1")]);
-    // Sans chemin protégé, rien n'est jugé, et git n'est pas même interrogé.
+    // Sans chemin du profil, ces fichiers sont libres ; git est interrogé quand même, pour ce qui est protégé d'office.
     assert_eq!(proteges_tenus(&bac, &base, "t", &[]), Ok(()));
-    assert_eq!(proteges_tenus(&racine.join("absent"), &"0".repeat(40), "t", &[]), Ok(()));
+    let refus = proteges_tenus(&racine.join("absent"), &"0".repeat(40), "t", &[]).unwrap_err();
+    assert_eq!(refus.code, Code::GitImpossible);
     // Un fichier protégé change : le refus 7018, avec la preuve et la correction de la tentative.
     let refus = proteges_tenus(&bac, &base, "t", &chemins(&["src/b.txt"])).unwrap_err();
     assert_eq!(refus.code, Code::CheminProtege);
-    let preuve = r#"the hand of task t changed paths that its profile protects: "src/b.txt""#;
+    let preuve = r#"the hand of task t changed protected paths: "src/b.txt""#;
     assert_eq!(refus.preuve, preuve);
-    assert!(refus.correction.contains("a protected path changes only through its profile"), "{refus}");
+    assert!(refus.correction.contains("only the human opens a path of `proteges`, in the profile"), "{refus}");
     // Un dossier protégé couvre ce qui est sous lui, jusqu'au non suivi, et rien de ses voisins de même préfixe.
     let refus = proteges_tenus(&bac, &base, "t", &chemins(&["src/"])).unwrap_err();
     assert_eq!(refus.code, Code::CheminProtege);
@@ -1415,9 +1416,9 @@ fn un_chemin_protege_au_gel_refuse_la_tache_et_rien_n_est_fusionne() {
     );
     let refus = issue.unwrap_err();
     assert_eq!((refus.code, verif), (Code::CheminProtege, None));
-    assert_eq!(refus.preuve, r#"the hand of task a changed paths that its profile protects: "src/b.txt""#);
+    assert_eq!(refus.preuve, r#"the hand of task a changed protected paths: "src/b.txt""#);
     assert!(refus.correction.starts_with("The task is refused and nothing of it is merged. Restore these paths"));
-    assert!(refus.correction.contains("a protected path changes only through its profile, which the human accepts."));
+    assert!(refus.correction.contains("only the human opens a path of `proteges`, in the profile"));
     a_la_tete(&assemblage);
     // Une tâche sans `fichiers` reste bornée par `proteges`, et un dossier protégé couvre ce qui est sous lui.
     let libre = prise(&depot, &kraken, "b", &base, &[("neuf.txt", "1"), ("doc/profond/d.txt", "2")]);
@@ -1914,5 +1915,206 @@ fn la_derniere_preuve_propre_qui_recrit_un_fichier_suivi_et_en_laisse_un_neuf_la
     // Le worktree de la vague est revenu à la fusion : rien de changé, rien de neuf. `ranger` peut le retirer.
     a_sa_tete(&kraken, &tete);
     assert_eq!(git(&kraken.join("bacs").join("vague-v"), &["show", "HEAD:src/a.txt"]), "a");
+    let _ = fs::remove_dir_all(&racine);
+}
+
+/// Un fichier que chaque entrée protégée d'office couvre, écrit ici en entier : ce qu'une main ne change pas, que le
+/// profil ait ou non une clé `proteges`.
+const D_OFFICE: [&str; 16] = [
+    ".agents/hooks.json",
+    ".agents/skills/x/SKILL.md",
+    ".codex/config.toml",
+    ".cursor/rules/x.mdc",
+    ".cursorrules",
+    ".gemini/settings.json",
+    ".hermes.md",
+    ".hermes/skills/x/SKILL.md",
+    ".vibe/agents/x.toml",
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "CLAUDE.local.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    "HERMES.md",
+    "lydite.project",
+];
+
+/// Les chemins que nomme la preuve d'un refus 7018, et sa correction.
+fn nommes(refus: Refus) -> (Vec<String>, String) {
+    assert_eq!(refus.code, Code::CheminProtege, "{refus}");
+    let (_, liste) = refus.preuve.split_once(" changed protected paths: ").unwrap_or_else(|| panic!("{refus}"));
+    (liste.split(", ").map(|nom| nom.trim_matches('"').to_string()).collect(), refus.correction)
+}
+
+#[test]
+fn ce_qui_commande_des_agents_est_le_refus_7018_sans_la_cle_proteges_et_a_toute_profondeur() {
+    let (racine, depot, kraken, base) = vise_avec_fichiers("office");
+    for (rang, dossier) in ["", "sous/", "un/deux/trois/"].into_iter().enumerate() {
+        let poses: Vec<String> = D_OFFICE.iter().map(|nom| format!("{dossier}{nom}")).collect();
+        let ecrits: Vec<(&str, &str)> = poses.iter().map(|nom| (nom.as_str(), "neuf\n")).collect();
+        let bac = prise(&depot, &kraken, &format!("t{rang}"), &base, &ecrits);
+        // Sans la clé, avec elle, et même sans aucun chemin du profil : c'est le code qui les protège, pas le profil.
+        for proteges in [profil().proteges(), profil().avec_proteges(&["vendor/"]).proteges(), &[]] {
+            let (vus, correction) = nommes(proteges_tenus(&bac, &base, "t", proteges).unwrap_err());
+            assert_eq!(vus, poses, "{proteges:?}");
+            // Le conseil dit qui change un tel fichier, et où : aucun profil ne l'ouvre.
+            for mots in [
+                "no hand may change a file that instructs agents",
+                "with the agent they work with",
+                "in a pull request",
+            ] {
+                assert!(correction.contains(mots), "{mots} : {correction}");
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn une_autre_casse_du_nom_est_le_meme_fichier() {
+    let (racine, depot, kraken, base) = vise_avec_fichiers("office-casse");
+    let poses = [
+        ".Agents/Skills/x/SKILL.md",
+        ".CODEX/config.toml",
+        ".CursorRules",
+        "Lydite.Project",
+        "agents.MD",
+        "sous/Claude.md",
+        "sous/gemini.md",
+    ];
+    let bac = prise(&depot, &kraken, "t", &base, &poses.map(|nom| (nom, "neuf\n")));
+    assert_eq!(nommes(proteges_tenus(&bac, &base, "t", profil().proteges()).unwrap_err()).0, poses);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+/// Windows ôte les points et les blancs de fin d'un nom : écrit sous Linux, `AGENTS.md.` y serait `AGENTS.md`.
+#[cfg(unix)]
+#[test]
+fn un_nom_suivi_de_points_ou_de_blancs_est_le_meme_fichier_sous_windows() {
+    let (racine, depot, kraken, base) = vise_avec_fichiers("office-points");
+    let poses = [".agents./skills /x/SKILL.md", "AGENTS.md.", "sous/CLAUDE.md "];
+    let bac = prise(&depot, &kraken, "t", &base, &poses.map(|nom| (nom, "neuf\n")));
+    assert_eq!(nommes(proteges_tenus(&bac, &base, "t", profil().proteges()).unwrap_err()).0, poses);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn un_nom_qui_ressemble_a_un_nom_protege_reste_libre() {
+    let (racine, depot, kraken, base) = vise_avec_fichiers("office-voisins");
+    let libres = [
+        ".agents/autre",
+        ".agents/skillset/y",
+        ".cursor/autre",
+        "AGENTS.md.bak",
+        "AGENTS.txt",
+        "MES-AGENTS.md",
+        "agents/skills/x.md",
+        "codex/a.txt",
+        "docs/CLAUDE.md5",
+        "hermes/a.py",
+        "lydite.projects",
+        "vibe.toml",
+    ];
+    let bac = prise(&depot, &kraken, "t", &base, &libres.map(|nom| (nom, "libre\n")));
+    assert_eq!(proteges_tenus(&bac, &base, "t", profil().proteges()), Ok(()));
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE).unwrap();
+    let sha = assemblage.fusionner(&bac, &base, "t", None, 1, |_, _| Ok(())).1.unwrap();
+    assert!(libres.iter().all(|nom| fichiers(&depot, &sha).contains(&nom.to_string())));
+    let _ = fs::remove_dir_all(&racine);
+}
+
+/// Comme [`vise_avec_fichiers`], la base suivant de plus `AGENTS.md`, `sous/CLAUDE.md` et une leçon.
+fn vise_avec_consignes(nom: &str) -> (PathBuf, PathBuf, PathBuf, String) {
+    let (racine, depot, kraken, _) = vise_avec_fichiers(nom);
+    for chemin in ["AGENTS.md", "sous/CLAUDE.md", ".agents/skills/x/SKILL.md"] {
+        ecrire(&depot, chemin, "consigne\n");
+    }
+    commiter(&depot);
+    let base = git(&depot, &["rev-parse", "HEAD"]);
+    (racine, depot, kraken, base)
+}
+
+#[test]
+fn une_commande_qui_change_une_consigne_est_vue_comme_une_edition() {
+    let (racine, depot, kraken, base) = vise_avec_consignes("office-commandes");
+    let juge = |bac: &Path| nommes(proteges_tenus(bac, &base, "t", profil().proteges()).unwrap_err()).0;
+    // Changée, effacée, renommée par git, commitée par la main.
+    let change = prise(&depot, &kraken, "change", &base, &[("AGENTS.md", "autre\n")]);
+    assert_eq!(juge(&change), ["AGENTS.md"]);
+    let efface = prise(&depot, &kraken, "efface", &base, &[]);
+    fs::remove_file(efface.join("sous/CLAUDE.md")).unwrap();
+    assert_eq!(juge(&efface), ["sous/CLAUDE.md"]);
+    let renomme = prise(&depot, &kraken, "renomme", &base, &[]);
+    git(&renomme, &["mv", "AGENTS.md", "notes.md"]);
+    git(&renomme, &["mv", "src/a.txt", "src/GEMINI.md"]);
+    assert_eq!(juge(&renomme), ["AGENTS.md", "src/GEMINI.md"]);
+    let commite = prise(&depot, &kraken, "commite", &base, &[("sous/CLAUDE.md", "autre\n")]);
+    commiter(&commite);
+    assert_eq!(juge(&commite), ["sous/CLAUDE.md"]);
+    // Un fichier à la place d'un dossier protégé, ou du dossier qui le contient : les leçons ne sont plus les mêmes.
+    for (rang, place) in [".agents", ".agents/skills"].into_iter().enumerate() {
+        let bac = prise(&depot, &kraken, &format!("place{rang}"), &base, &[]);
+        fs::remove_dir_all(bac.join(place)).unwrap();
+        ecrire(&bac, place, "un fichier\n");
+        assert_eq!(juge(&bac), [place, ".agents/skills/x/SKILL.md"]);
+    }
+    // Un dépôt imbriqué à la place d'un tel dossier : git le dit d'un seul nom, avec une barre finale.
+    let imbrique = prise(&depot, &kraken, "imbrique", &base, &[("sous/.agents/skills/y/SKILL.md", "autre\n")]);
+    git(&imbrique.join("sous/.agents"), &["init", "-q"]);
+    assert_eq!(juge(&imbrique), ["sous/.agents/"]);
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn un_lien_n_ouvre_pas_une_consigne() {
+    let (racine, depot, kraken, base) = vise_avec_consignes("office-liens");
+    let juge = |bac: &Path| nommes(proteges_tenus(bac, &base, "t", profil().proteges()).unwrap_err()).0;
+    // Écrire par un lien qui mène à la consigne la change : git la dit changée sous son nom.
+    let par_un_lien = prise(&depot, &kraken, "par", &base, &[]);
+    if lier(&par_un_lien.join("AGENTS.md"), &par_un_lien.join("notes.md")) {
+        fs::write(par_un_lien.join("notes.md"), "autre\n").unwrap();
+        assert_eq!(juge(&par_un_lien), ["AGENTS.md"]);
+    }
+    // Un lien posé au nom protégé, ou au nom d'un dossier qui en contient un, ferait lire un autre texte.
+    let au_nom = prise(&depot, &kraken, "nom", &base, &[("libre/skills/y/SKILL.md", "autre\n")]);
+    if lier(&au_nom.join("src/a.txt"), &au_nom.join("GEMINI.md"))
+        && lier(&au_nom.join("libre"), &au_nom.join("sous/.agents"))
+    {
+        assert_eq!(juge(&au_nom), ["GEMINI.md", "sous/.agents"]);
+    }
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn le_gel_refuse_ce_qui_commande_des_agents_et_rien_n_est_fusionne() {
+    let (racine, depot, kraken, base) = vise_avec_consignes("office-gel");
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE).unwrap();
+    let changes = [("AGENTS.md", "autre\n"), ("sous/profond/lydite.project", "neuf\n"), ("src/a.txt", "ok\n")];
+    let bac = prise(&depot, &kraken, "t", &base, &changes);
+    // Des `fichiers` qui les couvrent ne les ouvrent pas ; une tâche sans `fichiers` en est bornée de même.
+    let permis = chemins(&["AGENTS.md", "sous/", "src/"]);
+    for permis in [Some(&permis[..]), None] {
+        let (_, issue) = assemblage.fusionner(&bac, &base, "t", permis, 1, |_, _| panic!("rien ne se note"));
+        let (vus, correction) = nommes(issue.unwrap_err());
+        assert_eq!(vus, ["AGENTS.md", "sous/profond/lydite.project"]);
+        assert!(correction.starts_with("The task is refused and nothing of it is merged."), "{correction}");
+        assert!(correction.contains("no hand may change a file that instructs agents"), "{correction}");
+        assert_eq!((assemblage.tete(), git(&depot, &["rev-parse", "lydite/vague-v"])), (base.as_str(), base.clone()));
+    }
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn une_butee_au_nom_d_une_consigne_que_le_profil_protege_aussi_ne_compte_toujours_pas() {
+    // Un profil qui nomme déjà `AGENTS.md` : le mur de Claude Code y pose sa butée, que personne n'a écrite.
+    let (racine, depot, kraken, base) = vise_avec_fichiers("office-butee");
+    let bac = prise(&depot, &kraken, "t", &base, &[("AGENTS.md", ""), ("src/a.txt", "ok\n")]);
+    regler_ecriture(&bac, "AGENTS.md", false);
+    let nomme = profil().avec_proteges(&["AGENTS.md"]);
+    assert_eq!(proteges_tenus(&bac, &base, "t", nomme.proteges()), Ok(()));
+    regler_ecriture(&bac, "AGENTS.md", true);
+    assert_eq!(nommes(proteges_tenus(&bac, &base, "t", nomme.proteges()).unwrap_err()).0, ["AGENTS.md"]);
     let _ = fs::remove_dir_all(&racine);
 }
