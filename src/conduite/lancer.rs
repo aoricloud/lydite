@@ -2317,7 +2317,8 @@ impl<'a> Vague<'a> {
     fn au_plafond(&self, k: usize, constat: &Constat) -> bool {
         let profil = profil_de(self.profil, &self.plan.taches[k - 1]);
         let prix = self.modele(k, &profil).and_then(|modele| profil.prix(modele));
-        false && prix.is_some_and(|prix| estimer(&constat.usage.jetons, &prix) >= profil.plancher())
+        profil.commande().is_some()
+            && prix.is_some_and(|prix| estimer(&constat.usage.jetons, &prix) >= profil.plancher())
     }
 
     /// Ce que la dernière tentative partie de la tâche `k` a coûté au plafond du lancement, d'après ce qu'elle a rendu

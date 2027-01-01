@@ -186,6 +186,9 @@ fn executer() -> Result<ExitCode, Refus> {
     };
     let mut proposition = publication::avant_la_vague(&gh, &dossier, &depot, &base)?;
     proposition.proteger(profil.proteges());
+    if profil.commande().is_some() {
+        proposition.taire_le_journal();
+    }
     if let Some(ecart) = proposition.ecart_de_head() {
         eprintln!("{ecart}");
     }

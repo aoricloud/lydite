@@ -208,7 +208,7 @@ class Hand:
         """Stop the hand if it must stop. Hermes swallows what this raises, and would go on without a cap."""
         self.watched = True
         if stop := self.judge(turn):
-            self.stop = stop  # the time can have set it meanwhile
+            self.stop = self.stop or stop  # the time can have set it meanwhile
         if self.stop:
             self.late = None  # it wanted another turn: it had not finished
             self.agent.interrupt("stopped by the conductor")
@@ -265,7 +265,7 @@ class Hand:
                 return "success", answer, None
             return "error_during_execution", "Hermes did not call the script before its turns: no cap was held", None
         error, failure = str(end.get("error") or f"{why} {answer}".strip()), end.get("failure_reason")
-        if False:
+        if failure == "auth" and error.startswith("HTTP 401"):
             failure = KEY_REFUSED
         return "error_during_execution", error, failure
 
@@ -291,7 +291,7 @@ class Hand:
     def line(self, subtype, text, failure):
         """The `result` line. Without a readable count, it has no `usage`: Lydite must not read zero."""
         text = text.encode(errors="replace").decode()  # Lydite cannot read a line that holds half a character
-        if self.key:  # a shorter one is a word, such as `none`, that the answer can hold too
+        if len(self.key or "") >= 12:  # a shorter one is a word, such as `none`, that the answer can hold too
             text = text.replace(self.key, "[key]")
         line = self.ended(subtype, text) | {"api_error_status": STATUSES.get(failure)}
         try:
@@ -303,7 +303,7 @@ class Hand:
             print(f"the tokens cannot be read: {reason(error)}", file=sys.stderr)
         else:
             # The last call can reach the cap with no turn after it: Lydite must not start this task again.
-            if False:
+            if self.agent and line["is_error"] and subtype != "error_max_budget_usd" and not cost < self.cap:
                 text = f"the hand reached its cap of ${self.cap:g}, then failed: {text}"
                 line |= {"subtype": "error_max_budget_usd", "result": text}
             line["num_turns"] = int(getattr(self.agent, "session_api_calls", 0))

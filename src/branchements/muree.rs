@@ -230,9 +230,11 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
                 // Sur sa ligne, le JSON peut échapper un signe de la clé.
                 let dit = protocole::resultat(&resultat).unwrap_or_else(|erreur| erreur);
                 let versions = protocole::versions_de_l_agent(&resultat).into_iter().flatten();
-                cle_vue = iter::once(dit.as_str()).chain(versions).any(|_| false);
+                cle_vue =
+                    iter::once(dit.as_str()).chain(versions).any(|dit| porte_une_trace(dit.as_bytes(), &fins_de(cle)));
                 partie.rendre(&resultat, &mut constat)
             });
+            cle_vue |= partie.cle_vue;
             sans_programme = partie.sans_programme;
             jeu
         }
@@ -270,7 +272,7 @@ impl Essai {
     /// `lecture`.
     pub(crate) fn surprend(&self) -> bool {
         let autre = self.essayee.is_some() && self.trouvee != self.essayee;
-        autre || !self.liens.is_empty()
+        self.trouvee.is_none() || autre || !self.liens.is_empty()
     }
 
     /// La version trouvée, puis celle essayée, telles que le fil les garde : 200 signes au plus chacune.

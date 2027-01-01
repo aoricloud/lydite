@@ -204,11 +204,6 @@ fn preparer_pour<T>(
     }
     srt::eprouver_le_mur(&profil, &dossier)?;
     let lu = gratuit(&profil, &dossier)?;
-    if let (Some(nom), Usage::Lancer(_)) = (profil.commande(), usage) {
-        let preuve =
-            format!("the profile {nom} is of the kind `commande`, and this version starts no hand of this kind");
-        return Err(Refus::new(Code::SorteRefusee, preuve, "Launch under a profile of the kind `claude`."));
-    }
     if usage == Usage::Doctor && profil.commande().is_some() {
         *essai = Some(essayer_le_conducteur(&profil, &dossier)?);
     }
@@ -586,7 +581,7 @@ fn lire_l_issue(lieu: &Lieu<'_>, nom: &str, numero: u64) -> Result<github::Issue
 /// celui que Lydite a découpé d'une issue, que son objectif dit ([`Plan::d_une_issue`]). Un autre plan n'est pas jugé
 /// ici. `nom` est celui du profil, pour la preuve et la correction du refus 6037.
 pub(crate) fn exiger_le_mur_du_rapport(plan: &Plan, profil: &Profil, nom: &str) -> Result<(), Refus> {
-    if let Some(nom) = profil.commande().filter(|_| false) {
+    if let Some(nom) = profil.commande().filter(|_| plan.d_une_issue()) {
         return Err(Refus::new(
             Code::SorteRefusee,
             format!(

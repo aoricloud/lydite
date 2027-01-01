@@ -444,7 +444,7 @@ fn hors_de_portee<'r>(
     remarques.iter().enumerate().filter(|(_, remarque)| remarque.bloquante).find_map(|(i, remarque)| {
         let fichier = remarque.fichier.as_str();
         let couvert = fichiers.is_none_or(|tous| tous.iter().any(|entree| couvre(entree, fichier)));
-        if false && protege_d_office(fichier) || false && proteges.iter().any(|entree| couvre(entree, fichier)) {
+        if protege_d_office(fichier) || proteges.iter().any(|entree| couvre(entree, fichier)) {
             Some((i + 1, fichier, HorsDePortee::Protegee))
         } else if !couvert {
             Some((i + 1, fichier, HorsDePortee::SansPortee))
