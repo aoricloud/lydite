@@ -77,7 +77,7 @@ class Conducteur(unittest.TestCase):
     def demande(self, **autres):
         prix = {"entree": 1, "sortie": 10, "cache_lu": 0.1, "cache_ecrit": 2}
         base = {"consigne": "Corrige.", "modele": "m", "api": "https://un.example/v1", "cle": CLE, "prix": prix}
-        return base | {"plafond": 1} | autres
+        return base | {"plafond": 1, "delai": 3600} | autres
 
     def lancer(self, demande=None, *drapeaux, env=None, code=None, par=()):
         """Lance le conducteur ; rend sa ligne, lue. Une seule ligne sort, et le code dit si la main a fini."""
@@ -240,6 +240,74 @@ class Conducteur(unittest.TestCase):
         ligne = self.lancer(code=1)
         self.assertEqual((ligne["subtype"], self.vu()["appels"]), ("error_max_turns", 200))
         self.assertIn("200 turns", ligne["result"])
+
+    def test_le_delai_arrete_hermes_avant_que_lydite_ne_tue_la_main(self):
+        # Hermes obéit, ou non : la ligne part avant la fin du délai, avec ce qu'il a compté, et une seule fois.
+        for casse in ("lente", "sourde"):
+            self.scenario(tours=[jetons(entree=1000)], fin=FINI, casse=casse)
+            ligne = self.lancer(self.demande(delai=3), code=1)
+            self.assertEqual(ligne["subtype"], "error_during_execution", casse)
+            self.assertIn("before its time was up (3 s)", ligne["result"])
+            self.assertEqual(ligne["usage"]["input_tokens"], 1000, casse)
+            self.assertTrue(2500 < ligne["duration_ms"] < 3000, f"{casse} : {ligne['duration_ms']} ms")
+            self.assertEqual("ferme" in self.vu(), casse == "lente", "celui qui obéit se ferme")
+
+    def test_le_plafond_atteint_se_dit_meme_si_le_temps_passe_ensuite(self):
+        # Hermes n'obéit pas à l'arrêt du plafond, ou sa dernière réponse l'a passé sans autre tour ; l'heure vient :
+        # une tâche au plafond ne repart pas.
+        for tours in ([jetons(entree=2_000_000), jetons(entree=1)], [jetons(entree=2_000_000)]):
+            self.scenario(tours=tours, fin=FINI, casse="sourde")
+            ligne = self.lancer(self.demande(delai=3), code=1)
+            self.assertEqual(ligne["subtype"], "error_max_budget_usd")
+
+    def test_une_main_qui_finit_a_l_heure_de_son_arret_a_fini(self):
+        self.scenario(tours=[jetons(entree=1000)], fin=FINI, casse="finie à l'arrêt")
+        self.assertEqual(self.lancer(self.demande(delai=3), code=0)["result"], FINI["final_response"])
+        # De même si sa dernière réponse a passé le plafond : sans l'heure, elle aurait fini aussi.
+        self.scenario(tours=[jetons(entree=2_000_000)], fin=FINI, casse="finie à l'arrêt")
+        self.assertEqual(self.lancer(self.demande(delai=3), code=0)["result"], FINI["final_response"])
+
+    def test_une_main_arretee_avant_un_tour_n_a_pas_fini_quoi_que_hermes_en_dise(self):
+        for tours, subtype, dit in (
+            ([jetons(entree=2_000_000), jetons(entree=1)], "error_max_budget_usd", "cap of $1"),
+            ([jetons(entree=1)] * 205, "error_max_turns", "200 turns"),
+            ([jetons()] * 2, "error_during_execution", "without saying how many tokens"),
+        ):
+            with self.subTest(dit=dit):
+                self.scenario(tours=tours, fin=FINI, casse="finie à l'arrêt")
+                ligne = self.lancer(code=1)
+                self.assertEqual(ligne["subtype"], subtype)
+                self.assertIn(dit, ligne["result"])
+        # L'heure passe après cet arrêt-là, ou avant lui : c'est encore le plafond.
+        for tours, casse in (
+            ([jetons(entree=2_000_000), jetons(entree=1)], "finie au second arrêt"),
+            ([jetons(entree=2_000_000)], "rappel après l'arrêt"),
+        ):
+            with self.subTest(casse=casse):
+                self.scenario(tours=tours, fin=FINI, casse=casse)
+                self.assertEqual(self.lancer(self.demande(delai=3), code=1)["subtype"], "error_max_budget_usd")
+
+    def test_le_plafond_ne_se_perd_pas_dans_une_fin_sans_reponse(self):
+        # À l'heure, le plafond est atteint ; puis Hermes dit `completed` d'un modèle qui n'a rien répondu. Une panne du
+        # fournisseur ferait repartir la tâche.
+        fin = {"completed": True, "turn_exit_reason": "empty_response_exhausted", "failure_reason": "rate_limit"}
+        self.scenario(tours=[jetons(entree=2_000_000)], fin=fin, casse="finie à l'arrêt")
+        ligne = self.lancer(self.demande(delai=3), code=1)
+        self.assertEqual((ligne["subtype"], ligne["api_error_status"]), ("error_max_budget_usd", None))
+
+    def test_une_heure_lue_trop_tard_rend_quand_meme_une_ligne(self):
+        # Le compte se lit encore quand l'heure d'écrire sans Hermes est passée.
+        self.scenario(tours=[jetons(entree=1000)], fin=FINI, casse="sourde et lente à compter")
+        ligne = self.lancer(self.demande(delai=3), code=1)
+        self.assertIn("before its time was up", ligne["result"])
+        self.assertEqual(ligne["usage"]["input_tokens"], 1000)
+
+    def test_un_agent_qui_ne_finit_pas_de_se_former_se_dit_avant_l_heure(self):
+        self.scenario(casse="formation sans fin")
+        for drapeaux in ([], ["--check"]):
+            ligne = self.lancer(self.demande(delai=3), *drapeaux, code=1)
+            self.assertIn("before its time was up", ligne["result"])
+            self.assertEqual(ligne["usage"]["input_tokens"], 0)
 
     def test_un_fournisseur_qui_ne_dit_pas_ses_jetons_arrete_la_main(self):
         # Hermes compte l'appel et aucun jeton : sans cet arrêt, la main n'aurait ni plafond ni compte.

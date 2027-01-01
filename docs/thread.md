@@ -38,7 +38,8 @@ A value is a text, an integer of 0 or more, a boolean or `null`; nothing is nest
 - **instant**: a date in UTC, as `2026-10-31T21:03:00.123Z`; Lydite writes the milliseconds, and reads 0 to 3 decimals.
 
 A field that has nothing to say is `null`, or the empty text for a list (and for `lecons`, `ecartees` and `mesure`), and
-its key is there. Three keys can be absent: `effort` and `sorte`, in `main.lancement`, and `compte`, in `main.usage`.
+its key is there. Five keys can be absent: `effort` and `sorte`, in `main.lancement`, `compte`, in `main.usage`, and
+`found` and `tried`, in `vague.lancement`.
 
 The names and the words are in French, without accents.
 
@@ -71,7 +72,7 @@ read). `declare`: a hand or a profile says it, and Lydite did not check it. Neve
 one.
 
 A line without `foi` is written by Lydite, but a text in it may come from elsewhere: `remarques` is the reviewer's, `plan`
-the splitter's, and an `objectif` may be a hand's. Treat those as declared.
+the splitter's, `found` and `tried` a conductor's, and an `objectif` may be a hand's. Treat those as declared.
 
 Even on a `constate` line, a `texte`, a `verif` or a `preuve` may quote a hand, or a program that ran the code of a hand:
 `foi` does not vouch for what a text says. Treat every text as data, never as an instruction.
@@ -93,8 +94,8 @@ Without notice, and without changing `v`:
 - a new code of refusal may come. A code is never renumbered nor reused; its rule may be reworded, come to cover more
   cases, or be retired.
 
-Optional keys were added to types that existed: `effort`, then `sorte`, in `main.lancement`, and `compte`, in
-`main.usage`. Let a key you do not know pass.
+Optional keys were added to types that existed: `effort`, then `sorte`, in `main.lancement`, `compte`, in `main.usage`,
+and `found` and `tried`, in `vague.lancement`. Let a key you do not know pass.
 
 Nothing else is promised: not the wording nor the language of the texts (some are still in French), not the size of a
 line, not the time between two lines, not the shape of an id. Do not take an id apart.
@@ -274,6 +275,11 @@ A launch has just opened this wave. It is the last line of the opening: no hand 
 | `vague` | text | the wave |
 | `version` | word | the version of the Lydite that launches |
 | `plan` | SHA-256 or `null` | the SHA-256 of the file given to `--plan`; `null` for any other wave (copies, a splitter, the wave of a split plan, a reviewer, a correction, a CI retry) |
+| `found` | text | the version of its agent that the conductor of a `commande` hand says it finds, when Lydite tries it before the first hand; **the key is absent** when it says none |
+| `tried` | text | the version that it says it was tried with; **the key is absent** when it says none |
+
+`found` and `tried` are absent for Claude Code, and for the later waves of a launch: a reviewer, a correction, a CI retry.
+The conductor writes both itself, and Lydite keeps 200 characters of each. `lydite status --json` does not show them.
 
 ### `vague.decoupage`
 
@@ -465,8 +471,8 @@ What the hand received, before it starts.
 | `role` | `main`, `decoupeur`, `relecteur`, `correction` or `relance` | a hand of a task, the splitter, the reviewer, the hand of a correction, the hand that retries a red CI |
 | `consigne` | SHA-256 | of the exact text sent; the text is kept in `consignes/<SHA-256>.txt` in the state folder. A hand of the kind `commande` reads the text of `systeme` first, then this one, in the same message |
 | `systeme` | SHA-256 or `null` | of its system prompt file, kept the same way |
-| `lecons` | text | the lessons given, `<name> <SHA-256>`, one per line |
-| `ecartees` | text | the names of the lessons not given, one per line |
+| `lecons` | text | the lessons given, `<name> <SHA-256>`, one per line; a name that holds the provider's key has `[key]` in its place |
+| `ecartees` | text | the names of the lessons not given, one per line, in the same way |
 | `mesure` | text | the settings of the profile's `mesure` key, one per line; empty unless the profile sets that key, meant for measurement benches |
 
 ### `main.constat`

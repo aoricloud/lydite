@@ -5,7 +5,8 @@
     "api": "https://provider.example/v1",
     "cle": "the-key-itself",
     "prix": {"entree": 0.3, "sortie": 1.2, "cache_lu": 0.006, "cache_ecrit": 0.3},
-    "plafond": 0.5
+    "plafond": 0.5,
+    "delai": 3600
   },
   "result": {
     "type": "result",

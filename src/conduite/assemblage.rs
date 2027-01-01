@@ -60,8 +60,7 @@ use crate::branchements::git::{
     Arbre, BORNE_EMPREINTE, Gardee, changes_caches, decrire, empreinte_gardee, entree_de_l_index, faire, geste,
     tout_montrer,
 };
-use crate::branchements::natif::hote_demande;
-use crate::coeur::cles::{masquer, masquer_le_refus, porte_une_trace, traces_de};
+use crate::coeur::cles::{CleVue, masquer, masquer_le_refus, porte_une_trace, traces_de};
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{Heures, lot};
 use crate::coeur::natif::TOUJOURS_REFUSES;
@@ -398,9 +397,8 @@ fn eprouver(
     base: &str,
     reste: Reste,
 ) -> Result<Option<Heures>, Refus> {
-    let (datee, rejeu, _) = rejouer_a_l_heure(profil, preuve, worktree, journal);
-    let demande = hote_demande();
-    if demande || dit_la_cle(profil, datee.as_ref(), &rejeu) {
+    let (datee, rejeu, _, vue) = rejouer_a_l_heure(profil, preuve, worktree, journal);
+    if let Some(demande) = dit_la_cle(profil, datee.as_ref(), &rejeu, vue) {
         let variable = profil.variable_de_la_cle().unwrap_or_default();
         let rouge = rejeu.err().map_or_else(String::new, |erreur| format!("; that proof is also red there: {erreur}"));
         let dit = if demande { "asks for a host whose name holds" } else { "prints" };
@@ -427,12 +425,19 @@ fn eprouver(
     Ok(datee.map(|(_, heures)| heures))
 }
 
-/// Une preuve rejouée a dit la clé du fournisseur ([`traces_de`]), dans la fin de sa sortie ou dans son erreur. Seule
-/// la sorte `commande` a une clé à chercher.
-fn dit_la_cle(profil: &Profil, datee: Option<&(String, Heures)>, rejeu: &Result<(), String>) -> bool {
+/// Si une preuve rejouée a montré la clé du fournisseur : `Some(true)` dans le nom d'un hôte qu'elle a demandé,
+/// `Some(false)` dans ce qu'elle a écrit ([`CleVue`]), ou, même masquée ([`traces_de`]), dans ce que Lydite en garde.
+/// Seule la sorte `commande` a une clé à chercher.
+fn dit_la_cle(
+    profil: &Profil,
+    datee: Option<&(String, Heures)>,
+    rejeu: &Result<(), String>,
+    vue: CleVue,
+) -> Option<bool> {
     let traces = traces_de(profil.cle_a_chercher());
     let mut dits = datee.map(|(verif, _)| verif).into_iter().chain(rejeu.as_ref().err());
-    dits.any(|dit| porte_une_trace(dit.as_bytes(), &traces))
+    let dite = vue.dite || dits.any(|dit| porte_une_trace(dit.as_bytes(), &traces));
+    (vue.hote || dite).then_some(vue.hote)
 }
 
 /// Ce que le refus d'une vague cite d'`echec`, celui de sa suite qui ne s'ouvre pas : son code, sa preuve et, s'il y a
@@ -544,7 +549,7 @@ impl Assemblage<'_> {
     ///    puis, verte, chaque preuve propre des tâches déjà entrées (`tenues`), puis celles que la prise apporte
     ///    (`propres`) dont la commande n'y est pas déjà, la première rouge arrêtant : 7008, qui nomme la tâche qui la
     ///    porte et celle qui entre. Avant chacune, et après la dernière, le worktree revient à la fusion. Verte ou
-    ///    rouge, une preuve qui dit la clé du fournisseur, dans la fin de sa sortie que Lydite garde, est d'abord le
+    ///    rouge, une preuve qui dit la clé du fournisseur, dans sa sortie ou dans le nom d'un hôte, est d'abord le
     ///    refus 7023 ([`Assemblage::cle_dite`]) ;
     /// 8. `noter(sha, verif)`, qui note la fusion au fil, avec la sortie de la preuve de la vague ; ratée, 7012 ; puis
     ///    la branche avance par `update-ref` sur son ancienne tête ; raté après la note, 7009, dont le `vague.refus`
@@ -638,7 +643,7 @@ impl Assemblage<'_> {
     }
 
     /// Le refus 7023 si `preuve`, rejouée après la fusion de `id`, a dit la clé du fournisseur ([`traces_de`]), dans sa
-    /// sortie ou son erreur, ou demandé un hôte à son nom ([`hote_demande`]) : la main a pu la laisser en morceaux, où
+    /// sortie ou son erreur, ou demandé un hôte à son nom ([`dit_la_cle`]) : la main a pu la laisser en morceaux, où
     /// Lydite ne l'a pas vue, et la preuve la rassembler. Seule la sorte `commande` a une clé à chercher.
     fn cle_dite(
         &self,
@@ -646,9 +651,9 @@ impl Assemblage<'_> {
         id: &str,
         datee: Option<&(String, Heures)>,
         rejeu: &Result<(), String>,
+        vue: CleVue,
     ) -> Option<Refus> {
-        let demande = hote_demande();
-        (demande || dit_la_cle(self.profil, datee, rejeu)).then(|| {
+        dit_la_cle(self.profil, datee, rejeu, vue).map(|demande| {
             let variable = self.profil.variable_de_la_cle().unwrap_or_default();
             let lieu = if demande { "the name of a host asked for by" } else { "the output of" };
             let vu = format!(
@@ -738,8 +743,8 @@ impl Assemblage<'_> {
         };
         let journal = self.dossier.join(format!("verif-{}-fusion-{k}.tmp", self.vague));
         let mut jouees = Jouees::default();
-        let (datee, rejeu, _) = rejouer_a_l_heure(self.profil, &self.preuve, &self.worktree, &journal);
-        if let Some(refus) = self.cle_dite("the wave's proof", id, datee.as_ref(), &rejeu) {
+        let (datee, rejeu, _, vue) = rejouer_a_l_heure(self.profil, &self.preuve, &self.worktree, &journal);
+        if let Some(refus) = self.cle_dite("the wave's proof", id, datee.as_ref(), &rejeu, vue) {
             jouees.taire(datee);
             return (jouees, Err(refus));
         }
@@ -759,8 +764,8 @@ impl Assemblage<'_> {
                 let vu = format!("before the proof of task {qui}, replayed after the merge of {id}: {vu}");
                 return (jouees, Err(rate(vu)));
             }
-            let (datee, rejeu, _) = rejouer_a_l_heure(self.profil, commande, &self.worktree, &journal);
-            if let Some(refus) = self.cle_dite(&format!("the proof of task {qui}"), id, datee.as_ref(), &rejeu) {
+            let (datee, rejeu, _, vue) = rejouer_a_l_heure(self.profil, commande, &self.worktree, &journal);
+            if let Some(refus) = self.cle_dite(&format!("the proof of task {qui}"), id, datee.as_ref(), &rejeu, vue) {
                 jouees.taire(datee);
                 return (jouees, Err(refus));
             }

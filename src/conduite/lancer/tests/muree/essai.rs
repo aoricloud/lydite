@@ -62,7 +62,10 @@ else:
         let Json::Objet(demande) = json::document(texte(recu, "demande").trim_end()).unwrap() else {
             panic!("un objet")
         };
-        assert_eq!(demande.keys().map(|cle| cle.as_str()).collect::<Vec<_>>(), ["api", "modele", "plafond", "prix"]);
+        assert_eq!(
+            demande.keys().map(|cle| cle.as_str()).collect::<Vec<_>>(),
+            ["api", "delai", "modele", "plafond", "prix"]
+        );
         assert_eq!((texte(recu, "suite"), champ(recu, "isole")), ("", &Json::Nombre("1".into())));
         assert!(matches!(champ(recu, "argv"), Json::Liste(argv) if argv[1..] == [Json::Texte("--check".into())]));
         for notes in ["recu.txt", "faux/murs.txt", "faux/filtres.txt"] {
@@ -434,7 +437,7 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "re
 "#;
         // Même un nom que le profil permet à ses mains ne passe pas.
         let essai = a_blanc(&banc.profil_de(script, "reseau = essai.exemple.test\n"), &banc.kraken).unwrap();
-        assert_eq!(essai.trouvee.as_deref(), Some("--check api,modele,plafond,prix 403"));
+        assert_eq!(essai.trouvee.as_deref(), Some("--check api,delai,modele,plafond,prix 403"));
         assert_eq!(essai.essayee.as_deref(), Some("1.2"));
         banc.rien_de_l_essai();
         banc.cle_nulle_part();

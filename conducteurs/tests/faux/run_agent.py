@@ -2,7 +2,11 @@
 
 Le scénario (`scenario.json`, à côté d'elle) : `tours`, une liste de jetons ajoutés tour après tour ; `fin`, ce que rend
 `run_conversation` (`null` : rien) ; et des pannes : `casse`, son nom (`rappel` : elle n'appelle plus le rappel ;
-`compte en route` : une réponse de plus se compte à chaque lecture, une fois la conversation finie) ;
+`compte en route` : une réponse de plus se compte à chaque lecture, une fois la conversation finie ; `lente` : elle ne
+finit que si on l'arrête ; `finie à l'arrêt` : de même, son travail fait ; `sourde` : même pas ; `sourde et
+lente à compter` : de même, et son compte met une demi-seconde à se lire ; `finie au second arrêt` : son travail fait,
+mais il faut l'arrêter deux fois ; `rappel après l'arrêt` : de même après un seul, et le rappel vient encore ;
+`formation sans fin`) ;
 `sans`, un compteur que l'agent n'a pas ;
 `perdu`, un attribut qui disparaît après le premier tour. Ce qu'elle a vu va dans `vu.json`, à côté aussi.
 """
@@ -14,6 +18,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 ICI = Path(__file__).parent
@@ -74,6 +79,8 @@ class AIAgent:
             raise RuntimeError("l'agent ne se forme pas avec " + str(scenario.get("clef", "")))
         if casse == "sortie":
             raise SystemExit("les réglages ne se lisent pas")
+        if casse == "formation sans fin":
+            threading.Event().wait()
         self.step_callback = reglages.pop("step_callback", None)
         # Tout le dossier du conducteur, et non le seul `HERMES_HOME`.
         noter(positionnels=len(args), reglages=reglages, etat=fichiers(Path(os.environ["HERMES_HOME"]).parent))
@@ -84,10 +91,11 @@ class AIAgent:
         for compteur in COMPTEURS:
             if compteur != scenario.get("sans"):
                 setattr(self, f"session_{compteur}_tokens", 0)
-        self.interrompu = None
+        self.interrompu, self.arrets = None, 0
 
     def interrupt(self, message=None, **_):
         self.interrompu = message or "interrompu"
+        self.arrets += 1
 
     def run_conversation(self, user_message, **autres):
         noter(
@@ -124,6 +132,16 @@ class AIAgent:
                 delattr(self, scenario["perdu"])
         noter(appels=appels, interrompu=self.interrompu)
         casse = scenario.get("casse")
+        if casse == "sourde et lente à compter":
+            compte = self.session_input_tokens
+            AIAgent.session_input_tokens = property(lambda _: time.sleep(0.5) or compte)
+        finie = casse in ("finie à l'arrêt", "finie au second arrêt", "rappel après l'arrêt")
+        sourde = casse in ("sourde", "sourde et lente à compter")
+        attendus = 2 if casse == "finie au second arrêt" else 1
+        while sourde or ((finie or casse == "lente") and self.arrets < attendus):
+            time.sleep(0.01)
+        if casse == "rappel après l'arrêt":
+            self.step_callback(appels + 1, [])
         if casse == "compte en route":
             comptes = itertools.count(self.session_input_tokens, 1000)
             AIAgent.session_input_tokens = property(lambda _: next(comptes))
@@ -136,7 +154,7 @@ class AIAgent:
         if casse == "interruption en route":
             raise KeyboardInterrupt("Hermes s'interrompt")
         fin = {"final_response": None, "completed": False, "failed": False, "partial": False, "interrupted": False}
-        if self.interrompu:
+        if self.interrompu and not finie:
             fin.update(interrupted=True, turn_exit_reason="interrupted_by_user", final_response="Interrompu.")
             return fin
         rendu = scenario.get("fin", {})

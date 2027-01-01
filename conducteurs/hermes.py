@@ -7,13 +7,13 @@ It is made to run behind Lydite's wall, in the folder of the task. Start it with
 that leads to that folder would load its files instead of Python's own. It reads one line of JSON on its input:
 
     {"consigne": "<the task>", "modele": "<model>", "api": "https://<host>/<path>", "cle": "<the key itself>",
-     "prix": {"entree": 0.30, "sortie": 1.20, "cache_lu": 0.006, "cache_ecrit": 0.30}, "plafond": 0.50}
+     "prix": {"entree": 0.30, "sortie": 1.20, "cache_lu": 0.006, "cache_ecrit": 0.30}, "plafond": 0.50, "delai": 3600}
 
 `prix` is in dollars per million tokens (input, output, cached input read, cached input written; the last two are worth
-`entree` when absent), and `plafond` in dollars. The script writes one line of JSON on its output, the `result` line
-that Lydite already reads from Claude Code: finished or failed, the answer, the tokens, the cap reached, a failure of
-the provider. Everything that Hermes prints goes to the error output, as it is. The exit code is 0 for a finished hand,
-else 1.
+`entree` when absent), `plafond` in dollars, and `delai` in seconds. The script writes one line of JSON on its output,
+the `result` line that Lydite already reads from Claude Code: finished or failed, the answer, the tokens, the cap
+reached, a failure of the provider. Everything that Hermes prints goes to the error output, as it is. The exit code is 0
+for a finished hand, else 1.
 
 The key: Hermes sends it to the address of `api`, and this process keeps it in memory. The script puts it neither in a
 variable of the environment, nor in an argument, nor in a file, and takes it out of the line it writes, where the error
@@ -26,6 +26,11 @@ turn can pass it; Hermes does not count an answer cut short, broken or refused, 
 prices of zero, it never stops anything. The hand also stops after 200 turns, and when the provider answers without
 saying how many tokens it used.
 
+The time: Lydite kills the hand at `delai`, and its count is lost. The script stops Hermes a minute before, or a tenth of
+`delai` before if that is less, and gives what Hermes counted. If Hermes does not stop in half of that time, the script
+writes its line without it: a call that runs at that moment is not in the count. Code that holds Python itself can keep
+the script past its time.
+
 The files: Hermes keeps its state in a new temporary folder, which the script removes at the end; a hand that is killed
 leaves it. On an error, Hermes writes there a copy of its request, with the first eight and the last four characters of
 the key. The mask that Hermes puts on what looks like a key is off, so that the hand reads your files as they are: what it
@@ -34,8 +39,8 @@ reads goes to the provider as it is, and the logs of Hermes, in that folder, are
 The settings below are settings, not barriers: only the wall is one. Nobody is there to approve, so Hermes refuses the
 commands that it finds dangerous, and its file tools refuse to write AGENTS.md, CLAUDE.md, SOUL.md and .cursorrules.
 
-With `--check`, it forms the agent, gives it no task, and says which version of Hermes it found; `consigne` and `cle`
-are then not needed.
+With `--check`, it forms the agent, gives it no task, and says which version of Hermes it found; `consigne`, `cle` and
+`delai` are then not needed.
 
 It looks for Hermes where its installer puts it, `~/.hermes/hermes-agent`, and for its Python in `~/.hermes/installs`.
 """
@@ -47,6 +52,7 @@ import math
 import os
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -55,6 +61,9 @@ TRIED = "1.0.8"
 
 # A hand that turns in circles stops here, whatever it costs.
 MAX_TURNS = 200
+
+# The script stops Hermes this many seconds before the end of its time, or a tenth of that time before if it is less.
+MARGIN = 60
 
 # The failures of the provider that Lydite starts the task again for, without counting them against the hand: the class
 # that Hermes gives, and the HTTP status that stands for it. A refused key, a timeout or a host that does not answer is
@@ -99,12 +108,12 @@ def reason(error):
     return f"{type(error).__name__}: {error}"
 
 
-def dollars(value):
-    """An amount that a cap can count with: neither negative, nor infinite, nor not a number."""
-    amount = float(value)
-    if not 0 <= amount < math.inf:
-        raise ValueError(f"{amount} is not an amount in dollars")
-    return amount
+def amount(value):
+    """Dollars or seconds that a limit can count with: neither negative, nor infinite, nor not a number."""
+    number = float(value)
+    if not 0 <= number < math.inf:
+        raise ValueError(f"{number} is not an amount")
+    return number
 
 
 class Hand:
@@ -120,6 +129,9 @@ class Hand:
         self.counted = 0, 0  # the answers and the tokens already seen
         self.watched = False  # Hermes has called `before_turn`
         self.stop = None
+        self.late = None  # the stop that the time gave, when nothing had stopped the hand before
+        self.code = None  # the exit code, once the line is written
+        self.writing = threading.Lock()
 
     def read(self, line, check):
         request = json.loads(line)
@@ -128,14 +140,15 @@ class Hand:
         if not isinstance(request["modele"], str):
             raise TypeError("`modele` is not a text")
         self.model, self.api = request["modele"], request["api"]
-        self.cap = dollars(request["plafond"])
+        self.cap = amount(request["plafond"])
+        self.delay = amount(request.get("delai", 120) if check else request["delai"])
         prices = request["prix"]
-        entree = dollars(prices["entree"])
+        entree = amount(prices["entree"])
         self.prices = {
             "input": entree,
-            "output": dollars(prices["sortie"]),
-            "cache_read": dollars(prices.get("cache_lu", entree)),
-            "cache_write": dollars(prices.get("cache_ecrit", entree)),
+            "output": amount(prices["sortie"]),
+            "cache_read": amount(prices.get("cache_lu", entree)),
+            "cache_write": amount(prices.get("cache_ecrit", entree)),
         }
 
     def tokens(self):
@@ -189,6 +202,12 @@ class Hand:
     def before_turn(self, turn, *_):
         """Stop the hand if it must stop. Hermes swallows what this raises, and would go on without a cap."""
         self.watched = True
+        self.judge(turn)
+        if self.stop:
+            self.agent.interrupt("stopped by the conductor")
+
+    def judge(self, turn):
+        """Say in `stop` why the hand must stop, if it must."""
         try:
             if not self.spent() < self.cap:  # reached, or not a number
                 self.stop = "error_max_budget_usd", f"the hand stopped at its cap of ${self.cap:g}", None
@@ -196,18 +215,46 @@ class Hand:
                 self.stop = "error_max_turns", f"the hand stopped after {MAX_TURNS} turns", None
         except Exception as error:  # noqa: BLE001 (no readable spending, no cap: the hand stops)
             self.stop = "error_during_execution", f"the spending cannot be read: {reason(error)}", None
-        if self.stop:
+
+    def watch_the_time(self):
+        """Stop Hermes before Lydite kills this script, and go without it if it does not stop."""
+        margin = min(MARGIN, self.delay / 10)
+        end = self.start + self.delay - margin
+        for when, what in ((end, self.time_is_up), (end + margin / 2, self.go_without_hermes)):
+            timer = threading.Timer(max(when - time.monotonic(), 0), what)
+            timer.daemon = True
+            timer.start()
+
+    def time_is_up(self):
+        stopped = self.stop
+        if self.agent:
+            self.judge(0)  # the last answer may have reached the cap, and no other turn came since
+        why = f"the hand stopped before its time was up ({self.delay:g} s): Lydite would have lost its count"
+        self.stop = self.stop or ("error_during_execution", why, None)
+        if not stopped:
+            self.late = self.stop
+        if self.agent:
             self.agent.interrupt("stopped by the conductor")
+
+    def go_without_hermes(self):
+        while not self.stop:  # `time_is_up`, late too, has not said why yet
+            time.sleep(0.01)
+        os._exit(self.write(*self.stop))
 
     def run(self):
         """Run the task to its end, and return the `subtype`, the text and the failure class of the result."""
-        end = self.agent.run_conversation(user_message=self.task)
-        if self.stop:
+        if self.stop:  # the time was up before the agent was formed
             return self.stop
+        end = self.agent.run_conversation(user_message=self.task)
         answer, why = str(end.get("final_response") or ""), str(end.get("turn_exit_reason") or "no end reason")
         finished = end.get("completed") and not end.get("failed") and not end.get("interrupted")
         # Hermes also says `completed` of a model that answers nothing, and of an error of its own.
-        if finished and why.startswith("text_response"):
+        finished = finished and why.startswith("text_response")
+        # Hermes can finish its work as the time stops it.
+        # A hand stopped before a turn has not finished, whatever it says.
+        if self.stop and not (finished and self.stop is self.late):
+            return self.stop
+        if finished:
             if self.watched:
                 return "success", answer, None
             return "error_during_execution", "Hermes did not call the script before its turns: no cap was held", None
@@ -218,15 +265,19 @@ class Hand:
         return line | {"duration_ms": round((time.monotonic() - self.start) * 1000)}
 
     def write(self, subtype, text, failure=None, **more):
-        """Write the `result` line; if it cannot be formed, a short one that says so."""
-        try:
-            line = json.dumps(self.line(subtype, text, failure) | more)
-        except Exception as error:  # noqa: BLE001 (Lydite waits for a line, whatever Hermes returned)
-            subtype = "error_during_execution"
-            line = json.dumps(self.ended(subtype, f"the result cannot be formed: {type(error).__name__}"))
-        self.output.write(line + "\n")
-        self.output.flush()
-        return 0 if subtype == "success" else 1
+        """Write the `result` line, once; if it cannot be formed, a short one that says so. Return the exit code."""
+        with self.writing:  # the time can be up while Hermes ends
+            if self.code is not None:
+                return self.code
+            try:
+                line = json.dumps(self.line(subtype, text, failure) | more)
+            except Exception as error:  # noqa: BLE001 (Lydite waits for a line, whatever Hermes returned)
+                subtype = "error_during_execution"
+                line = json.dumps(self.ended(subtype, f"the result cannot be formed: {type(error).__name__}"))
+            self.output.write(line + "\n")
+            self.output.flush()
+            self.code = 0 if subtype == "success" else 1
+            return self.code
 
     def line(self, subtype, text, failure):
         """The `result` line. Without a readable count, it has no `usage`: Lydite must not read zero."""
@@ -288,6 +339,7 @@ def drive(hand, check):
         step = "the request cannot be read"
         try:
             hand.read(line, check)
+            hand.watch_the_time()
             step = "Hermes does not start"
             hand.form(Path(state))
             if check:

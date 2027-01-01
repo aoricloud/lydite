@@ -1835,7 +1835,8 @@ fn kraken_etat_dit_la_ligne_d_une_main_impossible_depuis_son_verdict() {
 
 /// Le `vague.lancement` de `vague`, noté comme le fait un lancement quand il l'ouvre.
 fn noter_le_lancement(dossier: &Path, vague: &str) {
-    let lancement = fil::LancementVague { vague: vague.into(), version: "0.4.0".into(), plan: None };
+    let lancement =
+        fil::LancementVague { vague: vague.into(), version: "0.4.0".into(), plan: None, trouvee: None, essayee: None };
     Fil::seance(dossier, "humain").noter_lancement(&lancement).unwrap();
 }
 

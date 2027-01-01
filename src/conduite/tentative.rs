@@ -4,8 +4,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::branchements::claude::{ErreurMain, jouer, temporaire};
 use crate::branchements::muree;
-use crate::branchements::srt::rejouer;
-use crate::coeur::cles::queue_sans_couper;
+use crate::branchements::srt::rejouer_et_finir;
+use crate::coeur::cles::{CleVue, queue_sans_couper};
 use crate::coeur::fil::Heures;
 use crate::coeur::plan::Rouge;
 use crate::coeur::profil::{Demande, Profil};
@@ -304,8 +304,9 @@ fn avec_precedente(objectif: &str, precedente: Option<&str>) -> String {
 /// fichier et empreinte chacune : celles de sa tâche, puis celles des autres tâches que ses `fichiers` couvrent), son
 /// `rouge` (les lignes du rouge d'abord, après les épingles ; sans `red`, la consigne ne change pas d'un octet), sa
 /// preuve, puis, avec `forme` (la commande de mise en forme du plan), la phrase qui la dit ; un juge n'en a jamais. Une
-/// main de la sorte `commande`, jugée ou non, reçoit le socle qui nomme des gestes ([`GESTE`]), et sa
-/// preuve se dit par [`preuve_de_commande`] ; tout le reste est le même pour les deux sortes.
+/// main de la sorte `commande`, jugée ou non, reçoit le socle qui nomme des gestes ([`GESTE`]), l'heure où son
+/// conducteur l'arrête, et sa preuve se dit par [`preuve_de_commande`] ; tout le reste est le même pour les deux
+/// sortes.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn consigne_de(
     profil: &Profil,
@@ -321,10 +322,13 @@ pub(crate) fn consigne_de(
     forme: Option<&str>,
 ) -> String {
     let depart = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_secs();
-    let mut socle = socle(depart, profil.delai_main());
-    if profil.commande().is_some() {
-        socle = socle.replace(OUTILS, GESTE);
-    }
+    let delai = profil.delai_main();
+    let socle = match profil.commande() {
+        // Son conducteur arrête son agent avant que Lydite ne le tue, d'une minute, ou d'un dixième du délai s'il est
+        // plus court (conducteurs/README.md) : c'est cet arrêt-là qu'elle voit venir.
+        Some(_) => socle(depart, delai - (delai / 10).min(Duration::from_secs(60))).replace(OUTILS, GESTE),
+        None => socle(depart, delai),
+    };
     if juge {
         format!("{socle}\n\n{}", avec_precedente(objectif, precedente))
     } else {
@@ -392,7 +396,7 @@ pub(crate) fn consigne_de(
 /// est celui de l'appelant.
 ///
 /// `a_la_preuve` se joue juste avant la mise en forme et la preuve, si elles se jouent : de quoi dire où en est la
-/// main.
+/// main. `vue` reçoit où l'une ou l'autre a montré la clé du fournisseur, même dans une sortie qui se jette.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tenter(
     profil: &Profil,
@@ -406,6 +410,7 @@ pub(crate) fn tenter(
     forme: Option<&str>,
     change: Option<&dyn Fn() -> Result<(), String>>,
     a_la_preuve: &dyn Fn(),
+    vue: &mut CleVue,
 ) -> (Option<Constat>, Option<String>, Result<Pris, Echec>, Option<Heures>) {
     let (mut verif, mut heures) = (None, None);
     let Demande { argv, declaration } = profil.demande_avec(bac, verifier, precedente.is_some(), lecons);
@@ -463,8 +468,9 @@ pub(crate) fn tenter(
                 a_la_preuve();
                 // La mise en forme du plan, juste avant la preuve, dans le même bac et de la même façon ; ratée, elle
                 // n'arrête rien : la preuve juge.
-                let ratee = forme.and_then(|forme| mettre_en_forme(profil, forme, bac, journal));
-                let (datee, rejeu, _) = rejouer_a_l_heure(profil, commande, bac, journal);
+                let ratee = forme.and_then(|forme| mettre_en_forme(profil, forme, bac, journal, vue));
+                let (datee, rejeu, _, cle_vue) = rejouer_a_l_heure(profil, commande, bac, journal);
+                *vue = vue.ou(cle_vue);
                 let (fin, les_siennes) = datee.unzip();
                 let avec_fin = fin.is_some();
                 heures = les_siennes;
@@ -513,11 +519,13 @@ fn jouer_muree(
     muree::jouer(profil, bac, &consigne, attendu.modele, juge, journal.with_extension("reseau"))
 }
 
-/// La mise en forme `forme` du plan, jouée dans le bac comme la preuve ([`rejouer`] : le même mur, le même délai, la
-/// même reprise d'une commande tuée du dehors). `None` si elle réussit ; ratée (un code non nul, le délai, une
-/// commande qui ne part pas), la fin de sa sortie (à défaut, son erreur) sous la ligne `formatting failed: <forme>`.
-fn mettre_en_forme(profil: &Profil, forme: &str, bac: &Path, journal: &Path) -> Option<String> {
-    let (fin, issue) = rejouer(profil, forme, bac, journal);
+/// La mise en forme `forme` du plan, jouée dans le bac comme la preuve ([`rejouer_et_finir`] : le même mur, le même
+/// délai, la même reprise d'une commande tuée du dehors). `None` si elle réussit ; ratée (un code non nul, le délai,
+/// une commande qui ne part pas), la fin de sa sortie (à défaut, son erreur) sous la ligne `formatting failed:
+/// <forme>`. Réussie, sa sortie se jette ; `vue` garde si la clé du fournisseur s'y est montrée.
+fn mettre_en_forme(profil: &Profil, forme: &str, bac: &Path, journal: &Path, vue: &mut CleVue) -> Option<String> {
+    let ((fin, issue), _, cle_vue) = rejouer_et_finir(profil, forme, bac, journal);
+    *vue = vue.ou(cle_vue);
     let erreur = issue.err()?;
     Some(format!("formatting failed: {forme}\n{}", fin.unwrap_or(erreur)))
 }

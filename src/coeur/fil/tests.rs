@@ -3963,7 +3963,14 @@ fn l_en_tete_dit_les_types_que_l_aller_retour_ne_porte_pas() {
     let fil = Fil::seance(&dir, "humain");
     fil.noter(&Evenement::Rapport { vague: "v".into(), scan: "s".into(), constat: "c".into() }).unwrap();
     fil.noter_issue(&IssueVague { vague: "v".into(), issue: 1 }).unwrap();
-    fil.noter_lancement(&LancementVague { vague: "v".into(), version: "0.4.0".into(), plan: None }).unwrap();
+    fil.noter_lancement(&LancementVague {
+        vague: "v".into(),
+        version: "0.4.0".into(),
+        plan: None,
+        trouvee: None,
+        essayee: None,
+    })
+    .unwrap();
     fil.sceller("v").unwrap();
     fil.noter_fin(&FinVague { vague: "v".into(), code: 0 }).unwrap();
     let heures = Heures::de(0, Duration::ZERO);
@@ -4080,8 +4087,20 @@ fn le_lancement_et_la_fin_d_une_vague_s_ecrivent_et_se_relisent_a_l_identique() 
     let fil = Fil::seance(&dir, "humain");
     let empreinte = "0123456789abcdef".repeat(4);
     let lancements = [
-        LancementVague { vague: "v".into(), version: "0.4.0".into(), plan: Some(empreinte.clone()) },
-        LancementVague { vague: "w".into(), version: "1.0.0-rc.1+b~2".into(), plan: None },
+        LancementVague {
+            vague: "v".into(),
+            version: "0.4.0".into(),
+            plan: Some(empreinte.clone()),
+            trouvee: None,
+            essayee: None,
+        },
+        LancementVague {
+            vague: "w".into(),
+            version: "1.0.0-rc.1+b~2".into(),
+            plan: None,
+            trouvee: None,
+            essayee: None,
+        },
     ];
     let fins = [FinVague { vague: "w".into(), code: 0 }, FinVague { vague: "w".into(), code: 255 }];
     fil.noter_lancement(&lancements[0]).unwrap();
@@ -4120,12 +4139,32 @@ fn le_lancement_et_la_fin_d_une_vague_s_ecrivent_et_se_relisent_a_l_identique() 
 }
 
 #[test]
+fn les_versions_de_l_agent_se_notent_au_lancement_quand_le_conducteur_les_dit() {
+    for (trouvee, essayee, fin) in [
+        (Some("1.0.9 \"bêta\""), Some("1.0.8"), r#""plan":null,"found":"1.0.9 \"bêta\"","tried":"1.0.8"}"#),
+        (Some("1.0.9"), None, r#""plan":null,"found":"1.0.9"}"#),
+        (None, Some("1.0.8"), r#""plan":null,"tried":"1.0.8"}"#),
+    ] {
+        let dir = dossier("lancement-versions");
+        let [trouvee, essayee] = [trouvee, essayee].map(|version| version.map(String::from));
+        let lancement = LancementVague { vague: "v".into(), version: "0.6.0".into(), plan: None, trouvee, essayee };
+        Fil::seance(&dir, "humain").noter_lancement(&lancement).unwrap();
+        let brut = fs::read(dir.join(FICHIER)).unwrap();
+        assert!(String::from_utf8_lossy(&brut).trim_end().ends_with(fin), "{fin}");
+        let (_, lues) = lire_octets_avec_lancements(&dir.join(FICHIER), &brut).unwrap();
+        assert_eq!(lues, [LancementLu::Ouvert(lancement)]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
 fn un_lancement_ou_une_fin_aux_champs_faux_est_mal_forme() {
     let plan = "a".repeat(64);
     let lancement = format!(r#""type":"vague.lancement","vague":"v","version":"0.4.0","plan":"{plan}""#);
     let fin = r#""type":"vague.fin","vague":"v","code":1"#.to_string();
     let cas = vec![
         (format!("{lancement},\"titre\":\"x\""), "champ en trop pour vague.lancement : « titre »"),
+        (format!("{lancement},\"found\":7"), "« found » manque ou n'est pas une chaîne"),
         (lancement.replace(r#""version":"0.4.0","#, ""), "« version » manque"),
         (lancement.replace(r#","plan":"#, r#","plan_de":"#), "« plan » manque"),
         (lancement.replace("0.4.0", "0.4 0"), "« version » vaut \"0.4 0\", hors de son domaine"),
@@ -4165,8 +4204,13 @@ fn un_lancement_ou_une_fin_aux_champs_faux_est_mal_forme() {
     let (_, lues) = lire_octets_avec_lancements(&dir.join(FICHIER), &brut).unwrap();
     assert_eq!(lues.len(), cas.len());
     let bonne_fin = LancementLu::Sorti(FinVague { vague: "v".into(), code: 1 });
-    let bon_lancement =
-        LancementLu::Ouvert(LancementVague { vague: "v".into(), version: "0.4.0".into(), plan: Some(plan) });
+    let bon_lancement = LancementLu::Ouvert(LancementVague {
+        vague: "v".into(),
+        version: "0.4.0".into(),
+        plan: Some(plan),
+        trouvee: None,
+        essayee: None,
+    });
     let attendues: Vec<LancementLu> = cas
         .iter()
         .map(|(faux, _)| if faux.contains("vague.fin") { bonne_fin.clone() } else { bon_lancement.clone() })

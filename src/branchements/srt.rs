@@ -14,6 +14,7 @@ use crate::branchements::natif::{self, Manque};
 use crate::branchements::processus::{
     attendre, coquille, echeance, lancer, retire_de_la_preuve, sans_session, tuer_et_attendre, tuer_les_restes,
 };
+use crate::coeur::cles::CleVue;
 use crate::coeur::erreur::{Code, Refus, entete_et_queue, nommee, queue};
 use crate::coeur::fil::lot;
 use crate::coeur::profil::{MurDuRejeu, Profil, Srt};
@@ -60,29 +61,25 @@ fn rejouer_avec(
     rejouer_et_finir_avec(profil, commande, bac, journal, natif).0
 }
 
-/// [`rejouer`], et la fin du rejeu ([`FinDuRejeu`]) : la même preuve, jouée de la même façon, rendue avec son type.
-pub(crate) fn rejouer_et_finir(profil: &Profil, commande: &str, bac: &Path, journal: &Path) -> (Rejeu, FinDuRejeu) {
+/// [`rejouer`], avec la fin du rejeu ([`FinDuRejeu`]) et la clé vue ([`Jeu`]) : la même preuve, jouée de la même façon.
+pub(crate) fn rejouer_et_finir(profil: &Profil, commande: &str, bac: &Path, journal: &Path) -> Jeu {
     rejouer_et_finir_avec(profil, commande, bac, journal, &MurNatif::de_l_environnement())
 }
 
 /// [`rejouer_et_finir`], avec le mur natif donné.
-fn rejouer_et_finir_avec(
-    profil: &Profil,
-    commande: &str,
-    bac: &Path,
-    journal: &Path,
-    natif: &MurNatif,
-) -> (Rejeu, FinDuRejeu) {
+fn rejouer_et_finir_avec(profil: &Profil, commande: &str, bac: &Path, journal: &Path, natif: &MurNatif) -> Jeu {
     if commande.trim().is_empty() {
         let erreur = format!("vérification « {commande} » blanche : rien ne se rejoue, rien n'est prouvé");
-        return ((None, Err(erreur)), FinDuRejeu::Autre);
+        return ((None, Err(erreur)), FinDuRejeu::Autre, CleVue::default());
     }
     if profil.mur_du_rejeu() == MurDuRejeu::Natif {
         return match &natif.maison {
             Ok(maison) => natif::rejouer_et_finir(&natif.programme, maison, profil, commande, bac, journal),
-            Err(erreur) => {
-                ((None, Err(format!("vérification « {commande} » impossible : {erreur}"))), FinDuRejeu::Autre)
-            }
+            Err(erreur) => (
+                (None, Err(format!("vérification « {commande} » impossible : {erreur}"))),
+                FinDuRejeu::Autre,
+                CleVue::default(),
+            ),
         };
     }
     rejouer_si_tuee(|| jouer_sous_srt(profil, commande, bac, journal))
@@ -133,8 +130,8 @@ impl FinDuRejeu {
     }
 }
 
-/// Un jeu de la preuve : son rejeu, et sa fin.
-pub(crate) type Jeu = (Rejeu, FinDuRejeu);
+/// Un jeu de la preuve : son rejeu, sa fin, et où la clé du fournisseur s'y est montrée, que son texte se garde ou non.
+pub(crate) type Jeu = (Rejeu, FinDuRejeu, CleVue);
 
 /// Vrai si la commande lancée a fini tuée du dehors : du signal 9 (SIGKILL) ou 15 (SIGTERM), ou par le code 137 ou 143,
 /// que rend une coquille dont la commande est morte d'un de ces deux signaux. Un autre signal est un plantage, rouge.
@@ -156,14 +153,14 @@ pub(crate) fn est_tuee(statut: &ExitStatus) -> bool {
 /// de ce second jeu est celle du rejeu, sa fin aussi (une preuve tuée deux fois finit `Tuee`) : sa première ligne de
 /// `verif`, écrite par Lydite, dit `proof killed (<statut du premier jeu>), replayed once`, puis vient la fin de la
 /// sortie du second jeu. La ligne s'ajoute après la coupe aux derniers caractères. Si le second jeu ne peut pas partir,
-/// `verif` reste absent, et la ligne avec lui.
-pub(crate) fn rejouer_si_tuee(mut jouer: impl FnMut() -> Jeu) -> (Rejeu, FinDuRejeu) {
-    let (premier, fin) = jouer();
+/// `verif` reste absent, et la ligne avec lui. La clé vue l'est par l'un ou l'autre : la sortie du premier se jette.
+pub(crate) fn rejouer_si_tuee(mut jouer: impl FnMut() -> Jeu) -> Jeu {
+    let (premier, fin, vue) = jouer();
     let FinDuRejeu::Tuee(statut) = fin else {
-        return (premier, fin);
+        return (premier, fin, vue);
     };
-    let ((verif, rejeu), fin) = jouer();
-    ((verif.map(|sortie| format!("proof killed ({statut}), replayed once\n{sortie}")), rejeu), fin)
+    let ((verif, rejeu), fin, seconde) = jouer();
+    ((verif.map(|sortie| format!("proof killed ({statut}), replayed once\n{sortie}")), rejeu), fin, vue.ou(seconde))
 }
 
 /// Un jeu de la preuve par la coquille, sous srt si le profil exige le mur : le mur préparé de nouveau, son dossier
@@ -174,7 +171,7 @@ fn jouer_sous_srt(profil: &Profil, commande: &str, bac: &Path, journal: &Path) -
         Ok(srt) => srt,
         Err(erreur) => {
             let erreur = format!("vérification « {commande} » impossible : {erreur}");
-            return ((None, Err(erreur)), FinDuRejeu::Autre);
+            return ((None, Err(erreur)), FinDuRejeu::Autre, CleVue::default());
         }
     };
     let issue = executer(commande, bac, delai, journal, profil.variable_de_la_cle(), srt.as_ref());
@@ -185,7 +182,7 @@ fn jouer_sous_srt(profil: &Profil, commande: &str, bac: &Path, journal: &Path) -
     let sortie = lire_journal(journal);
     let issue = match issue {
         Ok(issue) => issue,
-        Err(erreur) => return ((None, Err(erreur)), FinDuRejeu::Autre),
+        Err(erreur) => return ((None, Err(erreur)), FinDuRejeu::Autre, CleVue::default()),
     };
     // La fin se décide sur le statut, avant tout texte : l'attente ou la mise à mort impossibles ne sont pas une fin.
     let fin = match &issue {
@@ -201,7 +198,8 @@ fn jouer_sous_srt(profil: &Profil, commande: &str, bac: &Path, journal: &Path) -
             Err(entete_et_queue(&entete, &sortie))
         }
     };
-    ((Some(queue(&sortie)), rejeu), fin)
+    // Aucune clé ne se cherche ici : la sorte `commande`, la seule qui en a une à chercher, exige le mur natif.
+    ((Some(queue(&sortie)), rejeu), fin, CleVue::default())
 }
 
 /// La correction d'un mur exigé que srt ne tient pas (6028).
