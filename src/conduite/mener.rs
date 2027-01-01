@@ -466,12 +466,13 @@ pub(crate) fn mener_sur(
 /// `decoupage::decouper_issue`), qui éprouve la base (6022) avant son découpeur. Dehors, la ligne de sa main va sur
 /// stderr, aucune vague ne part, et le code est 1. Pris, le découpage se dit sur stderr ; avec `--observer`, le plan va
 /// sur stdout, et le code est 0 (2 s'il ne s'écrit pas pour une autre cause qu'un tube fermé), sans vague ; avec `--pr`
-/// encore, stderr dit le refus que ce plan aurait par `--plan` (8005, [`Proposition::plan_publiable`]), et
-/// avec ou sans `--pr`, à sa place, celui d'un fichier protégé de toute main (6024). Sans `--observer`, le refus du
-/// plan découpé arrête tout, et le plan, payé, va d'abord sur stdout : il se corrige, puis se relance par `--plan`.
-/// Sinon la vague du plan part de la même base, liée à son découpage (et à son issue, `vague.issue`), et `mener_sur` la
-/// mène comme celle d'un `--plan`, avec `--pr` jusqu'à sa PR, dont le corps nomme l'issue (`Closes #<n>`, ou `Part of
-/// #<n>` si une tâche est dehors).
+/// encore, stderr dit le refus que ce plan aurait par `--plan` (8005, [`Proposition::plan_publiable`]). Sans
+/// `--observer`, le refus du plan découpé arrête tout, et le plan, payé, va d'abord sur stdout : il se corrige, puis se
+/// relance par `--plan`. Sinon la vague du plan part de la même base, liée à son découpage (et à son issue,
+/// `vague.issue`), et `mener_sur` la mène comme celle d'un `--plan`, avec `--pr` jusqu'à sa PR, dont le corps nomme
+/// l'issue (`Closes #<n>`, ou `Part of #<n>` si une tâche est dehors).
+/// Un plan découpé qui nomme un fichier protégé de toute main (6024) se rend comme celui du 8005, avec ou sans `--pr`,
+/// et ce refus est alors le seul dit.
 pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Refus> {
     if let Some(nom) = lieu.profil.commande() {
         Geste { ancien_mot: false, decoupe: true }.permis_a_la_commande(nom)?;
