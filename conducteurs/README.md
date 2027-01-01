@@ -70,8 +70,8 @@ folder that is erased afterwards. Form your agent there, and stop.
 - The request has neither `consigne` nor `cle`, and no host can be reached: call no model.
 - Give back one `result` line, as below: `success` if the agent starts, else an error that says why. No count is read.
 - Two more fields say the version of the agent, as short texts: `found`, the one that the script finds, and `tried`, the
-  one that you tried it with. `lydite doctor` shows `found`, and compares it with `tried` if you give both. Leave out
-  what you do not know.
+  one with which a whole task went through your script, even with a stand-in for the provider. If no task did, leave
+  `tried` out. `lydite doctor` shows `found`, and compares it with `tried` if you give both.
 - The script has 120 seconds. An error, or no `result` line, is the refusal 6045.
 
 Your script must know `--check`. Lydite judges only the `result` line and the exit code: it cannot see that a script took
@@ -86,10 +86,11 @@ where it asks for no approval.
 |---|---|
 | `consigne` | the task, whole: give it to the agent as it is |
 | `modele` | the model to call, and the only one; a second try can name another |
-| `api` | the address of the provider's API |
+| `api` | the address of the provider's API, as the profile writes it. Lydite does not know which form of API answers there: say in your script which one it speaks |
 | `cle` | the provider's key |
 | `prix.entree`, `prix.sortie`, `prix.cache_lu`, `prix.cache_ecrit` | the prices of the model, in dollars per million tokens: input, output, cached input read, cached input written |
 | `plafond` | what this hand may spend, in dollars |
+| `delai` | the seconds that this run has, from its start: Lydite then kills it |
 
 The key is in this line and nowhere else: not in the environment, not in an argument, not in a file.
 
@@ -105,7 +106,7 @@ print, as `example.py` does. A line longer than 4 MiB is lost. So is a line with
 | `type` | `result`, always |
 | `subtype` | `success`; else the hand failed: `error_max_budget_usd` when it stopped at `plafond`, and the task is not tried again; `error_during_execution` for the rest, and the task is tried again once |
 | `is_error` | `false` with `success`, else `true` |
-| `result` | after a success, the agent's last answer, whole: Lydite reads its last line, and its `RED:` lines. After a failure, the error: a second try is given its end |
+| `result` | after a success, the agent's last answer, whole: Lydite reads its last line, and its `RED:` lines. When a launch has no proof to play (no `--verify`, no plan), that last line must be `PREUVE: vert`, which the task asks for, or the hand is red. After a failure, the error: a second try is given its end |
 | `api_error_status` | the HTTP status when the provider failed. 408, 429 or 500 and more: the task starts again once, and this try is not held against it. 401: the key is refused, and no other hand starts. Any other, or `null`: an ordinary failure |
 | `duration_ms`, `num_turns` | noted, and nothing more |
 | `total_cost_usd` | never a substitute for the tokens, which Lydite prices itself. If you give it, compute it from the tokens of this line, at the prices of the request |
@@ -143,29 +144,57 @@ So, in your script:
 - Add up **every** call to the provider, those of a failed hand too, and give `usage` with an error as with a success.
 - When you do not know, leave `usage` out. Never write zeros in its place: a hand that spent money could then count for
   nothing.
+- When the provider fails (a 4xx, a 5xx, a cut connection), keep the count that you have, and add only the tokens that
+  this answer says, if it says any. Without `usage`, each failure of a provider that served nothing would cost the whole
+  `plafond`. The provider can still bill more than it says: Lydite does not see it.
 - Read the tokens once, after the agent has stopped, and compute the dollars from what you read: an agent that still
   counts between two readings makes the line contradict itself.
 - Stop the agent at `plafond` yourself: Lydite cannot stop a call to a model. This is a brake, not a guarantee. The
   limit that holds is the one you set at your provider.
-- Lydite kills the hand at its `delai_main`. It has given no count then, costs the whole `plafond`, and is not tried
-  again. The request has no field for this delay: give your agent a shorter one.
+- Stop the agent before `delai`, which for a hand is the profile's `delai_main`, and write your line. The task tells the
+  agent that it is stopped a minute before `delai`, or a tenth of `delai` before if that is less: do not stop it sooner.
+  A hand that Lydite kills has given no count, costs the whole `plafond`, and is not tried again. One that stops by
+  itself costs what it says; its error is an ordinary one, so the task is tried again once.
+
+## What to turn off in the agent
+
+The wall holds what the agent reaches, not what it does with its time and your money. Before you run it behind Lydite:
+
+- every other provider, and the search for another key;
+- the calls beside the task that you do not count: a summary, a review in the background, a title;
+- its memory from one task to the next, its updates, and what it installs on the way;
+- its questions: nobody is there to approve;
+- what it prints on the output, where only your `result` line goes;
+- its state outside `TMPDIR`: in the folder of the task, it counts as the work.
+
+## What Lydite checks, and what it does not see
+
+Lydite checks:
+
+- that the script is the one that you accepted, before each hand;
+- that the agent starts behind the wall ([the check](#the-check)), as far as your script says so;
+- the `result` line: its form, its exit code, and a count that agrees with itself;
+- the work: the files that changed, and the proof, if the launch has one, which it plays itself;
+- that the key is not in what the hand leaves (the next section says where, and in which forms).
+
+It does not see:
+
+- whether `found`, `tried`, the answer or the tokens are true: your script writes them;
+- a call that your script does not count, or that goes on after `plafond`;
+- which command of the agent wrote the line. They all run under the account of your script: one of them could read the
+  key in its memory, or write a `result` line before it does. No test covers this.
 
 ## What it never does
 
 - **Write the key**, or its two ends: not in a file, an argument, the answer or the error output. Lydite looks for its
-  last sixteen characters, and for its first eight, `...` and its last four, in what the hand says, in the end of the
-  output of its proofs, in the names of the hosts that it or they ask for, and in the files that it changed, with their
-  names. Found, the task is refused (7023), with no second try. When a proof said it, after a merge or in a task that
+  last sixteen characters in all that the hand prints, in the output of its proofs and of the formatting command, in the
+  names of the hosts that it or they ask for, and in the files that it changed, with their names; and, in what it keeps
+  of these, for its first eight, `...` and its last four. Both are looked for in UTF-8 and in UTF-16, the last characters
+  of a key of twelve characters or more, and the two ends of a longer one. Found, the task is refused (7023), with no second try. When a proof said it, after a merge or in a task that
   depends on another, or when it is found anywhere else in such a task once its proof has run, no other hand of the
   wave starts, and nothing of it is pushed. It is a net for an accident: the agent holds the key, so use one made for
   this, with a limit. It does not see a key cut or encoded in another way, nor one written only in lower case, except
-  in the name of a host, nor one in a file that git ignores or in `TMPDIR`. Nor does it see what Lydite drops:
-  - a line of your script other than its `result`;
-  - what is printed by a proof that is killed from outside, then played again, by a formatting command that passes,
-    and by some plays of the red-first tests;
-  - the error output of a hand that gave a result, unless it said a success, then exited with an error;
-  - the answer of a hand whose work Lydite then finds red, and what an answer says above a line
-    `IMPOSSIBLE: …`.
+  in the name of a host, nor one in a file that git ignores or in `TMPDIR`.
 - **Put the key in its own environment**. If your agent is a program that reads its key from a variable, set it for that
   program only, and keep the rest: `env={**os.environ, "NAME": key}`.
 - **Leave its output to the agent**, or write a second `result` line.

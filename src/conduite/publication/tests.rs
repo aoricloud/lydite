@@ -2062,6 +2062,28 @@ fn une_vague_critique_rouge_est_8011_sans_relance() {
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 
+/// Une relance dont la base dit la clé du fournisseur (6046) ne s'ouvre pas : le 8011 garde le conseil de la révoquer,
+/// car sa PR est en ligne.
+#[test]
+fn une_relance_dont_la_base_dit_la_cle_garde_le_conseil_de_la_revoquer() {
+    let lieu = lieu("forge-relance-cle");
+    let proposition = lieu.proposition();
+    let plan = plan(&["plan 1", "objectif : Ecrire a", "preuve : exit 0", "tache a", "    Ecrire a"]);
+    let menee = lieu.vague_rouge(&proposition, &plan);
+    let refuser = |_: &Plan, _: &str| -> Result<Menee, Refus> {
+        Err(Refus::new(Code::BaseDitLaCle, "vu", "Revoke this key, and look at its pull request."))
+    };
+    assert_eq!(lieu.apres_avec(&proposition, &plan, &menee, &refuser, Duration::from_secs(60)), ExitCode::FAILURE);
+    let notes = lieu.forge_du_fil(&menee.id);
+    let preuve = notes.iter().find_map(|note| match note {
+        Evenement::RefusForge { code: 8011, preuve, .. } => Some(preuve),
+        _ => None,
+    });
+    let preuve = preuve.expect("un 8011");
+    assert!(preuve.contains("does not open, 6046 ") && preuve.contains("Revoke this key"), "{preuve}");
+    let _ = fs::remove_dir_all(&lieu.racine);
+}
+
 /// Une preuve verte tant que `<racine>/rouge` n'existe pas : une vague la joue dans `<racine>/lydite/bacs/<x>`.
 const PREUVE_A_MARQUE: &str =
     if cfg!(windows) { r"if exist ..\..\..\rouge (exit 1)" } else { "test ! -f ../../../rouge" };

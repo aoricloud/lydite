@@ -199,7 +199,7 @@ fn une_commande_blanche_ou_qui_ne_part_pas_finit_autre_et_une_verte_ou_rouge_fin
     // Blanche : rien ne part, pas de journal, la fin est `Autre`.
     for commande in ["", " ", "\t \r\n"] {
         let journal = dir.join("journal.tmp");
-        let ((verif, rejeu), fin) = rejouer_et_finir(&profil, commande, &dir, &journal);
+        let ((verif, rejeu), fin, _) = rejouer_et_finir(&profil, commande, &dir, &journal);
         assert_eq!((verif, fin), (None, FinDuRejeu::Autre), "{commande:?}");
         assert!(rejeu.unwrap_err().contains("blanche"), "{commande:?}");
         assert!(!journal.exists(), "{commande:?} n'a pas de journal");
@@ -208,15 +208,15 @@ fn une_commande_blanche_ou_qui_ne_part_pas_finit_autre_et_une_verte_ou_rouge_fin
     let fichier = dir.join("fichier");
     fs::write(&fichier, "x").unwrap();
     for (bac, journal) in [(dir.join("absent"), dir.join("journal.tmp")), (dir.clone(), fichier.join("journal.tmp"))] {
-        let ((verif, rejeu), fin) = rejouer_et_finir(&profil, "exit 0", &bac, &journal);
+        let ((verif, rejeu), fin, _) = rejouer_et_finir(&profil, "exit 0", &bac, &journal);
         assert_eq!((verif, fin), (None, FinDuRejeu::Autre));
         assert!(rejeu.unwrap_err().contains("impossible"));
     }
     // Qui a fini d'elle-même : verte sur 0, rouge sinon, sous tous les systèmes.
     let journal = dir.join("journal.tmp");
-    let (rejeu, fin) = rejouer_et_finir(&profil, "exit 0", &dir, &journal);
+    let (rejeu, fin, _) = rejouer_et_finir(&profil, "exit 0", &dir, &journal);
     assert_eq!((rejeu, fin), ((Some(String::new()), Ok(())), FinDuRejeu::Verte));
-    let ((verif, rejeu), fin) = rejouer_et_finir(&profil, "exit 3", &dir, &journal);
+    let ((verif, rejeu), fin, _) = rejouer_et_finir(&profil, "exit 3", &dir, &journal);
     assert_eq!((verif, fin), (Some(String::new()), FinDuRejeu::Rouge));
     assert!(rejeu.unwrap_err().starts_with("vérification « exit 3 » rouge ("));
     let _ = fs::remove_dir_all(&dir);
@@ -228,7 +228,7 @@ fn une_commande_blanche_ou_qui_ne_part_pas_finit_autre_et_une_verte_ou_rouge_fin
 fn fin_comptee(nom: &str, commande: &str, delai: Duration) -> (Rejeu, FinDuRejeu, usize, PathBuf) {
     let (dir, bac) = bac_jetable(nom);
     let profil = Profil::faux(vec!["x".into()], delai);
-    let (rejeu, fin) = rejouer_et_finir(&profil, commande, &bac, &dir.join("journal.tmp"));
+    let (rejeu, fin, _) = rejouer_et_finir(&profil, commande, &bac, &dir.join("journal.tmp"));
     let jeux = fs::read_to_string(bac.join("jeux")).unwrap_or_default().lines().count();
     (rejeu, fin, jeux, dir)
 }

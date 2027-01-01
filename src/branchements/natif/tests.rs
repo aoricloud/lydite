@@ -85,13 +85,7 @@ impl Decor {
     }
 
     /// [`Decor::rejouer_avec`], avec la fin du rejeu.
-    fn rejouer_et_finir_avec(
-        &self,
-        programme: &OsStr,
-        profil: &Profil,
-        commande: &str,
-        reglage: &Reglage,
-    ) -> (Rejeu, FinDuRejeu) {
+    fn rejouer_et_finir_avec(&self, programme: &OsStr, profil: &Profil, commande: &str, reglage: &Reglage) -> Jeu {
         let journal = self.dir.join("journal.tmp");
         rejouer_et_finir_avec(programme, &self.maison, profil, commande, &self.bac, &journal, reglage)
     }
@@ -586,13 +580,14 @@ fn une_commande_blanche_finit_autre_sans_rien_lancer_ni_creer() {
     let profil = d.profil("reseau = exemple.test\n");
     let reglage = Reglage { filtre: Err("LYDITE_RESEAU is not set".into()), pret: ATTENTE, arret: ATTENTE };
     for commande in ["", " ", "\t \r\n"] {
-        let ((verif, rejeu), fin) =
+        let ((verif, rejeu), fin, _) =
             d.rejouer_et_finir_avec(d.dir.join("pas-de-bwrap").as_os_str(), &profil, commande, &reglage);
         assert_eq!((verif, fin), (None, FinDuRejeu::Autre), "{commande:?}");
         assert!(rejeu.unwrap_err().contains("blanche : rien ne se rejoue, rien n'est prouvé"), "{commande:?}");
     }
     // Un filtre absent, ou un `bwrap` qui ne part pas : la commande ne part pas non plus, `Autre`.
-    let ((verif, _), fin) = d.rejouer_et_finir_avec(d.dir.join("pas-de-bwrap").as_os_str(), &profil, "true", &reglage);
+    let ((verif, _), fin, _) =
+        d.rejouer_et_finir_avec(d.dir.join("pas-de-bwrap").as_os_str(), &profil, "true", &reglage);
     assert_eq!((verif, fin), (None, FinDuRejeu::Autre));
     assert_eq!(Decor::contenu(&d.dir), avant);
     let _ = fs::remove_dir_all(&d.dir);
@@ -624,23 +619,23 @@ fn sous_le_mur_natif_le_rejeu_finit_rouge_ou_verte_si_le_filtre_s_arrete_et_autr
     let (faux, reglage) = (d.faux(), reglage_du_faux(&d));
     let profil = d.profil("reseau = exemple.test\n");
     // Le filtre s'arrête sans erreur : la commande rouge finit `Rouge`, la verte `Verte`.
-    let ((verif, rejeu), fin) = d.rejouer_et_finir_avec(&faux, &profil, "echo ROUGE; exit 3", &reglage);
+    let ((verif, rejeu), fin, _) = d.rejouer_et_finir_avec(&faux, &profil, "echo ROUGE; exit 3", &reglage);
     assert_eq!((verif.as_deref(), fin), (Some("ROUGE\n"), FinDuRejeu::Rouge));
     assert!(rejeu.unwrap_err().contains("rouge (exit status: 3)"));
-    let ((_, rejeu), fin) = d.rejouer_et_finir_avec(&faux, &profil, "true", &reglage);
+    let ((_, rejeu), fin, _) = d.rejouer_et_finir_avec(&faux, &profil, "true", &reglage);
     assert_eq!((rejeu, fin), (Ok(()), FinDuRejeu::Verte));
     // Le filtre ne s'arrête pas : la commande a fini d'elle-même, mais la fin est `Autre`, rouge comme verte.
     filtre_qui_ne_s_arrete_pas(&d);
-    let ((_, rejeu), fin) = d.rejouer_et_finir_avec(&faux, &profil, "exit 3", &reglage);
+    let ((_, rejeu), fin, _) = d.rejouer_et_finir_avec(&faux, &profil, "exit 3", &reglage);
     assert_eq!(fin, FinDuRejeu::Autre);
     let erreur = rejeu.unwrap_err();
     assert!(erreur.contains("rouge (exit status: 3)") && erreur.contains("cannot remove the network filter folder"));
-    let ((_, rejeu), fin) = d.rejouer_et_finir_avec(&faux, &profil, "true", &reglage);
+    let ((_, rejeu), fin, _) = d.rejouer_et_finir_avec(&faux, &profil, "true", &reglage);
     assert_eq!(fin, FinDuRejeu::Autre);
     assert!(rejeu.unwrap_err().contains("cannot remove the network filter folder"));
     // Le rejeu que `rejouer_avec` rend est celui de sa voisine, au texte près.
     // Le dossier du socket change d'un jeu à l'autre, et son nom est dans le texte : on compare ce qui le précède.
-    let sans_dossier = |(verif, rejeu): Rejeu| {
+    let sans_dossier = |(verif, rejeu): crate::branchements::srt::Rejeu| {
         let erreur = rejeu.unwrap_err();
         (verif, erreur.split("folder ").next().unwrap().to_string())
     };
@@ -657,7 +652,7 @@ fn sous_le_mur_natif_une_preuve_tuee_deux_fois_finit_tuee_meme_si_le_filtre_ne_s
     let (faux, reglage) = (d.faux(), reglage_du_faux(&d));
     let profil = d.profil("reseau = exemple.test\n");
     filtre_qui_ne_s_arrete_pas(&d);
-    let ((verif, rejeu), fin) = d.rejouer_et_finir_avec(&faux, &profil, &comptee("kill -9 $$"), &reglage);
+    let ((verif, rejeu), fin, _) = d.rejouer_et_finir_avec(&faux, &profil, &comptee("kill -9 $$"), &reglage);
     assert!(matches!(fin, FinDuRejeu::Tuee(statut) if est_tuee(&statut)), "{fin:?}");
     assert_eq!(jeux(&d), 2, "tuée au premier jeu, rejouée une fois, pas trois");
     assert!(verif.unwrap().starts_with("proof killed ("));
@@ -678,7 +673,7 @@ fn sous_le_mur_natif_un_delai_depasse_finit_delai_meme_si_le_filtre_ne_s_arrete_
     let (faux, reglage) = (d.faux(), reglage_du_faux(&d));
     let profil = d.profil(&format!("reseau = exemple.test\ndelai_preuve = {}\n", ARBRE.as_secs()));
     filtre_qui_ne_s_arrete_pas(&d);
-    let ((_, rejeu), fin) = d.rejouer_et_finir_avec(&faux, &profil, LENTE, &reglage);
+    let ((_, rejeu), fin, _) = d.rejouer_et_finir_avec(&faux, &profil, LENTE, &reglage);
     assert_eq!(fin, FinDuRejeu::Delai);
     let erreur = rejeu.unwrap_err();
     assert!(erreur.contains("temps dépassé") && erreur.contains("cannot remove the network filter folder"), "{erreur}");

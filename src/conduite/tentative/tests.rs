@@ -107,7 +107,7 @@ fn l_environnement_de_session_est_retire() {
     let main = jouer(&liste, &bac, "", DELAI, None, false, None).1.unwrap();
     let profil = Profil::faux(vec!["x".into()], DELAI);
     let commande = if cfg!(windows) { "set > env.txt" } else { "env > env.txt" };
-    rejouer(&profil, commande, &bac, &dir.join("journal.tmp")).1.unwrap();
+    rejouer_et_finir(&profil, commande, &bac, &dir.join("journal.tmp")).0.1.unwrap();
     let preuve = String::from_utf8_lossy(&fs::read(bac.join("env.txt")).unwrap()).into_owned();
     let retire_de_la_main: fn(&str) -> bool = retire_de_l_env;
     for (qui, vu, retire) in [("la main", main, retire_de_la_main), ("la preuve", preuve, retire_de_la_preuve)] {
@@ -157,7 +157,7 @@ fn la_main_d_un_fournisseur_recoit_son_url_et_sa_cle_et_perd_le_jeton_herite() {
     profil.fournir(|_| Some(OsString::from(cle))).unwrap();
     assert_eq!(profil.fournisseur(), Some(Fournisseur { api, cle, variable: "CLE_ESSAI" }));
     let commande = if cfg!(windows) { "set > env.txt" } else { "env > env.txt" };
-    rejouer(&profil, commande, &bac, &dir.join("journal.tmp")).1.unwrap();
+    rejouer_et_finir(&profil, commande, &bac, &dir.join("journal.tmp")).0.1.unwrap();
     let preuve = String::from_utf8_lossy(&fs::read(bac.join("env.txt")).unwrap()).into_owned();
     let noms = preuve.lines().filter_map(|ligne| ligne.split_once('=')).map(|(nom, _)| nom.to_ascii_uppercase());
     assert!(!noms.into_iter().any(|nom| nom.starts_with("ANTHROPIC_")), "{preuve}");
@@ -178,7 +178,20 @@ fn tenter(
     lecons: Option<&Path>,
     forme: Option<&str>,
 ) -> (Option<Constat>, Option<String>, Result<Pris, Echec>, Option<Heures>) {
-    super::tenter(profil, bac, consigne, verifier, precedente, journal, juge, lecons, forme, None, &|| ())
+    super::tenter(
+        profil,
+        bac,
+        consigne,
+        verifier,
+        precedente,
+        journal,
+        juge,
+        lecons,
+        forme,
+        None,
+        &|| (),
+        &mut CleVue::default(),
+    )
 }
 
 #[test]
@@ -738,6 +751,7 @@ fn une_main_qui_n_a_rien_change_est_rouge_avant_la_mise_en_forme_et_la_preuve() 
         Some(POSE_FORME),
         Some(&rien),
         &|| (),
+        &mut CleVue::default(),
     );
     assert_eq!(erreur(verdict), "rien de changé");
     assert!(verif.is_none() && heures.is_none(), "{verif:?}");
@@ -755,13 +769,26 @@ fn une_main_qui_n_a_rien_change_est_rouge_avant_la_mise_en_forme_et_la_preuve() 
         Some(POSE_FORME),
         Some(&change),
         &|| (),
+        &mut CleVue::default(),
     );
     assert!(matches!(verdict, Ok(Pris { prouve: true, .. })), "{verdict:?}");
     assert!(verif.is_some() && heures.is_some());
     assert!(bac.join("forme.txt").is_file() && bac.join("preuve.txt").is_file());
     // Sans preuve à rejouer, la main n'a que sa parole : le contrôle ne se joue pas.
-    let (_, _, verdict, _) =
-        super::tenter(&main, &bac, "o", None, None, &journal, None, None, None, Some(&rien), &|| ());
+    let (_, _, verdict, _) = super::tenter(
+        &main,
+        &bac,
+        "o",
+        None,
+        None,
+        &journal,
+        None,
+        None,
+        None,
+        Some(&rien),
+        &|| (),
+        &mut CleVue::default(),
+    );
     assert!(matches!(&verdict, Err(Echec::Erreur(texte)) if texte.contains("PREUVE: vert")), "{verdict:?}");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -836,8 +863,20 @@ fn la_preuve_d_une_main_qui_se_dit_impossible_se_rejoue_sauf_aux_cas_ou_elle_est
         let _ = fs::remove_file(bac.join("preuve.txt"));
         let _ = fs::remove_file(bac.join("forme.txt"));
         let main = main_qui_dit(dit);
-        let (_, verif, verdict, heures) =
-            super::tenter(&main, &bac, "o", preuve, precedente, &journal, None, None, Some(POSE_FORME), change, &|| ());
+        let (_, verif, verdict, heures) = super::tenter(
+            &main,
+            &bac,
+            "o",
+            preuve,
+            precedente,
+            &journal,
+            None,
+            None,
+            Some(POSE_FORME),
+            change,
+            &|| (),
+            &mut CleVue::default(),
+        );
         assert_eq!(issue_de(&verdict), attendu, "{nom}");
         assert_eq!(bac.join("preuve.txt").exists(), joue, "{nom} : la preuve a joué");
         assert_eq!(bac.join("forme.txt").exists(), joue, "{nom} : la mise en forme a joué");

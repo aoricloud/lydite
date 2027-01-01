@@ -94,8 +94,8 @@ pub(crate) struct Lieu<'a> {
 /// 12. un profil de la sorte `commande` (`Profil::commande`) est le refus 6042 : tout ce qui garde un profil Claude
 ///     Code l'a gardé avant, et aucune main de cette sorte ne part dans cette version ;
 /// 13. son conducteur forme son agent à blanc, dans le mur de sa main (6045, ou 6028 si ce mur-là ne se forme pas,
-///     voir `muree::a_blanc`) : pour `lydite doctor` seulement, tant que l'étape 12 arrête tout lancement
-///     avant.
+///     voir `muree::a_blanc`) : pour `lydite doctor` seulement ; un lancement le joue lui-même, une fois son dossier
+///     tenu (`lancer::lancer_avec`), ce que l'étape 12 arrête avant pour l'instant.
 ///
 /// Le profil se lit après le dépôt : il vit dans le dossier de Kraken, qu'on sait alors hors du dépôt visé.
 ///
@@ -175,8 +175,9 @@ enum Usage {
     Doctor,
 }
 
-/// Les étapes de [`preparer`] : la huitième pour un lancement seulement, la neuvième et les deux dernières pour lui et
-/// pour `doctor`. `gratuit` est la onzième, dont il rend ce qu'elle a lu ; `essai` reçoit ce que dit la treizième.
+/// Les étapes de [`preparer`] : la huitième pour un lancement seulement, la neuvième et la douzième pour lui et pour
+/// `doctor`, la treizième pour `doctor` seul. `gratuit` est la onzième, dont il rend ce qu'elle a lu ; `essai` reçoit
+/// ce que dit la treizième.
 fn preparer_pour<T>(
     usage: Usage,
     profil: &str,
@@ -216,10 +217,8 @@ fn preparer_pour<T>(
         None => refus,
     })?;
     // raccourci : aucune main d'un profil de la sorte `commande` ne part dans cette version ; la porte s'ouvrira quand
-    // le mur, la clé et les comptes de Lydite tiendront aussi cette sorte, et `tests/porte.rs` s'effacera alors : de ce
-    // bloc, il ne restera que l'essai à blanc, pour un lancement comme pour `doctor`, avant toute main.
-    // L'accord du conducteur ne se lit qu'ici, une fois par lancement : `muree` doit le recomparer avant chaque main,
-    // et lancer les octets comparés, jamais le fichier, qui peut changer pendant qu'elle tourne
+    // le mur, la clé et les comptes de Lydite tiendront aussi cette sorte : de ce bloc, il ne restera que l'essai à
+    // blanc de `doctor`. `muree` recompare l'accord du conducteur avant chaque main, et lance les octets comparés
     if let Some(nom) = profil.commande().filter(|_| mains) {
         let preuve =
             format!("the profile {nom} is of the kind `commande`, and this version starts no hand of this kind");
@@ -238,7 +237,7 @@ fn preparer_pour<T>(
 
 /// Joue à blanc le conducteur de `profil` ([`muree::a_blanc`]). Un mur qui ne se forme pas est le refus 6028 ; un
 /// conducteur qui ne forme pas son agent, ou dont le programme n'est pas dans ce mur, le refus 6045.
-fn essayer_le_conducteur(profil: &Profil, dossier: &Path) -> Result<Essai, Refus> {
+pub(crate) fn essayer_le_conducteur(profil: &Profil, dossier: &Path) -> Result<Essai, Refus> {
     muree::a_blanc(profil, dossier).map_err(|echec| match echec {
         Echec::Mur(erreur) => srt::refus_du_mur_de_la_main(erreur),
         Echec::Conducteur(erreur) => {

@@ -8,11 +8,11 @@
 //! octets que l'humain a acceptés ([`conducteur_accepte`]) : `-I` garde Python de charger un fichier du bac. Il lui
 //! écrit une ligne sur son entrée, sa demande ([`protocole::demande`]), qui porte la clé, puis la ferme ; la clé n'est
 //! ni dans une variable, ni dans un argument, ni dans un fichier. Il lit ensuite la ligne `result` que Claude Code
-//! écrit aussi ([`Partie::rendre`]) : tout le reste de la sortie s'ignore. Rien de ce que la main dit n'est cru
-//! au-delà.
+//! écrit aussi ([`Partie::rendre`]) : le reste de la sortie se jette, une fois la clé cherchée. Rien de ce que la main
+//! dit n'est cru au-delà.
 //!
-//! Pour `lydite doctor`, et avant la première main le jour où il en partira, le conducteur se joue une fois à blanc
-//! dans ce même mur ([`a_blanc`]) : il forme son agent, sans tâche, sans clé et sans réseau.
+//! Pour `lydite doctor`, et avant la première main d'un lancement, le conducteur se joue une fois à blanc dans ce même
+//! mur ([`a_blanc`]) : il forme son agent, sans tâche, sans clé et sans réseau.
 
 use std::fmt::{self, Display, Formatter};
 use std::fs;
@@ -25,7 +25,7 @@ use crate::branchements::claude::{Borne, Echue, ErreurMain, Partie, ecouter, pat
 use crate::branchements::dossier::octets_du_fichier;
 use crate::branchements::natif::{DeLaMain, MurDeLaMain, journal_du_filtre, murer, verser};
 use crate::branchements::processus::{echeance, lancer};
-use crate::coeur::cles::masquer;
+use crate::coeur::cles::{fins_de, masquer, porte_une_trace};
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::fil::lot;
 use crate::coeur::json::Json;
@@ -84,7 +84,7 @@ pub(crate) fn jouer(
 ) -> (Constat, Result<String, ErreurMain>) {
     let mut constat = Constat { jamais_partie: true, ..Constat::default() };
     let jeu = mener(profil, bac, consigne, modele, kraken, &reseau, &mut constat);
-    constat.cle_demandee = verser(&journal_du_filtre(&reseau), &reseau, profil.cle_a_chercher());
+    constat.cle.hote = verser(&journal_du_filtre(&reseau), &reseau, profil.cle_a_chercher());
     (constat, sans_ses_restes(bac, jeu))
 }
 
@@ -97,7 +97,7 @@ fn mener(
     reseau: &Path,
     constat: &mut Constat,
 ) -> Result<String, ErreurMain> {
-    let (delai, fin) = (profil.delai_main(), echeance(profil.delai_main()));
+    let delai = profil.delai_main();
     let (Some(fournisseur), Some(prix)) = (profil.fournisseur(), profil.prix(modele)) else {
         return Err(format!("hand: no key, or no price for the model {modele}: it does not start").into());
     };
@@ -111,12 +111,22 @@ fn mener(
     }
     commande.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // Elle porte la clé : formée au dernier moment, elle ne va que sur l'entrée du conducteur.
-    let demande = protocole::demande(Some(consigne), modele, fournisseur, &prix, &profil.plafond());
+    let demande = protocole::demande(Some(consigne), modele, fournisseur, &prix, &profil.plafond(), delai);
     let jeu = match lancer(&mut commande) {
         Err(e) => Err(format!("hand: cannot start its wall: {e}").into()),
         Ok(enfant) => {
             constat.jamais_partie = false;
-            ecouter(enfant, fin, delai, Some(BORNE), profil.cle_a_chercher()).repondre(demande, constat)
+            // Son délai court dès qu'elle part : préparer le mur et attendre le filtre n'en prend rien.
+            let cle = profil.cle_a_chercher();
+            let mut partie = ecouter(enfant, echeance(delai), delai, Some(BORNE), cle);
+            let jeu = partie.resultat(demande, constat).and_then(|resultat| {
+                // Ce qu'elle répond, lu : sur sa ligne, le JSON peut échapper un signe de la clé.
+                let dit = protocole::resultat(&resultat).unwrap_or_else(|erreur| erreur);
+                constat.cle.dite = porte_une_trace(dit.as_bytes(), &fins_de(cle));
+                partie.rendre(&resultat, constat)
+            });
+            constat.cle.dite |= partie.cle_vue;
+            jeu
         }
     };
     finir(jeu, mur)
@@ -199,7 +209,7 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
     let de_la_main = DeLaMain { journal: journal.clone(), conducteur, a_blanc: true };
     let (mur, mut commande) = murer(profil, &ligne, bac, de_la_main).map_err(Echec::Mur)?;
     commande.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let demande = protocole::demande(None, modele, fournisseur, &prix, &profil.plafond());
+    let demande = protocole::demande(None, modele, fournisseur, &prix, &profil.plafond(), delai);
     let (ferme, liens) = (mur.ferme(), mur.liens());
     // Il ne reçoit pas la clé ; s'il la tenait d'ailleurs, ce qu'il dit se montrerait sans elle, pourvu qu'elle ait au
     // moins douze signes ([`cles::traces_de`]).
@@ -238,6 +248,17 @@ impl Essai {
         let sure = |version: &str| en_ligne(&masquer(version, cle));
         let [trouvee, essayee] = protocole::versions_de_l_agent(resultat).map(|version| version.map(sure));
         Essai { trouvee, essayee, liens: Vec::new() }
+    }
+
+    /// Ce qu'il faut dire avant une main : une autre version que celle essayée, ou un lien sous `lecture`.
+    pub(crate) fn surprend(&self) -> bool {
+        let autre = self.trouvee.is_some() && self.essayee.is_some() && self.trouvee != self.essayee;
+        autre || !self.liens.is_empty()
+    }
+
+    /// La version trouvée, puis celle essayée, telles que le fil les garde : 200 signes au plus chacune.
+    pub(crate) fn versions(self) -> [Option<String>; 2] {
+        [self.trouvee, self.essayee].map(|version| version.map(|version| version.chars().take(200).collect()))
     }
 }
 
@@ -322,7 +343,7 @@ fn conducteur_accepte(profil: &Profil, Copie(copie): &Copie, options: &str) -> R
     // Le programme se cherche avant la marque : absent du mur, ou là sans pouvoir se lancer, la main n'est pas partie.
     // `command -v` seul n'y suffit pas : `dash` y rend un fichier sans droit d'exécution, un dossier, un mot à lui.
     // raccourci : un programme à qui il manque une bibliothèque que le mur ferme part, échoue, et vaut son plafond ;
-    // l'essai à blanc le dit ; monter (le lancer pour voir) si une main se perd ainsi
+    // l'essai à blanc le dit avant la première main ; monter (le lancer pour voir) si une main se perd ainsi
     // `printf`, car l'`echo` de `dash` lit les barres inverses de ce qu'on lui donne.
     let (programme, absent) =
         (citer(programme), citer(&format!("{programme} is not in the wall, or is no program there")));
@@ -341,12 +362,6 @@ fn citer(texte: &str) -> String {
 }
 
 impl Partie {
-    /// Écrit la demande sur l'entrée du conducteur, et rend ce que dit son résultat ([`Partie::resultat`]).
-    fn repondre(&mut self, demande: String, constat: &mut Constat) -> Result<String, ErreurMain> {
-        let resultat = self.resultat(demande, constat)?;
-        self.rendre(&resultat, constat)
-    }
-
     /// Écrit la demande sur l'entrée du conducteur, la ferme, puis attend sa ligne `result`. Une sortie finie sans la
     /// marque [`PARTIE`] est celle d'un mur qui ne s'est pas formé, ou d'un programme qui n'y est pas : la main n'est
     /// jamais partie, et ne coûte rien.

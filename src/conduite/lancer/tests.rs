@@ -4359,7 +4359,8 @@ fn toute_vague_note_un_seul_lancement_apres_son_ouverture_et_avant_son_premier_d
         // Le lancement relu : la vague, la version de ce binaire, et le plan que les liens donnent, ou `null`.
         let (_, lancements) = lire_avec_lancements(&kraken).unwrap();
         let version = env!("CARGO_PKG_VERSION").to_string();
-        let attendu = LancementVague { vague: menee.id.clone(), version, plan: attendue.cloned() };
+        let attendu =
+            LancementVague { vague: menee.id.clone(), version, plan: attendue.cloned(), trouvee: None, essayee: None };
         let ouverts: Vec<&LancementVague> = lancements
             .iter()
             .filter_map(|lu| match lu {
@@ -4568,7 +4569,8 @@ mod quota {
         let constat = constat_de(Some("ANTHROPIC_API_KEY"), jeton, 0, vec![modele]);
         let pris = Pris { sortie: "PREUVE: vert".into(), prouve: true };
         let preuves = vec![(Jouee::Tache { main: 1, tentative: 1 }, Heures::de(1_000, Duration::from_secs(1)))];
-        let message = Message { main: 1, tentative: 1, rendu: (Some(constat), None, Ok(pris), None, preuves) };
+        let rendu = (Some(constat), None, Ok(pris), None, preuves);
+        let message = Message { main: 1, tentative: 1, bac: PathBuf::new(), depart: String::new(), rendu };
         let (envoi, _recu) = mpsc::channel();
         thread::scope(|s| vague.recevoir(s, &envoi, message));
         let evenements = fil(&kraken);

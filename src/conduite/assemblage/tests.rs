@@ -1787,7 +1787,7 @@ fn la_preuve_propre_de_la_tache_qui_entre_rouge_sur_la_tete_et_verte_dans_son_ba
     let de_a = exige_le_fichier("a", "target/fait");
     let bac = prise(&depot, &kraken, "a", &base, &[("src/a.txt", "a\n"), ("target/fait", "x")]);
     let journal = kraken.join("verif-dans-son-bac.tmp");
-    let (verif, dans_son_bac, _) = rejouer_a_l_heure(&profil, &de_a, &bac, &journal);
+    let (verif, dans_son_bac, ..) = rejouer_a_l_heure(&profil, &de_a, &bac, &journal);
     assert_eq!(dans_son_bac, Ok(()), "verte dans son bac : {verif:?}");
     let mut notees = Vec::new();
     let (jouees, issue) = fusionner_avec(&mut assemblage, (&bac, &base, "a", 1), &[propre("a", &de_a)], &mut notees);
