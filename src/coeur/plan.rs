@@ -47,6 +47,9 @@
 //!   séparés par des blancs ; `critique`, de seule valeur `oui`, pour une tâche dont le travail va à la relecture ;
 //!   `exact`, `sha256`, `red` et `place`, qui se répètent, une ligne par fichier (voir plus bas).
 //!
+//! Un plan écrit à la main dont une ligne `fichiers`, `exact`, `sha256` ou `red` nomme un fichier que Lydite protège de
+//! toute main est refusé en 6024 ([`sans_protege`]) ; un dossier qui n'en fait que contenir se lit.
+//!
 //! Les quatre clés de tâche qui se répètent :
 //!
 //! - `exact : <fichier> : <texte>` exige ce texte dans ce fichier, octet pour octet. Le fichier est un chemin de
@@ -243,6 +246,13 @@ const PLACE: &str = concat!(
     "Write `place : <file> : <sha256>`: a file as in `fichiers`, covered by them, outside `.github/`, `.git` and ",
     "`.claude`, and not one that Lydite always protects from a hand (`AGENTS.md`, `.agents/skills/`: the README has ",
     "the list); its content is the file of the same path under the folder `<plan file>.files/`, next to the plan."
+);
+
+/// La correction d'une ligne qui nomme un fichier que Lydite protège de toute main ([`sans_protege`]).
+const PROTEGE: &str = concat!(
+    "Take it out of the plan: no hand may change it (7018). Change it outside a wave, with the agent you work with, ",
+    "in a pull request that a person reads. The README has the list of these names. A folder that only contains one, ",
+    "such as `docs/`, can stay in `fichiers`."
 );
 
 /// La correction d'une ligne `report` refusée.
@@ -823,6 +833,7 @@ impl<'a, 'd> Lecteur<'a, 'd> {
                         let quoi = format!("le chemin {} {faute}", cite(chemin));
                         return Err(refus(Code::PlanChemin, ligne, quoi, CHEMIN));
                     }
+                    sans_protege(self.mode, ligne, chemin)?;
                     if let Some(juste) = self.base.as_ref().and_then(|base| base.casse(chemin)) {
                         let quoi = format!("le chemin {} s'écrit {} dans la base", cite(chemin), cite(&juste));
                         let correction = format!(
@@ -853,6 +864,7 @@ impl<'a, 'd> Lecteur<'a, 'd> {
                     let quoi = format!("le chemin {} {faute}", cite(fichier));
                     return Err(refus(Code::PlanChemin, ligne, quoi, CHEMIN));
                 }
+                sans_protege(self.mode, ligne, fichier)?;
                 tache.exacts.push((ligne, fichier, texte));
             }
             "sha256" => {
@@ -872,6 +884,7 @@ impl<'a, 'd> Lecteur<'a, 'd> {
                     );
                     return Err(refus(Code::PlanChemin, ligne, quoi, SHA256));
                 }
+                sans_protege(self.mode, ligne, fichier)?;
                 let hexa = |c: u8| c.is_ascii_digit() || (b'a'..=b'f').contains(&c);
                 if empreinte.len() != 64 || !empreinte.bytes().all(hexa) {
                     let quoi = format!("the hash {} is not 64 lowercase hexadecimal digits", cite(empreinte));
@@ -955,6 +968,7 @@ impl<'a, 'd> Lecteur<'a, 'd> {
                         );
                         return Err(refus(Code::PlanChemin, ligne, quoi, ROUGE));
                     }
+                    sans_protege(self.mode, ligne, fichier)?;
                 }
                 for (rang, fichier) in fichiers.iter().enumerate() {
                     // Soit `declared` est déjà là (seule dans sa tâche), soit une ligne d'avant nomme ce fichier alors
@@ -1271,6 +1285,23 @@ pub(crate) fn hors_forme(chemin: &str) -> Option<&'static str> {
         }
     }
     None
+}
+
+/// Le refus 6024 d'une ligne `fichiers`, `exact`, `sha256` ou `red` qui nomme un fichier protégé d'office
+/// ([`protege_d_office`]) : aucune main ne le change (7018), et la tâche qui le demande se paierait pour rien. Un
+/// dossier n'est en cause que si tout ce qu'il contient est protégé : `.codex/` l'est, `docs/` et `.agents/` non, même
+/// s'ils contiennent un tel fichier, que le 7018 garde.
+///
+/// Un plan découpé se lit quand même : le découpeur est payé, et un refus d'ici lui coûterait une relance, ou lui
+/// ferait taire ce que l'objectif demande. `decouper_cmd` relit son plan en [`Mode::Main`], et le rend entier à
+/// l'humain.
+fn sans_protege(mode: Mode<'_>, ligne: Ligne<'_>, chemin: &str) -> Result<(), Refus> {
+    let dedans = if chemin.ends_with('/') { format!("{chemin}x") } else { chemin.to_string() };
+    if matches!(mode, Mode::Decoupe(_)) || !protege_d_office(&dedans) {
+        return Ok(());
+    }
+    let quoi = format!("the path {} is always protected from a hand", cite(chemin));
+    Err(refus(Code::PlanChemin, ligne, quoi, PROTEGE))
 }
 
 /// Ce qui fait que Lydite ne pose pas ce fichier, s'il y a quelque chose : ce que la forge et le gel refusent déjà à

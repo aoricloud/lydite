@@ -51,7 +51,11 @@ pub(crate) fn lieux() -> MutexGuard<'static, Vec<(PathBuf, PathBuf, PathBuf)>> {
 ///   fins de ligne mêlées par exemple.
 /// - `core.ignoreStat=false` : sous le `core.ignoreStat=true` d'une personne, git marquerait `assume-unchanged` chaque
 ///   fichier d'un bac à sa pose, et tairait ensuite ce qui y change ([`changes_caches`]).
-const REGLAGES: [&str; 16] = [
+/// - `merge.directoryRenames=conflict`, le réglage d'office de git : sous le `true` d'une personne, une fusion déplace
+///   sans rien dire un fichier ajouté par une tâche dans un dossier qu'une autre a renommé, à un chemin que rien n'a
+///   jugé (`outils/hooks.json` devient `.agents/hooks.json`). C'est un conflit, que la personne lit (7007). Pas
+///   `false` : le fichier resterait seul dans l'ancien dossier, sans un mot.
+const REGLAGES: [&str; 18] = [
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
@@ -68,6 +72,8 @@ const REGLAGES: [&str; 16] = [
     "core.safecrlf=false",
     "-c",
     "core.ignoreStat=false",
+    "-c",
+    "merge.directoryRenames=conflict",
 ];
 
 /// Les fins de ligne du commit, que [`geste`] pose juste après les `REGLAGES` aux seuls gestes qui écrivent des
