@@ -457,7 +457,13 @@ fn lire_avec_lignes_d_un_fil_absent_est_un_fil_vide_et_ne_cree_rien() {
 #[test]
 fn la_fin_se_note_pour_la_vague_et_le_code_donnes_et_se_relit() {
     let dossier = kraken("fin-notee");
-    let lancement = LancementVague { vague: "v".into(), version: "1.2.3".into(), plan: Some("a".repeat(64)) };
+    let lancement = LancementVague {
+        vague: "v".into(),
+        version: "1.2.3".into(),
+        plan: Some("a".repeat(64)),
+        trouvee: None,
+        essayee: None,
+    };
     Fil::seance(&dossier, "humain").noter_lancement(&lancement).unwrap();
     Fil::seance(&dossier, "humain").sceller("v").unwrap();
     // La fin prend une séance à elle : son `seq` est 1, et le fil reste lisible sans écart.

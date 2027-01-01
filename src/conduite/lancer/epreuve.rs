@@ -13,6 +13,7 @@ use super::{dossiers_ecrits_en_entier, modeles_a_prix, poser_un_fichier, poses_p
 use crate::branchements::bac::{poser, retirer_de_force};
 use crate::branchements::git::{faire, geste, lecons_du_commit};
 use crate::branchements::srt::{FinDuRejeu, Jeu, rejouer, rejouer_et_finir};
+use crate::coeur::cles::CleVue;
 use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::fil::lot;
 use crate::coeur::plan::{Plan, Rouge, Tache, couvre, topologique};
@@ -154,7 +155,7 @@ impl<'a> Epreuve<'a> {
                 true
             }
             _ => {
-                let ((verif, rejeu), fin) = sur_le_depart(&jeu, dire)?;
+                let ((verif, rejeu), fin, _) = sur_le_depart(&jeu, dire)?;
                 dire(&match (fin, rejeu) {
                     (FinDuRejeu::Verte, _) => format!("{id}: its proof is already green before the task"),
                     // Un programme que la coquille ne lance pas (126, 127) est rouge ici, comme toute preuve rouge.
@@ -229,7 +230,7 @@ impl<'a> Epreuve<'a> {
         // Le second moment : sur ce qui reste dans le bac, une fois la mise en forme et la preuve passées.
         main_qui_change(bac, jeu.depart, proteges)?;
         if let Some(rouge @ Rouge::Nommes(essais)) = &tache.rouge {
-            let (_, verif) = constater_le_rouge(jeu, rouge, "", &mut Vec::new())?;
+            let (_, verif) = constater_le_rouge(jeu, rouge, "", &mut Vec::new(), &mut CleVue::default())?;
             // À plusieurs lignes, la fin de la sortie suit la ligne de Lydite qui nomme chaque essai seul.
             let alone = if essais.len() > 1 { ", then with each `red` line alone" } else { "" };
             dire(&format!(

@@ -275,7 +275,8 @@
 //!   textes sont gardés dans `<dossier>/consignes/<SHA-256>.txt` (un dossier qui ne peut pas les garder arrête la
 //!   vague, 7012). `lecons` dit les leçons données, une par ligne, `<nom> <SHA-256 de son texte>` : le texte
 //!   donné à la main, ses `\r\n` ramenés à `\n`, et non les octets du SKILL.md au commit de base s'il est en `\r\n`
-//!   (la chaîne vide sans leçon), `ecartees` le nom des autres leçons du commit de base, une par ligne ; `mesure`
+//!   (la chaîne vide sans leçon), `ecartees` le nom des autres leçons du commit de base, une par ligne, et dans
+//!   les deux `[key]` à la place de la clé du fournisseur qu'un nom porterait ; `mesure`
 //!   est la chaîne vide pour l'instant. Une note de Kraken, sans `foi`. Type neuf, il ne change pas `v`.
 //! - `vague.issue {vague, issue}` : la vague `vague` a son issue sur la forge, de numéro `issue`, un entier positif
 //!   sans la borne de 10 000, comme le `numero` d'une PR. Le titre et le corps de l'issue n'entrent pas au fil, seul
@@ -305,6 +306,10 @@
 //!   toute autre vague (des copies, un découpage, la vague d'un plan découpé, un relecteur, une correction, une relance
 //!   de la CI). Noté à l'ouverture, après les autres notes d'ouverture et avant tout départ de main. Une note de
 //!   Kraken, sans `foi`. Type neuf, il ne change pas `v`.
+//! - `vague.lancement {vague, version, plan, found, tried}` : le même, quand le conducteur d'une main de la sorte
+//!   `commande` a dit, à son essai à blanc, la version de l'agent qu'il trouve (`found`) et celle avec laquelle il a
+//!   été essayé (`tried`) : des textes. Chaque clé est absente quand il ne la dit pas, et de toute vague sans essai
+//!   (Claude Code, les suites d'un lancement).
 //! - `vague.fin {vague, code}` : le lancement sort, et `vague` est la dernière vague qu'il a ouverte. `code` est le
 //!   code de sortie qu'il rend, un entier de 0 à 255. Noté une fois, par une séance à lui, celle du processus qui sort,
 //!   après le sceau de fin. Une note de Kraken, sans `foi`. Type neuf, il ne change pas `v`.
@@ -761,6 +766,10 @@ pub(crate) struct LancementVague {
     pub(crate) version: String,
     /// Le SHA-256 des octets du fichier de `--plan`, en 64 hexadécimaux minuscules ; `None` pour toute autre vague.
     pub(crate) plan: Option<String>,
+    /// La version de l'agent que le conducteur a trouvée à son essai à blanc (`found`), s'il l'a dite.
+    pub(crate) trouvee: Option<String>,
+    /// Celle avec laquelle il dit avoir été essayé (`tried`).
+    pub(crate) essayee: Option<String>,
 }
 
 impl LancementVague {
@@ -769,11 +778,14 @@ impl LancementVague {
 
     /// Les champs de son corps, dans l'ordre de l'en-tête.
     fn champs(&self) -> Vec<(&'static str, Valeur)> {
-        vec![
+        let mut champs = vec![
             ("vague", Valeur::Texte(self.vague.clone())),
             ("version", Valeur::Texte(self.version.clone())),
             ("plan", self.plan.clone().map_or(Valeur::Nul, Valeur::Texte)),
-        ]
+        ];
+        let versions = [("found", &self.trouvee), ("tried", &self.essayee)];
+        champs.extend(versions.into_iter().filter_map(|(cle, dite)| Some((cle, Valeur::Texte(dite.clone()?)))));
+        champs
     }
 }
 
@@ -1718,7 +1730,9 @@ fn note(objet: &BTreeMap<String, Option<Valeur>>) -> Result<Option<Lue>, String>
         }
         LancementVague::GENRE => {
             let plan = if matches!(valeur("plan"), Some(Valeur::Nul)) { None } else { Some(sha256("plan")?) };
-            let lancement = LancementVague { vague: texte("vague")?.into(), version: jeton_ascii("version")?, plan };
+            let dite = |cle: &str| valeur(cle).map(|_| texte(cle).map(Into::into)).transpose();
+            let (vague, version) = (texte("vague")?.into(), jeton_ascii("version")?);
+            let lancement = LancementVague { vague, version, plan, trouvee: dite("found")?, essayee: dite("tried")? };
             en_trop(&lancement.champs())?;
             return Ok(Some(Lue::Lancement(lancement)));
         }

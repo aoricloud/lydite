@@ -1056,9 +1056,10 @@ reviewer get the list of all lessons, one line each, the same way.
   A seal shows a line changed or removed before it. It does not show a line appended after it, nor a journal rewritten
   with its seals redone (the receipt in the PR, off the machine, keeps its own).
 - **A launch and its end**. When a launch opens a wave, it writes a `vague.lancement` line: the wave, the version of
-  Lydite, and the SHA-256 of the plan file (null for a wave with no plan file). When it exits, it writes a `vague.fin`
-  line on the last wave it opened: the exit code of the launch. Under `--ceiling`, its first wave has a `vague.seuil`
-  line too, with the two amounts *(not in 0.5.3)*. A wave with a `vague.lancement` and no `vague.fin`, once
+  Lydite, the SHA-256 of the plan file (null for a wave with no plan file) and, on the first wave of a launch whose
+  hands are not Claude Code, what their conductor says of the version of its agent *(not in 0.5.3)*. When it exits, it
+  writes a `vague.fin` line on the last wave it opened: the exit code of the launch. Under `--ceiling`, its first wave
+  has a `vague.seuil` line too, with the two amounts *(not in 0.5.3)*. A wave with a `vague.lancement` and no `vague.fin`, once
   no launch holds the folder, is an interrupted launch (see [Waiting for a wave](#waiting-for-a-wave)).
 - **A killed proof is replayed once**. A proof killed from outside (signal 9 or 15, or exit code 137 or 143; never
   on Windows) is not a red proof: Lydite replays it once, and the thread says so in the first line of its `verif`,

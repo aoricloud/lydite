@@ -256,8 +256,8 @@ codes! {
          is not in it, or is no program there, or when the trial takes too long, it is this one.";
     BaseDitLaCle = 6046, "lancer.base_dit_la_cle",
         "Under a profile of the kind `commande`, the wave's proof, played on the base before any hand, does not print \
-         the provider's key, whole or masked, in the end of its output, nor ask for a host whose name holds it: the \
-         first merge would play it again and be refused (7023), its hand paid. The same holds for the head that a \
+         the provider's key, nor its masked form in the end of its output, nor ask for a host whose name holds it: \
+         the first merge would play it again and be refused (7023), its hand paid. The same holds for the head that a \
          correction or the retry of a red CI starts from. Found, the key is to be revoked, and no hand of that wave \
          starts.";
     // --- 7000 : vague ---
@@ -333,19 +333,20 @@ codes! {
         "A file that the plan pins by `sha256` has that SHA-256 in the commit Lydite freezes; otherwise the task is \
          refused without a retry, and nothing of it is merged.";
     CleTrouvee = 7023, "vague.cle_trouvee",
-        "A hand of the kind `commande` leaves its provider's key neither in what it says, nor in the end of the \
-         output of the proofs of its attempt or of its merge, nor in the name of a host that it or they ask for, nor \
-         in the files that it changed and that git does not ignore, nor in their names. Lydite looks for the last \
-         sixteen characters of the key, and for its masked form (the first eight, `...`, the last four), each in \
-         UTF-8 and in UTF-16, before it notes or merges anything of this attempt, and before it notes the output of a \
-         proof replayed after the merge; found, the task is refused without a retry, a merge already made is undone, \
-         and the key is to be revoked. When the proof that said it was played after a merge, or for a task whose \
-         sandbox starts from what is merged (it depends on another, or it is a correction or the retry of a red CI), \
-         or when the key is found anywhere else in such a task once its proof has run, the hands that have not \
-         started are held too, and nothing of the wave is pushed: a part of the key may be in a task merged before. A \
-         sandbox whose head the hand moved is not taken, so no commit of its own enters the branch. This is a net for \
-         an accident, not a barrier: a key that is cut, encoded or written otherwise is not seen, and a value of \
-         fewer than twelve characters is not looked for. Only the wall is a barrier.";
+        "A hand of the kind `commande` leaves its provider's key neither in what it prints, nor in the output of the \
+         proofs of its attempt or of its merge, or of the plan's formatting, nor in the name of a host that it or \
+         they ask for, nor in the files that it changed and that git does not ignore, nor in their names. Lydite \
+         looks for the last sixteen characters of the key, and, in what it keeps, for its masked form (the first \
+         eight, `...`, the last four), each in UTF-8 and in UTF-16, before it notes or merges anything of this \
+         attempt, and before it notes the output of a proof replayed after the merge; found, the task is refused \
+         without a retry, a merge already made is undone, and the key is to be revoked. When the proof that said it \
+         was played after a merge, or for a task whose sandbox starts from what is merged (it depends on another, or \
+         it is a correction or the retry of a red CI), or when the key is found anywhere else in such a task once its \
+         proof has run, the hands that have not started are held too, and nothing of the wave is pushed: a part of \
+         the key may be in a task merged before. A sandbox whose head the hand moved is not taken, so no commit of \
+         its own enters the branch. This is a net for an accident, not a barrier: a key that is cut, encoded or \
+         written otherwise is not seen, and a value of fewer than twelve characters is not looked for. Only the wall \
+         is a barrier.";
     ArretDemande = 7024, "vague.arret_demande",
         "Once `lydite stop` has asked a launch to stop, no new task starts and no failed one is retried, except those \
          of a review or a correction; the hands at work finish.";

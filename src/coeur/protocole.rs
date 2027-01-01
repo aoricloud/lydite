@@ -56,7 +56,9 @@
 
 use std::collections::BTreeMap;
 use std::str;
+use std::time::Duration;
 
+use crate::coeur::cles::CleVue;
 use crate::coeur::json::{self, Json};
 use crate::coeur::profil::{Fournisseur, Prix};
 
@@ -174,10 +176,10 @@ pub(crate) struct Constat {
     pub(crate) jamais_partie: bool,
     /// La ligne `result` dit que l'API a refusé la clé ou la connexion de la main ([`cle_refusee`]).
     pub(crate) cle_refusee: bool,
-    /// Une main murée a demandé au filtre réseau un hôte dont le nom porte la clé de son fournisseur.
-    pub(crate) cle_demandee: bool,
-    /// Une commande que Lydite a rejouée pour cette main, une preuve ou la mise en forme, en a demandé un.
-    pub(crate) cle_demandee_par_preuve: bool,
+    /// Où la clé de son fournisseur s'est montrée pendant qu'une main murée tournait.
+    pub(crate) cle: CleVue,
+    /// Et pendant les commandes que Lydite a rejouées pour elle : ses preuves et la mise en forme.
+    pub(crate) cle_par_preuve: CleVue,
 }
 
 /// Les jetons d'une main, ou d'un de ses modèles.
@@ -249,9 +251,17 @@ pub(crate) fn demandes() -> String {
 
 /// Ce que le conducteur d'une main de la sorte `commande` lit sur son entrée, sur une ligne finie par `\n` : sa
 /// consigne, son modèle, l'URL de l'API, la clé elle-même (sans ses blancs, celle que Lydite cherche ensuite), le prix
-/// du modèle en dollars par million de jetons, et le plafond en dollars. `conducteurs/exchange.json` en donne un. Sans
-/// consigne, c'est la demande d'un essai à blanc : elle ne porte pas la clé non plus.
-pub(crate) fn demande(consigne: Option<&str>, modele: &str, chez: Fournisseur, prix: &Prix, plafond: &str) -> String {
+/// du modèle en dollars par million de jetons, le plafond en dollars, et le `delai`, en secondes entières, au bout
+/// duquel Lydite le tue : un script qui sert plusieurs profils ne le connaît que par là. `conducteurs/exchange.json` en
+/// donne un. Sans consigne, c'est la demande d'un essai à blanc : elle ne porte pas la clé non plus.
+pub(crate) fn demande(
+    consigne: Option<&str>,
+    modele: &str,
+    chez: Fournisseur,
+    prix: &Prix,
+    plafond: &str,
+    delai: Duration,
+) -> String {
     let dollars = |micro: u64| format!("{}.{:06}", micro / 1_000_000, micro % 1_000_000);
     let prix = json::objet(&[
         ("entree", dollars(prix.entree)),

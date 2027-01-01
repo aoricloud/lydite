@@ -11,9 +11,9 @@ import time
 
 
 def work(request):
-    """Replace this body: run your agent on request["consigne"], stop it at request["plafond"] dollars, and return the
-    fields of its `result` line, as README.md lists them. Leave `usage` out when you do not know it: zeros say that
-    nothing was spent, as here. Close your files first: the script stops at once when this returns."""
+    """Replace this body: run your agent on request["consigne"], stop it at request["plafond"] dollars and just before
+    request["delai"] seconds, and return the fields of its `result` line, as README.md lists them. Leave `usage` out if
+    you do not know it: zeros say that nothing was spent, as here. Close your files first: the script stops at once."""
     with open("example.txt", "w", encoding="utf-8") as file:
         file.write("hello\n")
     return {"subtype": "success", "result": "I wrote example.txt.", "usage": {"input_tokens": 0, "output_tokens": 0}}
@@ -21,7 +21,7 @@ def work(request):
 
 def check(request):
     """Replace this body too: form your agent, without a task, a key or a call. An error says that it does not start.
-    Add the version of the agent that you find, `found`, and the one that you tried this script with, `tried`."""
+    Add the version of the agent that you find, `found`, and the one with which a whole task went through, `tried`."""
     return {"subtype": "success", "result": "the agent starts"}
 
 

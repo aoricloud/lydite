@@ -16,7 +16,7 @@ fn une_preuve_partie_a_sa_sortie_et_ses_heures_quelle_que_soit_son_issue_et_les_
         (&presse, LENTE, FinDuRejeu::Delai),
     ] {
         let avant = instant(maintenant());
-        let (datee, issue, fin) = rejouer_a_l_heure(profil, commande, &bac, &journal);
+        let (datee, issue, fin, _) = rejouer_a_l_heure(profil, commande, &bac, &journal);
         let apres = instant(maintenant());
         assert_eq!((issue.is_ok(), fin), (attendue == FinDuRejeu::Verte, attendue), "{commande} : {issue:?}");
         let (verif, Heures { debut, fin }) = datee.unwrap_or_else(|| panic!("{commande} est partie"));
@@ -25,7 +25,7 @@ fn une_preuve_partie_a_sa_sortie_et_ses_heures_quelle_que_soit_son_issue_et_les_
     }
     // Rien ne joue : une commande blanche, ou un journal qui ne se crée pas. Ni sortie, ni heures.
     for (commande, journal) in [("  ", journal), ("echo fait", dir.join("absent").join("journal.tmp"))] {
-        let (datee, issue, fin) = rejouer_a_l_heure(&patient, commande, &bac, &journal);
+        let (datee, issue, fin, _) = rejouer_a_l_heure(&patient, commande, &bac, &journal);
         assert_eq!((datee, issue.is_err(), fin), (None, true, FinDuRejeu::Autre), "{commande:?}");
     }
     crate::essais::effacer(&dir);

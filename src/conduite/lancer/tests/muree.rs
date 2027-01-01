@@ -13,7 +13,9 @@ use crate::essais::mains::DELAI;
 use std::env;
 use std::os::unix::fs::PermissionsExt;
 
+mod cle_jetee;
 mod contrat;
+mod depart;
 mod essai;
 mod fusion;
 
@@ -824,8 +826,20 @@ fn une_main_dont_le_conducteur_ne_se_copie_pas_n_est_jamais_partie() {
         fs::create_dir(&bac).unwrap();
         // La copie va à côté du journal de la preuve, dont le dossier manque.
         let journal = banc.kraken.join("absent").join("verif-v-1-1.tmp");
-        let (constat, _, verdict, _) =
-            tenter(&profil, &bac, "Faire", None, None, &journal, None, None, None, None, &|| {});
+        let (constat, _, verdict, _) = tenter(
+            &profil,
+            &bac,
+            "Faire",
+            None,
+            None,
+            &journal,
+            None,
+            None,
+            None,
+            None,
+            &|| {},
+            &mut CleVue::default(),
+        );
         assert!(constat.unwrap().jamais_partie);
         assert!(verdict.is_err_and(|echec| echec.texte().contains("is not copied to")));
         assert_eq!((banc.murs().len(), banc.lire("recu.txt")), (0, String::new()));
@@ -842,8 +856,20 @@ fn un_mur_refuse_avant_de_se_former_ne_laisse_pas_son_temporaire() {
         let bac = banc.racine.join("bac-au-mur-refuse");
         fs::create_dir(&bac).unwrap();
         let journal = banc.kraken.join("verif-v-1-1.tmp");
-        let (constat, _, verdict, _) =
-            tenter(&profil, &bac, "Faire", None, None, &journal, None, None, None, None, &|| {});
+        let (constat, _, verdict, _) = tenter(
+            &profil,
+            &bac,
+            "Faire",
+            None,
+            None,
+            &journal,
+            None,
+            None,
+            None,
+            None,
+            &|| {},
+            &mut CleVue::default(),
+        );
         assert!(constat.unwrap().jamais_partie);
         // C'est bien ce lien qui l'arrête, et non un refus d'avant la création du temporaire.
         let lien = boucle.display().to_string();
@@ -884,6 +910,7 @@ fn une_main_qui_juge_trouve_lydite_en_tete_de_son_path() {
             None,
             None,
             &|| {},
+            &mut CleVue::default(),
         );
         assert!(verdict.is_ok() && !constat.unwrap().jamais_partie, "{verdict:?}");
         let recus = banc.recus();
@@ -1048,5 +1075,23 @@ fn natif_m11_aucun_dossier_qui_mene_a_l_agent_ni_au_bac_ne_se_renomme() {
         tous_tenus(listes.next().unwrap(), Path::new(bac));
         assert_eq!(*lu, "le code de l'agent");
         assert!(agent.is_dir() && banc.kraken.join("bacs").is_dir());
+    });
+}
+
+/// M13 : le script d'essai demande au système une paire de sockets en datagrammes, refusée, puis une en flux, permise.
+#[test]
+#[ignore = "demande bwrap et LYDITE_RESEAU : LYDITE_GRILLE=natif cargo test natif_m1 -- --ignored"]
+fn natif_m13_une_paire_de_sockets_en_datagrammes_est_refusee_et_une_en_flux_permise() {
+    dans_l_environnement(les_vrais, &["--ignored"], |banc| {
+        let script = format!(
+            "{ESSAYER}\nimport socket\nsys.stdin.readline()\ndef paire(sorte):\n    \
+             for bout in socket.socketpair(socket.AF_UNIX, sorte): bout.close()\n\
+             finir(['neuf', 'datagrammes : ' + essayer(lambda: paire(socket.SOCK_DGRAM)), \
+             'flux : ' + essayer(lambda: paire(socket.SOCK_STREAM))])"
+        );
+        let (issue, notes) = banc.vague(&banc.profil_de(&script, ""));
+        assert!(issue.is_ok(), "{issue:?} : {:?}", fins(&notes));
+        let rendu = git(&banc.depot, &["show", &format!("{}:a.txt", sha_de_la_main(&notes))]);
+        assert_eq!(rendu.lines().collect::<Vec<_>>(), ["neuf", "datagrammes : EPERM", "flux : FAIT"]);
     });
 }

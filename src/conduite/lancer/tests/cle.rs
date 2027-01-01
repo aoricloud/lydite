@@ -77,6 +77,11 @@ impl Banc {
         self.recevoir_de(1, profil, rendu)
     }
 
+    /// Le message de sa main, partie dans le bac.
+    fn message(&self, tentative: usize, rendu: Rendu) -> Message {
+        Message { main: 1, tentative, bac: self.bac.clone(), depart: self.base.clone(), rendu }
+    }
+
     /// Donne à une vague neuve le message `rendu` de cette tentative de sa main, partie dans le bac. Une relance, s'il
     /// en part une, va jusqu'au bout.
     fn recevoir_de(&self, tentative: usize, profil: &Profil, rendu: Rendu) -> Vu {
@@ -94,7 +99,7 @@ impl Banc {
         vague.en_vol.push((1, tentative));
         let (envoi, reception) = mpsc::channel();
         thread::scope(|s| {
-            vague.recevoir(s, &envoi, Message { main: 1, tentative, rendu });
+            vague.recevoir(s, &envoi, self.message(tentative, rendu));
             while !vague.en_vol.is_empty() {
                 let message = reception.recv().unwrap();
                 vague.recevoir(s, &envoi, message);
@@ -282,7 +287,7 @@ fn une_tache_dont_le_travail_porte_la_cle_n_entre_pas_dans_la_branche_de_la_vagu
         vague.taches[0] = Etat::Partie { bac, depart, echeance };
         let (envoi, _recu) = mpsc::channel();
         let rendu = (None, None, prise("fait"), None, Vec::new());
-        thread::scope(|s| vague.recevoir(s, &envoi, Message { main: 1, tentative: 1, rendu }));
+        thread::scope(|s| vague.recevoir(s, &envoi, banc.message(1, rendu)));
         let Etat::Finie(issue) = &vague.taches[0] else { panic!("une tâche finie") };
         assert_eq!(issue.is_ok(), entres == 1, "{issue:?}");
         let branche = format!("{}..{}", banc.base, vague.assemblage.as_ref().unwrap().branche());
@@ -423,6 +428,7 @@ fn le_masque_tient_la_place_de_chaque_ecriture_de_la_cle() {
         ("leurre-de-la-cle-du-fournisseur-12\"34", "leurre-de-la-cle-du-fournisseur-12\\\"34"),
         ("leurre-de-la-cle-du-fournisseur-12\\34", "leurre-de-la-cle-du-fournisseur-12\\\\34"),
         ("leurre-de-la-cle-du-fournisseur-é234", "leurre-de-la-cle-du-fournisseur-\\303\\251234"),
+        ("leurre-de-la-clé-du-fournisseur-1\t234", "leurre-de-la-cl\\303\\251-du-fournisseur-1\\t234"),
     ] {
         assert_eq!(masquer(&format!("\"{citee}/f\" et \"{cle}\""), cle), "\"[key]/f\" et \"[key]\"", "{citee}");
         let bout: String = cle.chars().skip(cle.chars().count() - 16).collect();
@@ -503,7 +509,7 @@ fn un_resultat_perime_ne_met_pas_la_cle_au_fil() {
     vague.taches[0] = Etat::Finie(Err("refused (7004): trop tard".into()));
     let rendu = (None, Some(cle.clone()), prise(&cle), None, Vec::new());
     let (envoi, _recu) = mpsc::channel();
-    thread::scope(|s| vague.recevoir(s, &envoi, Message { main: 1, tentative: 1, rendu }));
+    thread::scope(|s| vague.recevoir(s, &envoi, banc.message(1, rendu)));
     assert_eq!(banc.histoire("v"), ["périmée 1 Rouge Constate"]);
     assert!(!banc.ecrit().contains(&cle), "{}", banc.ecrit());
 }
@@ -516,11 +522,13 @@ fn la_cle_que_dit_la_preuve_d_une_tache_qui_en_suit_une_autre_condamne_la_vague(
     let (profil, mut plan) = (banc.profil(&commande(), &cle), Plan::copies("objectif", None, 1));
     let rouge_mal_fini = Err(Echec::Erreur(format!("vérification rouge : {cle}")));
     let heures = || vec![(Jouee::Tache { main: 1, tentative: 1 }, crate::coeur::fil::Heures::de(0, Duration::ZERO))];
-    let demande = Constat { cle_demandee: true, cle_demandee_par_preuve: true, ..Constat::default() };
-    let par_la_main = || Constat { cle_demandee: true, ..Constat::default() };
+    let hote = CleVue { hote: true, dite: false };
+    let demande = Constat { cle: hote, cle_par_preuve: hote, ..Constat::default() };
+    let par_la_main = || Constat { cle: hote, ..Constat::default() };
     for (cas, de_la_tete, refusee_avant, perime, rendu, attendu) in [
         ("prise", true, false, false, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
         ("périmée", true, false, true, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
+        ("périmée, dans son bac", true, false, true, (None, None, prise("fait"), None, heures()), true),
         ("après un 7025", true, true, false, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
         ("correction", true, false, false, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
         ("relance", true, false, false, (None, Some(cle.clone()), prise("fait"), None, heures()), true),
@@ -574,7 +582,7 @@ fn la_cle_que_dit_la_preuve_d_une_tache_qui_en_suit_une_autre_condamne_la_vague(
             vague.cle_refusee.get_or_init(|| refus);
         }
         let (envoi, _recu) = mpsc::channel();
-        thread::scope(|s| vague.recevoir(s, &envoi, Message { main: 1, tentative: 1, rendu }));
+        thread::scope(|s| vague.recevoir(s, &envoi, banc.message(1, rendu)));
         assert_eq!(vague.cle_dite.as_ref().map(|refus| refus.code), attendu.then_some(Code::CleTrouvee), "{cas}");
         assert_eq!(vague.retenue(), attendu, "{cas}");
         // Une autre tâche, retenue, l'est pour la clé dite : la 7025 conseillerait de garder ce qui est fusionné.
@@ -589,6 +597,27 @@ fn la_cle_que_dit_la_preuve_d_une_tache_qui_en_suit_une_autre_condamne_la_vague(
         }
     }
     assert!(!banc.ecrit().contains(&cle), "{}", banc.ecrit());
+}
+
+/// Un fil qui ne s'écrit plus arrête la vague (7012) ; la clé qu'une preuve a dite la condamne quand même.
+#[test]
+fn la_cle_dite_condamne_la_vague_meme_quand_le_fil_ne_s_ecrit_plus() {
+    let (banc, cle) = (Banc::neuf("cle-sans-fil"), cle());
+    let (profil, mut plan) = (banc.profil(&commande(), &cle), Plan::copies("objectif", None, 1));
+    plan.taches[0].depend = vec!["avant".into()];
+    let mut vague = vague_d_une_copie("v", &banc.depot, &banc.kraken, &profil, &plan, &banc.base);
+    vague.baux.ouvrir(1, Instant::now(), BAIL).unwrap();
+    vague.taches[0] =
+        Etat::Partie { bac: banc.bac.clone(), depart: banc.base.clone(), echeance: instant(maintenant()) };
+    let fichier = banc.kraken.join(crate::branchements::dossier::FICHIER);
+    let _ = fs::remove_file(&fichier);
+    fs::create_dir_all(&fichier).unwrap();
+    let (envoi, _recu) = mpsc::channel();
+    let rendu = (None, Some(cle.clone()), prise("fait"), None, Vec::new());
+    thread::scope(|s| vague.recevoir(s, &envoi, banc.message(1, rendu)));
+    let Etat::Finie(Err(issue)) = &vague.taches[0] else { panic!("une tâche finie") };
+    assert!(issue.contains("7012") && !issue.contains(&cle), "{issue}");
+    assert_eq!(vague.cle_dite.map(|refus| refus.code), Some(Code::CleTrouvee));
 }
 
 #[test]
@@ -755,7 +784,7 @@ fn la_main_d_un_juge_est_cherchee_comme_une_autre() {
     vague.taches[0] = Etat::Partie { bac, depart, echeance };
     let (envoi, _recu) = mpsc::channel();
     let rendu = (None, None, prise("PREUVE: vert"), None, Vec::new());
-    thread::scope(|s| vague.recevoir(s, &envoi, Message { main: 1, tentative: 1, rendu }));
+    thread::scope(|s| vague.recevoir(s, &envoi, banc.message(1, rendu)));
     let Etat::Finie(issue) = &vague.taches[0] else { panic!("une tâche finie") };
     assert!(refusee(&main, issue, 7023).contains("the file REMARQUES.lydite"), "{issue:?}");
 }
@@ -835,7 +864,7 @@ fn refusee_par_l_api(banc: &Banc, profil: &Profil, role: Role, erreur: &str) -> 
     let constat = Constat { usage, compte: true, cle_refusee: true, ..Constat::default() };
     let rendu = (Some(constat), None, Err(Echec::CleRefusee(erreur.into())), None, Vec::new());
     let (envoi, _recu) = mpsc::channel();
-    thread::scope(|s| vague.recevoir(s, &envoi, Message { main: 1, tentative: 1, rendu }));
+    thread::scope(|s| vague.recevoir(s, &envoi, banc.message(1, rendu)));
     assert!(vague.retenue(), "plus aucune main ne part");
     let Etat::Finie(issue) = mem::replace(&mut vague.taches[0], Etat::Attente) else { panic!("une tâche finie") };
     let refus = vague.cle_refusee.get().unwrap().clone();

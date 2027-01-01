@@ -1174,6 +1174,8 @@ impl Profil {
             let lue = sans_casse(&chemin);
             let rouvert = |jeton: &&PathBuf| {
                 let sans = sans_casse(jeton);
+                // Le même fichier peut être deux fois dans la liste, dont une par le dossier lu : il y reste fermé.
+                let ferme = |autre: &PathBuf| autre.starts_with(&chemin) && sans_casse(autre) == sans;
                 sans == lue || (sans.starts_with(&lue) && !jeton.starts_with(&chemin))
             };
             let Some(jeton) = jetons.iter().find(rouvert) else { continue };
@@ -2395,8 +2397,8 @@ fn double_barre(chemin: &str) -> bool {
 /// Ce chemin, sa casse ôtée : deux chemins qu'un système de fichiers qui ignore la casse tient pour un seul y sont
 /// égaux. Lydite les compare ainsi sur tout système, car rien ici ne dit celui d'un dossier. Minuscules puis
 /// majuscules : certaines lettres (`ſ`, le `K` du kelvin) ne rejoignent les leurs que par l'une ou par l'autre.
-// raccourci : deux écritures d'un même accent (NFC, NFD), qu'APFS confond, restent deux noms ; monter si Lydite tourne
-// sur un tel système
+// raccourci : deux écritures d'un même accent (NFC, NFD), qu'APFS confond, restent deux noms, et de même un nom où se
+// cache un signe invisible, que des systèmes sans casse ignorent ; monter si Lydite tourne sur un tel système
 pub(crate) fn sans_casse(chemin: &Path) -> PathBuf {
     PathBuf::from(chemin.to_string_lossy().to_lowercase().to_uppercase())
 }

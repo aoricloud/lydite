@@ -85,7 +85,8 @@ fn l_echange_d_exemple_est_ce_que_lydite_ecrit_et_ce_qu_il_compte() {
     let (demande, resultat) = (champ(&echange, "request"), champ(&echange, "result"));
     let prix = Prix { entree: 300_000, sortie: 1_200_000, cache_lu: 6_000, cache_ecrit: 300_000 };
     let chez = Fournisseur { api: texte(demande, "api"), cle: texte(demande, "cle"), variable: VARIABLE };
-    let ecrite = protocole::demande(Some(texte(demande, "consigne")), texte(demande, "modele"), chez, &prix, "0.5");
+    let (consigne, delai) = (texte(demande, "consigne"), Duration::from_secs(3600));
+    let ecrite = protocole::demande(Some(consigne), texte(demande, "modele"), chez, &prix, "0.5", delai);
     assert_eq!(ecrite.matches('\n').count(), 1);
     assert_eq!(feuilles(&json::document(ecrite.trim_end()).unwrap(), ""), feuilles(demande, ""));
 

@@ -36,11 +36,13 @@ fn profils() -> (Profil, [Profil; 2]) {
     (profil_borne(&commande, &dir), [profil_borne("sorte = claude\n", &dir), profil_borne(&ailleurs, &dir)])
 }
 
-/// Cette consigne, l'heure et les minutes de l'arrêt ôtées : elles changent d'une minute à l'autre.
-fn sans_l_heure(consigne: &str) -> String {
+/// Cette consigne, l'heure et les minutes de l'arrêt ôtées : l'heure change d'une minute à l'autre. Le conducteur d'une
+/// main de la sorte `commande` l'arrête une minute avant son délai d'une heure.
+fn sans_l_heure(profil: &Profil, consigne: &str) -> String {
     let (avant, apres) = consigne.split_once("You are stopped at ").expect("la ligne de l'arrêt");
-    let fin = " UTC, in 60 minutes: keep the last minutes to say what is done and what is not.";
-    let (heure, apres) = apres.split_once(fin).expect("la fin de cette ligne");
+    let minutes = if profil.commande().is_some() { 59 } else { 60 };
+    let fin = format!(" UTC, in {minutes} minutes: keep the last minutes to say what is done and what is not.");
+    let (heure, apres) = apres.split_once(&fin).expect("la fin de cette ligne");
     assert_eq!(heure.len(), 5, "{heure}");
     format!("{avant}<arrêt>{apres}")
 }
@@ -50,13 +52,13 @@ fn tache(profil: &Profil, verifier: Option<&str>, precedente: Option<&str>, form
     let fichiers = ["src/a.rs".to_string()];
     let texte =
         consigne_de(profil, "Écrire a", Some(&fichiers), &[], &[], &[], None, verifier, precedente, false, forme);
-    sans_l_heure(&texte)
+    sans_l_heure(profil, &texte)
 }
 
 /// La consigne d'un relecteur, à la suite d'une erreur.
 fn jugee(profil: &Profil) -> String {
     let (preuve, avant) = (Some("lydite remarques REMARQUES.lydite"), Some("avant"));
-    sans_l_heure(&consigne_de(profil, "Relire", None, &[], &[], &[], None, preuve, avant, true, None))
+    sans_l_heure(profil, &consigne_de(profil, "Relire", None, &[], &[], &[], None, preuve, avant, true, None))
 }
 
 /// Ce que la main d'une preuve de cette forme lit après ses fichiers : pour `commande`, puis pour Claude Code.
@@ -126,19 +128,22 @@ fn tout_le_reste_de_la_consigne_est_le_meme_pour_les_deux_sortes() {
     let rouge = Rouge::Nommes(vec!["tests/a.rs".to_string()]);
     let entiere = |profil: &Profil, preuve| {
         let (avant, forme) = (Some("la preuve est rouge"), Some("cargo fmt"));
-        sans_l_heure(&consigne_de(
+        sans_l_heure(
             profil,
-            "Écrire a",
-            Some(&fichiers),
-            &exacts,
-            &poses,
-            &epingles,
-            Some(&rouge),
-            Some(preuve),
-            avant,
-            false,
-            forme,
-        ))
+            &consigne_de(
+                profil,
+                "Écrire a",
+                Some(&fichiers),
+                &exacts,
+                &poses,
+                &epingles,
+                Some(&rouge),
+                Some(preuve),
+                avant,
+                false,
+                forme,
+            ),
+        )
     };
     for preuve in PREUVES {
         assert_eq!(entiere(&commande, preuve), changee(entiere(&claude, preuve), preuve));

@@ -110,7 +110,10 @@ fn jouer_s_en_remet_a_ce_jugement() {
     // que le verdict de `juger` l'arrête.
     let source = include_str!("../grille.rs");
     let jouer = source.split("\nfn jouer(").nth(1).and_then(|suite| suite.split("\n}\n").next()).unwrap();
-    assert!(jouer.contains("let ((verif, rejeu), fin) = {") && jouer.contains("rejouer_et_finir(&profil, "), "{jouer}");
+    assert!(
+        jouer.contains("let ((verif, rejeu), fin, _) = {") && jouer.contains("rejouer_et_finir(&profil, "),
+        "{jouer}"
+    );
     let verdict = jouer.split("juger(mur, &cas, ").nth(1).expect("`jouer` n'appelle pas `juger`");
     let suite = verdict.split_once("&rejeu, &fin)").expect("`juger` ne reçoit pas la vraie fin").1;
     assert!(suite.trim_start().starts_with(".unwrap_or_else(|faute| panic!("), "son verdict se perd : {suite:.80}");

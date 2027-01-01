@@ -5,6 +5,7 @@ use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::mem;
 use std::path::{self, Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -17,7 +18,7 @@ use crate::branchements::processus::{
     SORTIE, attendre, dossiers_absolus, echeance, lancer, retire_de_l_env, sans_session, tuer_et_attendre,
     tuer_les_restes,
 };
-use crate::coeur::cles::{coupe_hors_de, queue_sans_couper};
+use crate::coeur::cles::{coupe_hors_de, fins_de, porte_une_trace, queue_sans_couper};
 use crate::coeur::json::Json;
 use crate::coeur::profil::Environnement;
 use crate::coeur::protocole::{self, Attendu, Constat, DEMANDES, Ligne};
@@ -110,6 +111,8 @@ pub(crate) fn apres_la_mise_a_mort(jeu: Result<String, String>, mort: Result<(),
 enum Voie {
     Sortie,
     Erreur,
+    /// Aucune : sa clé s'est montrée sur l'une des deux, dans une ligne qui se garde ou non.
+    CleVue,
 }
 
 /// Ce qu'un fil de lecture rapporte : une ligne de sa voie, `\n` compris, ou `None` à la fin de la voie.
@@ -134,6 +137,8 @@ pub(super) struct Partie {
     cle: String,
     /// Le mur d'une main murée s'est formé sans le programme de son conducteur ([`Partie::resultat`]).
     pub(super) sans_programme: bool,
+    /// Une main murée a écrit sa clé, sur une ligne que Lydite garde ou non.
+    pub(super) cle_vue: bool,
 }
 
 /// Lance la main dans le bac, sous `delai` : sa sortie et ses erreurs lues ligne à ligne dans des fils d'exécution, son
@@ -197,7 +202,7 @@ fn partir(
 /// pas.
 #[derive(Clone, Copy)]
 pub(super) struct Borne {
-    /// Le plus long d'une ligne, dont la suite est une autre, et de la fin de ses erreurs.
+    /// Le plus long d'une ligne, dont la suite se jette, et de la fin de ses erreurs.
     pub(super) octets: usize,
     /// La sorte d'une ligne de sa sortie, `None` d'une ligne que Lydite ne lit pas. Seule la première de chaque sorte
     /// se garde : une main qui en répète une n'en chasse pas une autre, et leur nombre est celui des sortes.
@@ -225,6 +230,7 @@ pub(super) fn ecouter(mut enfant: Child, fin: Instant, delai: Duration, borne: O
         delai,
         cle,
         sans_programme: false,
+        cle_vue: false,
     }
 }
 
@@ -303,19 +309,33 @@ fn ecrivain(mut entree: ChildStdin) -> Sender<String> {
 /// Lit `flux` ligne à ligne dans un fil à lui, chaque ligne envoyée telle quelle, puis la fin de la voie. Sous une
 /// `borne`, il trie lui-même, car ce qu'il envoie s'amasse tant que Lydite ne le reçoit pas : les seules lignes utiles
 /// de la sortie, et la fin des erreurs d'un seul coup, quand elles finissent, `cle` jamais coupée en deux. Il lit
-/// toujours tout : la main ne se bloque pas.
+/// toujours tout : la main ne se bloque pas. Il cherche aussi `cle` dans tout ce qu'il lit, avant d'en jeter.
 fn lire_en_fond(flux: impl Read + Send + 'static, voie: Voie, envoi: Sender<Lu>, borne: Option<Borne>, cle: &str) {
     let cle = cle.to_string();
     thread::spawn(move || {
         let mut lecteur = BufReader::new(flux);
         let octets = borne.map_or(usize::MAX, |borne| borne.octets);
         let (mut fin, mut gardees) = (Vec::new(), Vec::new());
+        let traces = fins_de(&cle);
+        // D'une ligne plus longue que la borne, la fin du bout d'avant : la clé peut être à cheval sur deux bouts.
+        let (mut avant, mut vue, mut longue) = (Vec::new(), traces.is_empty(), false);
         loop {
             let mut ligne = Vec::new();
             match lecteur.by_ref().take(octets as u64).read_until(b'\n', &mut ligne) {
                 Ok(n) if n > 0 => {}
                 // La fin de la voie, ou une lecture ratée.
                 _ => break,
+            }
+            // La suite d'une ligne trop longue n'est pas une ligne : elle ne prend la place d'aucune.
+            let suite = mem::replace(&mut longue, !ligne.ends_with(b"\n"));
+            if !vue {
+                avant.extend_from_slice(&ligne);
+                vue = porte_une_trace(&avant, &traces);
+                let reste = if longue { traces.iter().map(Vec::len).max().unwrap_or(0) } else { 0 };
+                avant.drain(..avant.len().saturating_sub(reste));
+                if vue {
+                    let _ = envoi.send((Voie::CleVue, None));
+                }
             }
             match (borne, voie) {
                 (Some(_), Voie::Erreur) => {
@@ -326,7 +346,7 @@ fn lire_en_fond(flux: impl Read + Send + 'static, voie: Voie, envoi: Sender<Lu>,
                     }
                     continue;
                 }
-                (Some(borne), Voie::Sortie) => match (borne.sorte)(&ligne) {
+                (Some(borne), Voie::Sortie) => match (borne.sorte)(&ligne).filter(|_| !suite || octets > 0) {
                     Some(sorte) if !gardees.contains(&sorte) => gardees.push(sorte),
                     _ => continue,
                 },
@@ -358,6 +378,7 @@ impl Partie {
             Ok((Voie::Sortie, None)) => self.sortie_finie = true,
             Ok((Voie::Erreur, Some(ligne))) => self.erreurs.extend(ligne),
             Ok((Voie::Erreur, None)) => self.erreurs_finies = true,
+            Ok((Voie::CleVue, _)) => self.cle_vue = true,
             Err(RecvTimeoutError::Timeout) => return Err(Echue),
             // Les deux fils sont partis : rien ne viendra plus.
             Err(RecvTimeoutError::Disconnected) => (self.sortie_finie, self.erreurs_finies) = (true, true),

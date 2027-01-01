@@ -1,8 +1,8 @@
 //! Le socle des consignes des mains : ce que toutes les mains lisent, écrit une fois ici, en tête de chaque consigne
 //! (`tentative::tenter`). La consigne d'une main se calcule par des fonctions pures, en couches : le socle, puis ce que
 //! le rôle de la main reçoit (`tentative::consigne` pour une main de tâche, la consigne du découpeur, celle du
-//! relecteur). La procédure reste dans le code, pas dans la consigne. Une seule ligne change avec la sorte de la main :
-//! celle qui dit comment écrire un fichier ([`OUTILS`], [`GESTE`]).
+//! relecteur). La procédure reste dans le code, pas dans la consigne. Deux lignes changent avec la sorte de la main :
+//! celle qui dit comment écrire un fichier ([`OUTILS`], [`GESTE`]), et l'heure de son arrêt.
 
 use std::time::Duration;
 

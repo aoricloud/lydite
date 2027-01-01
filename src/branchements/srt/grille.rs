@@ -1310,7 +1310,7 @@ fn jouer(mur: Mur, id: &str) {
     let mut variables = vec![("HOME".to_string(), decor.personnel.to_string_lossy().into_owned())];
     variables.extend(cas.env.iter().cloned());
     let journal = decor.dir.join("journal.tmp");
-    let ((verif, rejeu), fin) = {
+    let ((verif, rejeu), fin, _) = {
         let _pose = Pose::nouvelle(&variables);
         rejouer_et_finir(&profil, &cas.commande, &decor.bac, &journal)
     };

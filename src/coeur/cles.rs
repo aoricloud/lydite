@@ -90,6 +90,29 @@ pub(crate) fn traces_de(cle: &str) -> Vec<Vec<u8>> {
     textes_de(cle).iter().flat_map(|texte| encodages_de(texte)).collect()
 }
 
+/// La fin de la clé, la première de ses [`traces_de`], dans chaque encodage : ce qui se cherche dans un texte que
+/// Lydite jette. Sa forme masquée n'y dit rien à révoquer, et ne se montre pas.
+pub(crate) fn fins_de(cle: &str) -> Vec<Vec<u8>> {
+    textes_de(cle).first().map_or_else(Vec::new, |_| Vec::new())
+}
+
+/// Où la clé du fournisseur s'est montrée pendant qu'une main, ou une commande rejouée pour elle, tournait. À part des
+/// textes que Lydite en garde, et cherche lui-même : il en jette, et la clé qui s'y montre est à révoquer aussi.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CleVue {
+    /// Dans ce qu'elle a écrit ([`fins_de`]).
+    pub(crate) dite: bool,
+    /// Dans le nom d'un hôte qu'elle a demandé au filtre réseau.
+    pub(crate) hote: bool,
+}
+
+impl CleVue {
+    /// L'une ou l'autre.
+    pub(crate) fn ou(self, autre: CleVue) -> CleVue {
+        CleVue { dite: self.dite || autre.dite, hote: self.hote || autre.hote }
+    }
+}
+
 /// Les textes que [`traces_de`] encode : la fin de la clé, puis sa forme masquée.
 fn textes_de(cle: &str) -> Vec<String> {
     let signes: Vec<char> = cle.trim().chars().collect();
@@ -114,7 +137,7 @@ fn encodages_de(texte: &str) -> [Vec<u8>; 3] {
 }
 
 /// `texte` tel que Rust le cite (`{:?}`), puis tel que git cite un nom de fichier : un guillemet, une barre inverse, et
-/// pour git tout octet hors de l'ASCII, s'y échappent.
+/// pour git tout octet hors de l'ASCII, s'y échappent ; une tabulation et ses pareilles aussi, par leur lettre.
 fn citations_de(texte: &str) -> [String; 2] {
     let rust = format!("{texte:?}");
     let de_git = |octet: u8| match octet {

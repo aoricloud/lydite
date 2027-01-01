@@ -68,7 +68,7 @@
 //!
 //! Sous Windows, où aucun mur natif ne tient, rien de cela ne se prépare ([`est_entier`]).
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -86,8 +86,8 @@ use crate::branchements::processus::{
     attendre, dossiers_absolus, echeance, lancer, retire_de_la_preuve, sans_session, tuer_et_attendre,
     variables_nommees,
 };
-use crate::branchements::srt::{FinDuRejeu, Jeu, Rejeu, lire_journal, rejouer_si_tuee};
-use crate::coeur::cles::{queue_sans_couper, sans_ces_mots, traces_de};
+use crate::branchements::srt::{FinDuRejeu, Jeu, lire_journal, rejouer_si_tuee};
+use crate::coeur::cles::{CleVue, fins_de, porte_une_trace, queue_sans_couper, sans_ces_mots, traces_de};
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::erreur::nommee;
 use crate::coeur::fil::lot;
@@ -356,7 +356,7 @@ fn rejouer_avec(
     rejouer_et_finir_avec(programme, maison, profil, commande, bac, journal, reglage).0
 }
 
-/// [`rejouer`], et la fin du rejeu ([`FinDuRejeu`]) : le même rejeu, rendu avec son type.
+/// [`rejouer`], avec la fin du rejeu ([`FinDuRejeu`]) et la clé vue ([`Jeu`]) : le même rejeu.
 pub(crate) fn rejouer_et_finir(
     programme: &OsStr,
     maison: &Path,
@@ -364,7 +364,7 @@ pub(crate) fn rejouer_et_finir(
     commande: &str,
     bac: &Path,
     journal: &Path,
-) -> (Rejeu, FinDuRejeu) {
+) -> Jeu {
     rejouer_et_finir_avec(programme, maison, profil, commande, bac, journal, &Reglage::de_l_environnement())
 }
 
@@ -377,16 +377,17 @@ fn rejouer_et_finir_avec(
     bac: &Path,
     journal: &Path,
     reglage: &Reglage,
-) -> (Rejeu, FinDuRejeu) {
+) -> Jeu {
     if commande.trim().is_empty() {
         let erreur = format!("vérification « {commande} » blanche : rien ne se rejoue, rien n'est prouvé");
-        return ((None, Err(erreur)), FinDuRejeu::Autre);
+        return ((None, Err(erreur)), FinDuRejeu::Autre, CleVue::default());
     }
     rejouer_si_tuee(|| jouer_sous_le_mur(programme, maison, profil, commande, bac, journal, reglage))
 }
 
-/// Un jeu de la preuve sous le mur natif : le mur préparé de nouveau, et le journal repris à neuf. Rend son rejeu, et
-/// sa fin ([`FinDuRejeu`]), décidée sur le statut de la commande et sur l'arrêt du filtre réseau, avant tout texte.
+/// Un jeu de la preuve sous le mur natif : le mur préparé de nouveau, et le journal repris à neuf. Rend son rejeu, sa
+/// fin ([`FinDuRejeu`]), décidée sur le statut de la commande et sur l'arrêt du filtre réseau, avant tout texte, et la
+/// clé vue, dans toute sa sortie ou dans un hôte demandé.
 fn jouer_sous_le_mur(
     programme: &OsStr,
     maison: &Path,
@@ -402,7 +403,7 @@ fn jouer_sous_le_mur(
         Ok(prets) => prets,
         Err(erreur) => {
             let erreur = format!("vérification « {commande} » impossible : {erreur}");
-            return ((None, Err(erreur)), FinDuRejeu::Autre);
+            return ((None, Err(erreur)), FinDuRejeu::Autre, CleVue::default());
         }
     };
     let programme = entier.as_deref().map_or(programme, Path::as_os_str);
@@ -419,12 +420,13 @@ fn jouer_sous_le_mur(
     let sortie = lire_journal(journal);
     // Sa fin, la clé de la main jamais coupée en deux : la preuve lit ce que la main a écrit.
     let fin_de_la_sortie = queue_sans_couper(&sortie, cle);
-    if commun.is_some_and(|commun| verser(&journal_du_filtre(journal), &commun, cle)) {
-        HOTE_DEMANDE.set(true);
-    }
+    let vue = CleVue {
+        dite: porte_une_trace(sortie.as_bytes(), &fins_de(cle)),
+        hote: commun.is_some_and(|commun| verser(&journal_du_filtre(journal), &commun, cle)),
+    };
     let (issue, arret) = match jouee {
         Ok(jouee) => jouee,
-        Err(erreur) => return ((None, Err(erreur)), FinDuRejeu::Autre),
+        Err(erreur) => return ((None, Err(erreur)), FinDuRejeu::Autre, vue),
     };
     // La fin se décide sur le statut et sur l'arrêt du filtre, avant tout texte : la tuée et le délai priment sur un
     // filtre qui ne s'arrête pas ; une commande qui a fini d'elle-même ne finit verte ou rouge que s'il s'arrête.
@@ -455,7 +457,7 @@ fn jouer_sous_le_mur(
         (Ok(()), Some(echec)) => Err(format!("vérification « {commande} » : {echec}")),
         (Err(erreur), Some(echec)) => Err(format!("{erreur}\n{echec}")),
     };
-    ((Some(fin_de_la_sortie), rejeu), fin)
+    ((Some(fin_de_la_sortie), rejeu), fin, vue)
 }
 
 /// Le journal d'un filtre réseau pendant qu'il tourne, à côté de `journal` : son nom finit en `.tmp`, et le lancement
@@ -509,18 +511,6 @@ pub(super) fn verser(journal: &Path, vers: &Path, cle: &str) -> bool {
     }
     effacer_la_sortie(journal);
     porte
-}
-
-thread_local! {
-    /// Une commande rejouée par ce fil d'exécution a demandé un hôte dont le nom porte la clé. À part de sa sortie, que
-    /// l'appelant peut jeter : une preuve tuée puis rejouée, une mise en forme qui réussit, un rejeu du rouge.
-    static HOTE_DEMANDE: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Vrai si une commande rejouée par ce fil d'exécution, depuis le dernier appel, a demandé un hôte dont le nom porte la
-/// clé. Qui juge une preuve le lit juste après elle ; le fil d'exécution d'une main, une fois, quand elle a fini.
-pub(crate) fn hote_demande() -> bool {
-    HOTE_DEMANDE.take()
 }
 
 /// Ce que le mur d'une main entière a de plus que celui de sa preuve.
