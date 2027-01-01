@@ -81,8 +81,9 @@
 //!   fournit à l'octet, et la clé en garde l'empreinte. Le fichier est un chemin de fichier
 //!   comme dans `fichiers` (sans blanc, sans virgule, sans caractère de contrôle, sans `/` final),
 //!   que les `fichiers` de la tâche couvrent quand elle en a ; jamais sous `.github/` (en toute casse), ni dans un
-//!   dossier `.git` ou `.claude` (en toute casse), ni sous `.agents/skills/` : ce que la forge et le gel refusent déjà
-//!   à une main. L'empreinte est faite de 64 hexadécimaux minuscules. Un fichier posé est aussi une épingle `sha256` de
+//!   dossier `.git` ou `.claude` (en toute casse), ni un fichier protégé d'office (`AGENTS.md`, `.agents/skills/`...,
+//!   voir `profil::PROTEGES_D_OFFICE`) : ce que la forge et le gel refusent déjà à une main.
+//!   L'empreinte est faite de 64 hexadécimaux minuscules. Un fichier posé est aussi une épingle `sha256` de
 //!   sa tâche, de cette empreinte (`Tache::empreintes`) : le contrôle de `sha256` le garde ensuite, et un fichier n'a
 //!   qu'une empreinte dans tout le plan, entre `place` et `sha256` comme entre deux `place`. La lecture du plan ne
 //!   calcule rien et n'ouvre aucun fichier. Refusés : en 6024, un chemin hors de la forme, dans un lieu refusé ou que
@@ -179,7 +180,7 @@ use std::str;
 use crate::coeur::constats;
 use crate::coeur::erreur::{Code, Refus};
 use crate::coeur::fil::NOMBRE_MAX;
-use crate::coeur::profil::{EFFORTS, ecriture_du_modele, nom_de_modele};
+use crate::coeur::profil::{EFFORTS, ecriture_du_modele, nom_de_modele, protege_d_office};
 use crate::coeur::texte;
 
 /// Ce qu'un plan pèse au plus : 1 Mo.
@@ -239,9 +240,9 @@ const ROUGE: &str = concat!(
 
 /// La correction d'une ligne `place` refusée.
 const PLACE: &str = concat!(
-    "Write `place : <file> : <sha256>`: a file as in `fichiers`, covered by them, outside `.github/`, `.git`, ",
-    "`.claude` and `.agents/skills/`; its content is the file of the same path under the folder ",
-    "`<plan file>.files/`, next to the plan."
+    "Write `place : <file> : <sha256>`: a file as in `fichiers`, covered by them, outside `.github/`, `.git` and ",
+    "`.claude`, and not one that Lydite always protects from a hand (`AGENTS.md`, `.agents/skills/`: the README has ",
+    "the list); its content is the file of the same path under the folder `<plan file>.files/`, next to the plan."
 );
 
 /// La correction d'une ligne `report` refusée.
@@ -904,7 +905,7 @@ impl<'a, 'd> Lecteur<'a, 'd> {
                     return Err(refus(Code::PlanChemin, ligne, quoi, PLACE));
                 }
                 if let Some(lieu) = lieu_refuse(fichier) {
-                    let quoi = format!("the file {} is {lieu}, where Lydite places no file", cite(fichier));
+                    let quoi = format!("the file {} is {lieu}, and Lydite does not place it", cite(fichier));
                     return Err(refus(Code::PlanChemin, ligne, quoi, PLACE));
                 }
                 let hexa = |c: u8| c.is_ascii_digit() || (b'a'..=b'f').contains(&c);
@@ -1272,14 +1273,14 @@ pub(crate) fn hors_forme(chemin: &str) -> Option<&'static str> {
     None
 }
 
-/// Où Lydite ne pose aucun fichier, s'il y a quelque chose : ce que la forge et le gel refusent déjà à une main. Un
-/// chemin sous `.github/` à la racine (en toute casse, avec les points et les blancs de fin que Windows ôte) ou sous
-/// `.agents/skills/` ; `hors_forme` écarte déjà `.git` et `.claude`, à tout niveau.
+/// Ce qui fait que Lydite ne pose pas ce fichier, s'il y a quelque chose : ce que la forge et le gel refusent déjà à
+/// une main. Un chemin sous `.github/` à la racine (en toute casse, avec les points et les blancs de fin que Windows
+/// ôte), ou protégé d'office ([`protege_d_office`]) ; `hors_forme` écarte déjà `.git` et `.claude`, à tout niveau.
 fn lieu_refuse(chemin: &str) -> Option<&'static str> {
     if sous_github(chemin) {
         return Some("under `.github/`");
     }
-    chemin.starts_with(".agents/skills/").then_some("under `.agents/skills/`")
+    protege_d_office(chemin).then_some("always protected from a hand")
 }
 
 /// L'arbre de la base : chaque chemin, fichier ou dossier (fini par `/`), tel que git l'écrit, puis le même par sa

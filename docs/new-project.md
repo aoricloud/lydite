@@ -37,7 +37,10 @@ question at most, with what it blocks, its advice and where to answer; the form 
 `AGENTS.md` also asks your agent to write a procedure that is used again in `.agents/skills/<name>/SKILL.md`, in the
 open skills format *(in 0.5.3, in a folder of the kit's own, `skills/` or `savoir-faire/`)*. Write such a file with the
 agent you work with: Lydite refuses a change under `.agents/skills/` by an agent that does a task (7018), and gives
-these files to none of the agents it launches. [Lessons](../README.md#lessons) live in `.agents/skills/` too. Lydite
+these files to none of the agents it launches. It refuses a change to `AGENTS.md`, `CLAUDE.md` or `lydite.project` in
+the same way *(not in 0.5.3)*: [the list](../README.md#a-profile) says which names. Do not make a `SKILL.md` a symbolic
+link: it refuses the wave (6031).
+[Lessons](../README.md#lessons) live in `.agents/skills/` too. Lydite
 reads a `SKILL.md` as a lesson when its first line is not `---`, or when one of its lines, even indented or in a code
 block, is one to six `#` and then only `What happened`, `How it is checked` or `Falls when`, in capitals or not, with a
 final colon or not. If that file is not a well-formed lesson, the wave is refused (6031). Before you launch, run
@@ -169,6 +172,10 @@ and launch that file with `--plan`: another launch with `--split` would write an
 The agent that splits the work is also told to mark critical what `AGENTS.md` or `CLAUDE.md` calls critical, so that it
 gets a review, and Lydite does not check that it did. Add to `AGENTS.md` a line that says what is critical in your
 project.
+
+`AGENTS.md` sends your agent to `STATE.md`, `DECISIONS.md` and `MEMORY.md` (`ETAT.md`, `DECISIONS.md` and `MEMOIRE.md` in
+French), which Lydite does not protect by itself. So that no agent of a wave changes what yours reads there, name them
+in the `proteges` line of your profile.
 
 ## Your keys
 

@@ -78,7 +78,7 @@ A refusal that stops Lydite before any wave exits with code 2, on four lines: `l
 | 7015 | `vague.remarques_illisibles` | The reviewer's file follows the `remarques 2` format; otherwise its attempt is red. |
 | 7016 | `vague.relecture_manquee` | The work of a critical task is pushed only once reviewed; a review that is set aside, and nothing is pushed. |
 | 7017 | `vague.bloquantes_restantes` | Blocking remarks are worth a single correction; not assembled, or blocking again at the second review, nothing is pushed. |
-| 7018 | `vague.chemin_protege` | A hand changes no path that its profile protects (proteges), neither by an edit nor by a command. A file shaped like a wall stop, as rule 7013 describes it, is not counted. |
+| 7018 | `vague.chemin_protege` | A hand changes no path that its profile protects (proteges), nor any file or folder that Lydite always protects, such as `AGENTS.md`, `.agents/skills/` and `lydite.project` (the README has the list), neither by an edit nor by a command. A file shaped like a wall stop, as rule 7013 describes it, is not counted. |
 | 7019 | `vague.plafond_atteint` | A hand that reaches its spending cap is stopped and not retried; its task is refused, and what follows is for the human. |
 | 7020 | `vague.bloquante_hors_de_portee` | A blocking remark targets a file that the correction cannot touch; the wave stops before any correction and nothing is pushed. |
 | 7021 | `vague.ouverture_executable` | A hand adds or changes no file that runs when the branch is next opened (.mcp.json, .vscode, .idea, a shell or git configuration file); the freeze that carries one is refused before the merge. |

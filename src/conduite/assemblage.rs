@@ -20,8 +20,9 @@
 //!
 //! Les chemins que le profil protège (`proteges`, 7018) se jugent aux mêmes deux endroits, avant les `fichiers` : à la
 //! fin de chaque tentative (`proteges_tenus`), un chemin protégé changé la rougit ; au gel, la tâche est refusée et
-//! rien d'elle n'est fusionné, qu'elle ait des `fichiers` ou non. Les leçons (`.agents/skills/`) sont toujours de ces
-//! chemins, que le profil ait ou non une clé `proteges` : une main n'en change aucune.
+//! rien d'elle n'est fusionné, qu'elle ait des `fichiers` ou non. Ce qui commande des agents (`AGENTS.md`, les leçons
+//! de `.agents/skills/`..., voir `profil::PROTEGES_D_OFFICE`) est toujours de ces chemins, à toute profondeur, que le
+//! profil ait ou non une clé `proteges` : une main n'en change aucun.
 //!
 //! Avant l'assemblage, `fichiers_tenus` juge ce que la main a changé dans son bac contre les `fichiers` de sa tâche
 //! (7013) : la vague le joue à la fin de chaque tentative prise, avant qu'elle ne soit notée, et un chemin de trop la
@@ -65,7 +66,7 @@ use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{Heures, lot};
 use crate::coeur::natif::TOUJOURS_REFUSES;
 use crate::coeur::plan::{Plan, couvre};
-use crate::coeur::profil::Profil;
+use crate::coeur::profil::{Profil, protege_d_office};
 use crate::coeur::texte::en_ligne;
 use crate::conduite::heures::rejouer_a_l_heure;
 
@@ -89,14 +90,18 @@ const HORS_FICHIERS_GEL: &str = "The task is refused, and there is no automatic 
                                  will start again from this head.";
 
 /// La correction d'un chemin protégé changé pendant une tentative (7018), que la relance reçoit en contexte.
-const PROTEGE: &str = "Restore these paths as in the base, in this same sandbox, then run your proof again: a \
-                       protected path changes only through its profile, which the human accepts. Do not change them \
-                       by an edit, nor by a command.";
+const PROTEGE: &str = "Restore these paths as in the base, in this same sandbox, then run your proof again: only the \
+                       human opens a path of `proteges`, in the profile, and no hand may change a file that instructs \
+                       agents, or `lydite.project`: a person does it with the agent they work with, in a pull request. \
+                       If your task asks for it, do the rest and say so at the end; if nothing is left to do, or if a \
+                       tool that the work needs writes them by itself, end with `IMPOSSIBLE: <reason>`. Do not change \
+                       them by an edit, nor by a command.";
 
 /// La correction d'un chemin protégé que le gel porterait (7018) : la fusion n'a pas eu lieu.
-const PROTEGE_GEL: &str = "The task is refused and nothing of it is merged. Restore these paths as in the base, then \
-                           run the task again: a protected path changes only through its profile, which the human \
-                           accepts.";
+const PROTEGE_GEL: &str = "The task is refused and nothing of it is merged. Restore these paths as in the base, take \
+                           them out of the task if it asks for them, then run it again: only the human opens a path of \
+                           `proteges`, in the profile, and no hand may change a file that instructs agents, or \
+                           `lydite.project`: a person does it with the agent they work with, in a pull request.";
 
 /// La correction d'un changement caché à git par une marque de l'index (7026), que la relance reçoit en contexte.
 /// Remettre le fichier vient d'abord, et la marque reste : ôtée, elle laisserait au gel ce que la preuve y écrit
@@ -690,19 +695,17 @@ impl Assemblage<'_> {
         // Le gel est ce que la branche recevra : ses chemins sont jugés contre les `fichiers` de la tâche, même si le
         // contrôle de fin de tentative ne les a pas vus.
         // Un chemin protégé l'emporte sur les `fichiers`, et borne aussi une tâche qui n'en a pas.
-        if fichiers.is_some() || !proteges.is_empty() {
-            let changes = match chemins_geles(bac, depart, &gel) {
-                Ok(changes) => changes,
-                Err(refus) => return (Jouees::default(), Err(refus)),
-            };
-            if let Err(refus) = protegees_changees(&changes, id, proteges, PROTEGE_GEL) {
-                return (Jouees::default(), Err(refus));
-            }
-            if let Some(fichiers) = fichiers
-                && let Err(refus) = hors_des_fichiers(changes, id, fichiers, HORS_FICHIERS_GEL)
-            {
-                return (Jouees::default(), Err(refus));
-            }
+        let changes = match chemins_geles(bac, depart, &gel) {
+            Ok(changes) => changes,
+            Err(refus) => return (Jouees::default(), Err(refus)),
+        };
+        if let Err(refus) = protegees_changees(&changes, id, proteges, PROTEGE_GEL) {
+            return (Jouees::default(), Err(refus));
+        }
+        if let Some(fichiers) = fichiers
+            && let Err(refus) = hors_des_fichiers(changes, id, fichiers, HORS_FICHIERS_GEL)
+        {
+            return (Jouees::default(), Err(refus));
         }
         // Les épingles `sha256` se jugent sur le commit gelé, que la tâche ait des `fichiers` ou non : le dernier
         // jugement du gel, avant la fusion.
@@ -1038,30 +1041,27 @@ fn hors_des_fichiers(changes: Vec<String>, id: &str, fichiers: &[String], correc
     Err(Refus::new(Code::HorsFichiers, preuve, correction))
 }
 
-/// Le refus 7018 pour les chemins de `changes` que `proteges` couvre ([`couvre`]), avec la `correction` de l'endroit
-/// qui juge. Un dossier protégé (`entree/`) couvre aussi son propre chemin sans la barre : un fichier écrit à la place
-/// du dossier, que `couvre` ne voit pas, est un changement du chemin protégé, sauf la butée du mur qui n'est pas dans
-/// `changes` ([`chemins_changes`]).
+/// Le refus 7018 pour les chemins de `changes` que `proteges` couvre ([`couvre`]), ou protégés d'office
+/// ([`protege_d_office`]), avec la `correction` de l'endroit qui juge. Un dossier protégé (`entree/`)
+/// couvre aussi son propre chemin sans la barre : un fichier écrit à la place du dossier, que `couvre` ne voit pas, est
+/// un changement du chemin protégé, sauf la butée du mur qui n'est pas dans `changes` ([`chemins_changes`]).
 fn protegees_changees(changes: &[String], id: &str, proteges: &[String], correction: &str) -> Result<(), Refus> {
     let couvert = |entree: &String, chemin: &String| {
         couvre(entree, chemin) || entree.strip_suffix('/').is_some_and(|dossier| dossier == chemin)
     };
-    let touches: Vec<String> =
-        changes.iter().filter(|chemin| proteges.iter().any(|entree| couvert(entree, chemin))).cloned().collect();
+    let protege = |chemin: &&String| protege_d_office(chemin) || proteges.iter().any(|entree| couvert(entree, chemin));
+    let touches: Vec<String> = changes.iter().filter(protege).cloned().collect();
     if touches.is_empty() {
         return Ok(());
     }
-    let preuve = format!("the hand of task {id} changed paths that its profile protects: {}", citer(&touches));
+    let preuve = format!("the hand of task {id} changed protected paths: {}", citer(&touches));
     Err(Refus::new(Code::CheminProtege, preuve, correction))
 }
 
-/// La main de la tâche `id` n'a changé aucun chemin que `proteges` couvre ([`couvre`]), vu à la fin d'une tentative,
-/// qu'elle ait des `fichiers` ou non, et avant le jugement des `fichiers`. Un chemin protégé changé est le refus 7018 ;
-/// git qui ne dit pas ce que la main a changé, le refus 7009. Sans chemin protégé, git n'est pas interrogé.
+/// La main de la tâche `id` n'a changé aucun chemin que `proteges` couvre ([`couvre`]), ni aucun chemin protégé
+/// d'office, vu à la fin d'une tentative, qu'elle ait des `fichiers` ou non, et avant le jugement des `fichiers`. Un
+/// chemin protégé changé est le refus 7018 ; git qui ne dit pas ce que la main a changé, le refus 7009.
 pub(crate) fn proteges_tenus(bac: &Path, depart: &str, id: &str, proteges: &[String]) -> Result<(), Refus> {
-    if proteges.is_empty() {
-        return Ok(());
-    }
     protegees_changees(&chemins_changes(bac, depart, proteges)?, id, proteges, PROTEGE)
 }
 

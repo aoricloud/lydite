@@ -50,6 +50,6 @@ de goût dont dépend un gros travail, montre une esquisse ; sans réponse, choi
   chiffres et de traits d'union. Le fichier, en UTF-8, commence par quatre lignes : `---`, `name: <nom>`,
   `description: "<à quoi elle sert, et quand s'en servir>"`, `---` ; dans la description, aucun autre `"` et aucun `\`.
   Puis : quand, comment, signe de réussite. Aucune ligne qui commence par `#`, même en retrait, ne doit dire
-  « What happened », « How it is checked » ou « Falls when » : Lydite prendrait le fichier pour une de ses leçons, et
-  pourrait refuser de lancer le travail. Regarde dans ce dossier avant une tâche qui ressemble.
+  « What happened », « How it is checked » ou « Falls when », en majuscules ou non : Lydite prendrait le fichier pour
+  une de ses leçons, et pourrait refuser de lancer le travail. Regarde dans ce dossier avant une tâche qui ressemble.
 - Un résultat fini et vérifié, si git garde les versions du dossier : un commit de ses seuls fichiers, pour y revenir.

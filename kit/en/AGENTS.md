@@ -50,6 +50,6 @@ taste that a big piece of work depends on, show a sketch; with no answer, choose
   digits and hyphens. The file, in UTF-8, starts with four lines: `---`, `name: <name>`,
   `description: "<what it is for, and when to use it>"`, `---`; in the description, no other `"` and no `\`. Then: when,
   how, sign of success. No line that starts with `#`, even indented, may say "What happened", "How it is checked" or
-  "Falls when": Lydite would take the file for one of its lessons, and could refuse to start the work. Look in that
-  folder before a similar task.
+  "Falls when", in capitals or not: Lydite would take the file for one of its lessons, and could refuse to start the
+  work. Look in that folder before a similar task.
 - A finished, verified result, if git keeps this folder's versions: a commit of its files only, to come back to.

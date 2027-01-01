@@ -317,8 +317,9 @@ codes! {
         "Blocking remarks are worth a single correction; not assembled, or blocking again at the second review, \
          nothing is pushed.";
     CheminProtege = 7018, "vague.chemin_protege",
-        "A hand changes no path that its profile protects (proteges), neither by an edit nor by a command. A file \
-         shaped like a wall stop, as rule 7013 describes it, is not counted.";
+        "A hand changes no path that its profile protects (proteges), nor any file or folder that Lydite always \
+         protects, such as `AGENTS.md`, `.agents/skills/` and `lydite.project` (the README has the list), neither by \
+         an edit nor by a command. A file shaped like a wall stop, as rule 7013 describes it, is not counted.";
     PlafondAtteint = 7019, "vague.plafond_atteint",
         "A hand that reaches its spending cap is stopped and not retried; its task is refused, and what \
          follows is for the human.";
