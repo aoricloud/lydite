@@ -1004,8 +1004,6 @@ fn bwrap_part_ne_juge_que_le_lancement() {
         let (vert, rouge) = (dir.join("vert.sh"), dir.join("rouge.sh"));
         crate::essais::script(&vert, "exit 0");
         crate::essais::script(&rouge, "echo non >&2\nexit 7");
-        crate::essais::chauffer(&vert);
-        crate::essais::chauffer(&rouge);
         assert_eq!(bwrap_part(Command::new(&vert)), Ok(()));
         assert_eq!(bwrap_part(Command::new(&rouge)), Ok(()));
     }

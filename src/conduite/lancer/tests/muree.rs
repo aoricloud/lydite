@@ -104,9 +104,7 @@ fn dans_l_environnement(murs: impl FnOnce(&Path) -> [PathBuf; 2], options: &[&st
     depot(&racine);
     let faux = racine.join("faux");
     for (nom, texte) in [("bwrap", FAUX_BWRAP), ("lydite-reseau", FAUX_RESEAU)] {
-        fs::write(faux.join(nom), texte).unwrap();
-        fs::set_permissions(faux.join(nom), fs::Permissions::from_mode(0o755)).unwrap();
-        crate::essais::chauffer(&faux.join(nom));
+        crate::essais::poser(&faux.join(nom), texte);
     }
     let nom = thread::current().name().unwrap().to_string();
     let [bwrap, reseau] = murs(&faux);

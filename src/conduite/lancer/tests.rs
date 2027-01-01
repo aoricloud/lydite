@@ -5,7 +5,7 @@ use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::fil::{Issue, LancementLu, Lecture, Mur, Note, etat};
 use crate::essais::main_qui_copie;
 use crate::essais::{depot, fausse_main, git, main_de_vague, main_hors_fichiers, main_texte_coupe, racine};
-use crate::essais::{ecrire, effacer, faux_srt, lancer, lancer_sur, pour_sh, script};
+use crate::essais::{ecrire, effacer, faux_srt, lancer, lancer_sur, poser, pour_sh, script};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::process::Command;
@@ -903,15 +903,13 @@ fn chaque_main_de_tache_recoit_ses_lecons_dans_un_fichier_nomme_par_son_sha_256(
 #[cfg(unix)]
 #[test]
 fn une_main_lancee_par_une_vague_porte_le_fichier_des_lecons_dans_son_argv() {
-    use std::os::unix::fs::PermissionsExt;
     let racine = racine("lecons-argv");
     let (depot, kraken) = (depot(&racine), racine.join("lydite"));
     commiter_les_lecons(&depot, &[("g", texte_de_lecon("g", &[]))]);
     // Le programme de la main garde son argv, un argument par ligne, puis sort en erreur.
     let garde = racine.join("argv.txt");
     let programme = racine.join("garde.sh");
-    fs::write(&programme, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nexit 1\n", garde.display())).unwrap();
-    fs::set_permissions(&programme, fs::Permissions::from_mode(0o755)).unwrap();
+    poser(&programme, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nexit 1\n", garde.display()));
     let texte = format!("sorte = claude\nprogramme = {}\n", programme.display());
     let profil = profil_declare(&texte, &kraken, &depot);
     lancer(&depot, &kraken, &profil, &Plan::copies("objectif", None, 1), BAIL).unwrap();
@@ -1495,12 +1493,7 @@ fn main_qui_dort(dir: &Path) -> PathBuf {
         ("dort.sh", "#!/bin/sh\nsleep 30\n")
     };
     let chemin = dir.join(nom);
-    fs::write(&chemin, corps).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&chemin, fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    poser(&chemin, corps);
     chemin
 }
 
@@ -4073,12 +4066,7 @@ fn main_qui_note_son_modele(dir: &Path) -> PathBuf {
         ("modele.sh", corps)
     };
     let chemin = dir.join(nom);
-    fs::write(&chemin, corps).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&chemin, fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    poser(&chemin, corps);
     chemin
 }
 

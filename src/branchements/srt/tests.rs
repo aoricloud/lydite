@@ -415,7 +415,6 @@ fn decor_natif(nom: &str) -> (PathBuf, PathBuf) {
 fn bwrap_qui_echoue(dir: &Path, dit: &str, code: u8) -> OsString {
     let chemin = dir.join("bwrap-qui-echoue.sh");
     crate::essais::script(&chemin, &format!("[ \"$1\" = --version ] && exit 0\necho '{dit}' >&2\nexit {code}"));
-    crate::essais::chauffer(&chemin);
     chemin.into_os_string()
 }
 

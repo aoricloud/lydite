@@ -531,6 +531,8 @@ impl Essai {
         fs::create_dir(&depot).unwrap();
         fs::create_dir(&main).unwrap();
         git(&depot, &["init", "-q"]);
+        // La liste d'exclusions de git de qui joue les essais (`~/.config/git/ignore`) n'entre pas dans ce dépôt.
+        git(&depot, &["config", "core.excludesFile", ""]);
         git(&depot, &["commit", "-q", "--allow-empty", "-m", "init"]);
         let essai = Essai { dossier: racine.join("lydite"), racine, depot, main };
         essai.poser_la_fausse_claude();
