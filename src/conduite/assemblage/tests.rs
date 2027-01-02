@@ -1612,7 +1612,7 @@ fn un_fichier_qui_s_execute_a_l_ouverture_au_gel_est_le_refus_7021_et_la_branche
     let (racine, depot, kraken, base) = vise("ouverture-au-gel");
     let profil = profil();
     let assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE).unwrap();
-    // La main écrit, à la racine de son bac, un fichier que l'éditeur ou l'agent lit à la prochaine ouverture ; la
+    // La main écrit, dans son bac, un fichier que l'éditeur, l'agent ou le shell lit à la prochaine ouverture ; la
     // tâche a ou non des `fichiers`, qui couvrent même le chemin : le gel est refusé de même, et rien ne se fusionne.
     let permis = chemins(&["src/", ".vscode/", ".mcp.json", "paquets/"]);
     let cas: [(&str, Option<&[String]>, &str, bool); 11] = [
@@ -1623,7 +1623,7 @@ fn un_fichier_qui_s_execute_a_l_ouverture_au_gel_est_le_refus_7021_et_la_branche
         // Ce que lisent l'éditeur et l'agent vaut dans tout dossier, qu'une personne peut ouvrir seul ; en toute casse.
         ("e", Some(&permis), "paquets/a/.vscode/tasks.json", false),
         ("f", None, "paquets/.MCP.json", false),
-        ("g", None, "paquets/a/b/.idea/workspace.xml", true),
+        ("g", None, "paquets/a/b/.idea/runConfigurations/x.xml", true),
         // Un fichier à la place du dossier.
         ("h", Some(&permis), "paquets/.idea", false),
         // Les fichiers du shell et de git : à la racine.
@@ -1661,11 +1661,39 @@ fn un_fichier_qui_s_execute_a_l_ouverture_au_gel_est_le_refus_7021_et_la_branche
 }
 
 #[test]
+fn changer_un_fichier_d_ouverture_suivi_est_un_7021_et_l_oter_d_un_sous_dossier_non() {
+    let (racine, depot, kraken, _) = vise("ouverture-suivie");
+    let suivis = ["paquets/a/.mcp.json", "paquets/vieux/.vscode/settings.json", ".mcp.json"];
+    for chemin in suivis {
+        ecrire(&depot, chemin, "{}");
+    }
+    commiter(&depot);
+    let base = git(&depot, &["rev-parse", "HEAD"]);
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE).unwrap();
+    // Changé sous un dossier, ou ôté de la racine : refusé.
+    let change = prise(&depot, &kraken, "a", &base, &[("paquets/a/.mcp.json", "{ }")]);
+    let ote = prise(&depot, &kraken, "b", &base, &[]);
+    fs::remove_file(ote.join(".mcp.json")).unwrap();
+    for (bac, id, chemin) in [(&change, "a", r#": "paquets/a/.mcp.json""#), (&ote, "b", r#": ".mcp.json""#)] {
+        let refus = assemblage.fusionner(bac, &base, id, None, 1, |_, _| Ok(())).1.unwrap_err();
+        assert_eq!(refus.code.numero(), 7021, "{refus}");
+        assert!(refus.preuve.contains(chemin), "{refus}");
+    }
+    // Un sous-projet retiré avec son `.vscode` ne laisse rien à jouer.
+    let retire = prise(&depot, &kraken, "c", &base, &[]);
+    fs::remove_dir_all(retire.join("paquets/vieux")).unwrap();
+    assemblage.fusionner(&retire, &base, "c", None, 1, |_, _| Ok(())).1.unwrap_or_else(|refus| panic!("{refus}"));
+    assert!(!fichiers(&depot, "lydite/vague-v").iter().any(|chemin| chemin.contains("vieux")));
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
 fn un_fichier_de_shell_ou_de_git_sous_un_dossier_n_est_pas_un_7021() {
     let (racine, depot, kraken, base) = vise("ouverture-libre");
     let profil = profil();
     let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE).unwrap();
-    // Ni le shell ni git ne les lisent là : un dépôt de réglages les y range. Et deux noms voisins restent libres.
+    // Ouvrir ces dossiers ne les joue pas, et un dépôt de réglages les y range. Et deux noms voisins restent libres.
     let libres = [
         ("bash/.bashrc", "a\n"),
         ("git/.gitconfig", "b\n"),

@@ -330,8 +330,8 @@ codes! {
          and nothing is pushed.";
     OuvertureExecutable = 7021, "vague.ouverture_executable",
         "A hand adds or changes no file that runs when the branch is next opened (.mcp.json, .vscode or .idea in any \
-         folder, a shell or git configuration file at the root); the freeze that carries one is refused before the \
-         merge.";
+         folder; at the root, the shell and git configuration files that rule 7013 names), nor removes one from the \
+         root; the freeze that carries such a change is refused before the merge, without a retry.";
     EmpreinteDifferente = 7022, "vague.empreinte_differente",
         "A file that the plan pins by `sha256` has that SHA-256 in the commit Lydite freezes; otherwise the task is \
          refused without a retry, and nothing of it is merged.";

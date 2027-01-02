@@ -34,6 +34,7 @@
 //! - un chemin se lit sans les points de fin de ses noms, comme Windows le lit et comme `plan.rs` le juge : `.git.`,
 //!   `.github.` (en tête) et `.Claude..` sont hors de portée, et un nom fait de points seuls (`...`) n'est pas un
 //!   chemin bien formé. C'est plus strict que le Python, qui ne tient `.git.` que pour un nom comme un autre ;
+//! - un fichier que Lydite protège de toute main ([`protege_d_office`]) est hors de portée, et pas pour le Python ;
 //! - la table des catégories de [`caractere_cache`] est figée à Unicode 15.1.0, quand le Python suit celui de son
 //!   interprète : un point de code assigné entre deux versions peut être gardé d'un côté et remplacé de l'autre ;
 //! - le type [`Constat`] ne laisse pas passer un « constat » qui n'en est pas un (un objet sans `kind`, une identité
@@ -262,6 +263,8 @@ fn chemin_bien_forme(chemin: &str) -> bool {
 /// Ce qui met ce chemin hors de portée d'une main, s'il y a quelque chose : Lydite ne le publie pas (sous `.github`, ou
 /// un nom `.git` ou `.claude`, sans égard à la casse), ou le protège de toute main ([`protege_d_office`]). Un nom se
 /// lit sans ses points de fin, comme Windows le lit et comme `plan.rs` le juge : `.git.` est `.git`.
+// raccourci : un nom que 7021 refuse au gel (`.mcp.json`, `.vscode`) est gardé, et son plan se paierait pour rien ;
+// monter quand la lecture d'un plan le refusera aussi
 fn hors_de_portee(chemin: &str) -> Option<&'static str> {
     let non_publie = chemin.split('/').map(|nom| nom.trim_end_matches('.')).enumerate().any(|(rang, nom)| {
         (rang == 0 && nom.eq_ignore_ascii_case(".github"))

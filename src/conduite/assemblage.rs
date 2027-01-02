@@ -150,8 +150,10 @@ const OUVERTURE_GELEE: &str = "The task is refused, and there is no automatic re
 
 /// Ceux de [`TOUJOURS_REFUSES`] que 7021 refuse dans tout dossier : l'éditeur et l'agent les lisent dans celui qu'on
 /// ouvre, et dans un dépôt de plusieurs projets, c'est souvent un sous-dossier. Les autres ne valent qu'à la racine :
-/// le shell et git lisent les leurs dans le dossier personnel ou à la racine du dépôt, et un dépôt de réglages en range
-/// sous ses dossiers (`bash/.bashrc`) sans que rien ne les joue là.
+/// ouvrir un sous-dossier ne joue aucun d'eux, et les refuser fermerait Lydite à un dépôt de réglages, qui les range
+/// ainsi (`bash/.bashrc`).
+// raccourci : un tel dépôt peut être lié au dossier personnel, et le shell y lit alors ce fichier ; monter (`proteges`
+// le nomme déjà) si une personne en mène un avec Lydite
 const DANS_TOUT_DOSSIER: [&str; 3] = [".mcp.json", ".vscode", ".idea"];
 
 /// La correction d'un fichier épinglé par `sha256` que le gel ne porte pas sous l'empreinte du plan (7022) : la fusion
@@ -890,7 +892,7 @@ fn ignoree(bac: &Path, chemin: &str) -> Result<bool, String> {
 /// refus 7006, qui les nomme, et la fusion n'a pas lieu ; un échec de git est le refus 7009, comme pour
 /// [`chemins_geles`] : une liste vide ne vaut « rien sous `.claude` » que si git a réussi.
 fn claude_gele(bac: &Path, depart: &str, id: &str, gel: &str) -> Result<(), Refus> {
-    let vus = vus_au_gel(bac, depart, gel, &CLAUDE)?;
+    let vus = vus_au_gel(bac, depart, gel, &[], &CLAUDE)?;
     if vus.is_empty() {
         return Ok(());
     }
@@ -915,17 +917,21 @@ fn claude_gele(bac: &Path, depart: &str, id: &str, gel: &str) -> Result<(), Refu
 fn ouverture_gelee(bac: &Path, depart: &str, id: &str, gel: &str) -> Result<(), Refus> {
     // Sous `glob`, un motif ne couvre pas ce qui est sous lui : deux par nom, comme pour `CLAUDE`.
     let partout = DANS_TOUT_DOSSIER.iter().flat_map(|nom| ["", "/**"].map(|fin| format!(":(icase,glob)**/{nom}{fin}")));
-    let noms: Vec<String> =
-        TOUJOURS_REFUSES.iter().map(|nom| format!(":(icase,literal){nom}")).chain(partout).collect();
-    let vus = vus_au_gel(bac, depart, gel, &noms)?;
+    let partout: Vec<String> = partout.collect();
+    let racine: Vec<String> = TOUJOURS_REFUSES.iter().map(|nom| format!(":(icase,literal){nom}")).collect();
+    let mut vus = vus_au_gel(bac, depart, gel, &[], &racine)?;
+    // Sous un dossier, ôter ne compte pas : rien ne reste à jouer, et un sous-projet se retire avec son `.vscode`.
+    vus.extend(vus_au_gel(bac, depart, gel, &["--diff-filter=d"], &partout)?);
+    vus.sort();
+    vus.dedup();
     if vus.is_empty() {
         return Ok(());
     }
     Err(Refus::new(
         Code::OuvertureExecutable,
         format!(
-            "the freeze of task {id} would carry paths that run when the branch is next opened, and that the merge \
-             would bring into the wave branch: {}",
+            "the freeze of task {id} would carry a change to paths that run when the branch is next opened, and the \
+             merge would bring it into the wave branch: {}",
             citer(&vus)
         ),
         OUVERTURE_GELEE,
@@ -934,21 +940,25 @@ fn ouverture_gelee(bac: &Path, depart: &str, id: &str, gel: &str) -> Result<(), 
 
 /// Les chemins, sous `pathspecs`, que le gel apporte à la branche : le diff des arbres entre `depart` et `gel`, qui
 /// voit ce qui est encore là au gel, et le journal de `depart..gel`, qui voit ce qui fut commité puis ôté, que l'arbre
-/// ne porte plus mais dont la fusion apporterait le commit. Triés, chacun une fois ; un échec de git est le refus
-/// 7009 : une liste vide ne vaut « rien » que si git a réussi.
-fn vus_au_gel(bac: &Path, depart: &str, gel: &str, pathspecs: &[impl AsRef<str>]) -> Result<Vec<String>, Refus> {
-    let diff = geste(bac, &["diff", "--name-only", "-z", "--no-renames", depart, gel, "--"]);
+/// ne porte plus mais dont la fusion apporterait le commit. `filtre` est une option des deux, `--diff-filter` ou rien.
+/// Triés, chacun une fois ; un échec de git est le refus 7009 : une liste vide ne vaut « rien » que si git a réussi.
+fn vus_au_gel(
+    bac: &Path,
+    depart: &str,
+    gel: &str,
+    filtre: &[&str],
+    pathspecs: &[impl AsRef<str>],
+) -> Result<Vec<String>, Refus> {
+    let diff = geste(bac, &["diff", "--name-only", "-z", "--no-renames", depart, gel]);
     // `-m` : une fusion dit ses fichiers, que `--name-only` taît sans lui. `--full-history` : git n'élague aucun côté
     // d'une fusion. `--no-show-signature` : le `log.showSignature` du dépôt visé lancerait son `gpg.program` hors du
     // mur. `-z` : les chemins finissent par NUL, comme ceux du diff.
     let plage = format!("{depart}..{gel}");
-    let journal = geste(
-        bac,
-        &["log", "--full-history", "-m", "-z", "--format=", "--name-only", "--no-show-signature", &plage, "--"],
-    );
+    let journal =
+        geste(bac, &["log", "--full-history", "-m", "-z", "--format=", "--name-only", "--no-show-signature", &plage]);
     let mut vus = Vec::new();
     for mut commande in [diff, journal] {
-        commande.args(pathspecs.iter().map(AsRef::as_ref));
+        commande.args(filtre).arg("--").args(pathspecs.iter().map(AsRef::as_ref));
         let sortie = faire(commande).map_err(|vu| Refus::new(Code::GitImpossible, vu, SANS_LISTE))?;
         vus.extend(sortie.split('\0').filter(|entree| !entree.is_empty()).map(String::from));
     }
