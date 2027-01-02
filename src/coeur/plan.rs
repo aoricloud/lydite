@@ -48,7 +48,8 @@
 //!   `exact`, `sha256`, `red` et `place`, qui se répètent, une ligne par fichier (voir plus bas).
 //!
 //! Un plan écrit à la main dont une ligne `fichiers`, `exact`, `sha256` ou `red` nomme un fichier que Lydite protège de
-//! toute main est refusé en 6024 ([`sans_protege`]) ; un dossier qui n'en fait que contenir se lit.
+//! toute main est refusé en 6024 ([`sans_protege`]) ; un dossier qui n'en fait que contenir se lit. Un plan découpé ne
+//! s'y juge pas : il se lit, puis `decouper_cmd` le rend à l'humain.
 //!
 //! Les quatre clés de tâche qui se répètent :
 //!
@@ -144,9 +145,9 @@
 //! profil de la sorte `commande` (`Mode::Commande`), il se lit de même, sauf que `modele` et `relance` s'y écrivent en
 //! `[A-Za-z0-9._:/-]`, sans `-` de tête, comme au profil (le refus 6018 le dit dans cette écriture). Découpé
 //! par une main, il a 12 tâches au plus, chacune a `fichiers` (100 chemins au plus) et `modele`, et aucune n'a de
-//! `preuve`. Au rejeu d'un découpage, Kraken juge de plus son en-tête, qui porte l'objectif et la preuve de l'humain
-//! tels quels, et la casse de chaque chemin, celle que git lui connaît dans l'arbre de la base : sous une autre, un
-//! chemin ferait rater le gel à tort.
+//! `preuve` ; un fichier protégé de toute main ne l'y fait pas refuser. Au rejeu d'un découpage, Kraken juge de plus
+//! son en-tête, qui porte l'objectif et la preuve de l'humain tels quels, et la casse de chaque chemin, celle que git
+//! lui connaît dans l'arbre de la base : sous une autre, un chemin ferait rater le gel à tort.
 //!
 //! Chaque refus enseigne, et nomme le numéro et le texte de la ligne qu'il vise (hors un plan trop lourd, un en-tête
 //! incomplet et un plan sans tâche, qui n'en visent aucune). Tous tombent avant l'ouverture de la vague, au bloc 6000
@@ -165,7 +166,8 @@
 //!   une autre casse que dans la base, que la correction donne ; ou une entrée qui nomme un dossier de la base sans son
 //!   `/` final, que les `fichiers` de la même tâche ne nomment pas aussi avec (au rejeu d'un découpage, ligne à ligne ;
 //!   pour `--plan` et `lydite rehearse`, [`dossiers_sans_barre`], avant tout bac) : la correction donne l'écriture
-//!   juste, `src/`. Un nom que la base n'a pas reste permis : il est neuf ;
+//!   juste, `src/`. Un nom que la base n'a pas reste permis : il est neuf. Ou encore, dans un plan écrit à la main, une
+//!   ligne `fichiers`, `exact`, `sha256`, `red` ou `place` qui nomme un fichier protégé de toute main ;
 //! - 6025 : un plan de plus de 1 Mo ; un plan découpé de plus de 12 tâches, ou dont une tâche n'a pas `fichiers` ou
 //!   `modele`, porte une `preuve`, ou nomme plus de 100 chemins dans `fichiers` ;
 //! - 6026 : au rejeu d'un découpage, un en-tête autre que celui que Kraken a demandé ;
@@ -254,6 +256,15 @@ const PROTEGE: &str = concat!(
     "in a pull request that a person reads. The README has the list of these names. A folder that only contains one ",
     "can stay in `fichiers`, with its final `/`, such as `docs/`."
 );
+
+/// La correction d'une ligne qui nomme, sans sa barre finale, un dossier qui mène à un nom protégé : `.agents`.
+fn dossier_a_sa_barre(chemin: &str) -> String {
+    format!(
+        "For the folder, write {} in `fichiers`, with its final `/`: a hand may change there what Lydite does not \
+         protect. For a file of this name, take it out of the plan: no hand may change it (7018).",
+        cite(&format!("{chemin}/"))
+    )
+}
 
 /// La correction d'une ligne `report` refusée.
 const REPORT: &str = concat!(
@@ -399,6 +410,8 @@ pub(crate) enum Mode<'d> {
     /// Découpé par une main : 12 tâches au plus, `fichiers` (100 chemins au plus) et `modele` sur chacune, et aucune
     /// `preuve` de tâche. Avec la demande de Kraken, au rejeu du découpage, de plus l'en-tête demandé (6026) et la
     /// casse de la base (6024) ; sans elle, pour `lydite plan --decoupe`, seulement ce qui ne demande pas de contexte.
+    /// Ni l'un ni l'autre ne refuse un fichier protégé de toute main ([`sans_protege`]) : `decouper_cmd` relit le plan
+    /// pris en [`Mode::Main`], qui le refuse.
     Decoupe(Option<&'d Demande<'d>>),
 }
 
@@ -1300,18 +1313,27 @@ pub(crate) fn hors_forme(chemin: &str) -> Option<&'static str> {
 /// Le refus 6024 d'une ligne `fichiers`, `exact`, `sha256` ou `red` qui nomme un fichier protégé d'office
 /// ([`protege_d_office`]) : aucune main ne le change (7018), et la tâche qui le demande se paierait pour rien. Un
 /// dossier n'est en cause que si tout ce qu'il contient est protégé : `.codex/` l'est, `docs/` et `.agents/` non, même
-/// s'ils contiennent un tel fichier, que le 7018 garde.
+/// s'ils contiennent un tel fichier, que le 7018 garde. Écrit sans sa barre, `.agents` est un fichier à la place d'un
+/// dossier qui mène à un nom protégé : il est refusé, et le conseil donne l'écriture du dossier, qui se lit.
 ///
 /// Un plan découpé se lit quand même : le découpeur est payé, et un refus d'ici lui coûterait une relance, ou lui
 /// ferait taire ce que l'objectif demande. `decouper_cmd` relit son plan en [`Mode::Main`], et le rend entier à
 /// l'humain.
 fn sans_protege(mode: Mode<'_>, ligne: Ligne<'_>, chemin: &str) -> Result<(), Refus> {
-    let dedans = if chemin.ends_with('/') { format!("{chemin}x") } else { chemin.to_string() };
-    if matches!(mode, Mode::Decoupe(_)) || !protege_d_office(&dedans) {
+    if matches!(mode, Mode::Decoupe(_)) {
         return Ok(());
     }
-    let quoi = format!("the path {} is always protected from a hand", cite(chemin));
-    Err(refus(Code::PlanChemin, ligne, quoi, PROTEGE))
+    // Ce que le chemin contiendrait est protégé : il est un de ces noms, ou dessous.
+    if protege_d_office(&format!("{}/x", chemin.trim_end_matches('/'))) {
+        let quoi = format!("the path {} is always protected from a hand", cite(chemin));
+        return Err(refus(Code::PlanChemin, ligne, quoi, PROTEGE));
+    }
+    // Sinon il n'en est que le début.
+    if !chemin.ends_with('/') && protege_d_office(chemin) {
+        let quoi = format!("the path {} without a final `/` names a file always protected from a hand", cite(chemin));
+        return Err(refus(Code::PlanChemin, ligne, quoi, dossier_a_sa_barre(chemin)));
+    }
+    Ok(())
 }
 
 /// Ce qui fait que Lydite ne pose pas ce fichier, s'il y a quelque chose : ce que la forge et le gel refusent déjà à

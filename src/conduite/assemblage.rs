@@ -31,7 +31,8 @@
 //! (7006), que la tâche ait des `fichiers` ou non : `sans_claude` juge le bac avant le gel, et un `.claude` écrit ou
 //! commité dans le bac après lui, même ôté avant le gel, entrerait dans la branche sans ce second jugement ; un tel
 //! chemin est refusé sans relance, et la fusion n'a pas lieu. Il l'est de même contre les noms de `TOUJOURS_REFUSES`
-//! (`.mcp.json`, `.vscode`...), que le mur ne ferme que s'ils existent déjà : un tel fichier neuf est le refus 7021.
+//! (`.mcp.json`, `.vscode`...), que le mur ne ferme que s'ils existent déjà : un tel fichier neuf est le refus 7021, à
+//! la racine, et dans tout dossier pour ceux de l'éditeur et de l'agent ([`DANS_TOUT_DOSSIER`]).
 //! Le découpeur et le relecteur, qui n'écrivent que leur
 //! fichier, sont tenus par `seul_change` (7014).
 //!
@@ -142,9 +143,16 @@ const CLAUDE_GELE: &str = "The task is refused, and there is no automatic retry;
 /// refusée sans relance automatique.
 const OUVERTURE_GELEE: &str = "The task is refused, and there is no automatic retry; the merge did not happen, and \
                                the wave branch and the wave's worktree stay at their head. A file that the editor, \
-                               the agent or the shell runs when the branch is next opened (.mcp.json, .vscode, \
-                               .idea, a shell or git configuration file) is set by the human, outside the wave; new \
-                               work that writes none of them will start again from this head.";
+                               the agent or the shell runs when the branch is next opened (.mcp.json, .vscode or \
+                               .idea in any folder, a shell or git configuration file at the root) is set by the \
+                               human, outside the wave; new work that writes none of them will start again from \
+                               this head.";
+
+/// Ceux de [`TOUJOURS_REFUSES`] que 7021 refuse dans tout dossier : l'éditeur et l'agent les lisent dans celui qu'on
+/// ouvre, et dans un dépôt de plusieurs projets, c'est souvent un sous-dossier. Les autres ne valent qu'à la racine :
+/// le shell et git lisent les leurs dans le dossier personnel ou à la racine du dépôt, et un dépôt de réglages en range
+/// sous ses dossiers (`bash/.bashrc`) sans que rien ne les joue là.
+const DANS_TOUT_DOSSIER: [&str; 3] = [".mcp.json", ".vscode", ".idea"];
 
 /// La correction d'un fichier épinglé par `sha256` que le gel ne porte pas sous l'empreinte du plan (7022) : la fusion
 /// n'a pas eu lieu, et la tâche est refusée sans relance automatique.
@@ -900,12 +908,15 @@ fn claude_gele(bac: &Path, depart: &str, id: &str, gel: &str) -> Result<(), Refu
 /// Les chemins que le gel ferait entrer dans la branche de la vague sous un nom de [`TOUJOURS_REFUSES`] (`.mcp.json`,
 /// `.vscode`, `.idea`, les fichiers de shell et de git de la racine) : ce que l'éditeur, l'agent ou le shell exécute à
 /// la prochaine ouverture de la branche. Le mur de la preuve ne ferme que ceux qui existent déjà : un fichier neuf,
-/// que `add -A` commite, ne passerait que par ce jugement. Les noms valent à la racine du bac, en toute casse, que la
-/// tâche ait des `fichiers` ou non et même s'ils les couvrent ; comme [`claude_gele`], il voit l'arbre du gel et
-/// l'histoire de `depart..gel`. Un nom vu est le refus 7021, qui les nomme, et la fusion n'a pas lieu ; un échec de
-/// git est le refus 7009.
+/// que `add -A` commite, ne passerait que par ce jugement. Les noms valent à la racine du bac, et ceux de
+/// [`DANS_TOUT_DOSSIER`] dans tout dossier, en toute casse, que la tâche ait des `fichiers` ou non et même s'ils les
+/// couvrent ; comme [`claude_gele`], il voit l'arbre du gel et l'histoire de `depart..gel`. Un nom vu est le refus
+/// 7021, qui les nomme, et la fusion n'a pas lieu ; un échec de git est le refus 7009.
 fn ouverture_gelee(bac: &Path, depart: &str, id: &str, gel: &str) -> Result<(), Refus> {
-    let noms: Vec<String> = TOUJOURS_REFUSES.iter().map(|nom| format!(":(icase,literal){nom}")).collect();
+    // Sous `glob`, un motif ne couvre pas ce qui est sous lui : deux par nom, comme pour `CLAUDE`.
+    let partout = DANS_TOUT_DOSSIER.iter().flat_map(|nom| ["", "/**"].map(|fin| format!(":(icase,glob)**/{nom}{fin}")));
+    let noms: Vec<String> =
+        TOUJOURS_REFUSES.iter().map(|nom| format!(":(icase,literal){nom}")).chain(partout).collect();
     let vus = vus_au_gel(bac, depart, gel, &noms)?;
     if vus.is_empty() {
         return Ok(());

@@ -516,10 +516,11 @@ pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Ref
     let juger = |vue: &Proposition| vue.plan_publiable(&decoupe.plan, !o.observer, lieu.personnel).err();
     // Un plan qui nomme un fichier protégé de toute main se rend de même, avec ou sans `--pr` : c'est le refus que
     // `--plan` en ferait (6024). Sa consigne dit au découpeur de n'en nommer un que si l'objectif le demande : sans ce
-    // refus, la tâche se paierait pour rien.
-    let protege = Plan::lire_en(decoupe.texte.as_bytes(), Mode::Main).err();
-    let avec_pr = if protege.is_none() { "with --pr, " } else { "" };
-    let refus = protege.or_else(|| proposition.as_ref().and_then(juger));
+    // refus, la tâche se paierait pour rien. Il passe devant le 8005. Aucun autre refus ne sort d'ici : hors des
+    // fichiers protégés, `Mode::Main` ne juge rien de plus que la lecture qui a pris ce plan.
+    let refus_de_plan = Plan::lire_en(decoupe.texte.as_bytes(), Mode::Main).err();
+    let avec_pr = if refus_de_plan.is_none() { "with --pr, " } else { "" };
+    let refus = refus_de_plan.or_else(|| proposition.as_ref().and_then(juger));
     if o.observer || refus.is_some() {
         // Le plan est tout le rendu : un tube que plus personne ne lit n'est pas une faute, un disque plein en est une.
         // Un découpeur peut écrire en CRLF : montré, le `\r` de chaque fin de ligne casserait le plan qu'on relance.
@@ -540,7 +541,8 @@ pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Ref
                 eprintln!("{avec_pr}Lydite would refuse this plan:\n{refus}");
             }
             if issue.is_some() {
-                eprintln!("launch this plan with --plan{garde}");
+                let geste = if refus.is_some() { "correct it, then launch it" } else { "launch this plan" };
+                eprintln!("{geste} with --plan{garde}");
             }
             return ecrit;
         }

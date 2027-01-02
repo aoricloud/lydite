@@ -329,8 +329,9 @@ codes! {
         "A blocking remark targets a file that the correction cannot touch; the wave stops before any correction \
          and nothing is pushed.";
     OuvertureExecutable = 7021, "vague.ouverture_executable",
-        "A hand adds or changes no file that runs when the branch is next opened (.mcp.json, .vscode, .idea, a \
-         shell or git configuration file); the freeze that carries one is refused before the merge.";
+        "A hand adds or changes no file that runs when the branch is next opened (.mcp.json, .vscode or .idea in any \
+         folder, a shell or git configuration file at the root); the freeze that carries one is refused before the \
+         merge.";
     EmpreinteDifferente = 7022, "vague.empreinte_differente",
         "A file that the plan pins by `sha256` has that SHA-256 in the commit Lydite freezes; otherwise the task is \
          refused without a retry, and nothing of it is merged.";
