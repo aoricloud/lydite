@@ -139,8 +139,12 @@ impl Essai {
     }
 
     fn lancer(&self, quoi: &[&str], plus: &[&str]) -> (Option<i32>, String, String) {
+        self.lancer_sans_pr(quoi, &[&["--pr", "main"], plus].concat())
+    }
+
+    fn lancer_sans_pr(&self, quoi: &[&str], plus: &[&str]) -> (Option<i32>, String, String) {
         let mut commande = self.lydite();
-        commande.arg("launch").args(quoi).args(["--split", "--repo", "depot", "--pr", "main"]).args(plus);
+        commande.arg("launch").args(quoi).args(["--split", "--repo", "depot"]).args(plus);
         let sortie = commande.output().unwrap();
         let (dit, erreur) = (String::from_utf8_lossy(&sortie.stdout), String::from_utf8_lossy(&sortie.stderr));
         (sortie.status.code(), dit.into_owned(), erreur.into_owned())
@@ -188,6 +192,39 @@ fn un_plan_decoupe_que_la_pr_ne_publierait_pas_va_sur_stdout_et_son_refus_sur_st
 }
 
 #[test]
+fn sans_pr_un_plan_qui_nomme_un_fichier_protege_va_aussi_sur_stdout_et_son_refus_sur_stderr() {
+    let essai = Essai::neuf("sans-pr");
+    let quoi = ["libre", "un essai", "--verify", "exit 0"];
+    let plan = essai.poser("un essai", "exit 0", "fait.txt docs/AGENTS.md");
+    let (code, dit, erreur) = essai.lancer_sans_pr(&quoi, &[]);
+    assert_eq!((code, dit), (Some(2), plan.clone()), "{erreur}");
+    let suite = "\nthe plan is on stdout: correct it, then launch it with --plan\nlydite : 6024 ";
+    assert!(erreur.contains(suite) && erreur.contains("Take it out of the plan"), "{erreur}");
+    assert_eq!(essai.lancees(), 1, "le découpeur seul est parti");
+    // `--dry-run` montre le plan, et dit le refus à venir.
+    let (code, dit, erreur) = essai.lancer_sans_pr(&quoi, &["--dry-run"]);
+    assert_eq!((code, dit), (Some(0), plan), "{erreur}");
+    assert!(erreur.contains("\nLydite would refuse this plan:\nlydite : 6024 "), "{erreur}");
+    assert_eq!(essai.lancees(), 2, "un second découpeur, et aucune autre main");
+    essai.nettoyer();
+}
+
+#[test]
+fn un_plan_aux_deux_refus_dit_celui_du_fichier_protege_et_pas_celui_de_la_pr() {
+    let essai = Essai::neuf("deux-refus");
+    let plan = essai.poser("un essai", "exit 0", ".github/ci.yml docs/AGENTS.md");
+    for (plus, attendu, suite) in [
+        (&[] as &[&str], 2, "\nthe plan is on stdout: correct it, then launch it with --plan\nlydite : 6024 "),
+        (&["--dry-run"], 0, "\nLydite would refuse this plan:\nlydite : 6024 "),
+    ] {
+        let (code, dit, erreur) = essai.decouper("exit 0", plus);
+        assert_eq!((code, dit), (Some(attendu), plan.clone()), "{erreur}");
+        assert!(erreur.contains(suite) && !erreur.contains("8005"), "{erreur}");
+    }
+    essai.nettoyer();
+}
+
+#[test]
 fn le_plan_refuse_d_une_issue_rappelle_le_mur_et_la_relecture_que_plan_n_exige_pas() {
     let essai = Essai::neuf("issue");
     let plan = essai.poser("Issue #7", "exit 0", ".github/ci.yml");
@@ -202,14 +239,23 @@ fn le_plan_refuse_d_une_issue_rappelle_le_mur_et_la_relecture_que_plan_n_exige_p
 #[test]
 fn dry_run_sur_une_issue_rappelle_le_mur_et_la_relecture_que_plan_n_exige_pas() {
     let essai = Essai::neuf("issue-montree");
-    // Un plan que la PR refuserait, puis un qu'elle publierait : le plan montré ne porte `critique` ni l'un ni l'autre.
-    for (fichiers, refuse) in [(".github/ci.yml", true), ("fait.txt", false)] {
+    // Un plan que la PR refuserait, un que Lydite refuserait avec ou sans elle, puis un qui partirait : le plan montré
+    // ne porte `critique` dans aucun. Après un refus, il se corrige avant de se lancer.
+    for (fichiers, refus, geste) in [
+        (".github/ci.yml", Some("lydite : 8005 "), "correct it, then launch it with --plan"),
+        ("docs/AGENTS.md", Some("lydite : 6024 "), "correct it, then launch it with --plan"),
+        ("fait.txt", None, "launch this plan with --plan"),
+    ] {
         let plan = essai.poser("Issue #7", "exit 0", fichiers);
         let (code, dit, erreur) = essai.lancer(&["mure", "--issue", "7", "--verify", "exit 0"], &["--dry-run"]);
         assert_eq!((code, dit), (Some(0), plan), "{erreur}");
-        let rappel = "\nlaunch this plan with --plan, under a Claude Code profile that requires the wall, with \
-                      `critique : oui` in each of its tasks\n";
-        assert!(erreur.contains(rappel) && erreur.contains("lydite : 8005 ") == refuse, "{erreur}");
+        let rappel = format!(
+            "\n{geste}, under a Claude Code profile that requires the wall, with `critique : oui` in each of its \
+             tasks\n"
+        );
+        assert!(erreur.ends_with(&rappel), "{erreur}");
+        assert_eq!(erreur.matches("--plan").count(), 1, "{erreur}");
+        assert!(refus.map_or(!erreur.contains("lydite : "), |refus| erreur.contains(refus)), "{erreur}");
     }
     essai.nettoyer();
 }

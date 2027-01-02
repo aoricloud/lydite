@@ -910,8 +910,9 @@ fn une_ligne_qui_nomme_un_fichier_protege_de_toute_main_est_refusee_a_la_lecture
         "a/b/.vibe/",
         ".agents/skills/x/SKILL.md",
         ".codex/config.toml",
-        // Un fichier à la place du dossier qui mène à un nom protégé.
-        ".agents",
+        // Un dossier tout protégé, écrit sans sa barre : avec elle, il le serait encore.
+        ".codex",
+        ".agents/skills",
     ];
     let refuse = |suite: &[&str], rang: usize, nom: &str| {
         let lignes = [&ENTETE[..], suite].concat();
@@ -937,6 +938,36 @@ fn une_ligne_qui_nomme_un_fichier_protege_de_toute_main_est_refusee_a_la_lecture
             refuse(&["tache a", &ligne, "    x"], 1, nom);
             refuse(&["tache a", "fichiers : src/ docs/ .agents/", &ligne, "    x"], 2, nom);
         }
+    }
+}
+
+#[test]
+fn un_dossier_qui_mene_a_un_nom_protege_ecrit_sans_sa_barre_apprend_a_l_ecrire() {
+    // `.agents` est refusé comme le fichier qu'il nomme, mais le dossier se demande : `.agents/` se lit.
+    for nom in [".agents", ".cursor", "a/.agents", ".Agents"] {
+        for (ligne, fichiers) in [
+            (format!("fichiers : src/ {nom}"), None),
+            (format!("exact : {nom} : un texte"), Some("fichiers : src/ .agents/ .cursor/ a/ .Agents/")),
+            (format!("sha256 : {nom} : {EMPREINTE_A}"), None),
+            (format!("red : src/a.rs {nom}"), None),
+        ] {
+            let suite: Vec<&str> = ["tache a"].into_iter().chain(fichiers).chain([ligne.as_str(), "    x"]).collect();
+            for mode in [Mode::Main, Mode::Commande] {
+                let refus = refuse_en(lire_en(&[&ENTETE[..], &suite].concat(), mode));
+                assert_eq!(refus.code, Code::PlanChemin, "{refus}");
+                let vu = format!("{} without a final `/` names a file always protected from a hand", cite(nom));
+                assert!(refus.preuve.ends_with(&vu), "{refus}");
+                let attendu = format!(
+                    "For the folder, write {} in `fichiers`, with its final `/`: a hand may change there what Lydite \
+                     does not protect. For a file of this name, take it out of the plan: no hand may change it (7018).",
+                    cite(&format!("{nom}/"))
+                );
+                assert_eq!(refus.correction, attendu);
+            }
+        }
+        // L'écriture que le refus conseille se lit.
+        let ligne = format!("fichiers : src/ {nom}/");
+        assert!(lire_apres_entete(&["tache a", &ligne, "    x"]).is_ok(), "{nom}");
     }
 }
 
