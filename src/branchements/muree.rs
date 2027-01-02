@@ -15,8 +15,8 @@
 //! mur ([`a_blanc`]) : il forme son agent, sans tâche, sans clé et sans réseau.
 
 use std::fmt::{self, Display, Formatter};
-use std::fs;
-use std::io::ErrorKind;
+use std::fs::{self, OpenOptions};
+use std::io::{self, ErrorKind, Read};
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -175,10 +175,11 @@ pub(crate) fn a_blanc(profil: &Profil, dossier: &Path) -> Result<Essai, Echec> {
     a_blanc_en(profil, dossier, ESSAI)
 }
 
-/// Le bac d'un essai à blanc, et le journal de son filtre : ils s'effacent quand il tombe, sur toute sortie. Un bac qui
-/// ne s'efface pas se dit sur stderr.
-// raccourci : un Lydite interrompu pendant l'essai (Ctrl+C) laisse tout ce que l'essai a posé, comme une main ; monter
-// avec un rangement des restes au lancement suivant s'ils s'accumulent
+/// Le bac d'un essai à blanc, et le journal de son filtre, si son nom est encore là : ils s'effacent quand il tombe,
+/// sur toute sortie. Un bac qui ne s'efface pas se dit sur stderr.
+// raccourci : un Lydite interrompu pendant l'essai (Ctrl+C) laisse tout ce que l'essai a posé, comme une main, sauf ce
+// journal, ou vide si son filtre démarrait encore ; monter avec un rangement des restes au lancement suivant s'ils
+// s'accumulent
 struct LieuDEssai {
     bac: PathBuf,
     journal: PathBuf,
@@ -210,8 +211,17 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
     fs::create_dir_all(bac).map_err(|e| Echec::Mur(format!("cannot make the folder {}: {e}", bac.display())))?;
     let copie = Copie(journal.with_extension("conducteur"));
     let (ligne, conducteur) = conducteur_accepte(profil, &copie, " --check")?;
+    // Le filtre y écrit en clair les noms d'hôtes demandés, et l'ouvre avant de se dire prêt. Son nom s'ôte aussitôt,
+    // avant que rien du conducteur ne tourne : un Lydite tué ensuite ne laisse pas ce journal, et tué plus tôt, il le
+    // laisse vide. Lydite, qui le tient ouvert, le lit ensuite. Le rangement d'un lancement n'y suffirait pas :
+    // `lydite doctor` joue cet essai sans tenir le dossier, et rien n'y dirait le journal fini.
+    let sans_journal =
+        |e: io::Error| Echec::Mur(format!("the log {} of the network filter cannot be used: {e}", journal.display()));
+    let mut demandes =
+        OpenOptions::new().read(true).append(true).create_new(true).open(journal).map_err(sans_journal)?;
     let de_la_main = DeLaMain { journal: journal.clone(), conducteur, a_blanc: true };
     let (mur, mut commande) = murer(profil, &ligne, bac, de_la_main).map_err(Echec::Mur)?;
+    fs::remove_file(journal).map_err(sans_journal)?;
     commande.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let demande = protocole::demande(None, modele, fournisseur, &prix, &profil.plafond(), delai);
     let (ferme, liens) = (mur.ferme(), mur.liens());
@@ -241,11 +251,12 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
     };
     let jeu = finir(jeu, mur);
     // Le filtre met les noms d'hôtes en minuscules.
-    let demandes = fs::read(journal).unwrap_or_default();
-    cle_vue |= porte_une_trace(&demandes, &traces_de(&cle.to_lowercase()));
+    let mut hotes = Vec::new();
+    let lus = demandes.read_to_end(&mut hotes);
+    cle_vue |= porte_une_trace(&hotes, &traces_de(&cle.to_lowercase()));
     match sans_ses_restes(bac, jeu) {
         Ok(_) if cle_vue => Err(Echec::Cle("the agent forms, but the key is to be revoked".into())),
-        Ok(_) => Ok(essai),
+        Ok(_) => lus.map(|_| essai).map_err(sans_journal),
         Err(erreur) => {
             let raison = masquer(&erreur.texte(), cle);
             // Rien du conducteur n'a tourné : le mur est en cause, sauf d'un programme qui n'y est pas.

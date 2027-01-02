@@ -633,3 +633,33 @@ fn une_cle_refusee_passe_avant_le_plafond_pour_une_tentative_qui_attend_sa_place
         assert_eq!([1, 2, 3].map(refus_au_fil), [(); 3].map(|()| Some("refus 7025".to_string())));
     }
 }
+
+/// Claude Code tient et dit lui-même le plafond des siennes : Lydite ne le devine pas de leurs jetons. Une main Claude
+/// Code chez un autre fournisseur, dont les jetons valent le `plafond` du profil à son `prix`, repart comme une autre.
+#[test]
+fn une_main_claude_code_dont_les_jetons_valent_son_plafond_repart_comme_avant() {
+    let mut banc = Banc::neuf("seuil-claude", None);
+    let texte = "sorte = claude\nprogramme = lydite-claude-introuvable\nmodele = flash\nrelance = flash\nplafond = 4\n\
+                 api = https://api.exemple.test/anthropic\ncle = CLE_ESSAI\nprix = flash 1 2\n";
+    banc.profil = profil_declare(texte, &banc.kraken, &banc.depot);
+    banc.profil.fournir(|_| Some("leurre".into())).unwrap();
+    let echecs: [fn() -> Echec; 3] = [
+        || Echec::Erreur("rouge".into()),
+        || Echec::Contredite("non".into()),
+        || Echec::Coupure(529, "API Error: 529".into()),
+    ];
+    for echec in echecs {
+        let (issues, en_route) = banc.mener(1, Role::Main, &mut |vague, k, tentative| {
+            // Deux millions de jetons de sortie, à 2 $ le million.
+            let jetons = Jetons { sortie: 2_000_000, ..Jetons::default() };
+            let usage = Usage { jetons, ..Usage::default() };
+            let constat = Constat { depense_dite: true, usage, ..Constat::default() };
+            let profil = profil_de(vague.profil, &vague.plan.taches[0]);
+            assert_eq!(vague.usages(k, tentative, &constat).len(), 1);
+            assert_eq!(estimer(&jetons, &profil.prix("flash").unwrap()), PART);
+            Some((Some(constat), if tentative == 1 { Err(echec()) } else { pris() }))
+        });
+        assert_eq!(en_route, [vec![(1, 1)], vec![(1, 2)]], "{issues:?}");
+        assert!(issues[0].is_ok(), "{issues:?}");
+    }
+}

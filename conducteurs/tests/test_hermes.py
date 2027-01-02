@@ -295,6 +295,18 @@ class Conducteur(unittest.TestCase):
         main.before_turn(2)
         self.assertIn("before its time was up", main.stop[1])
 
+    def test_l_arret_que_le_plafond_pose_pendant_que_l_heure_juge_reste(self):
+        # L'ordre inverse : la main est au plafond, et Lydite ne doit pas la relancer.
+        main = une_main(cap=1)
+
+        def juger(_):
+            main.judge = lambda _: ("error_max_budget_usd", "le plafond", None)
+            main.before_turn(2)
+
+        main.judge = juger
+        main.time_is_up()
+        self.assertEqual(main.stop[:2], ("error_max_budget_usd", "le plafond"))
+
     def test_les_deux_minuteurs_d_une_main_d_une_heure(self):
         # Une minute avant la fin, puis une demie : les autres essais, courts, ne voient que le dixième.
         for delai, attendus in ((3600, (3540, 3570)), (600, (540, 570)), (300, (270, 285))):
@@ -483,6 +495,24 @@ class Conducteur(unittest.TestCase):
         # Une moitié de caractère : Python l'écrit, et Lydite refuse alors la ligne entière.
         self.scenario(tours=[], fin={"failed": True, "error": "raté \ud83d ici"})
         self.assertEqual(self.lancer(code=1)["result"], "raté ? ici")
+
+    def test_une_reponse_sans_fin_se_coupe_et_garde_sa_derniere_ligne(self):
+        # Au-delà de 4 Mio, Lydite perdrait la ligne, et une main finie avec elle. Chaque signe de la première réponse
+        # en prend douze une fois écrit.
+        fin = "\nPREUVE: vert"
+        for reponse in ("\U0001f600" * 1_000_000 + fin, "a" * 5_000_000 + fin):
+            self.scenario(tours=UN_TOUR, fin=FINI | {"final_response": reponse})
+            rendu = self.lancer(code=0)["result"]
+            self.assertLess(len(self.sortie.encode()), 4 * 1024 * 1024)
+            self.assertTrue(rendu.endswith(reponse[-200_000:]), len(rendu))
+        self.scenario(tours=UN_TOUR, fin={"failed": True, "error": "b" * 5_000_000 + " la fin"})
+        self.assertTrue(self.lancer(code=1)["result"].endswith("bbb la fin"))
+        self.assertLess(len(self.sortie.encode()), 4 * 1024 * 1024)
+        # La clé s'ôte avant la coupe : sa fin ne reste pas au bord.
+        for reste in range(len(rendu) - 40, len(rendu) + 2):
+            main = une_main(key=CLE, output=mock.Mock())
+            ligne = main.line("success", CLE + "a" * reste, None)
+            self.assertNotIn(CLE[-4:], ligne["result"], reste)
 
     def test_une_fin_sans_texte_dit_sa_raison(self):
         self.scenario(tours=[], fin={"failed": True, "turn_exit_reason": "all_retries_exhausted"})

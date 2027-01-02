@@ -241,7 +241,8 @@ codes! {
          writes none; with `--keep`, it writes only the missing ones.";
     SorteRefusee = 6042, "lancer.sorte_refusee",
         "A hand of the kind `commande` splits no objective, and works neither from an issue nor from a report; and it \
-         starts only by the word `launch`, not by the older `lancer`.";
+         starts only by the word `launch`, not by the older `lancer`. `lydite rehearse` refuses too, under this kind, \
+         a plan split from an issue or written from a report.";
     ArretAvantLaVague = 6043, "lancer.arret_demande",
         "Once `lydite stop` has asked a launch to stop, it opens no new wave, except to review or correct what its \
          hands have already done.";
@@ -324,7 +325,7 @@ codes! {
     PlafondAtteint = 7019, "vague.plafond_atteint",
         "A hand that reaches its spending cap is stopped and not retried; its task is refused, and what follows is \
          for the human. Under the kind `commande`, Lydite also counts the tokens of the hand at the profile's prices: \
-         a hand that fails with its cap reached is not retried, whatever its conductor says of that failure.";
+         a hand that fails with tokens worth its cap is not retried, whatever its conductor says of that failure.";
     BloquanteHorsDePortee = 7020, "vague.bloquante_hors_de_portee",
         "A blocking remark targets a file that the correction cannot touch; the wave stops before any correction \
          and nothing is pushed.";
@@ -394,8 +395,8 @@ codes! {
         "While Lydite waits for its CI, the PR carries the pushed sha, is not closed, and is not merged on a \
          red CI; otherwise it stops.";
     CiRouge = 8011, "forge.ci_rouge",
-        "A red CI is worth a single retry, with the error in context; red again, or the retry not assembled, \
-         the PR stays open and red.";
+        "A red CI is worth a single retry, which is given the names of the failed checks and, except under the kind \
+         `commande`, the end of their log; red again, or the retry not assembled, the PR stays open and red.";
     IssueIllisible = 8012, "forge.issue_illisible",
         "The issue that `--issue` names is read by `gh`, exists on the remote `origin` and is open; otherwise \
          nothing is launched.";

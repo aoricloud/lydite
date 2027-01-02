@@ -28,8 +28,12 @@ Without the Hermes plugin, the tools below are commands: `lydite_lancer` is `lyd
 1. `lydite doctor` launches nothing and says what is missing. It exits 1 if anything is, `gh` too, even if you will not
    use `--pr`. A sign-in it asks for (`claude auth login`, `gh auth login`) is the user's to make, never yours.
 2. The profile is the first word after `launch`: ask the user which one. Any profile, the built-in `claude` included,
-   works only after the user ran `lydite accept <name>`; you never do. Then `lydite doctor <name>` also reads it and
-   plays the wall check.
+   works only after the user ran `lydite accept <name>`; you never do. Then `lydite profile <name>` shows it. If it
+   says `kind: ` and then `commande`, its hands are not Claude Code, they hold the key of a provider, and only the user
+   launches it: give them the command, `lydite launch <name> --plan <file> --pr <branch>` or `lydite launch <name> "<objective>"
+   --verify "<proof>"`, to type in their own terminal, with the profile's key set there. Never run it yourself, and do
+   not pick another profile unless they name one. For any other profile, `lydite doctor <name>` also reads it and plays
+   the wall check.
 3. Show the user the repository, the work, the proof, the profile and the target branch, and wait for a clear yes.
    A launch starts hands, and so does `--dry-run`: it runs the hand that splits the work, then prints the plan and
    stops.
@@ -61,7 +65,9 @@ Without the Hermes plugin, the tools below are commands: `lydite_lancer` is `lyd
    earlier have no `stop`.
 8. Your environment goes to the hands, their commands and the proof, but for the `CLAUDE*` variables (not
    `CLAUDE_CONFIG_DIR`), GitHub tokens, SSH agent variables, git's repository variables, cargo's registry tokens and the
-   variables that move cargo's build folder. Tell the user if your shell holds a key for another service.
+   variables that move cargo's build folder. Tell the user if your shell holds a key for another service. Under the
+   kind `commande`, only a short list goes to them (`PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`, `TZ`, `CARGO_HOME` and
+   `RUSTUP_HOME`), with what Lydite sets itself.
 
 ## Lessons
 
@@ -140,7 +146,8 @@ critique : oui
   `.github/`, `.claude/`, and what Lydite always protects: `AGENTS.md`, `CLAUDE.md`, `lydite.project`, `.agents/skills/`
   and others, which the README of Lydite lists under "A profile". Tell them when the work needs a change there: with
   `--pr`, Lydite pushes nothing of a wave that changes `.github/`; it refuses a plan that lists any of the others, and a
-  hand's change to them (0.5.3 knows only `.claude/` and `.agents/skills/`).
+  hand's change to them (0.5.3 refuses only `.claude/` in such a list, and a hand's change only to `.claude/` and
+  `.agents/skills/`).
 - `red` (the test first), to fix a defect, or when the user wants a test that fails first: the file of the new test,
   apart from the code, where the proof already runs tests (`tests/` in Rust, `test_*.py` in Python), and named in
   `fichiers` too. One `red` line per test: its file first, then, separated by blanks, the changed files it reads, even
@@ -167,8 +174,8 @@ not pushed is not there. Write your draft to a file and give the user its path, 
 Then check it with `lydite_plan` (`lydite plan <file>`): it reads the plan, not the code, and accepts a path that does
 not exist. Fix your draft until it is accepted, but never by touching the proof: if the proof is what is refused, tell
 the user. Then show the user the whole text, and launch it only on a clear yes, as said under Launch (only without the
-plugin: `lydite launch <profile> --plan <file> --pr <branch>`). From then on it is the user's plan: change it only if
-they ask.
+plugin: `lydite launch <profile> --plan <file> --pr <branch>`, which you leave to the user for a profile of the kind
+`commande`). From then on it is the user's plan: change it only if they ask.
 
 Never:
 
@@ -259,7 +266,8 @@ and stop. Outside Hermes, go to "Without the plugin".
 
 ## Without the plugin
 
-From Claude Code or a shell, the steps are the same, with the commands:
+From Claude Code or a shell, the steps are the same, with the commands (only the user types `lydite launch` for a profile
+of the kind `commande`, see "From Claude Code or a shell"):
 
 ```bash
 lydite launch <profile> --issue 15 --split --verify "<proof>" --pr main

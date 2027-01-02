@@ -141,7 +141,9 @@ fn une_base_qui_dit_la_cle_est_un_refus_a_elle_avant_les_mains_comme_avant_le_de
         let masquee = format!("echo {} | tr _ .", MASQUEE.replace('.', "_"));
         let bout = format!("echo {} | rev", CLE[CLE.len() - 16..].chars().rev().collect::<String>());
         // Verte, la preuve ne montre rien de plus ; rouge, le refus dit aussi pourquoi, la clé masquée.
-        for (preuve, rouge) in [(&masquee, false), (&bout, false), (&format!("{masquee}; {bout}; exit 1"), true)] {
+        for (preuve, rouge, entiere) in
+            [(&masquee, false, false), (&bout, false, true), (&format!("{masquee}; {bout}; exit 1"), true, true)]
+        {
             let refus = [
                 ouvrir(&banc.depot, &banc.kraken, &profil, "v", &base, preuve).err().unwrap(),
                 eprouver_la_base(&banc.depot, &banc.kraken, &profil, &base, preuve).unwrap_err(),
@@ -152,6 +154,8 @@ fn une_base_qui_dit_la_cle_est_un_refus_a_elle_avant_les_mains_comme_avant_le_de
                     refus.preuve.contains(&format!("prints the provider's key, which {VARIABLE} holds")),
                     "{refus}"
                 );
+                // La fin de la clé vue dans sa sortie, elle n'est pas « masquée ».
+                assert_eq!(!refus.preuve.contains(", whole or masked"), entiere, "{refus}");
                 assert!(refus.correction.starts_with("No hand started. Revoke this key at your provider"), "{refus}");
                 assert_eq!(refus.preuve.contains("is also red there"), rouge, "{refus}");
                 assert_eq!(refus.preuve.contains("[key]\n[key]"), rouge, "{refus}");

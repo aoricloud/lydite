@@ -402,9 +402,11 @@ fn eprouver(
         let variable = profil.variable_de_la_cle().unwrap_or_default();
         let rouge = rejeu.err().map_or_else(String::new, |erreur| format!("; that proof is also red there: {erreur}"));
         let dit = if demande { "asks for a host whose name holds" } else { "prints" };
+        // Comme au 7023 ([`Assemblage::cle_dite`]) : vue dans toute la sortie, c'est elle, et non sa forme masquée.
+        let forme = if vue.dite { "" } else { ", whole or masked" };
         let vu = format!(
-            "the wave's proof, played on the base {base}, {dit} the provider's key, which {variable} holds, whole or \
-             masked{rouge}"
+            "the wave's proof, played on the base {base}, {dit} the provider's key, which {variable} \
+             holds{forme}{rouge}"
         );
         let correction = if reste == Reste::Permis { CLE_A_LA_SUITE } else { CLE_A_LA_BASE };
         return Err(Refus::new(Code::BaseDitLaCle, vu, correction));
