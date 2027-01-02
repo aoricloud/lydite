@@ -264,7 +264,7 @@ fn chemin_bien_forme(chemin: &str) -> bool {
 /// un nom `.git` ou `.claude`, sans égard à la casse), ou le protège de toute main ([`protege_d_office`]). Un nom se
 /// lit sans ses points de fin, comme Windows le lit et comme `plan.rs` le juge : `.git.` est `.git`.
 // raccourci : un nom que 7021 refuse au gel (`.mcp.json`, `.vscode`) est gardé, et son plan se paierait pour rien ;
-// monter quand la lecture d'un plan le refusera aussi
+// monter (une liste commune) avec le refus d'un plan qui en nomme un
 fn hors_de_portee(chemin: &str) -> Option<&'static str> {
     let non_publie = chemin.split('/').map(|nom| nom.trim_end_matches('.')).enumerate().any(|(rang, nom)| {
         (rang == 0 && nom.eq_ignore_ascii_case(".github"))

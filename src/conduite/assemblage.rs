@@ -145,7 +145,7 @@ const OUVERTURE_GELEE: &str = "The task is refused, and there is no automatic re
                                the wave branch and the wave's worktree stay at their head. A file that the editor, \
                                the agent or the shell runs when the branch is next opened (.mcp.json, .vscode or \
                                .idea in any folder, a shell or git configuration file at the root) is set by the \
-                               human, outside the wave; new work that writes none of them will start again from \
+                               human, outside the wave; new work that changes none of them will start again from \
                                this head.";
 
 /// Ceux de [`TOUJOURS_REFUSES`] que 7021 refuse dans tout dossier : l'éditeur et l'agent les lisent dans celui qu'on
@@ -920,7 +920,7 @@ fn ouverture_gelee(bac: &Path, depart: &str, id: &str, gel: &str) -> Result<(), 
     let partout: Vec<String> = partout.collect();
     let racine: Vec<String> = TOUJOURS_REFUSES.iter().map(|nom| format!(":(icase,literal){nom}")).collect();
     let mut vus = vus_au_gel(bac, depart, gel, &[], &racine)?;
-    // Sous un dossier, ôter ne compte pas : rien ne reste à jouer, et un sous-projet se retire avec son `.vscode`.
+    // Sous un dossier, ôter ne compte pas : cela n'apporte rien à jouer, et un sous-projet part avec son `.vscode`.
     vus.extend(vus_au_gel(bac, depart, gel, &["--diff-filter=d"], &partout)?);
     vus.sort();
     vus.dedup();
