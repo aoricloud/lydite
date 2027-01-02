@@ -584,7 +584,8 @@ fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
         let fichier = skills.join(&nom).join("SKILL.md");
         if fichier.is_symlink() {
             let preuve = format!("{} : it is a symbolic link, which a wave does not follow", fichier.display());
-            let correction = "Put an ordinary file there, with the text that the link points to, then run again.";
+            let correction = "Remove the link, or put in its place an ordinary file that holds the lesson or the \
+                              skill, then run again.";
             return Err(Refus::new(Code::LeconMalFormee, preuve, correction));
         }
         let mut octets = Vec::new();

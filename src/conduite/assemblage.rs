@@ -31,8 +31,8 @@
 //! (7006), que la tâche ait des `fichiers` ou non : `sans_claude` juge le bac avant le gel, et un `.claude` écrit ou
 //! commité dans le bac après lui, même ôté avant le gel, entrerait dans la branche sans ce second jugement ; un tel
 //! chemin est refusé sans relance, et la fusion n'a pas lieu. Il l'est de même contre les noms de `TOUJOURS_REFUSES`
-//! (`.mcp.json`, `.vscode`...), que le mur ne ferme que s'ils existent déjà : un tel fichier neuf est le refus 7021, à
-//! la racine, et dans tout dossier pour ceux de l'éditeur et de l'agent ([`DANS_TOUT_DOSSIER`]).
+//! (`.mcp.json`, `.vscode`...), que le mur ne ferme qu'à la racine et s'ils existent déjà : un tel fichier neuf est le
+//! refus 7021, à la racine, et dans tout dossier pour ceux de l'éditeur et de l'agent ([`DANS_TOUT_DOSSIER`]).
 //! Le découpeur et le relecteur, qui n'écrivent que leur
 //! fichier, sont tenus par `seul_change` (7014).
 //!
@@ -144,9 +144,9 @@ const CLAUDE_GELE: &str = "The task is refused, and there is no automatic retry;
 const OUVERTURE_GELEE: &str = "The task is refused, and there is no automatic retry; the merge did not happen, and \
                                the wave branch and the wave's worktree stay at their head. A file that the editor, \
                                the agent or the shell runs when the branch is next opened (.mcp.json, .vscode or \
-                               .idea in any folder, a shell or git configuration file at the root) is set by the \
-                               human, outside the wave; new work that changes none of them will start again from \
-                               this head.";
+                               .idea in any folder; at the root, the other names that rule 7013 lists) is set by the \
+                               human, outside the wave; new work that adds or changes none of them, and removes none \
+                               from the root, will start again from this head.";
 
 /// Ceux de [`TOUJOURS_REFUSES`] que 7021 refuse dans tout dossier : l'éditeur et l'agent les lisent dans celui qu'on
 /// ouvre, et dans un dépôt de plusieurs projets, c'est souvent un sous-dossier. Les autres ne valent qu'à la racine :

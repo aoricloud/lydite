@@ -1615,7 +1615,7 @@ fn un_fichier_qui_s_execute_a_l_ouverture_au_gel_est_le_refus_7021_et_la_branche
     // La main écrit, dans son bac, un fichier que l'éditeur, l'agent ou le shell lit à la prochaine ouverture ; la
     // tâche a ou non des `fichiers`, qui couvrent même le chemin : le gel est refusé de même, et rien ne se fusionne.
     let permis = chemins(&["src/", ".vscode/", ".mcp.json", "paquets/"]);
-    let cas: [(&str, Option<&[String]>, &str, bool); 11] = [
+    let cas: [(&str, Option<&[String]>, &str, bool); 12] = [
         ("a", Some(&permis), ".vscode/tasks.json", false),
         ("b", None, ".mcp.json", false),
         ("c", None, ".vscode/tasks.json", true),
@@ -1623,6 +1623,7 @@ fn un_fichier_qui_s_execute_a_l_ouverture_au_gel_est_le_refus_7021_et_la_branche
         // Ce que lisent l'éditeur et l'agent vaut dans tout dossier, qu'une personne peut ouvrir seul ; en toute casse.
         ("e", Some(&permis), "paquets/a/.vscode/tasks.json", false),
         ("f", None, "paquets/.MCP.json", false),
+        ("l", None, "paquets/.VSCode/tasks.json", false),
         ("g", None, "paquets/a/b/.idea/runConfigurations/x.xml", true),
         // Un fichier à la place du dossier.
         ("h", Some(&permis), "paquets/.idea", false),
@@ -1696,7 +1697,12 @@ fn un_fichier_de_shell_ou_de_git_sous_un_dossier_n_est_pas_un_7021() {
     // Ouvrir ces dossiers ne les joue pas, et un dépôt de réglages les y range. Et deux noms voisins restent libres.
     let libres = [
         ("bash/.bashrc", "a\n"),
+        ("bash/.bash_profile", "f\n"),
+        ("bash/.profile", "g\n"),
+        ("zsh/.zshrc", "h\n"),
+        ("zsh/.zprofile", "i\n"),
         ("git/.gitconfig", "b\n"),
+        ("git/.gitmodules", "j\n"),
         ("paquets/.ripgreprc", "c\n"),
         ("paquets/mcp.json", "d\n"),
         ("paquets/.vscode.md", "e\n"),
