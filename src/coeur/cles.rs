@@ -188,11 +188,15 @@ pub(crate) fn queue_sans_couper(texte: &str, cle: &str) -> String {
     texte[coupe_hors_de(texte.as_bytes(), texte.len() - queue(texte).len(), cle)..].to_string()
 }
 
-/// `texte`, où `[key]` tient la place de chaque écriture de `cle` ([`ecritures_de`]), et de celles qui se chevauchent.
+/// `texte`, où `[key]` tient la place de chaque écriture de `cle` ([`ecritures_de`]), sous toute casse de ses lettres
+/// ASCII, et de celles qui se chevauchent.
 pub(crate) fn masquer(texte: &str, cle: &str) -> String {
     let mut ecrites: Vec<(usize, usize)> = Vec::new();
     for ecriture in ecritures_de(cle) {
-        let ici = |debut: &usize| texte.as_bytes()[*debut..].starts_with(ecriture.as_bytes());
+        let ici = |debut: &usize| {
+            let vu = texte.as_bytes().get(*debut..*debut + ecriture.len());
+            vu.is_some_and(|vu| vu.eq_ignore_ascii_case(ecriture.as_bytes()))
+        };
         ecrites.extend((0..texte.len()).filter(ici).map(|debut| (debut, debut + ecriture.len())));
     }
     ecrites.sort_unstable();

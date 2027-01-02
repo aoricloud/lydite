@@ -250,13 +250,18 @@ fn ce_qui_se_juge_sans_rien_lancer_se_refuse_apres_le_mur_et_avant_l_essai_a_bla
     let origine = "report : scan_0123456789abcdef01234567 hsf_0a0a0a0a0a0a0a0a0a0a0a0a\n";
     let rapport = "critique : oui\nred : declared\nfichiers : a.txt\n    Change a.\n";
     fs::write(essai.plan(), format!("plan 1\nobjectif : o\npreuve : exit 0\n{origine}\ntache a\n{rapport}")).unwrap();
-    assert!(refuse(&mut essai.lydite(&lancer), 6042).0.contains("this plan was written from a report"));
+    let epreuve = ["rehearse", "hermes", "--plan", &plan, "--reference", "HEAD"];
+    for geste in [&lancer[..], &epreuve] {
+        assert!(refuse(&mut essai.lydite(geste), 6042).0.contains("this plan was written from a report"));
+    }
     // Ou découpé d'une issue, que `--dry-run` a montré et qui revient par `--plan`.
     let d_une_issue = "plan 1\nobjectif : Issue #15\npreuve : exit 0\n\ntache a\nfichiers : a.txt\n    Change a.\n";
     fs::write(essai.plan(), d_une_issue).unwrap();
-    let (preuve, correction) = refuse(&mut essai.lydite(&lancer), 6042);
-    assert!(preuve.contains("Issue #15, is that of a plan split from an issue"), "{preuve}");
-    assert!(correction.contains("give it another `objectif`"), "{correction}");
+    for geste in [&lancer[..], &epreuve] {
+        let (preuve, correction) = refuse(&mut essai.lydite(geste), 6042);
+        assert!(preuve.contains("Issue #15, is that of a plan split from an issue"), "{preuve}");
+        assert!(correction.contains("give it another `objectif`"), "{correction}");
+    }
     // Deux fautes à la fois : l'effort avant le prix, le prix avant le quota.
     let quota = essai.dossier().join("profils").join("quota");
     fs::write(&quota, "beaucoup").unwrap();

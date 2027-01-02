@@ -12,8 +12,8 @@ that leads to that folder would load its files instead of Python's own. It reads
 `prix` is in dollars per million tokens (input, output, cached input read, cached input written; the last two are worth
 `entree` when absent), `plafond` in dollars, and `delai` in seconds. The script writes one line of JSON on its output,
 the `result` line that Lydite already reads from Claude Code: finished or failed, the answer, the tokens, the cap
-reached, a failure of the provider, a refused key. Everything that Hermes prints goes to the error output, as it is. The exit code is 0
-for a finished hand, else 1.
+reached, a failure of the provider, a refused key. Of an answer or an error longer than 300,000 characters, it gives the
+end. Everything that Hermes prints goes to the error output, as it is. The exit code is 0 for a finished hand, else 1.
 
 The API: Hermes picks its form by the address, as its version 1.0.8 is written. It speaks OpenAI's chat completions, except at the addresses where it
 knows another one: Anthropic's messages when the address ends in `/anthropic`, OpenAI's responses at api.openai.com.
@@ -65,6 +65,10 @@ TRIED = "1.0.8"
 
 # A hand that turns in circles stops here, whatever it costs.
 MAX_TURNS = 200
+
+# The characters of the answer, or of the error, that the line keeps, from its end: Lydite reads the last line, and loses
+# a whole line longer than 4 MiB, where JSON writes some characters as twelve.
+MAX_TEXT = 300_000
 
 # The script stops Hermes this many seconds before the end of its time, or a tenth of that time before if it is less.
 MARGIN = 60
@@ -293,6 +297,7 @@ class Hand:
         text = text.encode(errors="replace").decode()  # Lydite cannot read a line that holds half a character
         if len(self.key or "") >= 12:  # a shorter one is a word, such as `none`, that the answer can hold too
             text = text.replace(self.key, "[key]")
+        text = text[-MAX_TEXT:]
         line = self.ended(subtype, text) | {"api_error_status": STATUSES.get(failure)}
         try:
             tokens = self.tokens() if self.agent else dict.fromkeys((*self.prices, "reasoning"), 0)

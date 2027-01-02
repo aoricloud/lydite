@@ -662,7 +662,7 @@ The verdict of the CI. Nothing is written while Lydite waits for it.
 | `numero` | integer, 1 or more | the number of the pull request |
 | `sha` | commit | the commit judged |
 | `couleur` | `vert` or `rouge` | green or red |
-| `texte` | text | one line per check, `<name> : <outcome>`, and from the first release after 0.5.2 `<name> (<event>) : <outcome>` for a run; if red, the end of the log follows, except under a profile of the kind `commande`, where Lydite does not read it |
+| `texte` | text | one line per check, `<name> : <outcome>`, and from the first release after 0.5.2 `<name> (<event>) : <outcome>` for a run; from the first release after 0.5.3, a name is on one line and cut at 100 characters; if red, the end of the log follows, except under a profile of the kind `commande`, where Lydite does not read it |
 | `foi` | `constate` or `declare` | observed: Lydite read it from GitHub |
 
 ### `forge.refus`

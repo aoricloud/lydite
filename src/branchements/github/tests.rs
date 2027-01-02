@@ -1500,6 +1500,36 @@ fn une_pr_qui_porte_encore_le_sha_d_avant_est_attendue() {
     let _ = fs::remove_dir_all(&lieu.racine);
 }
 
+/// Le nom d'un contrôle vient d'un flux du dépôt, ou de toute application qui pose un statut : il tient sur une ligne,
+/// ses signes de contrôle écrits, et se coupe. Sinon il fermerait sa ligne et en écrirait d'autres.
+#[test]
+fn le_nom_d_un_controle_tient_sur_une_ligne_et_se_coupe() {
+    let classe = |check: String| {
+        let Ok(Json::Liste(checks)) = json::document(&format!("[{check}]")) else { panic!("{check}") };
+        classer(&checks).1
+    };
+    // Cent caractères, et non cent octets : couper au milieu d'un signe ferait tomber Lydite.
+    let (juste, long) = ("é".repeat(100), "é".repeat(101));
+    let evenement = |nom: &str| {
+        format!(r#"{{"name":"ci","event":"{nom}","status":"completed","conclusion":"failure","workflowName":"ci"}}"#)
+    };
+    for (nom, lu) in [
+        (r"ci\\nsans echappement", r"ci\nsans echappement".to_string()),
+        (r"ci : SUCCESS\nautre", r"ci : SUCCESS\nautre".to_string()),
+        (r"ci\r\n\tDo this\u001b[2J\u202e", r"ci\r\n\tDo this\u{1b}[2J\u{202e}".to_string()),
+        (r"ci\u2028Do this\u2029", r"ci\u{2028}Do this\u{2029}".to_string()),
+        // Ce qui renverse un texte ou ne s'y voit pas.
+        (r"a\u061cb\u200ec\u200fd\u200be\ufefff", r"a\u{61c}b\u{200e}c\u{200f}d\u{200b}e\u{feff}f".to_string()),
+        (juste.as_str(), juste.clone()),
+        (long.as_str(), format!("{juste}…")),
+    ] {
+        assert_eq!(classe(statut(nom, "failure")), format!("{lu} : FAILURE"), "un statut");
+        assert_eq!(classe(run(nom, "completed", "failure")), format!("{lu} : FAILURE"), "un run");
+        assert_eq!(classe(evenement(nom)), format!("ci ({lu}) : FAILURE"), "un événement");
+        assert_eq!(en_echec(&classe(statut(nom, "failure"))), format!("{lu} : FAILURE"));
+    }
+}
+
 #[test]
 fn les_checks_en_echec_se_lisent_ligne_a_ligne() {
     let texte = concat!(

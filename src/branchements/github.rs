@@ -1217,7 +1217,8 @@ fn lire_pr(json: &str, tete: &str) -> Result<PrOuverte, String> {
 /// issue dans [`ECHECS`]), réussi (`SUCCESS`), ou rien de cela (`NEUTRAL`, `SKIPPED`, `STALE`, une issue inconnue). La
 /// CI est rouge si un check a échoué, une fois plus aucun en cours ; verte si aucun n'est en cours ni en échec et qu'au
 /// moins un a réussi ; sans verdict sinon, ce que reste une PR sans check. Rend aussi une ligne par check, `<nom> :
-/// <issue>`, où le nom d'un run est suivi de son événement quand `gh` le donne : `<nom> (<événement>) : <issue>`.
+/// <issue>`, où le nom d'un run est suivi de son événement quand `gh` le donne : `<nom> (<événement>) : <issue>`,
+/// l'un et l'autre bornés ([`nom_borne`]).
 fn classer(checks: &[Json]) -> (Option<Couleur>, String) {
     let (mut en_cours, mut en_echec, mut reussi) = (false, false, false);
     let mut lignes = Vec::new();
@@ -1226,7 +1227,7 @@ fn classer(checks: &[Json]) -> (Option<Couleur>, String) {
         let (nom, issue, court) = if est_statut(check) {
             let etat = champ("state");
             let court = matches!(etat.as_str(), "PENDING" | "EXPECTED");
-            (champ_de(check, "context").to_string(), etat, court)
+            (nom_borne(check, "context"), etat, court)
         } else if champ("status") == "COMPLETED" {
             (nom_du_run(check), champ("conclusion"), false)
         } else {
@@ -1248,9 +1249,26 @@ fn classer(checks: &[Json]) -> (Option<Couleur>, String) {
 
 /// Le nom d'un run, suivi de son événement entre parenthèses quand `gh` le donne.
 fn nom_du_run(run: &Json) -> String {
-    match champ_de(run, "event") {
-        "" => champ_de(run, "name").to_string(),
-        evenement => format!("{} ({evenement})", champ_de(run, "name")),
+    match nom_borne(run, "event").as_str() {
+        "" => nom_borne(run, "name"),
+        evenement => format!("{} ({evenement})", nom_borne(run, "name")),
+    }
+}
+
+/// Les caractères gardés d'un nom que GitHub donne à un contrôle ; au-delà, il est coupé.
+const NOM_MAX: usize = 100;
+
+/// Ce champ d'un contrôle, sur une ligne ([`en_ligne`]) et coupé à [`NOM_MAX`] caractères. Un flux du dépôt l'écrit, ou
+/// toute application qui peut poser un statut sur le commit, et il va au fil, dans les refus et dans la consigne de la
+/// relance.
+fn nom_borne(check: &Json, cle: &str) -> String {
+    // Sans être des contrôles, ils coupent une ligne chez certains lecteurs, renversent le texte ou ne s'y voient pas.
+    const CACHES: [char; 7] = ['\u{61C}', '\u{200B}', '\u{200E}', '\u{200F}', '\u{2028}', '\u{2029}', '\u{FEFF}'];
+    let ecrire = |nom: String, cache: &char| nom.replace(*cache, &cache.escape_unicode().to_string());
+    let nom = CACHES.iter().fold(en_ligne(champ_de(check, cle)), ecrire);
+    match nom.char_indices().nth(NOM_MAX) {
+        Some((coupe, _)) => format!("{}…", &nom[..coupe]),
+        None => nom,
     }
 }
 

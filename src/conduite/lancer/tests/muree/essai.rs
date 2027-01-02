@@ -326,6 +326,46 @@ fn un_lien_que_lecture_nomme_se_dit_avec_son_chemin_reel() {
     });
 }
 
+/// Le filtre écrit en clair les noms qu'on lui demande. Un Lydite tué pendant l'essai n'en laisse rien : tant que
+/// l'essai tourne, aucun nom du dossier de Lydite n'y mène. Il se lit quand même, jusqu'à la dernière ligne, que le
+/// filtre écrit ici en s'arrêtant.
+#[test]
+fn la_cle_demandee_a_un_hote_pendant_l_essai_se_voit_et_aucun_nom_de_fichier_n_y_mene() {
+    dans_son_environnement(|banc| {
+        // Le vrai filtre met ce nom en minuscules, ce que la clé n'est pas.
+        let (cle, minuscules) = ("Leurre-De-La-Cle-Du-Fournisseur-1234", "leurre-de-la-cle-du-fournisseur-1234");
+        let suite = "vus = []\n\
+                     for dossier, _, noms in os.walk(ici + \"/l'a\"):\n    \
+                     for nom in noms:\n        \
+                     vus.append(nom + ' ' + open(os.path.join(dossier, nom), errors='replace').read())\n\
+                     open(ici + '/pendant.json', 'w').write(json.dumps(vus))\n\
+                     rendre(found='1.2')";
+        let mut profil = banc.profil(suite, "");
+        profil.fournir(|_| Some(cle.into())).unwrap();
+        // Comme le vrai, il ouvre son journal une fois, avant `ready`.
+        let filtre = |avant: &str, apres: &str| {
+            let dit = |nom: &str| if nom.is_empty() { ":".into() } else { format!("echo 'refuse {nom} 443' >&5") };
+            let joue = format!("exec 5>> \"$7\"; {}; echo ready; cat > /dev/null; {}; exit 0", dit(avant), dit(apres));
+            let faux = FAUX_RESEAU
+                .replace("if [ \"$1\" = filtre ]; then\n", &format!("if [ \"$1\" = filtre ]; then\n{joue}\n"));
+            fs::write(banc.racine.join("faux/lydite-reseau"), faux).unwrap();
+        };
+        let hote = format!("{minuscules}.exemple.test");
+        for (avant, apres) in [(hote.as_str(), ""), ("", hote.as_str())] {
+            filtre(avant, apres);
+            let essai = a_blanc(&profil, &banc.kraken);
+            assert!(matches!(essai, Err(Echec::Cle(_))), "« {avant} », « {apres} » : {essai:?}");
+            let pendant = banc.lire("pendant.json");
+            assert!(pendant.contains("essai.conducteur ") && pendant.contains("essai.profil "), "{pendant}");
+            assert!(!pendant.contains(minuscules) && !pendant.contains(".reseau "), "{pendant}");
+            banc.rien_de_l_essai();
+        }
+        filtre("autre.exemple.test", "autre.exemple.test");
+        assert_eq!(a_blanc(&profil, &banc.kraken).unwrap().trouvee.as_deref(), Some("1.2"));
+        banc.rien_de_l_essai();
+    });
+}
+
 #[test]
 fn une_version_qui_est_la_fin_de_la_cle_se_masque_sans_le_blanc_qui_l_ouvre() {
     dans_son_environnement(|banc| {

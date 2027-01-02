@@ -68,10 +68,11 @@
 //! de la PR ne reprend pas (`publication::corps` n'en garde que les nombres), à une exception : les lignes du bloc
 //! `non rejoue`, dix au plus et coupées à 200 caractères, sous « Not replayed (from the review): » : la consigne les
 //! demande en anglais.
-//! Avant toute correction, une remarque bloquante sur un chemin protégé, du profil ou d'office, sur un fichier que ne
-//! couvre (`plan::couvre`) aucune entrée des `fichiers` de la correction, ou sur un fichier que le plan épingle par
-//! `sha256` et que la correction porte, arrête la relecture : c'est le refus 7020, aucune main ne part et rien ne se
-//! pousse ; sans `fichiers` aux tâches critiques, la protection et les épingles seules bornent la correction.
+//! Avant toute correction, une remarque bloquante sur un chemin qu'aucune main ne change (protégé, du profil ou
+//! d'office, ou sous `.claude/`), sur un fichier que ne couvre (`plan::couvre`) aucune entrée des `fichiers` de la
+//! correction, ou sur un fichier que le plan épingle par `sha256` et que la correction porte, arrête la relecture :
+//! c'est le refus 7020, aucune main ne part et rien ne se pousse ; sans `fichiers` aux tâches critiques, les chemins
+//! qu'aucune main ne change et les épingles bornent seuls la correction.
 //! Les refus 7016, 7017 et 7020 se notent au fil
 //! par un `forge.refus` de la vague relue.
 
@@ -424,15 +425,16 @@ fn portes_de_la_correction(critiques: &[&Tache], assemblees: &[&Tache]) -> Porte
 enum HorsDePortee {
     /// Son fichier n'est couvert par aucune entrée des `fichiers` de la correction.
     SansPortee,
-    /// Son fichier est un chemin protégé, du profil ou d'office : aucune main ne le change (7018).
+    /// Son fichier est un chemin protégé, du profil ou d'office (7018), ou sous `.claude/` (7006) : aucune main ne le
+    /// change.
     Protegee,
     /// Son fichier est épinglé par `sha256`, et la correction porte l'épingle : elle ne peut pas le changer.
     Epinglee,
 }
 
 /// Le numéro (à partir de 1), le fichier et le cas de la première remarque bloquante hors de portée de la correction
-/// de `fichiers` (`None` : rien ne la borne) qui porte ces `empreintes` : son fichier est protégé, par `proteges` ou
-/// d'office ([`HorsDePortee::Protegee`]), ou n'est couvert (`plan::couvre`) par aucune entrée de `fichiers`
+/// de `fichiers` (`None` : rien ne la borne) qui porte ces `empreintes` : aucune main ne change son fichier
+/// ([`intouchable`], [`HorsDePortee::Protegee`]), ou il n'est couvert (`plan::couvre`) par aucune entrée de `fichiers`
 /// ([`HorsDePortee::SansPortee`]), ou est l'un des fichiers épinglés ([`HorsDePortee::Epinglee`]). Une remarque non
 /// bloquante n'y change rien.
 fn hors_de_portee<'r>(
@@ -444,7 +446,7 @@ fn hors_de_portee<'r>(
     remarques.iter().enumerate().filter(|(_, remarque)| remarque.bloquante).find_map(|(i, remarque)| {
         let fichier = remarque.fichier.as_str();
         let couvert = fichiers.is_none_or(|tous| tous.iter().any(|entree| couvre(entree, fichier)));
-        if protege_d_office(fichier) || proteges.iter().any(|entree| couvre(entree, fichier)) {
+        if intouchable(proteges, fichier) {
             Some((i + 1, fichier, HorsDePortee::Protegee))
         } else if !couvert {
             Some((i + 1, fichier, HorsDePortee::SansPortee))
@@ -454,6 +456,19 @@ fn hors_de_portee<'r>(
             None
         }
     })
+}
+
+/// Aucune main ne change le chemin `fichier` d'une remarque : il est sous un dossier `.claude`, à toute profondeur
+/// (7006), protégé d'office, ou par `proteges` (7018). Un chemin de `proteges` l'est avec ou sans barre finale : comme
+/// au 7018, un dossier écrit sans la sienne, et un fichier écrit avec. D'office, comme dans le plan (6024), un dossier
+/// (fini par `/`) ne l'est que si tout ce qu'il contient l'est : `.codex/` l'est, `.agents/` non.
+fn intouchable(proteges: &[String], fichier: &str) -> bool {
+    let dedans = if fichier.ends_with('/') { format!("{fichier}x") } else { fichier.to_string() };
+    let nu = fichier.trim_end_matches('/');
+    let claude = |nom: &str| nom.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(".claude");
+    fichier.split('/').any(claude)
+        || protege_d_office(&dedans)
+        || proteges.iter().any(|entree| couvre(entree, fichier) || entree.trim_end_matches('/') == nu)
 }
 
 /// Écrit [`DIFF`] dans le bac : `git diff <base> <tete>`, limité à `fichiers` (tous les chemins s'il n'y en a pas),

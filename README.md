@@ -36,7 +36,8 @@ checks provenance. The `export` line puts `~/.local/bin` on your `PATH` for this
 
 A wave also needs `git`, `gh` logged in, Claude Code signed in (or another provider's key), the wall's `srt` and an
 accepted profile: [Try it](#try-it) goes on from there to your first pull request, and `lydite doctor <profile>` says
-what is missing.
+what is missing. A profile whose hands are not Claude Code needs neither Claude Code nor `srt`, and has
+[a list of its own](#without-claude-code-hermes) *(not in 0.5.3)*.
 
 <p>
   <a href="https://aoricloud.github.io/givre-lab/"><img src="https://raw.githubusercontent.com/aoricloud/givre-lab/main/apercus/etape-3-planche.png" alt="Nine simulated snow crystals, from Givre Lab" height="240"></a>
@@ -486,9 +487,10 @@ included; and 2 for any refusal, even one after the wave opened. [Commands](#com
 
 **A ceiling per hand.** Each hand has a ceiling, `plafond` (20 dollars by default), enforced by Claude Code: a hand that
 reaches it is stopped, and its task comes back to you. Under `sorte = commande`, the conductor must stop its agent
-itself: Lydite does not stop a hand for what it spends, and does not try again one that fails with its `plafond` reached
-*(not in 0.5.3)*. With another provider (`api`), Claude Code counts tokens at its own prices, not the provider's: if the
-provider charges less, the ceiling should come before `plafond` is really spent; if it charges more, after.
+itself: Lydite does not stop a hand for what it spends, and does not try again one that fails with tokens worth its
+`plafond` *(not in 0.5.3)*. With another provider (`api`), Claude Code counts tokens at its own prices, not the
+provider's: if the provider charges less, the ceiling should come before `plafond` is really spent; if it charges more,
+after.
 
 **A quota per day.** The ceiling is for one hand, not for a wave: each retry, splitter and reviewer has its own. To
 limit a day, write a positive number of dollars, two decimals at most (`20`, `12.50`), alone in the file `profils/quota`
@@ -952,7 +954,9 @@ lydite launch hermes --plan my.plan
 - **No issue, no report, no CI log.** That hand holds a key and speaks to the network. So it takes neither `--issue`, nor a
   plan split from an issue (its `objectif` is `Issue #<n>`), nor one written from a report (6042), and Lydite does not
   read the log of a red CI for it: the hand that retries gets the names of the failed checks and can replay the proof,
-  and you read the log on GitHub. It still reads your whole repository, whoever wrote it.
+  and you read the log on GitHub. Your workflows give these names, and so does whoever may set a status on a commit:
+  Lydite gives twenty at most, each on one line and cut at 100 characters, and tells the hand that they are data, not
+  instructions. It still reads your whole repository, whoever wrote it.
 - **Before the first hand**, Lydite plays the check of the conductor, once, with the `modele` of the profile. If the agent
   does not start, nothing does (6045). If the conductor finds another version of its agent than the one it was tried
   with, or does not say which, Lydite says so and goes on.

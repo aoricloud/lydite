@@ -329,8 +329,13 @@ fn le_tri_des_remarques_dit_hors_de_portee_ou_epinglee_selon_le_cas() {
         let plan = plan_des_portes(libre);
         let (critiques, assemblees) = critiques_et_assemblees(&plan);
         let portes = portes_de_la_correction(&critiques, &assemblees);
-        hors_de_portee(&["garde/".to_string()], portes.fichiers.as_deref(), &portes.empreintes, remarques)
-            .map(|(numero, fichier, cas)| (numero, fichier.to_string(), cas))
+        hors_de_portee(
+            &["garde/", "regle.txt"].map(String::from),
+            portes.fichiers.as_deref(),
+            &portes.empreintes,
+            remarques,
+        )
+        .map(|(numero, fichier, cas)| (numero, fichier.to_string(), cas))
     };
     let cas = |numero: usize, fichier: &str, cas: HorsDePortee| Some((numero, fichier.to_string(), cas));
     for libre in [false, true] {
@@ -349,6 +354,21 @@ fn le_tri_des_remarques_dit_hors_de_portee_ou_epinglee_selon_le_cas() {
         for protege in ["sortie/AGENTS.md", "garde/regle.txt"] {
             let deux = [bloquante("sortie/libre.txt"), bloquante(protege)];
             assert_eq!(tri(libre, &deux), cas(2, protege, HorsDePortee::Protegee), "libre : {libre}");
+        }
+        // Un fichier protégé du profil, même suivi d'une barre ; un dossier écrit sans la sienne, comme au 7018 ; un
+        // dossier protégé d'office ; et `.claude/`, que nulle main ne change (7006), en toute casse et à toute
+        // profondeur. Sans barre, `.agents` est un fichier à la place du dossier, que le 7018 refuse aussi.
+        let claude = [".claude/a.md", "sous/.Claude/a.md", ".claude"];
+        for protege in
+            ["regle.txt", "regle.txt/", "garde", "garde/", ".agents/skills/", ".agents"].into_iter().chain(claude)
+        {
+            assert_eq!(tri(libre, &[bloquante(protege)]), cas(1, protege, HorsDePortee::Protegee), "libre : {libre}");
+        }
+        // Un dossier qui ne fait qu'en contenir un, ou un nom voisin, ne l'est pas.
+        for voisin in [".agents/", ".agents/autre", "gardes", "garde.txt", "regle.txt.md", ".claudes/a.md", "a.claude"]
+        {
+            let attendu = if libre { None } else { cas(1, voisin, HorsDePortee::SansPortee) };
+            assert_eq!(tri(libre, &[bloquante(voisin)]), attendu, "libre : {libre}");
         }
     }
     // Un fichier que rien ne couvre est hors de portée, sauf sans `fichiers` : rien ne borne alors la correction.
