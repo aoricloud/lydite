@@ -939,9 +939,10 @@ lecture = ~/.hermes/hermes-agent, ~/.hermes/installs, ~/.hermes/tools
 ```
 
 `cle` is the name of the variable that holds the key, `prix` the price of the model in dollars per million tokens, input
-then output. `lecture` opens the code of Hermes and its Python in the wall, which closes the rest of your home folder: add
-the folder of its Python if it is elsewhere there. Read the conductor and the profile, put the key in
-that variable, then:
+then output. `lecture` opens the code of Hermes and its Python in the wall, which closes the rest of your home folder:
+add the folder of its Python if it is elsewhere there. If the conductor says "Hermes is not found" and names a
+`bin/python`, that file is a link: `readlink -f` on it gives the Python to open. Read the conductor and the profile, put
+the key in that variable, then:
 
 ```bash
 lydite accept hermes        # the profile, and the bytes of the conductor
@@ -966,10 +967,10 @@ lydite launch hermes --plan my.plan
   looks for it in what the hand prints and changes, and refuses the task if it is there (7023), but it does not see a
   key that is cut, encoded in most ways, or in a file that git ignores. Hence a key of its own, with a limit.
 - **`plafond` is a brake**, held by the conductor, which checks it before each call that Hermes makes to the model: the
-  last call can pass it. When the connection breaks an answer, Hermes sends the request again, and most often does not
-  count it, though your provider may bill it: with every answer broken, we saw up to 27 requests in a row. A hand that
-  fails once its tokens are worth its `plafond` is not tried again (7019). The limit that holds is the one at your
-  provider.
+  last call can pass it. Inside one call, Hermes can send the request again without this check, for instance when the
+  connection breaks the answer, or after a server error. Most often it does not count an answer broken this way, though
+  your provider may bill it: with every answer broken, we saw up to 27 requests in a row. A hand that fails once its
+  tokens are worth its `plafond` is not tried again (7019). The limit that holds is the one at your provider.
 
 ### Plans
 

@@ -227,6 +227,16 @@ class Conducteur(unittest.TestCase):
         self.assertEqual((ligne["subtype"], self.vu()["appels"]), ("error_during_execution", 1))
         self.assertIn("without saying how many tokens", ligne["result"])
 
+    def test_un_arret_deja_pose_retient_l_appel_suivant(self):
+        # L'heure a passé pendant le tour, et rien d'autre n'arrête la main : sans flux, Hermes ne regarderait pas son
+        # propre arrêt avant d'appeler.
+        main, appel = une_main(cap=1), mock.Mock()
+        main.judge = lambda _: None
+        main.time_is_up()
+        with self.assertRaises(InterruptedError):
+            main.checked(appel)()
+        appel.assert_not_called()
+
     def test_un_appel_que_hermes_compte_deux_fois_n_est_pas_un_detour(self):
         # Hermes renvoie de lui-même une demande que la connexion a cassée, et peut compter les deux réponses.
         main = une_main(cap=1)
@@ -485,9 +495,11 @@ class Conducteur(unittest.TestCase):
         self.assertEqual(ligne["subtype"], "error_max_budget_usd")
         self.assertIn("its cap may not have held", ligne["result"])
         self.assertAlmostEqual(ligne["total_cost_usd"], 2.7)
-        # Même si Hermes ne compte plus ses réponses : aucun appel n'est venu.
+        # Même si Hermes ne compte plus ses réponses : aucun appel n'est venu, et ce zéro n'est pas sa dépense.
         self.scenario(tours=[], fin=FINI)
-        self.assertIn("its cap may not have held", self.lancer(code=1)["result"])
+        ligne = self.lancer(code=1)
+        self.assertIn("its cap may not have held", ligne["result"])
+        self.assertFalse({"usage", "modelUsage", "total_cost_usd", "num_turns"} & set(ligne))
 
     # Fini, ou raté.
 

@@ -28,12 +28,12 @@ of its own, with a limit at your provider if there is one.
 The cap: it is a brake that the hand itself holds, not a guarantee. The script checks it before each call that Hermes
 makes to the model, also when Hermes calls again inside a turn, so the last call can pass it: a hand that finished then
 has finished, and one that failed is said to have reached its cap. Inside one call, Hermes can send the same request
-again, without a check: up to twice when the connection breaks the answer, and once after a server error. The script
-knows what Hermes counts, and no more. Hermes 1.1.3 counts an answer cut at its length limit (1.0.8 did not), but not
-most answers that the connection breaks, nor an HTTP error, though the provider may bill them: when the connection broke
-each answer, we saw up to 27 requests leave in a row, for a count of zero, before the hand failed. With prices of zero,
-the cap never stops anything. The hand also stops after 200 turns, and when Hermes counts an answer without its tokens:
-one that stops before its end can be such an answer, and the count of the hand is then lost.
+again, without a check: for instance, up to twice when the connection breaks the answer, and once after a server error.
+The script knows what Hermes counts, and no more. Hermes 1.1.3 counts an answer cut at its length limit (1.0.8 did not),
+but not most answers that the connection breaks, nor an HTTP error, though the provider may bill them: when the
+connection broke each answer, we saw up to 27 requests leave in a row, for a count of zero, before the hand failed. With
+prices of zero, the cap never stops anything. The hand also stops after 200 turns, and when Hermes counts an answer
+without its tokens: one that stops before its end can be such an answer, and the count of the hand is then lost.
 
 The time: Lydite kills the hand at `delai`, and its count is lost. The script stops Hermes a minute before, or a tenth of
 `delai` before if that is less, and gives what Hermes counted. If Hermes does not stop in half of that time, the script
@@ -52,6 +52,7 @@ With `--check`, it forms the agent, gives it no task, and says which version of 
 `delai` are then not needed.
 
 It looks for Hermes where its installer puts it, `~/.hermes/hermes-agent`, and for its Python in `~/.hermes/installs`.
+What it finds there is a link: with Hermes 1.1.3, it leads to `~/.hermes/tools`, which the wall must open too.
 """
 
 import contextlib
@@ -329,6 +330,8 @@ class Hand:
         text = text[-MAX_TEXT:]
         line = self.ended(subtype, text) | {"api_error_status": STATUSES.get(failure)}
         try:
+            if text == UNHELD[1] and not getattr(self.agent, "session_api_calls", 0):
+                raise ValueError("Hermes counted no answer")  # it gave one: this zero is not its spending
             tokens = self.tokens() if self.agent else dict.fromkeys((*self.prices, "reasoning"), 0)
             # Of these tokens, not of a second reading: Hermes may have counted an answer in between, and Lydite takes a
             # line that announces more dollars than its tokens are worth for a lost count.
