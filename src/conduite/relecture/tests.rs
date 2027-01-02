@@ -350,6 +350,18 @@ fn le_tri_des_remarques_dit_hors_de_portee_ou_epinglee_selon_le_cas() {
             let deux = [bloquante("sortie/libre.txt"), bloquante(protege)];
             assert_eq!(tri(libre, &deux), cas(2, protege, HorsDePortee::Protegee), "libre : {libre}");
         }
+        // Un dossier protégé du profil écrit sans sa barre, comme au 7018 ; un dossier protégé d'office ; et
+        // `.claude/`, que nulle main ne change (7006), en toute casse et à toute profondeur. Sans barre, `.agents`
+        // est un fichier à la place du dossier, que le 7018 refuse aussi.
+        let claude = [".claude/a.md", "sous/.Claude/a.md", ".claude"];
+        for protege in ["garde", "garde/", ".agents/skills/", ".agents"].into_iter().chain(claude) {
+            assert_eq!(tri(libre, &[bloquante(protege)]), cas(1, protege, HorsDePortee::Protegee), "libre : {libre}");
+        }
+        // Un dossier qui ne fait qu'en contenir un, ou un nom voisin, ne l'est pas.
+        for voisin in [".agents/", ".agents/autre", "gardes", "garde.txt", ".claudes/a.md", "a.claude"] {
+            let attendu = if libre { None } else { cas(1, voisin, HorsDePortee::SansPortee) };
+            assert_eq!(tri(libre, &[bloquante(voisin)]), attendu, "libre : {libre}");
+        }
     }
     // Un fichier que rien ne couvre est hors de portée, sauf sans `fichiers` : rien ne borne alors la correction.
     let deux = [bloquante("sortie/libre.txt"), bloquante("hors/liste.txt")];

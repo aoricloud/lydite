@@ -439,6 +439,8 @@ fn le_masque_tient_la_place_de_chaque_ecriture_de_la_cle() {
     let mixte = "LEURRE-De-La-Cle-fournisseur-1234";
     let basse = mixte.to_lowercase();
     assert_eq!(masquer(&format!("<{mixte}> <{basse}>"), mixte), "<[key]> <[key]>");
+    // Et sous toute autre casse, dans un nom de fichier.
+    assert_eq!(masquer(&format!("<{}> <{mixte}>", mixte.to_uppercase()), &basse), "<[key]> <[key]>");
     let long = format!("{basse}{}", "y".repeat(3_990));
     assert_eq!(queue_sans_couper(&long, mixte), long);
     // Rust garde l'accent que git échappe.
@@ -597,6 +599,35 @@ fn la_cle_que_dit_la_preuve_d_une_tache_qui_en_suit_une_autre_condamne_la_vague(
         }
     }
     assert!(!banc.ecrit().contains(&cle), "{}", banc.ecrit());
+}
+
+/// Le refus que la vague garde pour la forge et la relecture, qui le notent et le disent, ne montre pas plus la clé que
+/// celui de la tâche : un nom de fichier la porte en minuscules, où la recherche ne la voit pas, et l'id de la tâche.
+#[test]
+fn le_refus_garde_d_une_cle_dite_ne_la_montre_pas() {
+    let (banc, cle) = (Banc::neuf("cle-gardee"), "Leurre-De-La-Cle-Du-Fournisseur-1234");
+    let (profil, mut plan) = (banc.profil(&commande(), cle), Plan::copies("objectif", None, 1));
+    (plan.taches[0].id, plan.taches[0].depend) = (cle.into(), vec!["avant".into()]);
+    let (nom, heures) = (cle.to_lowercase(), crate::coeur::fil::Heures::de(0, Duration::ZERO));
+    ecrire(&banc.bac, &format!("{nom}.txt"), cle);
+    let mut vague = vague_d_une_copie("v", &banc.depot, &banc.kraken, &profil, &plan, &banc.base);
+    vague.baux.ouvrir(1, Instant::now(), BAIL).unwrap();
+    vague.taches[0] =
+        Etat::Partie { bac: banc.bac.clone(), depart: banc.base.clone(), echeance: instant(maintenant()) };
+    let (envoi, _recu) = mpsc::channel();
+    let rendu = (None, None, prise("fait"), None, vec![(Jouee::Tache { main: 1, tentative: 1 }, heures)]);
+    thread::scope(|s| vague.recevoir(s, &envoi, banc.message(1, rendu)));
+    for garde in [vague.cle_dite.as_ref(), vague.cle_refusee.get()] {
+        let refus = garde.expect("une preuve a tourné dans ce bac : la clé est à révoquer");
+        assert_eq!(refus.code, Code::CleTrouvee, "{refus}");
+        assert!(refus.preuve.contains("([key]) : the provider's key"), "{refus}");
+        assert!(refus.preuve.contains("is in the file [key].txt, changed in its sandbox"), "{refus}");
+        assert!(!refus.to_string().to_lowercase().contains(&nom), "{refus}");
+    }
+    // Ni la fin de la main, que le fil garde, ni l'issue de sa tâche.
+    let Etat::Finie(Err(issue)) = &vague.taches[0] else { panic!("une tâche refusée") };
+    assert!(issue.contains("[key].txt") && !issue.to_lowercase().contains(&nom), "{issue}");
+    assert!(banc.ecrit().contains("[key].txt") && !banc.ecrit().to_lowercase().contains(&nom), "{}", banc.ecrit());
 }
 
 /// Un fil qui ne s'écrit plus arrête la vague (7012) ; la clé qu'une preuve a dite la condamne quand même.
