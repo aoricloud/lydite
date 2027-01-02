@@ -178,7 +178,8 @@ pub(crate) fn a_blanc(profil: &Profil, dossier: &Path) -> Result<Essai, Echec> {
 /// Le bac d'un essai à blanc, et le journal de son filtre, si son nom est encore là : ils s'effacent quand il tombe,
 /// sur toute sortie. Un bac qui ne s'efface pas se dit sur stderr.
 // raccourci : un Lydite interrompu pendant l'essai (Ctrl+C) laisse tout ce que l'essai a posé, comme une main, sauf ce
-// journal ; monter avec un rangement des restes au lancement suivant s'ils s'accumulent
+// journal, ou vide si son filtre démarrait encore ; monter avec un rangement des restes au lancement suivant s'ils
+// s'accumulent
 struct LieuDEssai {
     bac: PathBuf,
     journal: PathBuf,
@@ -211,9 +212,9 @@ pub(crate) fn a_blanc_en(profil: &Profil, dossier: &Path, delai: Duration) -> Re
     let copie = Copie(journal.with_extension("conducteur"));
     let (ligne, conducteur) = conducteur_accepte(profil, &copie, " --check")?;
     // Le filtre y écrit en clair les noms d'hôtes demandés, et l'ouvre avant de se dire prêt. Son nom s'ôte aussitôt,
-    // avant que rien du conducteur ne tourne : un Lydite tué pendant l'essai ne laisse pas ce journal. Lydite, qui le
-    // tient ouvert, le lit ensuite. Le rangement d'un lancement n'y suffirait pas : `lydite doctor` joue cet essai sans
-    // tenir le dossier, et rien n'y dirait le journal fini.
+    // avant que rien du conducteur ne tourne : un Lydite tué ensuite ne laisse pas ce journal, et tué plus tôt, il le
+    // laisse vide. Lydite, qui le tient ouvert, le lit ensuite. Le rangement d'un lancement n'y suffirait pas :
+    // `lydite doctor` joue cet essai sans tenir le dossier, et rien n'y dirait le journal fini.
     let sans_journal =
         |e: io::Error| Echec::Mur(format!("the log {} of the network filter cannot be used: {e}", journal.display()));
     let mut demandes =

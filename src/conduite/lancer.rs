@@ -1959,7 +1959,8 @@ impl<'a> Vague<'a> {
     }
 
     /// Le refus 7025 de la tâche `k`, dont l'API a refusé la clé ou la connexion : il nomme la variable du profil
-    /// (`cle`), jamais sa valeur, si sa main parle au fournisseur, et la connexion de Claude Code sinon.
+    /// (`cle`), jamais sa valeur, si sa main parle au fournisseur, et la connexion de Claude Code sinon. Sa preuve, qui
+    /// porte l'id de la tâche, ne montre pas la clé : la vague garde ce refus, que la forge et la relecture disent.
     fn refus_de_la_cle(&self, k: usize) -> Refus {
         let variable = self.profil.variable_de_la_cle().filter(|_| self.profil.parle_a_un_fournisseur());
         let (quoi, geste) = match variable {
@@ -1981,7 +1982,7 @@ impl<'a> Vague<'a> {
                  not assembled."
             ),
         };
-        Refus::new(Code::CleRefusee, preuve, correction)
+        masquer_le_refus(Refus::new(Code::CleRefusee, preuve, correction), self.profil.cle_a_chercher())
     }
 
     /// Après une première coupure de l'API : la garde du `.claude/` du bac (7006, ou 7009 si git rate), comme avant une

@@ -68,10 +68,11 @@
 //! de la PR ne reprend pas (`publication::corps` n'en garde que les nombres), à une exception : les lignes du bloc
 //! `non rejoue`, dix au plus et coupées à 200 caractères, sous « Not replayed (from the review): » : la consigne les
 //! demande en anglais.
-//! Avant toute correction, une remarque bloquante sur un chemin protégé, du profil ou d'office, sur un fichier que ne
-//! couvre (`plan::couvre`) aucune entrée des `fichiers` de la correction, ou sur un fichier que le plan épingle par
-//! `sha256` et que la correction porte, arrête la relecture : c'est le refus 7020, aucune main ne part et rien ne se
-//! pousse ; sans `fichiers` aux tâches critiques, la protection et les épingles seules bornent la correction.
+//! Avant toute correction, une remarque bloquante sur un chemin qu'aucune main ne change (protégé, du profil ou
+//! d'office, ou sous `.claude/`), sur un fichier que ne couvre (`plan::couvre`) aucune entrée des `fichiers` de la
+//! correction, ou sur un fichier que le plan épingle par `sha256` et que la correction porte, arrête la relecture :
+//! c'est le refus 7020, aucune main ne part et rien ne se pousse ; sans `fichiers` aux tâches critiques, les chemins
+//! qu'aucune main ne change et les épingles bornent seuls la correction.
 //! Les refus 7016, 7017 et 7020 se notent au fil
 //! par un `forge.refus` de la vague relue.
 
@@ -458,15 +459,16 @@ fn hors_de_portee<'r>(
 }
 
 /// Aucune main ne change le chemin `fichier` d'une remarque : il est sous un dossier `.claude`, à toute profondeur
-/// (7006), protégé d'office, ou par `proteges` (7018). Comme le 7018, un dossier protégé (`entree/`) l'est aussi écrit
-/// sans sa barre. Comme le plan (6024), un dossier (fini par `/`) ne l'est que si tout ce qu'il contient l'est :
-/// `.codex/` l'est, `.agents/` non.
+/// (7006), protégé d'office, ou par `proteges` (7018). Un chemin de `proteges` l'est avec ou sans barre finale : comme
+/// au 7018, un dossier écrit sans la sienne, et un fichier écrit avec. D'office, comme dans le plan (6024), un dossier
+/// (fini par `/`) ne l'est que si tout ce qu'il contient l'est : `.codex/` l'est, `.agents/` non.
 fn intouchable(proteges: &[String], fichier: &str) -> bool {
     let dedans = if fichier.ends_with('/') { format!("{fichier}x") } else { fichier.to_string() };
+    let nu = fichier.trim_end_matches('/');
     let claude = |nom: &str| nom.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(".claude");
     fichier.split('/').any(claude)
         || protege_d_office(&dedans)
-        || proteges.iter().any(|entree| couvre(entree, fichier) || entree.strip_suffix('/') == Some(fichier))
+        || proteges.iter().any(|entree| couvre(entree, fichier) || entree.trim_end_matches('/') == nu)
 }
 
 /// Écrit [`DIFF`] dans le bac : `git diff <base> <tete>`, limité à `fichiers` (tous les chemins s'il n'y en a pas),

@@ -714,9 +714,9 @@ impl Rouge {
     /// Le contexte d'une relance : [`CONTROLES`], les checks en échec, [`CONTROLES_MAX`] au plus et le reste compté,
     /// puis la fin du journal s'il y en a une.
     fn contexte(&self) -> String {
-        let noms: Vec<String> = self.echecs.lines().map(|nom| format!("    | {nom}")).collect();
+        let noms: Vec<String> = self.echecs.lines().map(|nom| format!("| {nom}")).collect();
         let (dits, reste) = noms.split_at(noms.len().min(CONTROLES_MAX));
-        let reste = (!reste.is_empty()).then(|| format!("    and {} more", reste.len()));
+        let reste = (!reste.is_empty()).then(|| format!("and {} more", reste.len()));
         let journal = Some(&self.journal).filter(|journal| !journal.is_empty());
         let lignes = [CONTROLES].into_iter().chain(dits.iter().chain(&reste).chain(journal).map(String::as_str));
         lignes.collect::<Vec<_>>().join("\n")

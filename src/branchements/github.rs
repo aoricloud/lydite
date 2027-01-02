@@ -1262,8 +1262,10 @@ const NOM_MAX: usize = 100;
 /// toute application qui peut poser un statut sur le commit, et il va au fil, dans les refus et dans la consigne de la
 /// relance.
 fn nom_borne(check: &Json, cle: &str) -> String {
-    // U+2028 et U+2029 coupent une ligne chez certains lecteurs sans être des contrôles.
-    let nom = en_ligne(champ_de(check, cle)).replace('\u{2028}', "\\u{2028}").replace('\u{2029}', "\\u{2029}");
+    // Sans être des contrôles, ils coupent une ligne chez certains lecteurs, renversent le texte ou ne s'y voient pas.
+    const CACHES: [char; 7] = ['\u{61C}', '\u{200B}', '\u{200E}', '\u{200F}', '\u{2028}', '\u{2029}', '\u{FEFF}'];
+    let ecrire = |nom: String, cache: &char| nom.replace(*cache, &cache.escape_unicode().to_string());
+    let nom = CACHES.iter().fold(en_ligne(champ_de(check, cle)), ecrire);
     match nom.char_indices().nth(NOM_MAX) {
         Some((coupe, _)) => format!("{}…", &nom[..coupe]),
         None => nom,
