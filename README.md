@@ -965,10 +965,10 @@ lydite launch hermes --plan my.plan
 - **The key is in the hand.** The agent and its commands run under one account, so a command can read the key. Lydite
   looks for it in what the hand prints and changes, and refuses the task if it is there (7023), but it does not see a
   key that is cut, encoded in most ways, or in a file that git ignores. Hence a key of its own, with a limit.
-- **`plafond` is a brake**, held by the conductor, which checks it before each call to the model: the last call can pass
-  it. A call whose answer the connection breaks is not counted, though your provider may bill it, and Hermes asks again:
-  we saw nine such calls in a row. A hand that fails once its tokens are worth its `plafond` is not tried again (7019).
-  The limit that holds is the one at your provider.
+- **`plafond` is a brake**, held by the conductor, which checks it before each call that Hermes makes to the model: the
+  last call can pass it. When the connection breaks an answer, Hermes sends the request again and does not count it,
+  though your provider may bill it: with every answer broken, we saw 27 requests in a row. A hand that fails once its
+  tokens are worth its `plafond` is not tried again (7019). The limit that holds is the one at your provider.
 
 ### Plans
 

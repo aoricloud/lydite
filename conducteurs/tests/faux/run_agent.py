@@ -97,8 +97,7 @@ class AIAgent:
                 setattr(self, f"session_{compteur}_tokens", 0)
         self.interrompu, self.arrets, self.appels = None, 0, 0
         if casse == "méthode":
-            self._interruptible_api_call = property()  # l'instance la cache, puis la perd
-            del AIAgent._interruptible_api_call, self._interruptible_api_call
+            del AIAgent._interruptible_api_call
 
     def interrupt(self, message=None, **_):
         self.interrompu = message or "interrompu"
@@ -110,22 +109,26 @@ class AIAgent:
         for compteur, nombre in jetons.items():
             nom = f"session_{compteur}_tokens"
             setattr(self, nom, getattr(self, nom, 0) + nombre)
+        return jetons
 
     # Les deux chemins de Hermes vers le modèle ; le premier s'appelle avec un argument nommé.
     def _interruptible_streaming_api_call(self, demande, *, on_first_delta=None):
-        self._repondre(demande)
+        on_first_delta()
+        return self._repondre(demande)
 
     def _interruptible_api_call(self, demande):
-        self._repondre(demande)
+        return self._repondre(demande)
 
     def _demander(self, jetons):
         casse = scenario.get("casse")
         if casse in ("détour", "rappel et détour") or (casse == "détour ensuite" and self.appels):
-            self._repondre(jetons)
+            reponse = self._repondre(jetons)
         elif scenario.get("sans_flux"):
-            self._interruptible_api_call(jetons)
+            reponse = self._interruptible_api_call(jetons)
         else:
-            self._interruptible_streaming_api_call(jetons, on_first_delta=None)
+            reponse = self._interruptible_streaming_api_call(jetons, on_first_delta=lambda: None)
+        if reponse is not jetons:
+            raise RuntimeError("la réponse du modèle est perdue")
 
     def run_conversation(self, user_message, **autres):
         noter(

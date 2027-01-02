@@ -5,8 +5,8 @@ input, runs the agent, and writes one line that says how it ended and what it us
 `sorte = commande` names it.
 
 **Where this stands.** Such a hand needs Linux: its wall is held there only. Hermes Agent is the only agent tried,
-through [`hermes.py`](hermes.py), with a stand-in for the provider: no real model has worked through
-it. The [README](../README.md#without-claude-code-hermes) of Lydite shows a profile.
+through [`hermes.py`](hermes.py), with a stand-in for the provider: no real model has worked through it. The
+[README](../README.md#without-claude-code-hermes) of Lydite shows a profile.
 
 - [`example.py`](example.py) is a conductor to copy. As it is, it calls no model. Put your agent in its
   `check` and its `work`.

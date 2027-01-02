@@ -48,7 +48,7 @@ def une_main(**quoi):
     module = util.module_from_spec(lieu)
     lieu.loader.exec_module(module)
     main = module.Hand(None)
-    main.agent, main.delay = mock.Mock(), 3600
+    main.agent, main.delay = mock.Mock(session_api_calls=0), 3600
     for nom, valeur in quoi.items():
         setattr(main, nom, valeur)
     return main
@@ -227,18 +227,29 @@ class Conducteur(unittest.TestCase):
         self.assertEqual((ligne["subtype"], self.vu()["appels"]), ("error_during_execution", 1))
         self.assertIn("without saying how many tokens", ligne["result"])
 
+    def test_un_appel_que_hermes_compte_deux_fois_n_est_pas_un_detour(self):
+        # Hermes renvoie de lui-même une demande que la connexion a cassée, et peut compter les deux réponses.
+        main = une_main(cap=1)
+        main.judge = lambda _: None
+        for tour in range(1, 4):
+            main.before_turn(tour)
+            main.checked(lambda: None)()
+            main.agent.session_api_calls += 2
+        self.assertFalse(main.unheld())
+        self.assertIsNone(main.stop)
+
     def test_un_appel_qui_evite_le_conducteur_se_dit_et_arrete(self):
         # Une autre version de Hermes pourrait garder ces méthodes et ne plus passer par elles.
         self.scenario(tours=[jetons(sortie=100)] * 9, fin=FINI, casse="détour")
         ligne = self.lancer(code=1)
         self.assertEqual((ligne["subtype"], self.vu()["appels"]), ("error_during_execution", 1))
-        self.assertIn("no cap was held", ligne["result"])
+        self.assertIn("its cap may not have held", ligne["result"])
         # Le dernier appel d'une main finie se voit aussi, et le compte reste.
         for tours, casse in (([jetons(sortie=100)], "détour"), ([jetons(sortie=50)] * 2, "détour ensuite")):
             with self.subTest(casse=casse):
                 self.scenario(tours=tours, fin=FINI, casse=casse)
                 ligne = self.lancer(code=1)
-                self.assertIn("no cap was held", ligne["result"])
+                self.assertIn("its cap may not have held", ligne["result"])
                 self.assertEqual(ligne["usage"]["output_tokens"], 100)
         # Sans l'une d'elles, l'agent ne part pas, et `--check` le dit.
         self.scenario(tours=[jetons(sortie=100)], fin=FINI, casse="méthode")
@@ -472,11 +483,11 @@ class Conducteur(unittest.TestCase):
         self.scenario(tours=[jetons(sortie=30_000)] * 9, fin=FINI, casse="rappel et détour")
         ligne = self.lancer(code=1)
         self.assertEqual(ligne["subtype"], "error_max_budget_usd")
-        self.assertIn("no cap was held", ligne["result"])
+        self.assertIn("its cap may not have held", ligne["result"])
         self.assertAlmostEqual(ligne["total_cost_usd"], 2.7)
         # Même si Hermes ne compte plus ses réponses : aucun appel n'est venu.
         self.scenario(tours=[], fin=FINI)
-        self.assertIn("no cap was held", self.lancer(code=1)["result"])
+        self.assertIn("its cap may not have held", self.lancer(code=1)["result"])
 
     # Fini, ou raté.
 
@@ -744,8 +755,7 @@ class Conducteur(unittest.TestCase):
         self.assertEqual(vu["import_env"], vu["env"])
         siennes = {nom: valeur for nom, valeur in vu["env"].items() if nom.startswith("HERMES_")}
         dossiers = [siennes.pop(f"HERMES_{nom}") for nom in ("HOME", "INSTALL_STATE_DIR", "GATEWAY_LOCK_DIR")]
-        attendues = {"SINGLE_QUERY_SESSION": "1", "REDACT_SECRETS": "false", "STREAM_RETRIES": "0"}
-        self.assertEqual(siennes, {f"HERMES_{nom}": valeur for nom, valeur in attendues.items()})
+        self.assertEqual(siennes, {"HERMES_SINGLE_QUERY_SESSION": "1", "HERMES_REDACT_SECRETS": "false"})
         self.assertFalse([nom for nom in vu["env"] if nom.startswith("TERMINAL_")])
         self.assertEqual(len(set(dossiers)), 3)
         for dossier in dossiers:

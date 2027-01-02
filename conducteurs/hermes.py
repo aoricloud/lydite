@@ -15,8 +15,9 @@ the `result` line that Lydite already reads from Claude Code: finished or failed
 reached, a failure of the provider, a refused key. Of an answer or an error longer than 300,000 characters, it gives the
 end. Everything that Hermes prints goes to the error output, as it is. The exit code is 0 for a finished hand, else 1.
 
-The API: Hermes picks its form by the address, as its version 1.0.8 is written. It speaks OpenAI's chat completions, except at the addresses where it
-knows another one: Anthropic's messages when the address ends in `/anthropic`, OpenAI's responses at api.openai.com.
+The API: Hermes picks its form by the address, as its version 1.1.3 is written. It speaks OpenAI's chat completions,
+except at the addresses where it knows another one: Anthropic's messages when the address ends in `/anthropic`, OpenAI's
+responses at api.openai.com. Only chat completions were tried.
 
 The key: Hermes sends it to the address of `api`, and this process keeps it in memory. The script puts it neither in a
 variable of the environment, nor in an argument, nor in a file, and takes it out of the line it writes if it has twelve
@@ -24,14 +25,15 @@ characters or more; the error of a provider can still show its last characters t
 Lydite can repeat when a hand fails. The hand is not kept from it: its commands run under the same account. Give it a key
 of its own, with a limit at your provider if there is one.
 
-The cap: it is a brake that the hand itself holds, not a guarantee. The script checks it before each call to the model,
-also when Hermes asks again inside a turn. So the last call can pass it, by all that this call costs: a hand that
-finished then has finished, and one that failed is said to have reached its cap. The script knows what Hermes counts,
-and no more. Hermes 1.1.3 counts an answer cut at its length limit (1.0.8 did not), but not one that the connection
-breaks, nor a refused one, though the provider may bill them. When the connection broke each answer, nine calls left in
-a row, for a count of zero, before the hand failed; after a whole answer, Hermes can do so again. With prices of zero,
-the cap never stops anything. The hand also stops after 200 turns, and when the provider answers without saying how many
-tokens it used: an answer that stops early without an error can end a hand that way, and its count is lost.
+The cap: it is a brake that the hand itself holds, not a guarantee. The script checks it before each call that Hermes
+makes to the model, also when Hermes calls again inside a turn, so the last call can pass it: a hand that finished then
+has finished, and one that failed is said to have reached its cap. Inside one call, Hermes can send the same request
+again, without a check: up to twice when the connection breaks the answer, and once after a server error. The script
+knows what Hermes counts, and no more. Hermes 1.1.3 counts an answer cut at its length limit (1.0.8 did not), but not
+one that the connection breaks, nor an HTTP error, though the provider may bill them: when the connection broke each
+answer, we saw 27 requests leave in a row, for a count of zero, before the hand failed. With prices of zero, the cap
+never stops anything. The hand also stops after 200 turns, and when Hermes counts an answer without its tokens: one that
+stops before its end can be such an answer, and the count of the hand is then lost.
 
 The time: Lydite kills the hand at `delai`, and its count is lost. The script stops Hermes a minute before, or a tenth of
 `delai` before if that is less, and gives what Hermes counted. If Hermes does not stop in half of that time, the script
@@ -86,8 +88,8 @@ STATUSES = {KEY_REFUSED: 401, "rate_limit": 429, "upstream_rate_limit": 429, "se
 # again through them, after an answer cut short for instance, without its `step_callback`.
 CALLS = "_interruptible_streaming_api_call", "_interruptible_api_call"
 
-# The end of a hand whose calls Hermes did not submit to the script.
-UNHELD = "error_during_execution", "Hermes did not call the script before each call to the model: no cap was held", None
+# The end of a hand when Hermes called the model without the script.
+UNHELD = "error_during_execution", "Hermes called the model without the script: its cap may not have held", None
 
 # The settings of Hermes for this hand; JSON is also YAML.
 # raccourci: without compression, a hand that fills the context of its model fails; put it back once the calls that
@@ -147,6 +149,7 @@ class Hand:
         self.agent = None
         self.counted = 0, 0  # the answers and the tokens already seen
         self.calls = 0  # the calls to the model that came through `checked`
+        self.seen = 0, 0  # these calls, and the answers that Hermes counted, when a turn starts
         self.stop = None
         self.late = None  # the stop that the time gave, when nothing had stopped the hand before
         self.code = None  # the exit code, once the line is written
@@ -172,8 +175,8 @@ class Hand:
 
     def tokens(self):
         """What Hermes counted since the start; `input` leaves out the cached tokens, so none is counted twice."""
-        # raccourci: Hermes leaves out an answer cut short, broken or refused; count each call here once a hand is seen
-        # to pass its cap that way.
+        # raccourci: Hermes leaves out an answer that the connection breaks; count each call here once a hand is seen to
+        # pass its cap that way.
         tokens = {kind: int(getattr(self.agent, f"session_{kind}_tokens")) for kind in (*self.prices, "reasoning")}
         answers, total = self.agent.session_api_calls, sum(tokens.values())
         if answers > self.counted[0] and total <= self.counted[1]:  # Hermes counts the answer, and no token
@@ -200,7 +203,6 @@ class Hand:
         (state / "home" / "config.yaml").write_text(json.dumps(SETTINGS), encoding="utf-8")
         os.environ["HERMES_SINGLE_QUERY_SESSION"] = "1"  # nobody is there to approve a command
         os.environ["HERMES_REDACT_SECRETS"] = "false"  # else the hand reads a mask in place of the text of a file
-        os.environ["HERMES_STREAM_RETRIES"] = "0"  # it would ask again for a cut answer inside one of its CALLS
         sys.path.insert(0, str(hermes_code()))
         from run_agent import AIAgent
 
@@ -223,7 +225,7 @@ class Hand:
 
     def before_turn(self, turn, *_):
         """Stop the hand if it must stop, and return why. Hermes swallows what this raises, and would go on."""
-        if stop := self.judge(turn):
+        if stop := self.judge(turn) or (UNHELD if turn and self.unheld() else None):
             self.stop = self.stop or stop  # the time can have set it meanwhile
         if self.stop:
             self.late = None  # it wanted another call: it had not finished
@@ -242,8 +244,9 @@ class Hand:
         return ask
 
     def unheld(self):
-        """Hermes counts more answers than the calls seen: another version may reach the model another way."""
-        return getattr(self.agent, "session_api_calls", 0) > self.calls
+        """Hermes counted an answer in this turn, and no call came: another version may reach the model another way."""
+        (calls, answers), self.seen = self.seen, (self.calls, getattr(self.agent, "session_api_calls", 0))
+        return self.seen[0] == calls and self.seen[1] > answers
 
     def judge(self, turn):
         """Why the hand must stop, or None."""
@@ -252,8 +255,6 @@ class Hand:
                 return "error_max_budget_usd", f"the hand stopped at its cap of ${self.cap:g}", None
             if turn > MAX_TURNS:
                 return "error_max_turns", f"the hand stopped after {MAX_TURNS} turns", None
-            if self.unheld():
-                return UNHELD
         except Exception as error:  # noqa: BLE001 (no readable spending, no cap: the hand stops)
             return "error_during_execution", f"the spending cannot be read: {reason(error)}", None
         return None
