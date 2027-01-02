@@ -204,6 +204,48 @@ class Conducteur(unittest.TestCase):
         self.scenario(tours=[jetons(sortie=30_000)] * 9, fin=FINI, casse="arrêt")
         self.assertEqual(self.lancer(code=1)["subtype"], "error_max_budget_usd")
 
+    def test_le_plafond_arrete_avant_une_reprise_dans_le_meme_tour(self):
+        # Hermes redemande une réponse coupée sans rappeler le conducteur : 0,3 $ par appel, et le cinquième ne part pas,
+        # que le plafond soit passé au premier tour ou au second, avec ou sans flux.
+        reprises = [jetons(sortie=30_000)] * 5
+        for tours in ([reprises], [reprises[:3], reprises], [jetons(sortie=30_000), reprises]):
+            for sans_flux in (False, True):
+                with self.subTest(tours=[len(tour) for tour in tours], sans_flux=sans_flux):
+                    self.scenario(tours=tours, fin=FINI, sans_flux=sans_flux)
+                    ligne = self.lancer(code=1)
+                    self.assertEqual((ligne["subtype"], self.vu()["appels"]), ("error_max_budget_usd", 4))
+                    self.assertAlmostEqual(ligne["total_cost_usd"], 1.2)
+                    self.assertTrue(self.vu()["interrompu"])
+        # Sous le plafond, les reprises se font, et la main finit.
+        self.scenario(tours=[reprises[:3]], fin=FINI)
+        self.assertEqual(self.lancer(code=0)["num_turns"], 3)
+
+    def test_une_reprise_apres_une_reponse_sans_jetons_ne_part_pas(self):
+        # La reprise, comptée, cacherait au tour suivant que la première ne l'a pas été.
+        self.scenario(tours=[[jetons(), jetons(sortie=100)], jetons(sortie=100)], fin=FINI)
+        ligne = self.lancer(code=1)
+        self.assertEqual((ligne["subtype"], self.vu()["appels"]), ("error_during_execution", 1))
+        self.assertIn("without saying how many tokens", ligne["result"])
+
+    def test_un_appel_qui_evite_le_conducteur_se_dit_et_arrete(self):
+        # Une autre version de Hermes pourrait garder ces méthodes et ne plus passer par elles.
+        self.scenario(tours=[jetons(sortie=100)] * 9, fin=FINI, casse="détour")
+        ligne = self.lancer(code=1)
+        self.assertEqual((ligne["subtype"], self.vu()["appels"]), ("error_during_execution", 1))
+        self.assertIn("no cap was held", ligne["result"])
+        # Le dernier appel d'une main finie se voit aussi, et le compte reste.
+        self.scenario(tours=[jetons(sortie=100)], fin=FINI, casse="détour")
+        ligne = self.lancer(code=1)
+        self.assertIn("no cap was held", ligne["result"])
+        self.assertEqual(ligne["usage"]["output_tokens"], 100)
+        # Sans l'une d'elles, l'agent ne part pas, et `--check` le dit.
+        self.scenario(tours=[jetons(sortie=100)], fin=FINI, casse="méthode")
+        for drapeaux in ([], ["--check"]):
+            ligne = self.lancer(None, *drapeaux, code=1)
+            self.assertIn("Hermes does not start", ligne["result"])
+            self.assertIn("_interruptible_api_call", ligne["result"])
+            self.assertNotIn("consigne", self.vu())
+
     def test_le_plafond_compte_chaque_sorte_de_jetons(self):
         # 0,6 $ par tour, par une seule sorte de jetons : le plafond de 1 $ est passé après le deuxième.
         sortes = {"entree": 600_000, "sortie": 60_000, "cache_lu": 6_000_000, "cache_ecrit": 300_000}
@@ -693,7 +735,8 @@ class Conducteur(unittest.TestCase):
         self.assertEqual(vu["import_env"], vu["env"])
         siennes = {nom: valeur for nom, valeur in vu["env"].items() if nom.startswith("HERMES_")}
         dossiers = [siennes.pop(f"HERMES_{nom}") for nom in ("HOME", "INSTALL_STATE_DIR", "GATEWAY_LOCK_DIR")]
-        self.assertEqual(siennes, {"HERMES_SINGLE_QUERY_SESSION": "1", "HERMES_REDACT_SECRETS": "false"})
+        attendues = {"SINGLE_QUERY_SESSION": "1", "REDACT_SECRETS": "false", "STREAM_RETRIES": "0"}
+        self.assertEqual(siennes, {f"HERMES_{nom}": valeur for nom, valeur in attendues.items()})
         self.assertFalse([nom for nom in vu["env"] if nom.startswith("TERMINAL_")])
         self.assertEqual(len(set(dossiers)), 3)
         for dossier in dossiers:
@@ -842,9 +885,9 @@ class Conducteur(unittest.TestCase):
         demande = self.demande()
         del demande["cle"], demande["consigne"]
         ligne = self.lancer(demande, "--check", code=0)
-        self.assertEqual((ligne["found"], ligne["tried"]), ("9.8.7", "1.0.8"))
+        self.assertEqual((ligne["found"], ligne["tried"]), ("9.8.7", "1.1.3"))
         self.assertIn("9.8.7", ligne["result"])
-        self.assertIn("1.0.8", ligne["result"])
+        self.assertIn("1.1.3", ligne["result"])
         self.assertEqual((ligne["total_cost_usd"], ligne["num_turns"]), (0, 0))
         vu = self.vu()
         self.assertNotIn("consigne", vu)
