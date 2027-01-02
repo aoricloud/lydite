@@ -107,8 +107,10 @@ A finding that comes back **not proved** is the worker's word that no test could
 worker says so instead of fixing blind. Lydite does not verify that word, so it is for the human to judge. What is
 proved today: a plan from `lydite_findings` carries `red : declared`, and the hand names its test file (`RED: <file>`).
 Lydite itself replays the proof on the base plus that one file and requires it to fail, then requires it to pass with
-the whole change. The reviewer reads the reason for the red (a compile error counts as a failure). A finding under
-`.github/` (or `.git/`, `.claude/`) goes back to the human: Lydite does not publish changes there.
+the whole change. The reviewer reads the reason for the red (a compile error counts as a failure). A finding whose files
+are all under `.github/`, `.git/` or `.claude/` goes back to the human: Lydite does not publish changes there. So does a
+finding whose files are all ones that Lydite always protects, such as `AGENTS.md`: no hand may change them *(not in
+0.5.3)*.
 
 The format read is the `1.0` JSON export of hermes-security. Lydite reads that format with its own reader.
 
