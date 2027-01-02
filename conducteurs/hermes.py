@@ -32,8 +32,9 @@ again, without a check: for instance, up to twice when the connection breaks the
 The script knows what Hermes counts, and no more. Hermes 1.1.3 counts an answer cut at its length limit (1.0.8 did not),
 but not most answers that the connection breaks, nor an HTTP error, though the provider may bill them: when the
 connection broke each answer, we saw up to 27 requests leave in a row, for a count of zero, before the hand failed. With
-prices of zero, the cap never stops anything. The hand also stops after 200 turns, and when Hermes counts an answer
-without its tokens: one that stops before its end can be such an answer, and the count of the hand is then lost.
+prices of zero, the cap never stops anything. The hand also stops after 200 turns, and when Hermes has counted, since
+the last check, an answer and no token: one that stops before its end can be such an answer, and the count of the hand
+is then lost.
 
 The time: Lydite kills the hand at `delai`, and its count is lost. The script stops Hermes a minute before, or a tenth of
 `delai` before if that is less, and gives what Hermes counted. If Hermes does not stop in half of that time, the script
@@ -89,8 +90,8 @@ STATUSES = {KEY_REFUSED: 401, "rate_limit": 429, "upstream_rate_limit": 429, "se
 # again through them, after an answer cut short for instance, without its `step_callback`.
 CALLS = "_interruptible_streaming_api_call", "_interruptible_api_call"
 
-# The end of a hand when Hermes called the model without the script.
-UNHELD = "error_during_execution", "Hermes called the model without the script: its cap may not have held", None
+# The end of a hand when Hermes, another version maybe, did not call the script before its turns or its calls.
+UNHELD = "error_during_execution", "Hermes did not call the script as expected: its cap may not have held", None
 
 # The settings of Hermes for this hand; JSON is also YAML.
 # raccourci: without compression, a hand that fills the context of its model fails; put it back once the calls that
@@ -149,6 +150,7 @@ class Hand:
         self.prices = {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0}
         self.agent = None
         self.counted = 0, 0  # the answers and the tokens already seen
+        self.watched = False  # Hermes has called `before_turn`
         self.calls = 0  # the calls to the model that came through `checked`
         self.seen = 0, 0  # these calls, and the answers that Hermes counted, when a turn starts
         self.stop = None
@@ -221,11 +223,14 @@ class Hand:
         )
         self.agent._skip_prompt_cache_warming = True  # calls that Hermes would make between two turns
         for name in CALLS:  # an agent without one of them does not start: its cap would not hold
-            setattr(self.agent, name, self.checked(getattr(self.agent, name)))
+            if not callable(call := getattr(self.agent, name)):
+                raise TypeError(f"`{name}` cannot be called")
+            setattr(self.agent, name, self.checked(call))
         self.spent()  # an agent whose spending cannot be read does not start
 
     def before_turn(self, turn, *_):
         """Stop the hand if it must stop, and return why. Hermes swallows what this raises, and would go on."""
+        self.watched = self.watched or turn != 0  # 0 is a call, by `checked`
         if stop := self.judge(turn) or (UNHELD if turn and self.unheld() else None):
             self.stop = self.stop or stop  # the time can have set it meanwhile
         if self.stop:
@@ -297,7 +302,8 @@ class Hand:
         if self.stop and not (finished and self.stop is self.late):
             return self.stop
         if finished:
-            return UNHELD if not self.calls or self.unheld() else ("success", answer, None)
+            held = self.watched and self.calls and not self.unheld()
+            return ("success", answer, None) if held else UNHELD
         error, failure = str(end.get("error") or f"{why} {answer}".strip()), end.get("failure_reason")
         if failure == "auth" and error.startswith("HTTP 401"):
             failure = KEY_REFUSED

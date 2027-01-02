@@ -941,7 +941,7 @@ lecture = ~/.hermes/hermes-agent, ~/.hermes/installs, ~/.hermes/tools
 `cle` is the name of the variable that holds the key, `prix` the price of the model in dollars per million tokens, input
 then output. `lecture` opens the code of Hermes and its Python in the wall, which closes the rest of your home folder:
 add the folder of its Python if it is elsewhere there. If the conductor says "Hermes is not found" and names a
-`bin/python`, that file is a link: `readlink -f` on it gives the Python to open. Read the conductor and the profile, put
+`bin/python`, that file is a link: `readlink -f` on it shows which folder to open. Read the conductor and the profile, put
 the key in that variable, then:
 
 ```bash

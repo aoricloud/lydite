@@ -4,7 +4,8 @@ Le scénario (`scenario.json`, à côté d'elle) : `tours`, une liste de jetons 
 la liste est un tour de plusieurs appels (une réponse coupée, redemandée sans rappel) ; `sans_flux`, pour l'autre méthode
 par où Hermes appelle le modèle ; `fin`, ce que rend `run_conversation` (`null` : rien) ; et des pannes : `casse`, son
 nom (`rappel` : elle n'appelle plus le rappel ; `détour` : elle n'appelle plus le modèle par ces deux méthodes ;
-`détour ensuite` : sauf le premier appel ; `rappel et détour` ; `méthode` : la seconde n'existe plus ;
+`détour ensuite` : sauf le premier appel ; `rappel et détour`, `rappel et détour ensuite` ; `méthode` : la seconde
+n'existe plus ; `méthode nulle` : elle ne s'appelle plus ;
 `compte en route` : une réponse de plus se compte à chaque lecture, une fois la conversation finie ; `lente` : elle ne
 finit que si on l'arrête ; `finie à l'arrêt` : de même, son travail fait ; `sourde` : même pas ; `sourde et
 lente à compter` : de même, et son compte met une demi-seconde à se lire ; `finie au second arrêt` : son travail fait,
@@ -27,6 +28,7 @@ from pathlib import Path
 
 ICI = Path(__file__).parent
 COMPTEURS = ("input", "output", "cache_read", "cache_write", "reasoning")
+SANS_RAPPEL = ("rappel", "rappel et détour", "rappel et détour ensuite")
 
 scenario = json.loads((ICI / "scenario.json").read_text(encoding="utf-8"))
 vu = {}
@@ -98,6 +100,8 @@ class AIAgent:
         self.interrompu, self.arrets, self.appels = None, 0, 0
         if casse == "méthode":
             del AIAgent._interruptible_api_call
+        if casse == "méthode nulle":
+            self._interruptible_api_call = None
 
     def interrupt(self, message=None, **_):
         self.interrompu = message or "interrompu"
@@ -121,7 +125,8 @@ class AIAgent:
 
     def _demander(self, jetons):
         casse = scenario.get("casse")
-        if casse in ("détour", "rappel et détour") or (casse == "détour ensuite" and self.appels):
+        ensuite = casse in ("détour ensuite", "rappel et détour ensuite")
+        if casse in ("détour", "rappel et détour") or (ensuite and self.appels):
             reponse = self._repondre(jetons)
         elif scenario.get("sans_flux"):
             reponse = self._interruptible_api_call(jetons)
@@ -147,7 +152,7 @@ class AIAgent:
         print("bruit de Hermes")
         os.write(1, b"bruit d'une commande\n")
         for tour in scenario.get("tours", []):
-            if self.step_callback and scenario.get("casse") not in ("rappel", "rappel et détour"):
+            if self.step_callback and scenario.get("casse") not in SANS_RAPPEL:
                 # Hermes avale ce que lève ce rappel : un arrêt par une exception ne l'arrêterait pas.
                 try:
                     self.step_callback(self.appels + 1, [])
