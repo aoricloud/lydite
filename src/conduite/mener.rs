@@ -16,7 +16,7 @@ use crate::branchements::srt;
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{Evenement, SceauVague};
 use crate::coeur::lecons::Lecon;
-use crate::coeur::plan::{Mode, Plan};
+use crate::coeur::plan::{D_UNE_ISSUE, Mode, Plan};
 use crate::coeur::profil::Profil;
 use crate::coeur::texte;
 use crate::conduite::decoupage;
@@ -486,7 +486,7 @@ pub(crate) fn decouper_cmd(lieu: &Lieu<'_>, o: &Options) -> Result<ExitCode, Ref
     // Avec `--pr`, l'objectif et la preuve que la PR portera se jugent avant le découpeur (8005) ; le plan entier se
     // juge après lui. `--observer` ne publie rien : son plan se montre, avec le refus à venir.
     if let Some(proposition) = proposition.as_ref().filter(|_| !o.observer) {
-        let objectif = issue.as_ref().map_or_else(|| o.objectif.clone(), |lue| format!("Issue #{}", lue.numero));
+        let objectif = issue.as_ref().map_or_else(|| o.objectif.clone(), |lue| format!("{D_UNE_ISSUE}{}", lue.numero));
         proposition.entete_publiable(&objectif, preuve, lieu.personnel)?;
     }
     let base = match &proposition {

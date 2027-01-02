@@ -108,7 +108,7 @@ print, as `example.py` does. A line longer than 4 MiB is lost. So is a line with
 | `type` | `result`, always |
 | `subtype` | `success`; else the hand failed: `error_max_budget_usd` when it stopped at `plafond`, and the task is not tried again; `error_during_execution` for the rest, and the task is tried again once, unless its tokens are worth `plafond` |
 | `is_error` | `false` with `success`, else `true` |
-| `result` | after a success, the agent's last answer, whole: Lydite reads its last line, and its `RED:` lines. When a launch has no proof to play (no `--verify`, no plan), that last line must be `PREUVE: vert`, which the task asks for, or the hand is red. After a failure, the error: a second try is given its end |
+| `result` | after a success, the agent's last answer, whole, or its end if it is too long for the line: Lydite reads its last line, and its `RED:` lines. When a launch has no proof to play (no `--verify`, no plan), that last line must be `PREUVE: vert`, which the task asks for, or the hand is red. After a failure, the error: a second try is given its end |
 | `api_error_status` | the HTTP status when the provider failed. 408, 429 or 500 and more: the task starts again once, and this try is not held against it, unless its tokens are worth `plafond`. 401: the key is refused, and no other hand starts. Any other, or `null`: an ordinary failure |
 | `duration_ms`, `num_turns` | noted, and nothing more |
 | `total_cost_usd` | never a substitute for the tokens, which Lydite prices itself. If you give it, compute it from the tokens of this line, at the prices of the request |
@@ -126,10 +126,13 @@ success, another code turns the hand red. When a hand fails, Lydite can show the
 | What Lydite reads | What the hand costs |
 |---|---|
 | `usage` with its input and output tokens | these tokens, at the prices of the profile |
-| `usage` with zeros, when no model was called | nothing |
+| `usage` with zeros, when no model was called | nothing; without `modelUsage`, `lydite status` and the receipt count its cost as unknown |
 | no `result` line, or no count that can be read | the whole `plafond`, or the line's tokens if they cost more |
 | a count that contradicts itself | the whole `plafond`, or its tokens if they cost more |
-| the hand never started | nothing for the day's quota and for `--ceiling`; `lydite status` and the receipt say `+ unknown` |
+| the hand never started | nothing for the day's quota and for `--ceiling`; `lydite status` and the receipt count its cost as unknown |
+
+A cost counted as unknown shows as `+ unknown` after the known cost of other hands, and as `unknown` alone if there is
+none.
 
 A hand that fails with tokens worth its `plafond` or more is never tried again, whatever its line says (7019).
 
@@ -158,7 +161,8 @@ So, in your script:
 - Stop the agent before `delai`, which for a hand is the profile's `delai_main`, and write your line. The task tells the
   agent that it is stopped a minute before `delai`, or a tenth of `delai` before if that is less: do not stop it sooner.
   A hand that Lydite kills has given no count, costs the whole `plafond`, and is not tried again. One that stops by
-  itself costs what it says; its error is an ordinary one, so the task is tried again once.
+  itself costs what it says; its error is an ordinary one, so the task is tried again once, unless its tokens are worth
+  `plafond`.
 
 ## What to turn off in the agent
 

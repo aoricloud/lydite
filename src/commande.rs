@@ -233,8 +233,9 @@ fn mode_du_plan(profil: &crate::coeur::profil::Profil) -> plan::Mode<'static> {
 }
 
 /// `lydite rehearse` : les refus de `launch --plan`, sauf celui de la clé du fournisseur, ceux du conducteur (6011,
-/// 6012), celui du quota du jour (6030) et celui de la sorte `commande` (6042), qu'aucune main ne demande ; puis
-/// l'épreuve, dite sur stdout. Le code est 0 si chaque tâche passe et que la branche finit sur la référence, 1 sinon.
+/// 6012) et celui du quota du jour (6030), qu'aucune main ne demande ; celui d'un plan né d'un rapport ou découpé d'une
+/// issue, sous la sorte `commande` (6042), y est ; puis l'épreuve, dite sur stdout. Le code est 0 si chaque tâche passe
+/// et que la branche finit sur la référence, 1 sinon.
 fn epreuve_cmd(nom: &str, fichier: &Path, depot: Option<&Path>, reference: &str) -> Result<ExitCode, Refus> {
     let (profil, depot, dossier) = preparer_sans_main(nom, depot)?;
     let (plan, _, empreinte, poses) = lire_plan(fichier, mode_du_plan(&profil))?;
