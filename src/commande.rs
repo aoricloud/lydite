@@ -347,7 +347,8 @@ fn lire_plan(fichier: &Path, mode: plan::Mode<'_>) -> Result<(Plan, Vec<plan::At
 }
 
 /// `lydite plan [--decoupe] <fichier>` : lit le plan et écrit sur stdout chaque dépendance que Kraken ajoute. Le mode
-/// découpé ne juge ni l'en-tête ni la casse, que seul le rejeu juge.
+/// découpé ne juge ni l'en-tête ni la casse, que seul le rejeu juge, ni un fichier protégé de toute main (6024), que la
+/// relecture du plan pris juge (`decouper_cmd`).
 fn plan_cmd(fichier: &Path, decoupe: bool) -> Result<ExitCode, Refus> {
     let mode = if decoupe { plan::Mode::Decoupe(None) } else { plan::Mode::Main };
     let (plan, attentes, _, posees) = lire_plan(fichier, mode)?;
@@ -533,9 +534,10 @@ fn ecrire(texte: &str) -> Result<ExitCode, Refus> {
 /// `lydite lecons <dossier>` : lit chaque `.agents/skills/*/SKILL.md` du dépôt de ce dossier, dans l'ordre des noms, et
 /// n'écrit rien si toutes sont justes, hors une ligne sur stderr qui nomme les savoir-faire ordinaires
 /// (`lecons::est_une_lecon`), qu'elle ne juge pas. Sinon, le refus de la première fausse, avec son fichier et sa
-/// ligne. Un dossier qui existe sans `.agents/skills`, dans un dépôt git dont la racine en a un (un sous-dossier du
-/// dépôt), lit les leçons de cette racine : c'est elles que lit un lancement parti de ce sous-dossier. Sinon un
-/// dossier sans `.agents/skills`, ou un sous-dossier sans `SKILL.md`, n'a aucune leçon à lire ; un dossier qui
+/// ligne. Un `SKILL.md` qui est un lien symbolique est refusé aussi, quoi qu'il vise : la vague lit de git le texte du
+/// lien, pas sa cible. Un dossier qui existe sans `.agents/skills`, dans un dépôt git dont la racine en a un (un
+/// sous-dossier du dépôt), lit les leçons de cette racine : c'est elles que lit un lancement parti de ce sous-dossier.
+/// Sinon un dossier sans `.agents/skills`, ou un sous-dossier sans `SKILL.md`, n'a aucune leçon à lire ; un dossier qui
 /// n'existe pas est le refus 6006, comme un sous-dossier d'un dépôt (un `.git` est au-dessus de lui) dont git refuse de
 /// dire la racine : le dossier d'un autre propriétaire, un dépôt cassé.
 fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
@@ -581,6 +583,12 @@ fn lecons_cmd(depot: &Path) -> Result<ExitCode, Refus> {
     let mut ordinaires = Vec::new();
     for nom in dossiers {
         let fichier = skills.join(&nom).join("SKILL.md");
+        if fichier.is_symlink() {
+            let preuve = format!("{} : it is a symbolic link, which a wave does not follow", fichier.display());
+            let correction = "Remove the link, or put in its place an ordinary file that holds the lesson or the \
+                              skill, then run again.";
+            return Err(Refus::new(Code::LeconMalFormee, preuve, correction));
+        }
         let mut octets = Vec::new();
         let borne = lecons::LECTURE_MAX as u64;
         match std::fs::File::open(&fichier).and_then(|ouvert| ouvert.take(borne).read_to_end(&mut octets)) {

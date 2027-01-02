@@ -1114,6 +1114,37 @@ fn les_chemins_hors_de_portee_sont_ecartes() {
     }
 }
 
+const PROTEGE_ATTENDU: &str =
+    "out of reach: no hand may change a file that Lydite always protects, such as AGENTS.md; this one is the human's";
+
+#[test]
+fn un_constat_dont_le_seul_lieu_est_protege_d_office_est_ecarte_avec_son_texte() {
+    for chemin in [
+        "AGENTS.md",
+        "docs/agents.md",
+        "CLAUDE.md.",
+        ".cursorrules",
+        ".agents/skills/x/SKILL.md",
+        "a/.codex/config.toml",
+        ".gemini/settings.json",
+    ] {
+        assert_eq!(ecart_du_chemin(chemin), [ecart_de(ID_FINDING, PROTEGE_ATTENDU)], "{chemin}");
+    }
+    // Plusieurs lieux, tous hors de portée : la raison du premier.
+    for (premier, second, raison) in
+        [("AGENTS.md", ".github/a", PROTEGE_ATTENDU), (".github/a", "AGENTS.md", DEHORS_ATTENDU)]
+    {
+        let lieux = liste(&[lieu(premier, None), lieu(second, None)]);
+        assert_eq!(ecarte_un(finding().avec("locations", &lieux)), [ecart_de(ID_FINDING, raison)], "{premier}");
+    }
+}
+
+#[test]
+fn un_fichier_protege_d_office_est_laisse_et_le_reste_du_constat_garde() {
+    let lieux = [lieu("AGENTS.md", Some("2")), lieu("src/a.py", Some("9")), lieu(".codex/config.toml", None)];
+    assert_eq!(un_constat(finding().avec("locations", &liste(&lieux))).lieux, ["src/a.py:9"]);
+}
+
 #[test]
 fn un_nom_qui_ressemble_a_un_nom_hors_de_portee_est_a_portee() {
     let proches = [
@@ -1125,6 +1156,8 @@ fn un_nom_qui_ressemble_a_un_nom_hors_de_portee_est_a_portee() {
         "a/.gitx/b",
         ".claude.json",
         "a/x.git",
+        ".agents/autre",
+        "AGENTS.md.bak",
     ];
     for chemin in proches {
         let constat = un_constat(finding().avec("locations", &liste(&[lieu(chemin, None)])));

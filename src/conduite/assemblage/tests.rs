@@ -1612,14 +1612,25 @@ fn un_fichier_qui_s_execute_a_l_ouverture_au_gel_est_le_refus_7021_et_la_branche
     let (racine, depot, kraken, base) = vise("ouverture-au-gel");
     let profil = profil();
     let assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE).unwrap();
-    // La main écrit, à la racine de son bac, un fichier que l'éditeur ou l'agent lit à la prochaine ouverture ; la
+    // La main écrit, dans son bac, un fichier que l'éditeur, l'agent ou le shell lit à la prochaine ouverture ; la
     // tâche a ou non des `fichiers`, qui couvrent même le chemin : le gel est refusé de même, et rien ne se fusionne.
-    let permis = chemins(&["src/", ".vscode/", ".mcp.json"]);
-    let cas: [(&str, Option<&[String]>, &str, bool); 4] = [
+    let permis = chemins(&["src/", ".vscode/", ".mcp.json", "paquets/"]);
+    let cas: [(&str, Option<&[String]>, &str, bool); 12] = [
         ("a", Some(&permis), ".vscode/tasks.json", false),
         ("b", None, ".mcp.json", false),
         ("c", None, ".vscode/tasks.json", true),
         ("d", Some(&permis), ".mcp.json", true),
+        // Ce que lisent l'éditeur et l'agent vaut dans tout dossier, qu'une personne peut ouvrir seul ; en toute casse.
+        ("e", Some(&permis), "paquets/a/.vscode/tasks.json", false),
+        ("f", None, "paquets/.MCP.json", false),
+        ("l", None, "paquets/.VSCode/tasks.json", false),
+        ("g", None, "paquets/a/b/.idea/runConfigurations/x.xml", true),
+        // Un fichier à la place du dossier.
+        ("h", Some(&permis), "paquets/.idea", false),
+        // Les fichiers du shell et de git : à la racine.
+        ("i", None, ".bashrc", false),
+        ("j", None, ".GitConfig", true),
+        ("k", None, ".ripgreprc", false),
     ];
     for (k, (id, fichiers, chemin, commite_puis_ote)) in cas.into_iter().enumerate() {
         let bac = prise(&depot, &kraken, id, &base, &[("src/a.txt", "a\n"), (chemin, "{}")]);
@@ -1647,6 +1658,60 @@ fn un_fichier_qui_s_execute_a_l_ouverture_au_gel_est_le_refus_7021_et_la_branche
         assert_eq!((assemblage.tete(), git(&depot, &["rev-parse", "lydite/vague-v"])), (base.as_str(), base.clone()));
         a_sa_tete(&kraken, &base);
     }
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn changer_un_fichier_d_ouverture_suivi_est_un_7021_et_l_oter_d_un_sous_dossier_non() {
+    let (racine, depot, kraken, _) = vise("ouverture-suivie");
+    let suivis = ["paquets/a/.mcp.json", "paquets/vieux/.vscode/settings.json", ".mcp.json"];
+    for chemin in suivis {
+        ecrire(&depot, chemin, "{}");
+    }
+    commiter(&depot);
+    let base = git(&depot, &["rev-parse", "HEAD"]);
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE).unwrap();
+    // Changé sous un dossier, ou ôté de la racine : refusé.
+    let change = prise(&depot, &kraken, "a", &base, &[("paquets/a/.mcp.json", "{ }")]);
+    let ote = prise(&depot, &kraken, "b", &base, &[]);
+    fs::remove_file(ote.join(".mcp.json")).unwrap();
+    for (bac, id, chemin) in [(&change, "a", r#": "paquets/a/.mcp.json""#), (&ote, "b", r#": ".mcp.json""#)] {
+        let refus = assemblage.fusionner(bac, &base, id, None, 1, |_, _| Ok(())).1.unwrap_err();
+        assert_eq!(refus.code.numero(), 7021, "{refus}");
+        assert!(refus.preuve.contains(chemin), "{refus}");
+    }
+    // Un sous-projet retiré avec son `.vscode` ne laisse rien à jouer.
+    let retire = prise(&depot, &kraken, "c", &base, &[]);
+    fs::remove_dir_all(retire.join("paquets/vieux")).unwrap();
+    assemblage.fusionner(&retire, &base, "c", None, 1, |_, _| Ok(())).1.unwrap_or_else(|refus| panic!("{refus}"));
+    assert!(!fichiers(&depot, "lydite/vague-v").iter().any(|chemin| chemin.contains("vieux")));
+    let _ = fs::remove_dir_all(&racine);
+}
+
+#[test]
+fn un_fichier_de_shell_ou_de_git_sous_un_dossier_n_est_pas_un_7021() {
+    let (racine, depot, kraken, base) = vise("ouverture-libre");
+    let profil = profil();
+    let mut assemblage = ouvrir(&depot, &kraken, &profil, "v", &base, PREUVE).unwrap();
+    // Ouvrir ces dossiers ne les joue pas, et un dépôt de réglages les y range. Et deux noms voisins restent libres.
+    let libres = [
+        ("bash/.bashrc", "a\n"),
+        ("bash/.bash_profile", "f\n"),
+        ("bash/.profile", "g\n"),
+        ("zsh/.zshrc", "h\n"),
+        ("zsh/.zprofile", "i\n"),
+        ("git/.gitconfig", "b\n"),
+        ("git/.gitmodules", "j\n"),
+        ("paquets/.ripgreprc", "c\n"),
+        ("paquets/mcp.json", "d\n"),
+        ("paquets/.vscode.md", "e\n"),
+    ];
+    let bac = prise(&depot, &kraken, "a", &base, &libres);
+    let (_, issue) = assemblage.fusionner(&bac, &base, "a", None, 1, |_, _| Ok(()));
+    issue.unwrap_or_else(|refus| panic!("{refus}"));
+    let portes = fichiers(&depot, "lydite/vague-v");
+    assert!(libres.iter().all(|(chemin, _)| portes.iter().any(|porte| porte == chemin)), "{portes:?}");
     let _ = fs::remove_dir_all(&racine);
 }
 

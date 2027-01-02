@@ -1,5 +1,5 @@
 use super::*;
-use crate::essais::{depot_neuf, en_lettres, git, l_aide_dit, racine};
+use crate::essais::{depot_neuf, en_lettres, git, l_aide_dit, lier, racine};
 use std::fs;
 
 #[test]
@@ -79,6 +79,38 @@ fn kraken_lecons_lit_les_lecons_du_depot_et_sort_en_0_ou_2() {
     let refus = lecons_cmd(&depot).unwrap_err();
     assert!(refus.preuve.contains("accrochee"), "{refus}");
     let _ = fs::remove_dir_all(&depot);
+}
+
+#[test]
+fn lydite_lessons_refuse_un_skill_md_qui_est_un_lien_comme_la_vague() {
+    // Une leçon juste, puis un savoir-faire ordinaire : derrière un lien, la vague refuse l'un comme l'autre.
+    let ordinaire = "---\nname: des\ndescription: Lancer un dé.\nlicense: MIT\n---\n\nLance un dé.\n";
+    for (nom, texte) in [("bonne", lecon_juste("bonne")), ("des", ordinaire.to_string())] {
+        let depot = depot_neuf(&format!("lecons-lien-{nom}"));
+        let skills = depot.join(".agents").join("skills");
+        fs::create_dir_all(skills.join(nom)).unwrap();
+        let (cible, lien) = (depot.join("cible.md"), skills.join(nom).join("SKILL.md"));
+        fs::write(&cible, texte).unwrap();
+        if !lier(&cible, &lien) {
+            let _ = fs::remove_dir_all(&depot);
+            return;
+        }
+        let juger = || {
+            let refus = lecons_cmd(&depot).unwrap_err();
+            assert_eq!(refus.code, Code::LeconMalFormee, "{refus}");
+            assert!(refus.preuve.starts_with(&format!("{} : ", lien.display())), "{refus}");
+            assert!(refus.preuve.contains("is a symbolic link"), "{refus}");
+            assert_eq!(refus.to_string().lines().count(), 4, "{refus}");
+        };
+        juger();
+        git(&depot, &["add", "-A"]);
+        git(&depot, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "lien"]);
+        assert_eq!(git::lecons_du_commit(&depot, "HEAD").unwrap_err().code, Code::LeconMalFormee);
+        // Un lien dont la cible n'est plus là ne passe pas pour un dossier sans `SKILL.md`.
+        fs::remove_file(&cible).unwrap();
+        juger();
+        let _ = fs::remove_dir_all(&depot);
+    }
 }
 
 #[test]

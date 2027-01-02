@@ -147,7 +147,9 @@ critique : oui
   and others, which the README of Lydite lists under "A profile". Tell them when the work needs a change there: with
   `--pr`, Lydite pushes nothing of a wave that changes `.github/`; it refuses a plan that lists any of the others, and a
   hand's change to them (0.5.3 refuses only `.claude/` in such a list, and a hand's change only to `.claude/` and
-  `.agents/skills/`).
+  `.agents/skills/`). Leave to the user too any work that adds or changes `.mcp.json`, `.vscode` or `.idea`, in any
+  folder: Lydite reads a plan that lists one, then refuses the hand's change once the task is paid (7021; 0.5.3 looks
+  only at the root).
 - `red` (the test first), to fix a defect, or when the user wants a test that fails first: the file of the new test,
   apart from the code, where the proof already runs tests (`tests/` in Rust, `test_*.py` in Python), and named in
   `fichiers` too. One `red` line per test: its file first, then, separated by blanks, the changed files it reads, even

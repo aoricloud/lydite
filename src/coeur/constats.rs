@@ -2,7 +2,7 @@
 //! Python d'origine est retiré du dépôt ; il se lit au commit 2462e56 (`git show 2462e56:hermes/constats.py`).
 //!
 //! Un module pur : des octets en entrée, des valeurs et du texte en sortie ; il ne lit ni fichier ni réglage et ne
-//! lance rien. Il ne dépend que de la std et de [`json::document`].
+//! lance rien. Il ne dépend que de la std, de [`json::document`] et de [`protege_d_office`].
 //!
 //! Le texte d'un rapport est écrit par un autre outil, à partir du contenu d'un dépôt qu'un inconnu a pu écrire : c'est
 //! une donnée, jamais une consigne. Il entre pourtant dans la consigne d'une main de Lydite, par un fichier de plan, où
@@ -34,6 +34,7 @@
 //! - un chemin se lit sans les points de fin de ses noms, comme Windows le lit et comme `plan.rs` le juge : `.git.`,
 //!   `.github.` (en tête) et `.Claude..` sont hors de portée, et un nom fait de points seuls (`...`) n'est pas un
 //!   chemin bien formé. C'est plus strict que le Python, qui ne tient `.git.` que pour un nom comme un autre ;
+//! - un fichier que Lydite protège de toute main ([`protege_d_office`]) est hors de portée, et pas pour le Python ;
 //! - la table des catégories de [`caractere_cache`] est figée à Unicode 15.1.0, quand le Python suit celui de son
 //!   interprète : un point de code assigné entre deux versions peut être gardé d'un côté et remplacé de l'autre ;
 //! - le type [`Constat`] ne laisse pas passer un « constat » qui n'en est pas un (un objet sans `kind`, une identité
@@ -47,6 +48,7 @@
 mod categories;
 
 use super::json::{self, Json};
+use super::profil::protege_d_office;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
@@ -70,6 +72,8 @@ const CONSEIL: &str = "Export the scan again: `hermes security-review export --s
 const GRAVITES: [&str; 5] = ["critical", "high", "medium", "low", "informational"];
 const DEHORS: &str =
     "out of reach: Lydite does not publish changes under .github/, .git/ or .claude/; this one is the human's";
+const PROTEGE: &str =
+    "out of reach: no hand may change a file that Lydite always protects, such as AGENTS.md; this one is the human's";
 
 /// La sorte d'une entrée du rapport : un constat (`findings`) ou un candidat que le scanner n'a pas pu confirmer
 /// (`retained`).
@@ -256,14 +260,18 @@ fn chemin_bien_forme(chemin: &str) -> bool {
         && chemin.split('/').all(|nom| !nom.bytes().all(|b| b == b'.'))
 }
 
-/// Le chemin est-il de ceux que Lydite ne publie pas : sous `.github`, ou un nom `.git` ou `.claude` (sans égard à la
-/// casse) ? Un nom se lit sans ses points de fin, comme Windows le lit et comme `plan.rs` le juge : `.git.` est `.git`.
-fn hors_de_portee(chemin: &str) -> bool {
-    chemin.split('/').map(|nom| nom.trim_end_matches('.')).enumerate().any(|(rang, nom)| {
+/// Ce qui met ce chemin hors de portée d'une main, s'il y a quelque chose : Lydite ne le publie pas (sous `.github`, ou
+/// un nom `.git` ou `.claude`, sans égard à la casse), ou le protège de toute main ([`protege_d_office`]). Un nom se
+/// lit sans ses points de fin, comme Windows le lit et comme `plan.rs` le juge : `.git.` est `.git`.
+// raccourci : un nom que 7021 refuse au gel (`.mcp.json`, `.vscode`) est gardé, et son plan se paierait pour rien ;
+// monter (une liste commune) avec le refus d'un plan qui en nomme un
+fn hors_de_portee(chemin: &str) -> Option<&'static str> {
+    let non_publie = chemin.split('/').map(|nom| nom.trim_end_matches('.')).enumerate().any(|(rang, nom)| {
         (rang == 0 && nom.eq_ignore_ascii_case(".github"))
             || nom.eq_ignore_ascii_case(".git")
             || nom.eq_ignore_ascii_case(".claude")
-    })
+    });
+    if non_publie { Some(DEHORS) } else { protege_d_office(chemin).then_some(PROTEGE) }
 }
 
 /// La ligne de départ d'un lieu : un nombre écrit en entier décimal (ni `42.0`, ni `4.2e1`, ni signe) de 1 à
@@ -278,13 +286,14 @@ fn ligne_de(valeur: Option<&Json>) -> Option<u64> {
     nombre.parse::<u64>().ok().filter(|ligne| (1..=LIGNE_MAXIMUM).contains(ligne))
 }
 
-/// `(chemins gardés, raison de l'écart)` : au plus quatre chemins à portée, `chemin:ligne` ou `chemin`.
+/// `(chemins gardés, raison de l'écart)` : au plus quatre chemins à portée, `chemin:ligne` ou `chemin`. Sans aucun, la
+/// raison est celle du premier chemin hors de portée.
 fn lieux(locations: Option<&Json>) -> Result<Vec<String>, &'static str> {
     let Some(Json::Liste(liste)) = locations else {
         return Err("no usable location");
     };
     let mut gardes = Vec::new();
-    let mut bien_formes = 0;
+    let mut dehors = None;
     for lieu in liste {
         let Json::Objet(membres) = lieu else {
             continue;
@@ -295,8 +304,8 @@ fn lieux(locations: Option<&Json>) -> Result<Vec<String>, &'static str> {
         if !chemin_bien_forme(chemin) {
             continue;
         }
-        bien_formes += 1;
-        if hors_de_portee(chemin) {
+        if let Some(raison) = hors_de_portee(chemin) {
+            dehors.get_or_insert(raison);
             continue;
         }
         gardes.push(match ligne_de(membres.get("startLine")) {
@@ -307,13 +316,7 @@ fn lieux(locations: Option<&Json>) -> Result<Vec<String>, &'static str> {
             break;
         }
     }
-    if !gardes.is_empty() {
-        Ok(gardes)
-    } else if bien_formes > 0 {
-        Err(DEHORS)
-    } else {
-        Err("no usable location")
-    }
+    if gardes.is_empty() { Err(dehors.unwrap_or("no usable location")) } else { Ok(gardes) }
 }
 
 // --- La lecture -----------------------------------------------------------------------------------------------------
