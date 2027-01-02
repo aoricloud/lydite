@@ -329,7 +329,7 @@ fn le_tri_des_remarques_dit_hors_de_portee_ou_epinglee_selon_le_cas() {
         let plan = plan_des_portes(libre);
         let (critiques, assemblees) = critiques_et_assemblees(&plan);
         let portes = portes_de_la_correction(&critiques, &assemblees);
-        hors_de_portee(portes.fichiers.as_deref(), &portes.empreintes, remarques)
+        hors_de_portee(&["garde/".to_string()], portes.fichiers.as_deref(), &portes.empreintes, remarques)
             .map(|(numero, fichier, cas)| (numero, fichier.to_string(), cas))
     };
     let cas = |numero: usize, fichier: &str, cas: HorsDePortee| Some((numero, fichier.to_string(), cas));
@@ -345,6 +345,11 @@ fn le_tri_des_remarques_dit_hors_de_portee_ou_epinglee_selon_le_cas() {
         assert_eq!(tri(libre, &[remarque("doc/lisez.md", None, false, "Un détail.")]), None);
         let double = [bloquante("sortie/libre.txt"), bloquante("sortie/sous/n.txt"), bloquante("doc/lisez.md")];
         assert_eq!(tri(libre, &double), cas(2, "sortie/sous/n.txt", epinglee));
+        // Un chemin protégé, d'office ou par le profil : aucune main ne le change, couvert ou non.
+        for protege in ["sortie/AGENTS.md", "garde/regle.txt"] {
+            let deux = [bloquante("sortie/libre.txt"), bloquante(protege)];
+            assert_eq!(tri(libre, &deux), cas(2, protege, HorsDePortee::Protegee), "libre : {libre}");
+        }
     }
     // Un fichier que rien ne couvre est hors de portée, sauf sans `fichiers` : rien ne borne alors la correction.
     let deux = [bloquante("sortie/libre.txt"), bloquante("hors/liste.txt")];
@@ -2221,6 +2226,24 @@ fn la_correction_ne_double_pas_l_epingle_d_un_fichier_que_le_plan_epingle_deja()
     vague.plan.taches[0].empreintes.push((f1.clone(), d1.clone()));
     assert_eq!(epingles_de_la_correction(&essai, &vague), [format!("{f1} {d1}"), format!("{f2} {d2}")]);
     let _ = fs::remove_dir_all(&essai.racine);
+}
+
+#[test]
+fn une_bloquante_sur_un_chemin_protege_est_le_refus_7020_sans_aucune_correction() {
+    // Le dossier de la correction, `sortie/`, couvre ces fichiers, qu'aucune main ne change pourtant : l'un protégé
+    // d'office, l'autre par le profil.
+    for (nom, fichier) in [("office", "sortie/AGENTS.md"), ("profil", "sortie/garde.txt")] {
+        let mut essai = Essai::nouveau(&format!("relecture-protege-{nom}"));
+        essai.profil = essai.profil.clone().avec_proteges(&["sortie/garde.txt"]);
+        let vague = vague_rouge(&essai, "boom", false);
+        essai.remarques(1, &remarques_sur(&[(fichier, true)]));
+        let Relue::Dehors(refus) = relire_le_rouge(&essai, &vague) else { panic!("aucune main ne change {fichier}") };
+        assert_eq!(refus.code, Code::BloquanteHorsDePortee, "{refus}");
+        assert!(refus.preuve.contains(&format!("number 1, on {fichier}, a protected path")), "{refus}");
+        assert!(!refus.correction.contains("`fichiers`"), "{refus}");
+        assert!(!essai.fil().iter().any(|e| matches!(e, Evenement::Correction { .. })));
+        let _ = fs::remove_dir_all(&essai.racine);
+    }
 }
 
 #[test]

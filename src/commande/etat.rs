@@ -337,8 +337,9 @@ pub(crate) fn dire_le_sceau_rompu(erreur: &mut dyn Write, dossier: &Path, sceau:
 }
 
 /// Un lancement scelle la vague qu'il mène à chacune de ses sorties : aucune des vagues montrées n'a son sceau, c'est
-/// qu'il a été tué (ou que le sceau ne s'est pas écrit). Un découpage seul (`--observer`) ne scelle rien et n'en doit
-/// pas : la dernière vague montrée qui n'est qu'un découpage pris n'est pas dite sans sceau.
+/// qu'il a été tué (ou que le sceau ne s'est pas écrit). Un découpage seul (`--observer`, ou un plan que Lydite
+/// refuserait) ne scelle rien et n'en doit pas : la dernière vague montrée qui n'est qu'un découpage pris n'est pas
+/// dite sans sceau.
 fn sans_sceau_de_fin(montrees: &[&Vague], sceaux: &[SceauLu]) -> bool {
     let Some(derniere) = montrees.last() else {
         return false;

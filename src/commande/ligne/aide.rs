@@ -116,7 +116,9 @@ command: an agent writes a plan, and Lydite prints it and stops. On Windows and
 under WSL, claude, the built-in profile, is refused: see Needs.
 An agent is called a hand. A launch runs hands in waves, on your account or key.
 Claude Code stops a hand that reaches the profile's `plafond`, $20 by default;
-each retry has its own. --repo names another folder than the current one.
+each retry has its own. Another agent (`sorte = commande`) must stop there by
+itself, and takes forms 1 and 2 only. --repo names another folder than the
+current one.
 Each task is done in its own copy of your repository, as of your last commit or,
 with --pr, as of the last one of <branch> on GitHub: later changes are not in
 it. A task that depends on others starts from their merged work instead.
@@ -154,7 +156,8 @@ Code announces.",
         exige: "\
 - a profile accepted with `lydite accept`, and a git repository with a commit;
   - Claude Code, with your sign-in or, if the profile names another provider,
-    its key (both under `api_relecteur`);
+    its key (both under `api_relecteur`); or, on Linux, the agent of a profile
+    of the kind `commande`, with its provider's key;
   - on Linux, the sandbox, if the profile requires it, as claude does; WSL is
     not supported yet, and such a profile is refused there;
   - on Windows, where the sandbox does not hold, a profile with `mur = demande`:

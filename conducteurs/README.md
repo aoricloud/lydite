@@ -4,10 +4,9 @@ A conductor is one Python script that runs an agent for Lydite, in place of Clau
 input, runs the agent, and writes one line that says how it ended and what it used. A profile of the kind
 `sorte = commande` names it.
 
-**Where this stands.** In this version, Lydite starts no hand of this kind yet (refusal 6042): only `lydite doctor
-<profile>` runs your script, for [the check](#the-check). Such a hand needs Linux: its wall is held there only. Hermes
-Agent is the only agent tried, through [`hermes.py`](hermes.py), with a stand-in for the provider: no real model has
-worked through it.
+**Where this stands.** Such a hand needs Linux: its wall is held there only. Hermes Agent is the only agent tried,
+through an earlier form of [`hermes.py`](hermes.py), with a stand-in for the provider: no real model has worked through
+it. The [README](../README.md#without-claude-code-hermes) of Lydite shows a profile.
 
 - [`example.py`](example.py) is a conductor to copy. As it is, it calls no model. Put your agent in its
   `check` and its `work`.
@@ -65,14 +64,17 @@ and spend with it: turn off every other provider of your agent first.
 ## The check
 
 `lydite doctor <profile>` runs your script once with `--check` after its path, in the wall of a hand and in an empty
-folder that is erased afterwards. Form your agent there, and stop.
+folder that is erased afterwards. So does `lydite launch`, once, before its first hand. Form your agent there, and stop.
 
-- The request has neither `consigne` nor `cle`, and no host can be reached: call no model.
+- The request has neither `consigne` nor `cle`, and no host can be reached: call no model. Its `modele` is the one of the
+  profile: another, that `relance`, `relecteur` or a task names, is not tried before its hand starts.
 - Give back one `result` line, as below: `success` if the agent starts, else an error that says why. No count is read.
 - Two more fields say the version of the agent, as short texts: `found`, the one that the script finds, and `tried`, the
   one with which a whole task went through your script, even with a stand-in for the provider. If no task did, leave
-  `tried` out. `lydite doctor` shows `found`, and compares it with `tried` if you give both.
-- The script has 120 seconds. An error, or no `result` line, is the refusal 6045.
+  `tried` out. `lydite doctor` shows `found`, and compares it with `tried` if you give both; `lydite launch` notes both,
+  and says so when they differ or when `found` is missing.
+- The script has 120 seconds. An error, or no `result` line, is the refusal 6045. So is the provider's key in what the
+  script prints there: it found it somewhere else, and the key is to be revoked.
 
 Your script must know `--check`. Lydite judges only the `result` line and the exit code: it cannot see that a script took
 the check for a task, and its `success` then passes for a good answer.
@@ -104,10 +106,10 @@ print, as `example.py` does. A line longer than 4 MiB is lost. So is a line with
 | Field | What Lydite does with it |
 |---|---|
 | `type` | `result`, always |
-| `subtype` | `success`; else the hand failed: `error_max_budget_usd` when it stopped at `plafond`, and the task is not tried again; `error_during_execution` for the rest, and the task is tried again once |
+| `subtype` | `success`; else the hand failed: `error_max_budget_usd` when it stopped at `plafond`, and the task is not tried again; `error_during_execution` for the rest, and the task is tried again once, unless its tokens are worth `plafond` |
 | `is_error` | `false` with `success`, else `true` |
 | `result` | after a success, the agent's last answer, whole: Lydite reads its last line, and its `RED:` lines. When a launch has no proof to play (no `--verify`, no plan), that last line must be `PREUVE: vert`, which the task asks for, or the hand is red. After a failure, the error: a second try is given its end |
-| `api_error_status` | the HTTP status when the provider failed. 408, 429 or 500 and more: the task starts again once, and this try is not held against it. 401: the key is refused, and no other hand starts. Any other, or `null`: an ordinary failure |
+| `api_error_status` | the HTTP status when the provider failed. 408, 429 or 500 and more: the task starts again once, and this try is not held against it, unless its tokens are worth `plafond`. 401: the key is refused, and no other hand starts. Any other, or `null`: an ordinary failure |
 | `duration_ms`, `num_turns` | noted, and nothing more |
 | `total_cost_usd` | never a substitute for the tokens, which Lydite prices itself. If you give it, compute it from the tokens of this line, at the prices of the request |
 | `usage.input_tokens` | the input tokens neither read from a cache nor written to one |
@@ -127,7 +129,9 @@ success, another code turns the hand red. When a hand fails, Lydite can show the
 | `usage` with zeros, when no model was called | nothing |
 | no `result` line, or no count that can be read | the whole `plafond`, or the line's tokens if they cost more |
 | a count that contradicts itself | the whole `plafond`, or its tokens if they cost more |
-| the hand never started | nothing |
+| the hand never started | nothing for the day's quota and for `--ceiling`; `lydite status` and the receipt say `+ unknown` |
+
+A hand that fails with tokens worth its `plafond` or more is never tried again, whatever its line says (7019).
 
 A count contradicts itself in three cases:
 

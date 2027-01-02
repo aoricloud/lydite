@@ -68,10 +68,10 @@
 //! de la PR ne reprend pas (`publication::corps` n'en garde que les nombres), à une exception : les lignes du bloc
 //! `non rejoue`, dix au plus et coupées à 200 caractères, sous « Not replayed (from the review): » : la consigne les
 //! demande en anglais.
-//! Avant toute correction, une remarque bloquante dont le fichier n'est couvert (`plan::couvre`) par aucune entrée des
-//! `fichiers` de la correction, ou qui vise un fichier que le plan épingle par `sha256` et que la correction porte,
-//! arrête la relecture : c'est le refus 7020, aucune main ne part et rien ne se pousse ; sans `fichiers` aux tâches
-//! critiques, rien ne borne la correction, et seule la règle des épingles joue.
+//! Avant toute correction, une remarque bloquante sur un chemin protégé, du profil ou d'office, sur un fichier que ne
+//! couvre (`plan::couvre`) aucune entrée des `fichiers` de la correction, ou sur un fichier que le plan épingle par
+//! `sha256` et que la correction porte, arrête la relecture : c'est le refus 7020, aucune main ne part et rien ne se
+//! pousse ; sans `fichiers` aux tâches critiques, la protection et les épingles seules bornent la correction.
 //! Les refus 7016, 7017 et 7020 se notent au fil
 //! par un `forge.refus` de la vague relue.
 
@@ -87,7 +87,7 @@ use crate::coeur::cles::forme_de_cle;
 use crate::coeur::erreur::{Code, Refus, nommee, queue};
 use crate::coeur::fil::{Couleur, Evenement, Foi, Vague, etat};
 use crate::coeur::plan::{Plan, TAILLE_MAX, Tache, couvre, objectif_avec_les_preuves};
-use crate::coeur::profil::Profil;
+use crate::coeur::profil::{Profil, protege_d_office};
 use crate::coeur::remarques::{FORME, Remarque, lire_fichier};
 use crate::coeur::texte::{en_ligne, en_lignes};
 use crate::conduite::alarmes;
@@ -138,6 +138,10 @@ const SANS_SECONDE_CORRECTION: &str = "Nothing is pushed: blocking remarks remai
 /// La correction d'une remarque bloquante hors de portée (7020).
 const SANS_PORTEE: &str = "Nothing is pushed: no correction was started. Rerun the task in a fresh wave with that \
                            file in its `fichiers`, or fix it yourself on the branch, then have it reviewed.";
+
+/// La correction d'une remarque bloquante sur un chemin protégé (7020).
+const SANS_TOUCHER_AU_PROTEGE: &str = "Nothing is pushed: no correction was started. Fix it yourself on the branch, \
+                                       then have it reviewed: no hand may change that file.";
 
 /// La correction d'une remarque bloquante sur un fichier que le plan épingle (7020).
 const SANS_CHANGER_L_EPINGLE: &str = "Nothing is pushed: no correction was started. If the file must change, change \
@@ -420,15 +424,19 @@ fn portes_de_la_correction(critiques: &[&Tache], assemblees: &[&Tache]) -> Porte
 enum HorsDePortee {
     /// Son fichier n'est couvert par aucune entrée des `fichiers` de la correction.
     SansPortee,
+    /// Son fichier est un chemin protégé, du profil ou d'office : aucune main ne le change (7018).
+    Protegee,
     /// Son fichier est épinglé par `sha256`, et la correction porte l'épingle : elle ne peut pas le changer.
     Epinglee,
 }
 
 /// Le numéro (à partir de 1), le fichier et le cas de la première remarque bloquante hors de portée de la correction
-/// de `fichiers` (`None` : rien ne la borne) qui porte ces `empreintes` : son fichier n'est couvert (`plan::couvre`)
-/// par aucune entrée de `fichiers` ([`HorsDePortee::SansPortee`]), ou il est l'un des fichiers épinglés
-/// ([`HorsDePortee::Epinglee`]). Une remarque non bloquante n'y change rien.
+/// de `fichiers` (`None` : rien ne la borne) qui porte ces `empreintes` : son fichier est protégé, par `proteges` ou
+/// d'office ([`HorsDePortee::Protegee`]), ou n'est couvert (`plan::couvre`) par aucune entrée de `fichiers`
+/// ([`HorsDePortee::SansPortee`]), ou est l'un des fichiers épinglés ([`HorsDePortee::Epinglee`]). Une remarque non
+/// bloquante n'y change rien.
 fn hors_de_portee<'r>(
+    proteges: &[String],
     fichiers: Option<&[String]>,
     empreintes: &[(String, String)],
     remarques: &'r [Remarque],
@@ -436,7 +444,9 @@ fn hors_de_portee<'r>(
     remarques.iter().enumerate().filter(|(_, remarque)| remarque.bloquante).find_map(|(i, remarque)| {
         let fichier = remarque.fichier.as_str();
         let couvert = fichiers.is_none_or(|tous| tous.iter().any(|entree| couvre(entree, fichier)));
-        if !couvert {
+        if protege_d_office(fichier) || proteges.iter().any(|entree| couvre(entree, fichier)) {
+            Some((i + 1, fichier, HorsDePortee::Protegee))
+        } else if !couvert {
             Some((i + 1, fichier, HorsDePortee::SansPortee))
         } else if empreintes.iter().any(|(epingle, _)| epingle == fichier) {
             Some((i + 1, fichier, HorsDePortee::Epinglee))
@@ -728,6 +738,13 @@ impl Relecture<'_> {
                     );
                     Refus::new(Code::BloquanteHorsDePortee, preuve, SANS_PORTEE)
                 }
+                HorsDePortee::Protegee => {
+                    let preuve = format!(
+                        "the review of wave {id} has a blocking remark, number {numero}, on {fichier}, \
+                         a protected path: the correction cannot change it"
+                    );
+                    Refus::new(Code::BloquanteHorsDePortee, preuve, SANS_TOUCHER_AU_PROTEGE)
+                }
                 HorsDePortee::Epinglee => {
                     let preuve = format!(
                         "the review of wave {id} has a blocking remark, number {numero}, on {fichier}, \
@@ -844,10 +861,10 @@ impl Relecture<'_> {
     }
 
     /// Le numéro (à partir de 1), le fichier et le cas de la première remarque bloquante hors de portée de la
-    /// correction ([`hors_de_portee`]) : son fichier n'est couvert par aucune entrée de ses `fichiers`, ou il est
+    /// correction ([`hors_de_portee`]) : son fichier est protégé, hors de ses `fichiers`, ou
     /// épinglé par `sha256` et la correction porte l'épingle ([`portes_de_la_correction`]), celle du test d'un rouge
     /// tenu (`rouges`) comprise ([`avec_les_rouges`]). Quand une tâche critique n'a pas de `fichiers` ([`fichiers_de`]
-    /// rend `None`), rien ne borne la correction : seule la règle des épingles joue. Une remarque non bloquante n'y
+    /// rend `None`), la protection et les épingles seules la bornent. Une remarque non bloquante n'y
     /// change rien.
     fn bloquante_hors_de_portee<'r>(
         &self,
@@ -856,7 +873,7 @@ impl Relecture<'_> {
     ) -> Option<(usize, &'r str, HorsDePortee)> {
         let mut portes = portes_de_la_correction(&self.critiques, &self.assemblees);
         avec_les_rouges(self.plan, &mut portes.empreintes, rouges);
-        hors_de_portee(portes.fichiers.as_deref(), &portes.empreintes, remarques)
+        hors_de_portee(self.profil.proteges(), portes.fichiers.as_deref(), &portes.empreintes, remarques)
     }
 
     /// Le profil, l'empreinte et le modèle du dernier `main.lancement` de la main du relecteur dans sa vague `vague`,

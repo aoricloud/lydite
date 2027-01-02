@@ -48,19 +48,21 @@ what is missing.
 [Mycelium Lab](https://github.com/aoricloud/mycelium-lab). Click an image to run it in your browser.*
 
 Lydite is the foreman that proves. Each hand works in its own git worktree, its commands behind the same wall; the
-hand's Claude Code session itself runs on your machine, outside the wall. Lydite replays your proof itself, after every
-merge, and returns a pull request with its receipt: what was replayed, what the review could not see replayed, and the
-seal of the run's journal. A hand that finds that no honest code can pass your proof says so, and its task is set
-aside with the hand's reason, instead of a blind fix. The hands run in Claude Code, on Claude and on DeepSeek, the two
-we have run; a provider that speaks Anthropic's API format can stand in for the Claude account, but we have tried no
-other. You launch Lydite from a shell, from Claude Code or another agent, or from Hermes.
+hand's Claude Code session itself runs on your machine, outside the wall (another agent runs wholly inside Lydite's
+native wall: [Without Claude Code](#without-claude-code-hermes)). Lydite replays your proof itself, after every merge,
+and returns a pull request with its receipt: what was replayed, what the review could not see replayed, and the seal of
+the run's journal. A hand that finds that no honest code can pass your proof says so, and its task is set aside with the
+hand's reason, instead of a blind fix. The hands run in Claude Code, on Claude and on DeepSeek, the two we have run; a
+provider that speaks Anthropic's API format can stand in for the Claude account, but we have tried no other. A profile
+can also give the work to Hermes Agent in place of Claude Code *(not in 0.5.3)*. You launch Lydite from a shell, from
+Claude Code or another agent, or from Hermes.
 
-The *wall* is Claude Code's sandbox around each hand's commands: it confines what they can read, write and reach on the
-network. `srt` serves the wall check and the replay of your proof. A *wave* is one launch: an objective, its tasks, one
-pull request.
+The *wall* of a Claude Code hand is Claude Code's sandbox around its commands: it confines what they can read, write and
+reach on the network. `srt` serves the wall check and the replay of your proof. A *wave* is one launch: an objective,
+its tasks, one pull request.
 
 Instead of srt, a profile can choose Lydite's own *native wall* (`mur = natif`) for the wall check and the replay of
-your proof; the hands' commands stay under Claude Code's sandbox. See [Native wall](#native-wall-optional).
+your proof; the commands of a Claude Code hand stay under its own sandbox. See [Native wall](#native-wall-optional).
 
 > [!NOTE]
 > **Status: early.** Lydite builds part of itself and of three public test repositories (the *benches*); we know of no
@@ -482,10 +484,11 @@ Progress and the pull request's address are printed as the wave goes. `launch` e
 its proof replayed green and, with `--pr`, the pull request's CI green; 1 otherwise, a split Lydite did not take
 included; and 2 for any refusal, even one after the wave opened. [Commands](#commands) gives every command's exit codes.
 
-**A ceiling per hand.** Each hand has a ceiling, `plafond` (20 dollars by default), enforced by Claude Code: a hand
-that reaches it is stopped, and its task comes back to you. With another provider (`api`), Claude Code counts tokens at
-its own prices, not the provider's: if the provider charges less, the ceiling should come before `plafond` is really
-spent; if it charges more, after.
+**A ceiling per hand.** Each hand has a ceiling, `plafond` (20 dollars by default), enforced by Claude Code: a hand that
+reaches it is stopped, and its task comes back to you. Under `sorte = commande`, the conductor must stop its agent
+itself: Lydite does not stop a hand for what it spends, and does not try again one that fails with its `plafond` reached
+*(not in 0.5.3)*. With another provider (`api`), Claude Code counts tokens at its own prices, not the provider's: if the
+provider charges less, the ceiling should come before `plafond` is really spent; if it charges more, after.
 
 **A quota per day.** The ceiling is for one hand, not for a wave: each retry, splitter and reviewer has its own. To
 limit a day, write a positive number of dollars, two decimals at most (`20`, `12.50`), alone in the file `profils/quota`
@@ -518,22 +521,22 @@ branch is published unless the review stops it.
   and a second one only reviews, unless the first cost nothing. With `--split` or `--issue`, the hand that splits the
   work counts too: 60 at least, unless you add `--dry-run`. For a smaller ceiling, or more hands under the same one,
   write a lower `plafond` in a profile, and accept it yourself.
-- **What counts.** What Claude Code says that a hand spent, sub-agents included, or, with another provider, the estimate
-  at the profile's `prix`. A subscription counts too, by the equivalent that Claude Code announces, which is not a bill.
-  A hand that ends without a full account of its spend, or with a part of it that Lydite cannot price (with another
-  provider, when neither the model it names nor the model of the hand has a `prix`), counts for its whole `plafond`, or
-  for what it said if that is more. A hand whose program could not start costs nothing.
+- **What counts.** What Claude Code says that a hand spent, sub-agents included; or, with another provider or another
+  agent, the estimate at the profile's `prix`. A subscription counts too, by the equivalent that Claude Code announces,
+  which is not a bill. A hand that ends without a full account of its spend, or with a part of it that Lydite cannot
+  price (with another provider, when neither the model it names nor the model of the hand has a `prix`), counts for its
+  whole `plafond`, or for what it said if that is more. A hand whose program could not start costs nothing.
 - **A reserve of one `plafond` pays for one attempt of a review, not for its retry**, and is left unused when nothing is
   reviewed. If a first review fails and its retry has no room, nothing is pushed (7016); twice the `plafond` in reserve
   leaves room for both. A correction does not use the reserve: without room, it does not start, no pull request opens
   (7017), and the work stays on the wave branch. If the second review, the one of the correction, has no room, the
   correction goes on without it, and the pull request says so. Without room for the retry of a red CI, the pull request
   stays open and red (8011).
-- **It is not an exact limit.** Claude Code holds each hand to its `plafond` on its own estimate, and we have not
-  measured how far a hand can go past it; with another provider, its real prices can take it further. What a hand spends
-  beyond its `plafond` counts too, and can use up the reserve: the first review then does not start, and nothing is
-  pushed (7016). What Claude Code spends after it has given its result is not counted. The ceiling never stops a hand at
-  work.
+- **It is not an exact limit.** Claude Code holds each hand to its `plafond` on its own estimate (the conductor of
+  another agent is meant to do the same), and we have not measured how far a hand can go past it; with another provider,
+  its real prices can take it further. What a hand spends beyond its `plafond` counts too, and can use up the reserve:
+  the first review then does not start, and nothing is pushed (7016). What an agent spends after it has given its result
+  is not counted. The ceiling never stops a hand at work.
 - The count starts from zero at each launch, and the quota per day still holds.
 
 **The French words you meet first in a profile or a plan** (the full lists are `CLES` in `src/coeur/profil.rs`, and
@@ -625,9 +628,11 @@ with its `.sha256` file), unzip it, and put `lydite.exe` on your `PATH`.
   command by its French name (`lydite accepter`, still read); and the instructions Lydite gives
   its hands, so a reviewer's lines in a pull request usually come out in French too.
 - The Hermes plugin: Linux only.
-- The native wall (`mur = natif`), Linux only: it holds the wall check, the replay of your proof and, for the kind
-  `commande`, the check of the conductor by `lydite doctor` *(not in 0.5.3)*, not yet the hands' commands, which stay
-  under Claude Code's sandbox. srt stays the default.
+- The native wall (`mur = natif`), Linux only: it holds the wall check and the replay of your proof, not the commands of
+  a Claude Code hand, which stay under Claude Code's sandbox. srt stays the default. Under `sorte = commande`, it holds
+  the whole hand *(not in 0.5.3)*.
+- Hermes Agent in place of Claude Code *(not in 0.5.3)*, Linux only: it is the only other agent tried, and no real model
+  has worked through it yet.
 - Providers: we run Claude and DeepSeek. The format allows others; we have not run them.
 - Anyone but us: Lydite has only run on our own four repositories.
 
@@ -648,9 +653,11 @@ their own Claude account, their own API key or their provider's key, as they wou
 - **No Claude credential is read or kept.** Lydite only checks that Claude's login file exists, to close it to the
   agents; it never opens it. Nothing of the kind is written to a profile, to the journal or to a pull request.
 - **A provider key stays yours.** A profile with `api` and `cle` names an environment variable and never holds the key.
-  Lydite gives that value to the Claude Code sessions of that profile; it never reaches your proof, and Lydite never
-  writes it in a profile or a pull request.
-- **What the agents inherit.** Your `ANTHROPIC_*` variables and `CLAUDE_CONFIG_DIR` reach them (with a provider
+  Lydite gives that value to the Claude Code sessions of that profile, or, under `sorte = commande`, to its conductor;
+  Lydite never gives it to your proof, and does not itself write it in a profile or a pull request.
+- **What the agents inherit.** A hand of the kind `commande` gets [a short list of
+  variables](https://github.com/aoricloud/lydite/blob/main/conducteurs/README.md#how-lydite-starts-it), and so does its proof *(not in 0.5.3)*. What follows is for
+  Claude Code. Your `ANTHROPIC_*` variables and `CLAUDE_CONFIG_DIR` reach them (with a provider
   profile, its URL and key replace `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY`, and `ANTHROPIC_AUTH_TOKEN` is
   dropped). Other `CLAUDE*` variables (a `CLAUDE_CODE_OAUTH_TOKEN`, say), GitHub tokens and SSH agents are not passed
   on: Lydite removes your GitHub and SSH tokens from what an agent gets, and the variables of cargo's
@@ -739,8 +746,8 @@ one skill:
 It needs Linux (the wall is held there only), the `lydite` binary already installed, and a profile that a human accepted
 with `lydite accept`. The plugin never accepts one and never merges. The workers it starts are Lydite's Claude Code
 sessions. It refuses to launch a profile that does not run Claude Code (`sorte = commande`) *(not in 0.5.3)*, and gives
-the command `lydite launch ...` for you to type in your own terminal; in this version, Lydite itself starts no hand of
-that kind (6042). Install and settings:
+the command `lydite launch ...` for you to type in your own terminal: see
+[Without Claude Code](#without-claude-code-hermes). Install and settings:
 [`hermes/README.md`](https://github.com/aoricloud/lydite/blob/main/hermes/README.md).
 
 ## Reference
@@ -880,7 +887,7 @@ With or without the key, Lydite always protects these names from every hand, at 
 
 They are files that instruct coding agents or set them up, folders that hold their rules, skills or settings (with all they contain), and the [project card](https://github.com/aoricloud/lydite/blob/main/docs/project-card.md). No key lifts this: change such a file with the agent you work with, outside a hand, in a pull request that you read. Keep it out of your tasks: a plan whose `fichiers`, `exact`, `sha256`, `red` or `place` line names one is refused before any task starts (6024) *(0.5.3 refuses only `place`, under `.agents/skills/`)*. A folder that only contains one, such as `docs/`, can stay in `fichiers`: a hand that changes the file there turns its attempt red, after you have paid for its work. This check (7018) reads what git shows at the end of the attempt and at the freeze. So it does not see a change that the hand commits and then undoes, nor a file that git ignores, which never enters the branch but stays in the sandbox for the retry. If a tool of the proof, or your `forme` command, rewrites such a file, commit the result before the wave, or make the tool leave the file alone. Lydite looks at names only: if `AGENTS.md` imports or links to another file, name that file in `proteges`, as you would any other. A neighbouring path such as `.agents/other` stays free. `.claude/` is refused on its own (7006).
 
-The optional `plafond` key caps what each hand may spend, in dollars (20 by default; a positive number with two decimals at most, for example `plafond = 7.5`). Every Claude hand is started with `--max-budget-usd <plafond>`; a hand that reaches it is stopped and not retried: its task is refused with 7019, the rest of the wave goes on, and the decision comes back to the human (raise `plafond` in the profile, accept it with `lydite accept`, then rerun the task in a new wave, or leave it). It is a ceiling, not a budget (20 dollars by default): it stops any hand that reaches it, sub-agents included, and nothing measures whether it holds back a normal hand. For a profile that names another provider (`api`), Claude Code counts tokens at its own prices, not the provider's: 2.1.317 counted `deepseek-flash` at $4 per million input tokens and $20 per million output tokens. So if the provider charges less, the ceiling should come before `plafond` is really spent, and if it charges more, after; we have not measured it. A `prix` line, which only Lydite reads, does not change it.
+The optional `plafond` key caps what each hand may spend, in dollars (20 by default; a positive number with two decimals at most, for example `plafond = 7.5`). Every Claude hand is started with `--max-budget-usd <plafond>`; a hand that reaches it is stopped and not retried: its task is refused with 7019, the rest of the wave goes on, and the decision comes back to the human (raise `plafond` in the profile, accept it with `lydite accept`, then rerun the task in a new wave, or leave it). It is a ceiling, not a budget (20 dollars by default): it stops any Claude Code hand that reaches it, sub-agents included, and nothing measures whether it holds back a normal hand. For a profile that names another provider (`api`), Claude Code counts tokens at its own prices, not the provider's: 2.1.317 counted `deepseek-flash` at $4 per million input tokens and $20 per million output tokens. So if the provider charges less, the ceiling should come before `plafond` is really spent, and if it charges more, after; we have not measured it. A `prix` line, which only Lydite reads, does not change it. Under `sorte = commande`, this key is required, and the conductor holds it *(not in 0.5.3)*: see [Without Claude Code](#without-claude-code-hermes).
 
 The optional `effort`, `effort_relance`, `effort_decoupeur` and `effort_relecteur` keys set Claude Code's effort (`low`, `medium`, `high`, `xhigh` or `max`) for the hand, its retry (also the hand that corrects a review), the splitter and the reviewer; a key becomes `--effort <value>` for that hand, and Lydite checks that Claude Code applied it. Without them Claude Code takes its own default (we saw `medium` on 2.1.317), which `lydite profile` shows as "Claude Code's default" on its `effort:` row. Under `api`, Lydite passes `--effort` as for any hand and checks that Claude Code applies it; what the provider does with it is not measured.
 
@@ -899,7 +906,61 @@ By default, the wall check before a wave and the replay of your proof go through
 
 To turn it on, write `mur = natif` in the profile, then accept it again (`lydite accept <name>`). It needs Linux, bubblewrap (`bwrap`, or the program `LYDITE_BWRAP` names), and, if the profile has a `reseau` line, or is of the kind `commande` *(not in 0.5.3)*, `lydite-reseau` next to `lydite` or named by `LYDITE_RESEAU`; unprivileged user namespaces must be open on the system. Neither Node nor srt is needed to replay your proof. Write the proof in plain `sh`: srt plays it with bash, while the native wall, like a wall that is only requested, plays it with `sh`, so a proof that needs bash can be green under `mur = exige` and red here. `lydite doctor <name>` then checks bubblewrap instead of srt, and `lydite-reseau` in the same two cases. A wall that does not hold is refused with 6028 before any hand, and the refusal says why: bubblewrap or `lydite-reseau` missing, the user namespaces the system closes, a state folder too long for the filter's socket, a filter that never says it is ready, or else the error itself. `mur = exige` goes back to srt.
 
-Its limits: it covers the wall check and the replay of your proof only, and, for the kind `commande`, the check of the conductor by `lydite doctor` *(not in 0.5.3)*. The commands of a Claude Code hand still run under Claude Code's own sandbox, which needs bubblewrap and socat according to Claude Code's sandboxing page, as with `mur = exige`: neither the 6028 check nor `lydite doctor` tries it, and a hand that Claude Code reports outside it is stopped before its task. Its network filter decides by name: a domain in `reseau` is allowed on all its ports, even when it resolves to this machine's own public address (but a name in `.invalid` is never looked up *(not in 0.5.3)*), and an IPv4 address written in `reseau` is joined as written, private ones included. It carries at most 64 connections at once and closes any further one; when a proof ends by itself, its last line then says how many *(not in 0.5.3, which says nothing)*. It also closes a connection when no byte has passed either way for 15 minutes, which a shorter proof never meets *(not in 0.5.3)*. Its log, `reseau.journal` in the state folder, has no dates and no size bound; it names each host that a proof asked for. In a wave under a `commande` profile, a name that holds the provider's key is written there as `[key]` *(not in 0.5.3)*. srt stays the default.
+Its limits: it covers the wall check and the replay of your proof only, and, for the kind `commande`, the whole hand *(not in 0.5.3)*. The commands of a Claude Code hand still run under Claude Code's own sandbox, which needs bubblewrap and socat according to Claude Code's sandboxing page, as with `mur = exige`: neither the 6028 check nor `lydite doctor` tries it, and a hand that Claude Code reports outside it is stopped before its task. Its network filter decides by name: a domain in `reseau` is allowed on all its ports, even when it resolves to this machine's own public address (but a name in `.invalid` is never looked up *(not in 0.5.3)*), and an IPv4 address written in `reseau` is joined as written, private ones included. It carries at most 64 connections at once and closes any further one; when a proof ends by itself, its last line then says how many *(not in 0.5.3, which says nothing)*. It also closes a connection when no byte has passed either way for 15 minutes, which a shorter proof never meets *(not in 0.5.3)*. Its log, `reseau.journal` in the state folder, has no dates and no size bound; it names each host that a proof asked for. In a wave under a `commande` profile, a name that holds the provider's key is written there as `[key]`, and each hand has a log of its own, `verif-<wave>-<hand>-<attempt>.reseau` *(not in 0.5.3)*. srt stays the default.
+
+### Without Claude Code: Hermes
+
+*(not in 0.5.3)* A profile of the kind `sorte = commande` gives the work to another agent than Claude Code. Lydite runs
+a Python script, the *conductor*, which runs the agent and says in one line how it ended and what it used.
+[`conducteurs/hermes.py`](https://github.com/aoricloud/lydite/blob/main/conducteurs/hermes.py), which the Linux archive
+holds too, is the one for Hermes Agent. It is the only agent tried: an earlier form of the script, with Hermes Agent
+1.0.8 and a stand-in for the provider. No real model has worked through it yet.
+[`conducteurs/README.md`](https://github.com/aoricloud/lydite/blob/main/conducteurs/README.md) says how to write one for
+another agent.
+
+It needs Linux, bubblewrap, `lydite-reseau`, a Python 3, Hermes Agent installed in your account, and a key at a provider
+that Hermes can call, one made for this, with a limit there. A profile, `profils/hermes.profil`:
+
+```
+sorte = commande
+programme = /usr/bin/python3
+conducteur = /path/to/conducteurs/hermes.py
+api = https://provider.example/v1
+cle = HERMES_HAND_KEY
+modele = vendor/model
+prix = vendor/model 0.30 1.20
+plafond = 2
+mur = natif
+lecture = ~/.hermes/hermes-agent, ~/.hermes/installs
+```
+
+`cle` is the name of the variable that holds the key, `prix` the price of the model in dollars per million tokens, input
+then output. `lecture` opens the code of Hermes in the wall, which closes the rest of your home folder: add the folder of
+its Python if it is elsewhere there. Read the conductor and the profile, put the key in
+that variable, then:
+
+```bash
+lydite accept hermes        # the profile, and the bytes of the conductor
+lydite doctor hermes        # forms the agent in the wall, with no task; needs the variable, and keeps the key from it
+lydite launch hermes --plan my.plan
+```
+
+- **What it takes.** An objective, or a plan; only a plan can end in a pull request (`--pr`). It takes no effort (6033),
+  no `--split` and not the older word `lancer` (6042).
+- **No issue, no report, no CI log.** That hand holds a key and speaks to the network. So it takes neither `--issue`, nor a
+  plan split from an issue (its `objectif` is `Issue #<n>`), nor one written from a report (6042), and Lydite does not
+  read the log of a red CI for it: the hand that retries gets the names of the failed checks and can replay the proof,
+  and you read the log on GitHub. It still reads your whole repository, whoever wrote it.
+- **Before the first hand**, Lydite plays the check of the conductor, once, with the `modele` of the profile. If the agent
+  does not start, nothing does (6045). If the conductor finds another version of its agent than the one it was tried
+  with, or does not say which, Lydite says so and goes on.
+- **The whole hand is in the wall**: the script, the agent and its commands. They reach the host of `api` and the domains
+  of `reseau`, and the filter decides by name.
+- **The key is in the hand.** The agent and its commands run under one account, so a command can read the key. Lydite
+  looks for it in what the hand prints and changes, and refuses the task if it is there (7023), but it does not see a
+  key that is cut, encoded in most ways, or in a file that git ignores. Hence a key of its own, with a limit.
+- **`plafond` is a brake**, held by the conductor: a hand can pass it. A hand that fails once its tokens are worth its
+  `plafond` is not tried again (7019). The limit that holds is the one at your provider.
 
 ### Plans
 
@@ -938,8 +999,8 @@ line) sets Claude Code's effort for both attempts of the task, in place of the p
 the way `modele` and `relance` replace its models. The profile must allow it (`efforts_permis`, otherwise 6033 at launch).
 `lydite status` and the Receipt of the pull request say the effort of each role of the wave on an `Effort:` line, for
 example `- Effort: hand: low, high; reviewer: Claude Code's default` (a role with no declared effort shows
-`Claude Code's default`). The `Tokens:` line above it *(not in 0.5.3)* adds up, for each model, the tokens that Claude Code
-says the hands of the wave used: `input` (without the cache), `output`, `cache read` and `cache write`. It ends with
+`Claude Code's default`, or `the agent's own` under `sorte = commande`). The `Tokens:` line above it *(not in 0.5.3)*
+adds up, for each model, the tokens that Claude Code, or the conductor, says the hands of the wave used: `input` (without the cache), `output`, `cache read` and `cache write`. It ends with
 `+ unknown` when an attempt has no count, or has neither a duration nor turns: its hand still works, or ended without a
 result (only what it had said is counted), or Lydite 0.5.3 or earlier noted it. It is `Tokens: unknown` when no attempt has a
 count. Two gaps show no `+ unknown`: a counter that Claude Code did not give counts as 0, and when a result comes without its
@@ -1028,8 +1089,9 @@ ones, by name. Among the first, a lesson that names the same file as the task go
 the folder that holds the other path, the deepest first: for a task on `src/`, a lesson on `src/` and one on `src/a.rs`
 are equal. The best path of a lesson counts, and ties go by name *(in 0.5.3, the name alone decides)*. A hand without
 `fichiers` gets only the general ones, and a bare hand none. They go into the system prompt, in the file
-`<Lydite folder>/consignes/<SHA-256 of the text>.txt` passed by `--append-system-prompt-file`; the splitter and the
-reviewer get the list of all lessons, one line each, the same way.
+`<Lydite folder>/consignes/<SHA-256 of the text>.txt` passed by `--append-system-prompt-file`, or, under
+`sorte = commande`, at the start of the one message that the agent gets *(not in 0.5.3)*; the splitter and the reviewer
+get the list of all lessons, one line each, the same way.
 
 ### The thread and its seal
 

@@ -599,13 +599,14 @@ fn une_main_qui_n_est_pas_claude_code_ne_demande_ni_claude_ni_sa_connexion() {
     let dir = racine("doctor-commande");
     let (mut commande, conducteur) = de_la_sorte_commande(&dir);
     let programmes = Programmes { claude: absent(&dir), srt: absent(&dir), ..tout_present(&dir) };
-    let ferme = Err(Refus::new(Code::SorteRefusee, "no hand of this kind", "Launch under another."));
+    let pret = Ok(ProfilVu { fournisseur: true, mur: true });
+    let ferme = Err(Refus::new(Code::MurRefuse, "the wall", "Open it."));
     let jouer = |commande: &SorteCommande, vu: &Result<ProfilVu, Refus>, programmes: &Programmes| {
         let profil = ProfilNomme { nom: "p", natif: true, domaines: false, commande: Some(commande), vu };
         verifier(programmes, &dossier_court(), Some(profil), false)
     };
     commande.essai = Some(Essai { trouvee: Some("1.2".into()), essayee: Some("1.2".into()), liens: Vec::new() });
-    let (lignes, code) = jouer(&commande, &ferme, &programmes);
+    let (lignes, code) = jouer(&commande, &pret, &programmes);
     let conducteur = conducteur.display();
     let attendues = [
         "ok git: git version 9.9".to_string(),
@@ -622,10 +623,9 @@ fn une_main_qui_n_est_pas_claude_code_ne_demande_ni_claude_ni_sa_connexion() {
             "ok conductor: {conducteur} accepted; tried in the wall of a hand, without a key: it finds version 1.2 of \
              its agent, the one it was tried with."
         ),
-        "missing profile: p, refusal 6042".into(),
     ];
     assert_eq!(lignes[..attendues.len()], attendues);
-    assert_eq!((lignes.last().map(String::as_str), code), (Some("not ready: 1 missing"), 1));
+    assert_eq!((lignes.last().map(String::as_str), code), (Some("ready"), 0));
     // Pas essayé : un refus d'avant l'essai se lit plus bas.
     commande.essai = None;
     let (lignes, _) = jouer(&commande, &ferme, &programmes);
@@ -635,7 +635,7 @@ fn une_main_qui_n_est_pas_claude_code_ne_demande_ni_claude_ni_sa_connexion() {
     let rouge = Err(Refus::new(Code::ConducteurNePartPas, "x", "y"));
     let (lignes, _) = jouer(&commande, &rouge, &programmes);
     let attendue = format!(
-        "missing conductor: {conducteur} is accepted, and does not form its agent in the wall of a hand. Fix: see the \
+        "missing conductor: {conducteur} is accepted, and does not pass its check in the wall of a hand. Fix: see the \
          refusal 6045 below."
     );
     assert_eq!(ligne_de(&lignes, "conductor"), Some(&attendue));
@@ -656,7 +656,7 @@ fn une_main_qui_n_est_pas_claude_code_ne_demande_ni_claude_ni_sa_connexion() {
 fn le_dossier_d_une_main_qui_n_est_pas_claude_code_se_mesure_au_socket_de_son_filtre() {
     let dir = racine("doctor-commande-socket");
     let (commande, _) = de_la_sorte_commande(&dir);
-    let vu = Err(Refus::new(Code::SorteRefusee, "x", "y"));
+    let vu = Err(Refus::new(Code::MurRefuse, "x", "y"));
     // `/bacs/<dix chiffres>.net/s` : 22 octets de plus que le dossier.
     let mesurer = |octets: usize, windows| {
         let profil = ProfilNomme { nom: "p", natif: true, domaines: false, commande: Some(&commande), vu: &vu };

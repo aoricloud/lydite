@@ -298,7 +298,12 @@ fn un_jeton_de_cargo_se_ferme_sous_les_trois_murs_et_aucune_lecture_ne_le_nomme(
         assert!(preparer(mur, "~/.CARGO", &[]).is_ok(), "sans jeton, rien n'est à garder");
         // `CARGO_HOME` écrit dans une autre casse que le dossier d'office : le jeton est fermé par les deux chemins.
         let deux = [jeton.as_path(), &personnel.join(".Cargo").join("credentials.toml")];
-        assert!(preparer(mur, "~/.cargo", &deux).is_ok() && preparer(mur, "~/.Cargo", &deux).is_ok());
+        for lecture in ["~/.cargo", "~/.Cargo"] {
+            let profil = preparer(mur, lecture, &deux).unwrap_or_else(|refus| panic!("{refus}"));
+            let reglages = profil.demande(&bac, None, false).declaration.expect("une main bornée").reglages;
+            let ecrits = deux.map(|jeton| json::chaine(&jeton.to_string_lossy())).join(",");
+            assert!(reglages.contains(&format!("{ecrits}],")), "{mur}, {lecture} : {ecrits}\n{reglages}");
+        }
         assert!(preparer(mur, "~/.CARGO", &deux).is_err());
     }
     // Le mur lirait un joker dans ce chemin, ou ne saurait pas écrire cet octet, et ne fermerait rien, en silence :

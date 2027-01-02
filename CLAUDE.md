@@ -1,6 +1,6 @@
 # Lydite
 
-Lydite launches hands (Claude Code sessions) on work, lets them run, takes back their results and handles their
+Lydite launches hands (Claude Code sessions, or another agent through a conductor) on work, lets them run, takes back their results and handles their
 failures. Rust; Windows and Linux. This file is the doctrine of the code; the code and its tests are the reference,
 and `README.md` says how to use it.
 

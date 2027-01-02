@@ -238,8 +238,8 @@
 //! - `vague.decoupage {vague, taches, empreinte, plan}` : le découpage `vague`, une vague de copies d'une main, le
 //!   découpeur, a pris un plan de `taches` tâches. `plan` est son texte, tel que le découpeur l'a écrit, et `empreinte`
 //!   son SHA-256 en 64 hexadécimaux minuscules. Une décision de Kraken, sans `foi`. Notée une fois le découpage pris,
-//!   avant que son bac se retire ; le fil reste local. Un découpage observé (`--observer`) n'a que cette note : aucune
-//!   vague ne joue son plan.
+//!   avant que son bac se retire ; le fil reste local. Un découpage observé (`--observer`), ou dont Lydite refuserait
+//!   le plan (8005 sous `--pr`, 6024), n'a que cette note : aucune vague ne joue son plan.
 //! - `vague.joue {vague, decoupage}` : la vague `vague` joue le plan que le découpage `decoupage` a écrit, une autre
 //!   vague qu'elle. Une fois par vague découpée, avant tout départ.
 //! - `vague.relecture {vague, relue, n, bloquantes, remarques}` : la relecture `vague`, une vague d'une main, le

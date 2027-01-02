@@ -6,6 +6,7 @@ Le scénario (`scenario.json`, à côté d'elle) : `tours`, une liste de jetons 
 finit que si on l'arrête ; `finie à l'arrêt` : de même, son travail fait ; `sourde` : même pas ; `sourde et
 lente à compter` : de même, et son compte met une demi-seconde à se lire ; `finie au second arrêt` : son travail fait,
 mais il faut l'arrêter deux fois ; `rappel après l'arrêt` : de même après un seul, et le rappel vient encore ;
+`compte après l'arrêt` : l'appel en cours se compte une fois l'arrêt demandé, et elle ne finit pas ;
 `formation sans fin`) ;
 `sans`, un compteur que l'agent n'a pas ;
 `perdu`, un attribut qui disparaît après le premier tour. Ce qu'elle a vu va dans `vu.json`, à côté aussi.
@@ -140,6 +141,11 @@ class AIAgent:
         attendus = 2 if casse == "finie au second arrêt" else 1
         while sourde or ((finie or casse == "lente") and self.arrets < attendus):
             time.sleep(0.01)
+        if casse == "compte après l'arrêt":
+            while not self.interrompu:
+                time.sleep(0.01)
+            self.session_input_tokens += 2_000_000
+            threading.Event().wait()
         if casse == "rappel après l'arrêt":
             self.step_callback(appels + 1, [])
         if casse == "compte en route":

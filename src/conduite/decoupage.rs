@@ -44,7 +44,7 @@ use crate::branchements::git::{faire, geste};
 use crate::coeur::empreinte::{hex, sha256};
 use crate::coeur::erreur::{Code, Refus, nommee};
 use crate::coeur::fil::{Evenement, refus_en_clair};
-use crate::coeur::plan::{Demande, FICHIERS_MAX, Mode, Plan, TAILLE_MAX, Tache};
+use crate::coeur::plan::{D_UNE_ISSUE, Demande, FICHIERS_MAX, Mode, Plan, TAILLE_MAX, Tache};
 use crate::coeur::profil::{PROTEGES_D_OFFICE, Profil};
 use crate::conduite::assemblage::{eprouver_la_base, seul_change};
 use crate::conduite::lancer::{Liens, en_erreur, lancer_avec};
@@ -118,7 +118,7 @@ impl Source<'_> {
     fn objectif(&self) -> String {
         match self {
             Source::Objectif(objectif) => (*objectif).to_string(),
-            Source::Issue(issue) => format!("Issue #{}", issue.numero),
+            Source::Issue(issue) => format!("{D_UNE_ISSUE}{}", issue.numero),
         }
     }
 }

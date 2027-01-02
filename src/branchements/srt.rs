@@ -219,7 +219,7 @@ const MUR_REFUSE: &str = if cfg!(windows) {
 const WSL_REFUSE: &str =
     "Run Lydite on a Linux that is not WSL: another machine, a server or an ordinary virtual machine.";
 
-/// La suite de [`WSL_REFUSE`] ; [`SANS_MAIN`] la remplace pour un profil de la sorte `commande`, qui refuse
+/// La suite de [`WSL_REFUSE`] ; [`SEUL_MUR`] la remplace pour un profil de la sorte `commande`, qui refuse
 /// `mur = demande`.
 const REPLI_DEMANDE: &str = "To run here anyway, knowingly, with no wall that holds: write `mur = demande` in the \
      profile (for the built-in profile, a file `profils/claude.profil` that takes its text with `mur = demande`), \
@@ -227,10 +227,8 @@ const REPLI_DEMANDE: &str = "To run here anyway, knowingly, with no wall that ho
      may run outside the sandbox and see the provider's key if there is one, and the proof is replayed outside the \
      wall.";
 
-/// La suite de toute correction 6028 d'un profil de la sorte `commande` : aucun autre mur ne lui est permis, et un mur
-/// qui tient ne ferait pas partir sa main.
-const SANS_MAIN: &str = "This version starts no hand of the kind `commande` (6042): with this profile, the wall serves \
-                         only `lydite rehearse` and `lydite doctor`.";
+/// La suite de toute correction 6028 d'un profil de la sorte `commande` : aucun autre mur ne lui est permis.
+const SEUL_MUR: &str = "A profile of the kind `commande` has no other wall.";
 
 /// Ce qui montre que Lydite tourne sous WSL, vu depuis `proc` (`/proc`), `None` ailleurs. Le nom du noyau, dans
 /// `sys/kernel/osrelease`, qui contient `microsoft` sans égard à la casse, passe d'abord : `its kernel is <nom>`. Un
@@ -281,7 +279,7 @@ fn eprouver_le_mur_avec(profil: &Profil, dossier: &Path, natif: &MurNatif, proc:
     let commande = profil.commande().is_some();
     if let Some(vu) = sous_wsl(proc) {
         let preuve = format!("the wall is required, and it does not hold under WSL yet: {vu}");
-        let correction = format!("{WSL_REFUSE} {}", if commande { SANS_MAIN } else { REPLI_DEMANDE });
+        let correction = format!("{WSL_REFUSE} {}", if commande { SEUL_MUR } else { REPLI_DEMANDE });
         return Err(Refus::new(Code::MurRefuse, preuve, correction));
     }
     let refus_natif = if commande { refus_sous_commande } else { refus_du_mur_natif };
@@ -311,7 +309,7 @@ fn eprouver_le_mur_avec(profil: &Profil, dossier: &Path, natif: &MurNatif, proc:
 /// Le début de la preuve de tout refus 6028 du mur natif ([`refus_natif_suivi`]).
 const PREUVE_DU_MUR_NATIF: &str = "the native wall (`mur = natif`)";
 
-/// Le repli que la correction d'un refus du mur natif propose : srt rejoue l'épreuve et la preuve. [`SANS_MAIN`] le
+/// Le repli que la correction d'un refus du mur natif propose : srt rejoue l'épreuve et la preuve. [`SEUL_MUR`] le
 /// remplace pour un profil de la sorte `commande`, qui refuse `mur = exige`.
 const REPLI_SRT: &str = "To use srt instead, write `mur = exige` in the profile, accept it again with `lydite \
                          accept <profile>`, and launch again: the wall check and the replay of your proof then go \
@@ -332,7 +330,7 @@ fn refus_du_mur_natif(programme: &OsStr, cause: &Cause) -> Refus {
 
 /// [`refus_natif_suivi`] d'un profil de la sorte `commande`.
 fn refus_sous_commande(programme: &OsStr, cause: &Cause) -> Refus {
-    refus_natif_suivi(programme, cause, "`true`", SANS_MAIN)
+    refus_natif_suivi(programme, cause, "`true`", SEUL_MUR)
 }
 
 /// Le refus 6028 du mur d'une main entière, qui ne s'est pas formé pour l'essai à blanc de son conducteur, alors que
@@ -340,7 +338,7 @@ fn refus_sous_commande(programme: &OsStr, cause: &Cause) -> Refus {
 /// toujours, en est la première cause.
 pub(crate) fn refus_du_mur_de_la_main(erreur: String) -> Refus {
     let cause = Cause::Rejeu(natif::manque_du_mur(&erreur), erreur);
-    refus_natif_suivi(&natif::programme(), &cause, "the check of the conductor", SANS_MAIN)
+    refus_natif_suivi(&natif::programme(), &cause, "the check of the conductor", SEUL_MUR)
 }
 
 /// Le refus 6028 d'un mur natif qui ne tient pas, `programme` étant son `bwrap`. Sa preuve commence par

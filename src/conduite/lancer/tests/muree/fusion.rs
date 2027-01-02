@@ -200,7 +200,7 @@ fn une_preuve_qui_dit_la_cle_retient_les_autres_mains_et_la_poussee() {
                 "    Write p3.",
             ];
             let base = git(&banc.depot, &["rev-parse", "HEAD"]);
-            let (plan, liens) = (super::super::plan(&plan), Liens::default());
+            let (plan, liens) = (super::super::plan(&plan), Liens { sans_essai: true, ..Liens::default() });
             let menee = lancer_avec(&banc.depot, &banc.kraken, &profil, &plan, BAIL, &base, liens).unwrap();
             assemblee("a", &menee.issues[0].1);
             let b = refusee("b", &menee.issues[1].1, 7023);
@@ -321,6 +321,31 @@ fn la_cle_dans_un_nom_d_hote_demande_se_masque_au_journal_et_refuse_la_tache() {
     });
 }
 
+/// La preuve propre d'une tâche, rejouée après la fusion, comme celle de la vague : au début d'une longue sortie, dont
+/// Lydite ne garde que la fin, ou dans le nom d'un hôte.
+#[test]
+fn la_cle_que_lydite_jette_d_une_preuve_propre_rejouee_apres_la_fusion_se_voit() {
+    dans_son_environnement(|banc| {
+        let profil = banc.profil("rendre()", "reseau = paquets.exemple.test\n");
+        let base = git(&banc.depot, &["rev-parse", "HEAD"]);
+        let hote = banc.racine.join("faux/hote");
+        // La preuve de la vague pose, une fois le travail fusionné, l'ordre que le filtre de la suivante lit.
+        let pose = format!("test ! -e b.txt || echo '{CLE}.exemple.test -fusion-' > {}", hote.display());
+        let longue = format!("echo {CLE}; head -c 9000 /dev/zero | tr '\\0' x");
+        for (vague, preuve, propre, lieu) in [
+            ("v", "exit 0", longue.as_str(), "is in the output of the proof of task a"),
+            ("w", pose.as_str(), "exit 0", "is in the name of a host asked for by the proof of task a"),
+        ] {
+            let mut assemblage = ouvrir(&banc.depot, &banc.kraken, &profil, vague, &base, preuve).unwrap();
+            let fichiers = [("b.txt", "b")];
+            let (_, issue) = fusionner(banc, &mut assemblage, (&format!("a{vague}"), 1), &fichiers, &[("a", propre)]);
+            let refus = issue.unwrap_err();
+            assert!(refus.code == Code::CleTrouvee && refus.preuve.contains(lieu), "{vague} : {refus}");
+            a_sa_tete(banc, vague, &base);
+        }
+    });
+}
+
 /// Le premier jeu d'une preuve tuée et une mise en forme qui réussit se jettent : l'hôte qu'ils demandent est vu quand
 /// même.
 #[test]
@@ -400,7 +425,8 @@ fn la_cle_trouvee_pendant_une_correction_garde_son_refus() {
         for (code, conseil) in
             [(Code::CleTrouvee, "nothing of it is pushed"), (Code::BaseDitLaCle, "the work of earlier hands")]
         {
-            let menee = lancer_avec(&banc.depot, &banc.kraken, &profil, &plan, BAIL, &base, Liens::default()).unwrap();
+            let liens = Liens { sans_essai: true, ..Liens::default() };
+            let menee = lancer_avec(&banc.depot, &banc.kraken, &profil, &plan, BAIL, &base, liens).unwrap();
             assemblee("a", &menee.issues[0].1);
             if code == Code::BaseDitLaCle {
                 fs::write(&dite, CLE).unwrap();

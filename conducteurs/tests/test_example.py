@@ -193,7 +193,6 @@ class Exemple(unittest.TestCase):
     def test_la_page_dit_ce_qui_est_essaye_et_mene_a_des_fichiers_qui_existent(self):
         texte = " ".join(page().split())
         self.assertIn("Hermes Agent is the only agent tried", texte)
-        self.assertIn("6042", texte)
         for lien in re.findall(r"\]\(([^)#]+)\)", texte):
             if not lien.startswith("https://"):
                 self.assertTrue((DOSSIER / lien).exists(), lien)

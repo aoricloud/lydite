@@ -216,13 +216,13 @@ starts. A model or an effort that the plan does not give is the profile's.
 | `main` | integer, 1 to 10,000 | the hand that takes the task |
 | `modele` | word or `null` | the model of the first attempt; `null` for a bare hand |
 | `relance` | word or `null` | the model of the retry |
-| `effort` | `low`, `medium`, `high`, `xhigh`, `max` or `null` | the effort of the first attempt; `null`: Claude Code takes its default |
+| `effort` | `low`, `medium`, `high`, `xhigh`, `max` or `null` | the effort of the first attempt; `null`: Claude Code takes its default, and another agent its own |
 | `effort_relance` | the same | the effort of the retry |
 | `fichiers` | list or `null` | the only paths the task may change; one that ends in `/` is a folder and all it holds; `null`: the plan sets no bound |
 | `critique` | boolean | whether it is critical, so that a reviewer reads its work: the plan marks it, or Lydite split the plan from an issue; `false` for a correction, even one that a second reviewer reads |
 | `rouge` | list, `declared` or `null` | the tests that must fail before the fix, each with the files it reads after it, separated by blanks; `declared`: the hand names them; `null`: not asked |
 | `empreintes` | list | the files the plan pins, `<file> <SHA-256>` each, split at the last blank |
-| `proteges` | list | the paths that the profile protects, even from a task whose `fichiers` allow them; `.agents/skills/` is always there. `.claude/` is refused to every hand (7006) and is not in the list |
+| `proteges` | list | the paths that the profile protects, even from a task whose `fichiers` allow them; `.agents/skills/` is always there. `.claude/`, refused to every hand (7006), and the other names that Lydite always protects (`AGENTS.md` and others, 7018) are not in this list |
 | `foi` | `declare` | always declared: nothing has run yet, and a model asked for is not a model that answered |
 
 Three things the plan can also ask are not here: the texts it requires (`exact`), the files Lydite places itself (`place`;
@@ -439,7 +439,7 @@ What the plan and the profile declare for this attempt. A bare hand, which decla
 | `tentative` | integer, 1 to 10,000 | the attempt |
 | `profil` | word | the name of the profile |
 | `empreinte` | word | the SHA-256 of the profile |
-| `sorte` | `commande` | the hand is not Claude Code; **the key is absent** for Claude Code. No hand of this kind starts yet: `launch` refuses it (6042) |
+| `sorte` | `commande` | the hand is not Claude Code; **the key is absent** for Claude Code |
 | `modele` | word | the model of this attempt |
 | `effort` | `low`, `medium`, `high`, `xhigh` or `max` | the declared effort; **the key is absent** when none is declared |
 | `mur` | `exige`, `demande` or `natif` | what the profile asks of the wall: required (the proof is replayed by srt), only requested, or required with the proof replayed in Lydite's native wall |
@@ -516,9 +516,9 @@ its result, so without one they are all 0.
 
 ### `main.duree`
 
-How long the hand of an attempt took, and in how many turns, as Claude Code says in its result. It comes after the
-`main.usage` lines of the attempt, and before its `main.fin` or its `main.perimee`. An attempt has none when Claude Code says
-neither, as when the hand ends without a result; nor has one that Lydite 0.5.3 or earlier noted. Such a number is
+How long the hand of an attempt took, and in how many turns, as its result says. It comes after the `main.usage` lines of
+the attempt, and before its `main.fin` or its `main.perimee`. An attempt has none when that result says neither, or when
+the hand ends without one; nor has one that Lydite 0.5.3 or earlier noted. Such a number is
 unknown, not zero.
 
 | Field | Value | Meaning |
@@ -576,7 +576,8 @@ Lydite saw the test of the task fail on the base with only the test files added.
 ### `main.coupure`
 
 The attempt ended on an outage of the API. After the first outage of a task the hand starts again, and that attempt is not
-a retry; a second outage sets the task aside. After a `lydite stop`, once the API has refused the key or the login of
+a retry; a second outage sets the task aside. A hand of the kind `commande` whose tokens are worth its `plafond` does not
+start again, and its task is refused (7019). After a `lydite stop`, once the API has refused the key or the login of
 another hand, or once a proof has said the provider's key and stopped the wave, the hand does not start again, and the
 task is refused (7024, 7025 for a refused key, 7023 for a key that a proof said). If this comes
 during the pause before the next attempt, that attempt is in the thread, from its `main.bail` to a red `main.fin`,
@@ -661,7 +662,7 @@ The verdict of the CI. Nothing is written while Lydite waits for it.
 | `numero` | integer, 1 or more | the number of the pull request |
 | `sha` | commit | the commit judged |
 | `couleur` | `vert` or `rouge` | green or red |
-| `texte` | text | one line per check, `<name> : <outcome>`, and from the first release after 0.5.2 `<name> (<event>) : <outcome>` for a run; if red, the end of the log follows |
+| `texte` | text | one line per check, `<name> : <outcome>`, and from the first release after 0.5.2 `<name> (<event>) : <outcome>` for a run; if red, the end of the log follows, except under a profile of the kind `commande`, where Lydite does not read it |
 | `foi` | `constate` or `declare` | observed: Lydite read it from GitHub |
 
 ### `forge.refus`

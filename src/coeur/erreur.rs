@@ -181,9 +181,10 @@ codes! {
          absolute and is written as is: on Windows it starts with a drive letter, and its names carry no \
          parenthesis, no `*`, `?`, `[`, `]`, `{`, `}`, no quote and no backslash.";
     PlanChemin = 6024, "lancer.plan_chemin",
-        "A `fichiers` path is relative to the repository root, written with `/`, without `..`, outside `.git/` \
-         and `.claude/`, without a comma; a folder of the base ends with `/`; in a split plan, it has the case that \
-         git knows for it in the base.";
+        "A `fichiers` path is relative to the repository root, written with `/`, without `..`, outside `.git/` and \
+         `.claude/`, without a comma; a folder of the base ends with `/`; in a split plan, it has the case that git \
+         knows for it in the base. In a plan that you give, no `fichiers`, `exact`, `sha256`, `red` or `place` line \
+         names a file that Lydite always protects from a hand, such as `AGENTS.md` (the README has the list).";
     PlanBorne = 6025, "lancer.plan_borne",
         "A plan weighs 1 MB at most; a split plan has 12 tasks at most, and each has `fichiers` and `modele`, \
          with no `preuve` of its own (all play the wave's); a `fichiers` line has 100 paths at most.";
@@ -239,9 +240,8 @@ codes! {
         "`lydite new` replaces no file: when one of those it would write is already there, in either language, it \
          writes none; with `--keep`, it writes only the missing ones.";
     SorteRefusee = 6042, "lancer.sorte_refusee",
-        "In this version, a profile of the kind `commande` is only read, accepted, shown and checked (`lydite \
-         doctor`), and a plan is rehearsed under it unless it was written from a report: no hand of this kind starts, \
-         and none splits an objective or works from an issue or a report.";
+        "A hand of the kind `commande` splits no objective, and works neither from an issue nor from a report; and it \
+         starts only by the word `launch`, not by the older `lancer`.";
     ArretAvantLaVague = 6043, "lancer.arret_demande",
         "Once `lydite stop` has asked a launch to stop, it opens no new wave, except to review or correct what its \
          hands have already done.";
@@ -251,9 +251,10 @@ codes! {
          counted at the profile's `plafond`; otherwise nothing is launched.";
     ConducteurNePartPas = 6045, "lancer.conducteur_ne_part_pas",
         "Under a profile of the kind `commande`, its conductor forms its agent once in the wall of the hand \
-         (`--check`), with no task, no key and no host to reach. In this version, only `lydite doctor` plays this \
-         trial. When that wall cannot be set up, the refusal is 6028; when it is set up and the profile's `programme` \
-         is not in it, or is no program there, or when the trial takes too long, it is this one.";
+         (`--check`), with no task, no key and no host to reach. `lydite doctor` plays this trial, and so does \
+         `lydite launch`, once, before it opens a wave. When that wall cannot be set up, the refusal is 6028; when it \
+         is set up and the profile's `programme` is not in it, or is no program there, or when the trial takes too \
+         long, or shows the provider's key, it is this one.";
     BaseDitLaCle = 6046, "lancer.base_dit_la_cle",
         "Under a profile of the kind `commande`, the wave's proof, played on the base before any hand, does not print \
          the provider's key, nor its masked form in the end of its output, nor ask for a host whose name holds it: \
@@ -321,8 +322,9 @@ codes! {
          protects, such as `AGENTS.md`, `.agents/skills/` and `lydite.project` (the README has the list), neither by \
          an edit nor by a command. A file shaped like a wall stop, as rule 7013 describes it, is not counted.";
     PlafondAtteint = 7019, "vague.plafond_atteint",
-        "A hand that reaches its spending cap is stopped and not retried; its task is refused, and what \
-         follows is for the human.";
+        "A hand that reaches its spending cap is stopped and not retried; its task is refused, and what follows is \
+         for the human. Under the kind `commande`, Lydite also counts the tokens of the hand at the profile's prices: \
+         a hand that fails with its cap reached is not retried, whatever its conductor says of that failure.";
     BloquanteHorsDePortee = 7020, "vague.bloquante_hors_de_portee",
         "A blocking remark targets a file that the correction cannot touch; the wave stops before any correction \
          and nothing is pushed.";

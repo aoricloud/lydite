@@ -186,10 +186,9 @@ fn chaque_code_a_sa_regle() {
 
 #[test]
 fn les_regles_disent_ce_que_la_sorte_commande_change() {
-    // Un plan s'éprouve, et non un profil ; un plan né d'un rapport ne s'éprouve pas sous cette sorte.
+    // Ce qu'elle ne fait pas, et le mot par lequel elle part.
     let sorte = Code::SorteRefusee.regle();
-    assert!(sorte.contains("a plan is rehearsed under it unless it was written from a report"), "{sorte}");
-    assert!(!sorte.contains("shown and rehearsed"), "{sorte}");
+    assert!(sorte.contains("neither from an issue nor from a report") && sorte.contains("`launch`"), "{sorte}");
     // L'accord couvre aussi le conducteur.
     let sans_accord = Code::ProfilNonAccepte.regle();
     assert!(sans_accord.contains("under the kind `commande`, the fingerprint of its conductor too"), "{sans_accord}");

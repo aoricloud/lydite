@@ -147,9 +147,9 @@ pub(crate) struct Liens<'a> {
     /// Les leçons du commit de base de la vague dont elle est la suite (relecture, correction, relance de la CI) : elle
     /// les reçoit telles quelles et ne lit rien au commit d'où elle part, qu'un travail de mains a pu faire.
     pub(crate) lecons: Option<&'a [Lecon]>,
-    /// La première vague d'un lancement : sous la sorte `commande`, le conducteur s'essaie à blanc avant elle
-    /// ([`essayer_le_conducteur`]), une seule fois, car ses suites ont le même profil.
-    pub(crate) a_blanc: bool,
+    /// Vrai pour se passer de l'essai à blanc du conducteur, que toute vague de [`Role::Main`] joue sous la sorte
+    /// `commande`. Aucun lancement ne le pose : les essais qui ne le visent pas s'en passent.
+    pub(crate) sans_essai: bool,
     /// La pause avant qu'une tâche reparte sur une coupure de l'API ; [`PAUSE`] sans elle. Les tests la mettent à zéro.
     pub(crate) pause: Option<Duration>,
 }
@@ -388,13 +388,7 @@ pub(crate) fn lancer_avec(
     // L'essai à blanc du conducteur : tout ce qui ne lance rien a déjà parlé, le dossier tenu le montre à `wait` et à
     // `stop`, et raté (6045, ou 6028 pour le mur), il n'ouvre aucune vague. Un arrêt demandé pendant qu'il dure se lit
     // juste après.
-    let essai = match profil.commande().filter(|_| liens.a_blanc) {
-        Some(_) => Some(essayer_le_conducteur(profil, dossier)?),
-        None => None,
-    };
-    if let Some(essai) = essai.as_ref().filter(|essai| essai.surprend()) {
-        eprintln!("lydite: the conductor is tried in the wall of a hand, without a key: {essai}.");
-    }
+    // Un lancement n'a qu'une vague de ce rôle, la première : ses suites ont le même profil.
     let role = match (liens.relance_ci, liens.corrige, liens.juge, liens.relit) {
         (true, ..) => Role::Relance,
         (_, Some(_), ..) => Role::Correction,
@@ -402,6 +396,13 @@ pub(crate) fn lancer_avec(
         (_, _, Some(_), None) => Role::Decoupeur,
         _ => Role::Main,
     };
+    let essai = match profil.commande().filter(|_| role == Role::Main && !liens.sans_essai) {
+        Some(_) => Some(essayer_le_conducteur(profil, dossier)?),
+        None => None,
+    };
+    if let Some(essai) = essai.as_ref().filter(|essai| essai.surprend()) {
+        eprintln!("lydite: the conductor is tried in the wall of a hand, without a key: {essai}.");
+    }
     // Un arrêt demandé (`lydite stop`) ne laisse s'ouvrir que ce qui sert le travail déjà fait : sa relecture et sa
     // correction.
     let arretable = !matches!(role, Role::Relecteur | Role::Correction);
@@ -706,8 +707,9 @@ pub(crate) fn en_erreur(refus: &Refus) -> String {
 /// Le travail pris d'une tâche qui a des `fichiers` n'est pris que si sa main n'a changé que ces chemins ; sinon sa
 /// tentative est rouge (7013), et son erreur dit les chemins en trop et la règle, que la relance reçoit. Un git qui ne
 /// dit pas ce que la main a changé la rougit de même (7009) : rien ne prouve alors qu'elle est restée dans ses
-/// fichiers. Une tâche sans `fichiers` n'est bornée que par `proteges` : un chemin protégé changé, `fichiers` ou non,
-/// rougit la tentative (7018), avant le jugement des `fichiers`.
+/// fichiers. Une tâche sans `fichiers` n'est bornée que par les chemins protégés, du profil (`proteges`) ou
+/// d'office : l'un d'eux changé, `fichiers` ou non, rougit la tentative (7018), avant le jugement des
+/// `fichiers`.
 fn dans_ses_fichiers(bac: &Path, depart: &str, tache: &Tache, proteges: &[String], pris: Pris) -> Result<Pris, String> {
     assemblage::proteges_tenus(bac, depart, &tache.id, proteges).map_err(|refus| en_erreur(&refus))?;
     let Some(fichiers) = &tache.fichiers else { return Ok(pris) };
@@ -1695,6 +1697,8 @@ impl<'a> Vague<'a> {
         let Some(Fournisseur { cle, variable, .. }) = self.profil.commande().and(self.profil.fournisseur()) else {
             return rendu;
         };
+        const PAR_LA_PREUVE: &str = "what its proof or its formatting wrote";
+        const PAR_LA_MAIN: &str = "what it wrote";
         let traces = traces_de(cle);
         let (constat, verif, verdict, rouge, preuves) = rendu;
         let du_rouge = match &rouge {
@@ -1716,9 +1720,9 @@ impl<'a> Vague<'a> {
         let preuve = par_preuve != CleVue::default() || !preuves.is_empty() || dit.is_some_and(|rang| rang < 2);
         // Ce que Lydite garde d'abord, puis ce que ses preuves ont montré ailleurs, puis elle-même, et son bac.
         let ailleurs = [
-            (par_preuve.dite, "what its proof or its formatting wrote"),
+            (par_preuve.dite, PAR_LA_PREUVE),
             (par_preuve.hote, "the name of a host that its proof asked for"),
-            (par_la_main.dite, "what it wrote"),
+            (par_la_main.dite, PAR_LA_MAIN),
             (par_la_main.hote, "the name of a host that it asked for"),
         ];
         let vu = dit.map(|rang| dits[rang].0).or_else(|| ailleurs.iter().find(|(vue, _)| *vue).map(|(_, lieu)| *lieu));
@@ -1732,7 +1736,10 @@ impl<'a> Vague<'a> {
         match lieu {
             Ok(None) => (constat, verif, verdict, rouge, preuves),
             Ok(Some(lieu)) => {
-                let trouvee = format!("the provider's key, which {variable} holds, is in {lieu}, whole or masked");
+                // Dans ce qui se jette, sa forme masquée ne se cherche pas ([`fins_de`](crate::coeur::cles::fins_de)).
+                let jete = dit.is_none() && vu.is_some_and(|lieu| [PAR_LA_PREUVE, PAR_LA_MAIN].contains(&lieu));
+                let forme = if jete { "" } else { ", whole or masked" };
+                let trouvee = format!("the provider's key, which {variable} holds, is in {lieu}{forme}");
                 let constat = constat.map(|constat| Constat { version: None, ..constat });
                 (constat, None, Err(Echec::Cle { trouvee, preuve }), None, preuves)
             }
@@ -1758,6 +1765,7 @@ impl<'a> Vague<'a> {
         direct::changer(self.fil.dossier(), |direct| direct.recevoir(&self.main(k)));
         seuil::rendre(self.fil.dossier(), self.profil.plancher(), self.cout(k, &rendu));
         let (constat, verif, verdict, rouge, preuves) = self.sans_la_cle(&bac, &depart, rendu);
+        let au_plafond = constat.as_ref().is_some_and(|constat| self.au_plafond(k, constat));
         let (couleur, foi, texte) = match &verdict {
             Ok(Pris { sortie, prouve: true }) => (Couleur::Vert, Foi::Constate, sortie.clone()),
             Ok(Pris { sortie, prouve: false }) => (Couleur::Vert, Foi::Declare, sortie.clone()),
@@ -1826,6 +1834,12 @@ impl<'a> Vague<'a> {
         }
         self.noter_les_preuves(preuves, &mut stderr());
         let bac = (bac.as_path(), depart.as_str());
+        // Repartir coûterait un second plafond, quoi que son conducteur, ou sa preuve, dise de sa fin, déjà notée.
+        let verdict = match verdict {
+            Err(Echec::Contredite(raison)) if au_plafond => Err(Echec::Plafond(contradiction(&raison))),
+            Err(Echec::Erreur(erreur) | Echec::Coupure(_, erreur)) if au_plafond => Err(Echec::Plafond(erreur)),
+            verdict => verdict,
+        };
         match verdict {
             // Impossible, déclarée : classée sans relance (l'erreur en contexte la pousserait à plier), rien ne
             // s'assemble.
@@ -1845,7 +1859,8 @@ impl<'a> Vague<'a> {
                     self.profil.plafond(),
                     erreur.lines().next().unwrap_or_default()
                 );
-                let correction = "The task is refused without a retry, because the hand reached its spending ceiling: \
+                let correction = "The task is refused, and does not run again, because the hand reached its spending \
+                                  ceiling: \
                                   raise `plafond` in the profile, accept it (`lydite accept`), then run the task \
                                   again in a fresh wave, or leave it.";
                 self.refuser(k, Refus::new(Code::PlafondAtteint, preuve, correction), None);
@@ -2118,6 +2133,7 @@ impl<'a> Vague<'a> {
     /// clé.
     fn avertir_de_la_cle(&mut self, k: usize, vu: &str, preuve: bool) {
         let refus = self.cle_trouvee(k, format!("{}, {vu}", self.main(k)), preuve);
+        let refus = masquer_le_refus(refus, self.profil.cle_a_chercher());
         eprintln!("lydite: {}. {}", refus.preuve, refus.correction);
     }
 
@@ -2293,6 +2309,16 @@ impl<'a> Vague<'a> {
     /// main brute. Une relance porte l'erreur d'avant ; une tentative qui repart sur une coupure n'en est pas une.
     fn modele<'p>(&self, k: usize, profil: &'p Profil) -> Option<&'p str> {
         if self.precedentes[k - 1].is_some() { profil.relance() } else { profil.modele() }
+    }
+
+    /// Les jetons que dit la dernière tentative partie de la tâche `k`, une main de la sorte `commande`, valent son
+    /// plafond de dépense, au prix du profil : son conducteur le tient lui-même, et peut ne pas le dire. Claude Code
+    /// tient et dit celui des siennes.
+    fn au_plafond(&self, k: usize, constat: &Constat) -> bool {
+        let profil = profil_de(self.profil, &self.plan.taches[k - 1]);
+        let prix = self.modele(k, &profil).and_then(|modele| profil.prix(modele));
+        profil.commande().is_some()
+            && prix.is_some_and(|prix| estimer(&constat.usage.jetons, &prix) >= profil.plancher())
     }
 
     /// Ce que la dernière tentative partie de la tâche `k` a coûté au plafond du lancement, d'après ce qu'elle a rendu
