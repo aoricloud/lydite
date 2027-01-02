@@ -1,19 +1,17 @@
 """Une fausse bibliothèque de Hermes : elle note ce qu'elle reçoit, et joue le scénario que l'essai lui donne.
 
 Le scénario (`scenario.json`, à côté d'elle) : `tours`, une liste de jetons ajoutés tour après tour, où une liste dans
-la liste est un tour de plusieurs appels (une réponse coupée, redemandée sans rappel) ; `sans_flux`, pour l'autre méthode
-par où Hermes appelle le modèle ; `fin`, ce que rend `run_conversation` (`null` : rien) ; et des pannes : `casse`, son
-nom (`rappel` : elle n'appelle plus le rappel ; `détour` : elle n'appelle plus le modèle par ces deux méthodes ;
-`détour ensuite` : sauf le premier appel ; `rappel et détour`, `rappel et détour ensuite` ; `méthode` : la seconde
-n'existe plus ; `méthode nulle` : elle ne s'appelle plus ;
-`compte en route` : une réponse de plus se compte à chaque lecture, une fois la conversation finie ; `lente` : elle ne
-finit que si on l'arrête ; `finie à l'arrêt` : de même, son travail fait ; `sourde` : même pas ; `sourde et
-lente à compter` : de même, et son compte met une demi-seconde à se lire ; `finie au second arrêt` : son travail fait,
-mais il faut l'arrêter deux fois ; `rappel après l'arrêt` : de même après un seul, et le rappel vient encore ;
-`compte après l'arrêt` : l'appel en cours se compte une fois l'arrêt demandé, et elle ne finit pas ;
-`formation sans fin`) ;
-`sans`, un compteur que l'agent n'a pas ;
-`perdu`, un attribut qui disparaît après le premier tour. Ce qu'elle a vu va dans `vu.json`, à côté aussi.
+la liste est un tour de plusieurs appels (une réponse coupée, redemandée sans rappel) ; `sans_flux`, pour l'autre
+méthode par où Hermes appelle le modèle ; `fin`, ce que rend `run_conversation` (`null` : rien) ; et des pannes :
+`casse`, son nom (`rappel` : elle n'appelle plus le rappel ; `détour` : elle n'appelle plus le modèle par ces deux
+méthodes ; `détour ensuite` : sauf le premier appel ; `détour non compté` ; `rappel et détour`, `rappel et détour
+ensuite` ; `méthode` : la seconde n'existe plus ; `méthode nulle` : elle ne s'appelle plus ; `compte en route` : une
+réponse de plus se compte à chaque lecture, une fois la conversation finie ; `lente` : elle ne finit que si on l'arrête
+; `finie à l'arrêt` : de même, son travail fait ; `sourde` : même pas ; `sourde et lente à compter` : de même, et son
+compte met une demi-seconde à se lire ; `finie au second arrêt` : son travail fait, mais il faut l'arrêter deux fois ;
+`rappel après l'arrêt` : de même après un seul, et le rappel vient encore ; `compte après l'arrêt` : l'appel en cours se
+compte une fois l'arrêt demandé, et elle ne finit pas ; `formation sans fin`) ; `sans`, un compteur que l'agent n'a pas
+; `perdu`, un attribut qui disparaît après le premier tour. Ce qu'elle a vu va dans `vu.json`, à côté aussi.
 """
 
 import errno
@@ -128,6 +126,8 @@ class AIAgent:
         ensuite = casse in ("détour ensuite", "rappel et détour ensuite")
         if casse in ("détour", "rappel et détour") or (ensuite and self.appels):
             reponse = self._repondre(jetons)
+        elif casse == "détour non compté":
+            reponse = jetons
         elif scenario.get("sans_flux"):
             reponse = self._interruptible_api_call(jetons)
         else:

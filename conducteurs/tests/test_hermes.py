@@ -505,10 +505,12 @@ class Conducteur(unittest.TestCase):
         self.assertIn("its cap may not have held", ligne["result"])
         self.assertEqual(ligne["usage"]["input_tokens"], 205)
         # Même si Hermes ne compte plus ses réponses : aucun appel n'est venu, et ce zéro n'est pas sa dépense.
-        self.scenario(tours=[], fin=FINI)
-        ligne = self.lancer(code=1)
-        self.assertIn("its cap may not have held", ligne["result"])
-        self.assertFalse({"usage", "modelUsage", "total_cost_usd", "num_turns"} & set(ligne))
+        for quoi in ({"tours": []}, {"tours": [jetons(sortie=100)] * 2, "casse": "détour non compté"}):
+            with self.subTest(quoi=quoi):
+                self.scenario(fin=FINI, **quoi)
+                ligne = self.lancer(code=1)
+                self.assertIn("its cap may not have held", ligne["result"])
+                self.assertFalse({"usage", "modelUsage", "total_cost_usd", "num_turns"} & set(ligne))
 
     # Fini, ou raté.
 
