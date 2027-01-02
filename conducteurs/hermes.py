@@ -30,10 +30,10 @@ makes to the model, also when Hermes calls again inside a turn, so the last call
 has finished, and one that failed is said to have reached its cap. Inside one call, Hermes can send the same request
 again, without a check: up to twice when the connection breaks the answer, and once after a server error. The script
 knows what Hermes counts, and no more. Hermes 1.1.3 counts an answer cut at its length limit (1.0.8 did not), but not
-one that the connection breaks, nor an HTTP error, though the provider may bill them: when the connection broke each
-answer, we saw 27 requests leave in a row, for a count of zero, before the hand failed. With prices of zero, the cap
-never stops anything. The hand also stops after 200 turns, and when Hermes counts an answer without its tokens: one that
-stops before its end can be such an answer, and the count of the hand is then lost.
+most answers that the connection breaks, nor an HTTP error, though the provider may bill them: when the connection broke
+each answer, we saw up to 27 requests leave in a row, for a count of zero, before the hand failed. With prices of zero,
+the cap never stops anything. The hand also stops after 200 turns, and when Hermes counts an answer without its tokens:
+one that stops before its end can be such an answer, and the count of the hand is then lost.
 
 The time: Lydite kills the hand at `delai`, and its count is lost. The script stops Hermes a minute before, or a tenth of
 `delai` before if that is less, and gives what Hermes counted. If Hermes does not stop in half of that time, the script
@@ -175,8 +175,8 @@ class Hand:
 
     def tokens(self):
         """What Hermes counted since the start; `input` leaves out the cached tokens, so none is counted twice."""
-        # raccourci: Hermes leaves out an answer that the connection breaks; count each call here once a hand is seen to
-        # pass its cap that way.
+        # raccourci: Hermes leaves out most answers that the connection breaks; count each call here once a hand is seen
+        # to pass its cap that way.
         tokens = {kind: int(getattr(self.agent, f"session_{kind}_tokens")) for kind in (*self.prices, "reasoning")}
         answers, total = self.agent.session_api_calls, sum(tokens.values())
         if answers > self.counted[0] and total <= self.counted[1]:  # Hermes counts the answer, and no token
