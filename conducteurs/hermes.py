@@ -1,7 +1,7 @@
 """The conductor for Hermes Agent: it runs one hand for Lydite, through the Python library of Hermes.
 
-An earlier form of it was tried with Hermes Agent 1.0.8 (TRIED, below) and a stand-in for the provider: no real model has
-worked through it, and no other agent was tried.
+It was tried with Hermes Agent 1.1.3 (TRIED, below) and a stand-in for the provider: no real model has worked through
+it, and no other agent was tried.
 
 It is made to run behind Lydite's wall, in the folder of the task. Start it with `python3 -I`: otherwise, a `PYTHONPATH`
 that leads to that folder would load its files instead of Python's own. It reads one line of JSON on its input:
@@ -24,11 +24,14 @@ characters or more; the error of a provider can still show its last characters t
 Lydite can repeat when a hand fails. The hand is not kept from it: its commands run under the same account. Give it a key
 of its own, with a limit at your provider if there is one.
 
-The cap: it is a brake that the hand itself holds, not a guarantee. The script checks it before each turn, so the last
-turn can pass it: a hand that finished then has finished, and one that failed is said to have reached its cap. Hermes
-does not count an answer cut short, broken or refused, though the provider may bill it; and with prices of zero, the cap
-never stops anything. The hand also stops after 200 turns, and when the provider answers without
-saying how many tokens it used.
+The cap: it is a brake that the hand itself holds, not a guarantee. The script checks it before each call to the model,
+also when Hermes asks again inside a turn. So the last call can pass it, by all that this call costs: a hand that
+finished then has finished, and one that failed is said to have reached its cap. The script knows what Hermes counts,
+and no more. Hermes 1.1.3 counts an answer cut at its length limit (1.0.8 did not), but not one that the connection
+breaks, nor a refused one, though the provider may bill them. When the connection broke each answer, nine calls left in
+a row, for a count of zero, before the hand failed; after a whole answer, Hermes can do so again. With prices of zero,
+the cap never stops anything. The hand also stops after 200 turns, and when the provider answers without saying how many
+tokens it used: an answer that stops early without an error can end a hand that way, and its count is lost.
 
 The time: Lydite kills the hand at `delai`, and its count is lost. The script stops Hermes a minute before, or a tenth of
 `delai` before if that is less, and gives what Hermes counted. If Hermes does not stop in half of that time, the script
@@ -60,8 +63,8 @@ import threading
 import time
 from pathlib import Path
 
-# The version of Hermes Agent that an earlier form of this script was tried with.
-TRIED = "1.0.8"
+# The version of Hermes Agent with which whole tasks went through this script, with a stand-in for the provider.
+TRIED = "1.1.3"
 
 # A hand that turns in circles stops here, whatever it costs.
 MAX_TURNS = 200
@@ -78,6 +81,13 @@ MARGIN = 60
 # hand with a key that is refused. A timeout or a host that does not answer is an ordinary failure.
 KEY_REFUSED = "key_refused"  # not a class of Hermes, which has one for a 401 and a 403
 STATUSES = {KEY_REFUSED: 401, "rate_limit": 429, "upstream_rate_limit": 429, "server_error": 500, "overloaded": 503}
+
+# The two ways of Hermes to the model, for an answer that streams and for one that does not. Inside a turn, it asks
+# again through them, after an answer cut short for instance, without its `step_callback`.
+CALLS = "_interruptible_streaming_api_call", "_interruptible_api_call"
+
+# The end of a hand whose calls Hermes did not submit to the script.
+UNHELD = "error_during_execution", "Hermes did not call the script before each call to the model: no cap was held", None
 
 # The settings of Hermes for this hand; JSON is also YAML.
 # raccourci: without compression, a hand that fills the context of its model fails; put it back once the calls that
@@ -136,7 +146,7 @@ class Hand:
         self.prices = {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0}
         self.agent = None
         self.counted = 0, 0  # the answers and the tokens already seen
-        self.watched = False  # Hermes has called `before_turn`
+        self.calls = 0  # the calls to the model that came through `checked`
         self.stop = None
         self.late = None  # the stop that the time gave, when nothing had stopped the hand before
         self.code = None  # the exit code, once the line is written
@@ -190,6 +200,7 @@ class Hand:
         (state / "home" / "config.yaml").write_text(json.dumps(SETTINGS), encoding="utf-8")
         os.environ["HERMES_SINGLE_QUERY_SESSION"] = "1"  # nobody is there to approve a command
         os.environ["HERMES_REDACT_SECRETS"] = "false"  # else the hand reads a mask in place of the text of a file
+        os.environ["HERMES_STREAM_RETRIES"] = "0"  # it would ask again for a cut answer inside one of its CALLS
         sys.path.insert(0, str(hermes_code()))
         from run_agent import AIAgent
 
@@ -206,16 +217,33 @@ class Hand:
             step_callback=self.before_turn,
         )
         self.agent._skip_prompt_cache_warming = True  # calls that Hermes would make between two turns
+        for name in CALLS:  # an agent without one of them does not start: its cap would not hold
+            setattr(self.agent, name, self.checked(getattr(self.agent, name)))
         self.spent()  # an agent whose spending cannot be read does not start
 
     def before_turn(self, turn, *_):
-        """Stop the hand if it must stop. Hermes swallows what this raises, and would go on without a cap."""
-        self.watched = True
+        """Stop the hand if it must stop, and return why. Hermes swallows what this raises, and would go on."""
         if stop := self.judge(turn):
             self.stop = self.stop or stop  # the time can have set it meanwhile
         if self.stop:
-            self.late = None  # it wanted another turn: it had not finished
+            self.late = None  # it wanted another call: it had not finished
             self.agent.interrupt("stopped by the conductor")
+        return self.stop
+
+    def checked(self, call):
+        """One of the CALLS of Hermes, which does not leave if the hand must stop."""
+
+        def ask(*args, **kwargs):
+            self.calls += 1
+            if self.before_turn(0):
+                raise InterruptedError("stopped by the conductor")  # what Hermes raises there for a stop
+            return call(*args, **kwargs)
+
+        return ask
+
+    def unheld(self):
+        """Hermes counts more answers than the calls seen: another version may reach the model another way."""
+        return getattr(self.agent, "session_api_calls", 0) > self.calls
 
     def judge(self, turn):
         """Why the hand must stop, or None."""
@@ -224,6 +252,8 @@ class Hand:
                 return "error_max_budget_usd", f"the hand stopped at its cap of ${self.cap:g}", None
             if turn > MAX_TURNS:
                 return "error_max_turns", f"the hand stopped after {MAX_TURNS} turns", None
+            if self.unheld():
+                return UNHELD
         except Exception as error:  # noqa: BLE001 (no readable spending, no cap: the hand stops)
             return "error_during_execution", f"the spending cannot be read: {reason(error)}", None
         return None
@@ -265,9 +295,7 @@ class Hand:
         if self.stop and not (finished and self.stop is self.late):
             return self.stop
         if finished:
-            if self.watched:
-                return "success", answer, None
-            return "error_during_execution", "Hermes did not call the script before its turns: no cap was held", None
+            return UNHELD if not self.calls or self.unheld() else ("success", answer, None)
         error, failure = str(end.get("error") or f"{why} {answer}".strip()), end.get("failure_reason")
         if failure == "auth" and error.startswith("HTTP 401"):
             failure = KEY_REFUSED

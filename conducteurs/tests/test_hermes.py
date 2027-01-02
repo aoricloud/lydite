@@ -205,8 +205,8 @@ class Conducteur(unittest.TestCase):
         self.assertEqual(self.lancer(code=1)["subtype"], "error_max_budget_usd")
 
     def test_le_plafond_arrete_avant_une_reprise_dans_le_meme_tour(self):
-        # Hermes redemande une réponse coupée sans rappeler le conducteur : 0,3 $ par appel, et le cinquième ne part pas,
-        # que le plafond soit passé au premier tour ou au second, avec ou sans flux.
+        # Hermes redemande une réponse coupée sans rappeler le conducteur : 0,3 $ par appel, et le cinquième ne part
+        # pas, que le plafond soit passé au premier tour ou au second, avec ou sans flux.
         reprises = [jetons(sortie=30_000)] * 5
         for tours in ([reprises], [reprises[:3], reprises], [jetons(sortie=30_000), reprises]):
             for sans_flux in (False, True):
@@ -234,10 +234,12 @@ class Conducteur(unittest.TestCase):
         self.assertEqual((ligne["subtype"], self.vu()["appels"]), ("error_during_execution", 1))
         self.assertIn("no cap was held", ligne["result"])
         # Le dernier appel d'une main finie se voit aussi, et le compte reste.
-        self.scenario(tours=[jetons(sortie=100)], fin=FINI, casse="détour")
-        ligne = self.lancer(code=1)
-        self.assertIn("no cap was held", ligne["result"])
-        self.assertEqual(ligne["usage"]["output_tokens"], 100)
+        for tours, casse in (([jetons(sortie=100)], "détour"), ([jetons(sortie=50)] * 2, "détour ensuite")):
+            with self.subTest(casse=casse):
+                self.scenario(tours=tours, fin=FINI, casse=casse)
+                ligne = self.lancer(code=1)
+                self.assertIn("no cap was held", ligne["result"])
+                self.assertEqual(ligne["usage"]["output_tokens"], 100)
         # Sans l'une d'elles, l'agent ne part pas, et `--check` le dit.
         self.scenario(tours=[jetons(sortie=100)], fin=FINI, casse="méthode")
         for drapeaux in ([], ["--check"]):
@@ -462,12 +464,19 @@ class Conducteur(unittest.TestCase):
         self.assertFalse(depense & set(self.lancer(code=0)))
 
     def test_une_main_que_rien_n_a_freinee_n_a_pas_fini(self):
-        # Une autre version de Hermes pourrait accepter le rappel et ne plus l'appeler.
+        # Une autre version de Hermes pourrait accepter le rappel et ne plus l'appeler : les appels tiennent le plafond.
         self.scenario(tours=[jetons(sortie=30_000)] * 9, fin=FINI, casse="rappel")
         ligne = self.lancer(code=1)
-        self.assertEqual(ligne["subtype"], "error_max_budget_usd", "elle l'a passé : elle ne repart pas")
+        self.assertEqual((ligne["subtype"], self.vu()["appels"]), ("error_max_budget_usd", 4))
+        # Ni l'un ni les autres : elle a passé son plafond, et ne repart pas.
+        self.scenario(tours=[jetons(sortie=30_000)] * 9, fin=FINI, casse="rappel et détour")
+        ligne = self.lancer(code=1)
+        self.assertEqual(ligne["subtype"], "error_max_budget_usd")
         self.assertIn("no cap was held", ligne["result"])
         self.assertAlmostEqual(ligne["total_cost_usd"], 2.7)
+        # Même si Hermes ne compte plus ses réponses : aucun appel n'est venu.
+        self.scenario(tours=[], fin=FINI)
+        self.assertIn("no cap was held", self.lancer(code=1)["result"])
 
     # Fini, ou raté.
 

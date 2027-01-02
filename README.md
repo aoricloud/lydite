@@ -917,8 +917,8 @@ Its limits: it covers the wall check and the replay of your proof only, and, for
 *(not in 0.5.3)* A profile of the kind `sorte = commande` gives the work to another agent than Claude Code. Lydite runs
 a Python script, the *conductor*, which runs the agent and says in one line how it ended and what it used.
 [`conducteurs/hermes.py`](https://github.com/aoricloud/lydite/blob/main/conducteurs/hermes.py), which the Linux archive
-holds too, is the one for Hermes Agent. It is the only agent tried: an earlier form of the script, with Hermes Agent
-1.0.8 and a stand-in for the provider. No real model has worked through it yet.
+holds too, is the one for Hermes Agent. It is the only agent tried, in version 1.1.3, with a stand-in for the provider.
+No real model has worked through it yet.
 [`conducteurs/README.md`](https://github.com/aoricloud/lydite/blob/main/conducteurs/README.md) says how to write one for
 another agent.
 
@@ -935,12 +935,12 @@ modele = vendor/model
 prix = vendor/model 0.30 1.20
 plafond = 2
 mur = natif
-lecture = ~/.hermes/hermes-agent, ~/.hermes/installs
+lecture = ~/.hermes/hermes-agent, ~/.hermes/installs, ~/.hermes/tools
 ```
 
 `cle` is the name of the variable that holds the key, `prix` the price of the model in dollars per million tokens, input
-then output. `lecture` opens the code of Hermes in the wall, which closes the rest of your home folder: add the folder of
-its Python if it is elsewhere there. Read the conductor and the profile, put the key in
+then output. `lecture` opens the code of Hermes and its Python in the wall, which closes the rest of your home folder: add
+the folder of its Python if it is elsewhere there. Read the conductor and the profile, put the key in
 that variable, then:
 
 ```bash
@@ -965,8 +965,10 @@ lydite launch hermes --plan my.plan
 - **The key is in the hand.** The agent and its commands run under one account, so a command can read the key. Lydite
   looks for it in what the hand prints and changes, and refuses the task if it is there (7023), but it does not see a
   key that is cut, encoded in most ways, or in a file that git ignores. Hence a key of its own, with a limit.
-- **`plafond` is a brake**, held by the conductor: a hand can pass it. A hand that fails once its tokens are worth its
-  `plafond` is not tried again (7019). The limit that holds is the one at your provider.
+- **`plafond` is a brake**, held by the conductor, which checks it before each call to the model: the last call can pass
+  it. A call whose answer the connection breaks is not counted, though your provider may bill it, and Hermes asks again:
+  we saw nine such calls in a row. A hand that fails once its tokens are worth its `plafond` is not tried again (7019).
+  The limit that holds is the one at your provider.
 
 ### Plans
 

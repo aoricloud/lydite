@@ -1,9 +1,10 @@
 """Une fausse bibliothèque de Hermes : elle note ce qu'elle reçoit, et joue le scénario que l'essai lui donne.
 
-Le scénario (`scenario.json`, à côté d'elle) : `tours`, une liste de jetons ajoutés tour après tour, où une liste dans la
-liste est un tour de plusieurs appels (une réponse coupée, redemandée sans rappel) ; `sans_flux`, pour l'autre méthode
+Le scénario (`scenario.json`, à côté d'elle) : `tours`, une liste de jetons ajoutés tour après tour, où une liste dans
+la liste est un tour de plusieurs appels (une réponse coupée, redemandée sans rappel) ; `sans_flux`, pour l'autre méthode
 par où Hermes appelle le modèle ; `fin`, ce que rend `run_conversation` (`null` : rien) ; et des pannes : `casse`, son
 nom (`rappel` : elle n'appelle plus le rappel ; `détour` : elle n'appelle plus le modèle par ces deux méthodes ;
+`détour ensuite` : sauf le premier appel ; `rappel et détour` ; `méthode` : la seconde n'existe plus ;
 `compte en route` : une réponse de plus se compte à chaque lecture, une fois la conversation finie ; `lente` : elle ne
 finit que si on l'arrête ; `finie à l'arrêt` : de même, son travail fait ; `sourde` : même pas ; `sourde et
 lente à compter` : de même, et son compte met une demi-seconde à se lire ; `finie au second arrêt` : son travail fait,
@@ -118,7 +119,8 @@ class AIAgent:
         self._repondre(demande)
 
     def _demander(self, jetons):
-        if scenario.get("casse") == "détour":
+        casse = scenario.get("casse")
+        if casse in ("détour", "rappel et détour") or (casse == "détour ensuite" and self.appels):
             self._repondre(jetons)
         elif scenario.get("sans_flux"):
             self._interruptible_api_call(jetons)
@@ -142,7 +144,7 @@ class AIAgent:
         print("bruit de Hermes")
         os.write(1, b"bruit d'une commande\n")
         for tour in scenario.get("tours", []):
-            if self.step_callback and scenario.get("casse") != "rappel":
+            if self.step_callback and scenario.get("casse") not in ("rappel", "rappel et détour"):
                 # Hermes avale ce que lève ce rappel : un arrêt par une exception ne l'arrêterait pas.
                 try:
                     self.step_callback(self.appels + 1, [])
