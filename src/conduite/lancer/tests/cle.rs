@@ -884,7 +884,13 @@ fn oter_la_cle_du_depot_est_un_travail_honnete() {
 /// Le refus 7025 que la vague retient pour ses autres mains, après ce message d'une main dont l'API a refusé la clé, et
 /// ce qu'elle a fait de sa tâche.
 fn refusee_par_l_api(banc: &Banc, profil: &Profil, role: Role, erreur: &str) -> (Vu, Refus) {
-    let (id, plan) = (lot(), Plan::copies("objectif", None, 1));
+    refusee_par_l_api_de("1", banc, profil, role, erreur)
+}
+
+/// [`refusee_par_l_api`], dont la tâche a cet id.
+fn refusee_par_l_api_de(tache: &str, banc: &Banc, profil: &Profil, role: Role, erreur: &str) -> (Vu, Refus) {
+    let (id, mut plan) = (lot(), Plan::copies("objectif", None, 1));
+    plan.taches[0].id = tache.into();
     let mut vague = vague_d_une_copie(&id, &banc.depot, &banc.kraken, profil, &plan, &banc.base);
     vague.role = role;
     vague.baux.ouvrir(1, Instant::now(), BAIL).unwrap();
@@ -900,6 +906,21 @@ fn refusee_par_l_api(banc: &Banc, profil: &Profil, role: Role, erreur: &str) -> 
     let Etat::Finie(issue) = mem::replace(&mut vague.taches[0], Etat::Attente) else { panic!("une tâche finie") };
     let refus = vague.cle_refusee.get().unwrap().clone();
     (Vu { main: vague.main(1), issue, histoire: banc.histoire(&id) }, refus)
+}
+
+/// Le 7025 que la vague garde part à la forge et à la relecture, qui le notent et le disent : il ne montre pas la clé
+/// non plus, que l'id de la tâche porte ici, que l'erreur de la main la redise ou non.
+#[test]
+fn le_refus_garde_d_une_cle_refusee_par_l_api_ne_la_montre_pas() {
+    let (banc, cle) = (Banc::neuf("cle-refusee-gardee"), cle());
+    let profil = banc.profil(&commande(), &cle);
+    for erreur in ["API Error: 401", cle.as_str()] {
+        let (vu, refus) = refusee_par_l_api_de(&cle, &banc, &profil, Role::Main, erreur);
+        assert_eq!(refus.code, Code::CleRefusee, "{refus}");
+        assert!(refus.preuve.contains("([key]): the provider refuses the key"), "{refus}");
+        assert!(!refus.to_string().contains(&cle) && !vu.issue.unwrap_err().contains(&cle), "{refus}");
+    }
+    assert!(!banc.ecrit().contains(&cle), "{}", banc.ecrit());
 }
 
 #[test]

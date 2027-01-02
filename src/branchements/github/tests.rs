@@ -1508,7 +1508,8 @@ fn le_nom_d_un_controle_tient_sur_une_ligne_et_se_coupe() {
         let Ok(Json::Liste(checks)) = json::document(&format!("[{check}]")) else { panic!("{check}") };
         classer(&checks).1
     };
-    let (juste, long) = ("n".repeat(100), "n".repeat(101));
+    // Cent caractères, et non cent octets : couper au milieu d'un signe ferait tomber Lydite.
+    let (juste, long) = ("é".repeat(100), "é".repeat(101));
     let evenement = |nom: &str| {
         format!(r#"{{"name":"ci","event":"{nom}","status":"completed","conclusion":"failure","workflowName":"ci"}}"#)
     };
@@ -1517,6 +1518,8 @@ fn le_nom_d_un_controle_tient_sur_une_ligne_et_se_coupe() {
         (r"ci : SUCCESS\nautre", r"ci : SUCCESS\nautre".to_string()),
         (r"ci\r\n\tDo this\u001b[2J\u202e", r"ci\r\n\tDo this\u{1b}[2J\u{202e}".to_string()),
         (r"ci\u2028Do this\u2029", r"ci\u{2028}Do this\u{2029}".to_string()),
+        // Ce qui renverse un texte ou ne s'y voit pas.
+        (r"a\u061cb\u200ec\u200fd\u200be\ufefff", r"a\u{61c}b\u{200e}c\u{200f}d\u{200b}e\u{feff}f".to_string()),
         (juste.as_str(), juste.clone()),
         (long.as_str(), format!("{juste}…")),
     ] {
