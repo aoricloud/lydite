@@ -5,8 +5,8 @@ input, runs the agent, and writes one line that says how it ended and what it us
 `sorte = commande` names it.
 
 **Where this stands.** Such a hand needs Linux: its wall is held there only. Hermes Agent is the only agent tried,
-through an earlier form of [`hermes.py`](hermes.py), with a stand-in for the provider: no real model has worked through
-it. The [README](../README.md#without-claude-code-hermes) of Lydite shows a profile.
+through [`hermes.py`](hermes.py), with a stand-in for the provider: no real model has worked through it. The
+[README](../README.md#without-claude-code-hermes) of Lydite shows a profile.
 
 - [`example.py`](example.py) is a conductor to copy. As it is, it calls no model. Put your agent in its
   `check` and its `work`.
@@ -156,8 +156,9 @@ So, in your script:
   `plafond`. The provider can still bill more than it says: Lydite does not see it.
 - Read the tokens once, after the agent has stopped, and compute the dollars from what you read: an agent that still
   counts between two readings makes the line contradict itself.
-- Stop the agent at `plafond` yourself: Lydite cannot stop a call to a model. This is a brake, not a guarantee. The
-  limit that holds is the one you set at your provider.
+- Stop the agent at `plafond` yourself: Lydite cannot stop a call to a model. Check it before each call, not only before
+  each turn: an agent can call the model several times in one turn, after an answer cut short for instance. This is a
+  brake, not a guarantee. The limit that holds is the one you set at your provider.
 - Stop the agent before `delai`, which for a hand is the profile's `delai_main`, and write your line. The task tells the
   agent that it is stopped a minute before `delai`, or a tenth of `delai` before if that is less: do not stop it sooner.
   A hand that Lydite kills has given no count, costs the whole `plafond`, and is not tried again. One that stops by

@@ -1,15 +1,17 @@
 """Une fausse bibliothèque de Hermes : elle note ce qu'elle reçoit, et joue le scénario que l'essai lui donne.
 
-Le scénario (`scenario.json`, à côté d'elle) : `tours`, une liste de jetons ajoutés tour après tour ; `fin`, ce que rend
-`run_conversation` (`null` : rien) ; et des pannes : `casse`, son nom (`rappel` : elle n'appelle plus le rappel ;
-`compte en route` : une réponse de plus se compte à chaque lecture, une fois la conversation finie ; `lente` : elle ne
-finit que si on l'arrête ; `finie à l'arrêt` : de même, son travail fait ; `sourde` : même pas ; `sourde et
-lente à compter` : de même, et son compte met une demi-seconde à se lire ; `finie au second arrêt` : son travail fait,
-mais il faut l'arrêter deux fois ; `rappel après l'arrêt` : de même après un seul, et le rappel vient encore ;
-`compte après l'arrêt` : l'appel en cours se compte une fois l'arrêt demandé, et elle ne finit pas ;
-`formation sans fin`) ;
-`sans`, un compteur que l'agent n'a pas ;
-`perdu`, un attribut qui disparaît après le premier tour. Ce qu'elle a vu va dans `vu.json`, à côté aussi.
+Le scénario (`scenario.json`, à côté d'elle) : `tours`, une liste de jetons ajoutés tour après tour, où une liste dans
+la liste est un tour de plusieurs appels (une réponse coupée, redemandée sans rappel) ; `sans_flux`, pour l'autre
+méthode par où Hermes appelle le modèle ; `fin`, ce que rend `run_conversation` (`null` : rien) ; et des pannes :
+`casse`, son nom (`rappel` : elle n'appelle plus le rappel ; `détour` : elle n'appelle plus le modèle par ces deux
+méthodes ; `détour ensuite` : sauf le premier appel ; `détour non compté` ; `rappel et détour`, `rappel et détour
+ensuite` ; `méthode` : la seconde n'existe plus ; `méthode nulle` : elle ne s'appelle plus ; `compte en route` : une
+réponse de plus se compte à chaque lecture, une fois la conversation finie ; `lente` : elle ne finit que si on l'arrête
+; `finie à l'arrêt` : de même, son travail fait ; `sourde` : même pas ; `sourde et lente à compter` : de même, et son
+compte met une demi-seconde à se lire ; `finie au second arrêt` : son travail fait, mais il faut l'arrêter deux fois ;
+`rappel après l'arrêt` : de même après un seul, et le rappel vient encore ; `compte après l'arrêt` : l'appel en cours se
+compte une fois l'arrêt demandé, et elle ne finit pas ; `formation sans fin`) ; `sans`, un compteur que l'agent n'a pas
+; `perdu`, un attribut qui disparaît après le premier tour. Ce qu'elle a vu va dans `vu.json`, à côté aussi.
 """
 
 import errno
@@ -24,6 +26,7 @@ from pathlib import Path
 
 ICI = Path(__file__).parent
 COMPTEURS = ("input", "output", "cache_read", "cache_write", "reasoning")
+SANS_RAPPEL = ("rappel", "rappel et détour", "rappel et détour ensuite")
 
 scenario = json.loads((ICI / "scenario.json").read_text(encoding="utf-8"))
 vu = {}
@@ -92,11 +95,45 @@ class AIAgent:
         for compteur in COMPTEURS:
             if compteur != scenario.get("sans"):
                 setattr(self, f"session_{compteur}_tokens", 0)
-        self.interrompu, self.arrets = None, 0
+        self.interrompu, self.arrets, self.appels = None, 0, 0
+        if casse == "méthode":
+            del AIAgent._interruptible_api_call
+        if casse == "méthode nulle":
+            self._interruptible_api_call = None
 
     def interrupt(self, message=None, **_):
         self.interrompu = message or "interrompu"
         self.arrets += 1
+
+    def _repondre(self, jetons):
+        self.appels += 1
+        self.session_api_calls = self.appels
+        for compteur, nombre in jetons.items():
+            nom = f"session_{compteur}_tokens"
+            setattr(self, nom, getattr(self, nom, 0) + nombre)
+        return jetons
+
+    # Les deux chemins de Hermes vers le modèle ; le premier s'appelle avec un argument nommé.
+    def _interruptible_streaming_api_call(self, demande, *, on_first_delta=None):
+        on_first_delta()
+        return self._repondre(demande)
+
+    def _interruptible_api_call(self, demande):
+        return self._repondre(demande)
+
+    def _demander(self, jetons):
+        casse = scenario.get("casse")
+        ensuite = casse in ("détour ensuite", "rappel et détour ensuite")
+        if casse in ("détour", "rappel et détour") or (ensuite and self.appels):
+            reponse = self._repondre(jetons)
+        elif casse == "détour non compté":
+            reponse = jetons
+        elif scenario.get("sans_flux"):
+            reponse = self._interruptible_api_call(jetons)
+        else:
+            reponse = self._interruptible_streaming_api_call(jetons, on_first_delta=lambda: None)
+        if reponse is not jetons:
+            raise RuntimeError("la réponse du modèle est perdue")
 
     def run_conversation(self, user_message, **autres):
         noter(
@@ -114,24 +151,23 @@ class AIAgent:
         os.close(tempfile.mkstemp()[0])
         print("bruit de Hermes")
         os.write(1, b"bruit d'une commande\n")
-        appels = 0
         for tour in scenario.get("tours", []):
-            if self.step_callback and scenario.get("casse") != "rappel":
+            if self.step_callback and scenario.get("casse") not in SANS_RAPPEL:
                 # Hermes avale ce que lève ce rappel : un arrêt par une exception ne l'arrêterait pas.
                 try:
-                    self.step_callback(appels + 1, [])
+                    self.step_callback(self.appels + 1, [])
                 except Exception:  # noqa: BLE001 (comme lui)
                     noter(rappel_leve=True)
             if self.interrompu:
                 break
-            appels += 1
-            self.session_api_calls = appels
-            for compteur, jetons in tour.items():
-                nom = f"session_{compteur}_tokens"
-                setattr(self, nom, getattr(self, nom, 0) + jetons)
+            try:
+                for jetons in tour if isinstance(tour, list) else [tour]:
+                    self._demander(jetons)
+            except InterruptedError:  # comme lui : un appel interrompu finit le tour
+                break
             if scenario.get("perdu"):
                 delattr(self, scenario["perdu"])
-        noter(appels=appels, interrompu=self.interrompu)
+        noter(appels=self.appels, interrompu=self.interrompu)
         casse = scenario.get("casse")
         if casse == "sourde et lente à compter":
             compte = self.session_input_tokens
@@ -147,7 +183,7 @@ class AIAgent:
             self.session_input_tokens += 2_000_000
             threading.Event().wait()
         if casse == "rappel après l'arrêt":
-            self.step_callback(appels + 1, [])
+            self.step_callback(self.appels + 1, [])
         if casse == "compte en route":
             comptes = itertools.count(self.session_input_tokens, 1000)
             AIAgent.session_input_tokens = property(lambda _: next(comptes))
